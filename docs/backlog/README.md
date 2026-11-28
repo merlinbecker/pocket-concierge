@@ -1,7 +1,12 @@
 # Backlog
 
-Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Eine Datei pro Vorhaben. Die Bau-Rolle darf daraus GitHub-Issues machen (`gh issue create --body-file …`) und verschiebt erledigte Dateien nach `erledigt/`.
+Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als eigene Datei, neue direkt als Spec unter `specs/` (Status: Spec → Plan → Umsetzung → erledigt). Die Bau-Rolle darf daraus GitHub-Issues machen (`gh issue create --body-file …`) und verschiebt erledigte Dateien nach `erledigt/`.
 
 | Datei | Vorhaben | Status |
 | --- | --- | --- |
 | [`erledigt/wartungsfenster.md`](erledigt/wartungsfenster.md) | Nächtliches Wartungsfenster: Claude-Code-Updates und Neustarts | erledigt |
+| [`specs/002-eingangs-queue/`](../../specs/002-eingangs-queue/spec.md) | Eingangs-Queue: dauerhaftes Ablegen, Zustände, Batches | Spec |
+| [`specs/003-quota-management/`](../../specs/003-quota-management/spec.md) | Quota-Management: Reset-Zeit, Vorrang, Budgets, Sichtbarkeit | Spec |
+| [`specs/004-device-gateway-push/`](../../specs/004-device-gateway-push/spec.md) | Device-Gateway: Registry, Push/Pub-Sub und Pull für Geräte | Spec |
+| [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte- und Tool-Broker: Tokens, Rechte, Bestätigung, Protokoll | Spec |
+| [`specs/006-kartenlogik/`](../../specs/006-kartenlogik/spec.md) | Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter | Spec |

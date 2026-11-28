@@ -21,6 +21,6 @@
    - [ ] Inbox-Polling und Renderer für `text`, `list`, `icon`, `bar`, `choices`
    - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte
 4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Das nächtliche Wartungsfenster ist umgesetzt ([`backlog/erledigt/wartungsfenster.md`](../backlog/erledigt/wartungsfenster.md), Spec unter [`specs/001-wartungsfenster/`](../../specs/001-wartungsfenster/)).
-5. **Queue, Gateway und Lagebild:** Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent.
-6. **Broker:** To-dos, Kalender, Mail und GitHub nur über den Broker, Bestätigungen per Ansicht.
+5. **Queue, Gateway und Lagebild:** Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent. Specs: [`002-eingangs-queue`](../../specs/002-eingangs-queue/spec.md), [`003-quota-management`](../../specs/003-quota-management/spec.md), [`004-device-gateway-push`](../../specs/004-device-gateway-push/spec.md), [`006-kartenlogik`](../../specs/006-kartenlogik/spec.md).
+6. **Broker:** To-dos, Kalender, Mail und GitHub nur über den Broker, Bestätigungen per Ansicht. Spec: [`005-rechte-broker`](../../specs/005-rechte-broker/spec.md).
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS.
