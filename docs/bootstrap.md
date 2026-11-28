@@ -66,6 +66,8 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | `journalctl -u pocket-maintenance -u pocket-reboot` | Was die Wartung nachts getan hat |
 | `tailscale serve status` | Adresse der Web-UI im Tailnet ([Details](rollen.md#web-ui-und-pocket-server)) |
 | `sudoedit /etc/pocket-concierge/server.env` | Web-UI: Tailscale-Login (`PDC_ALLOWED_LOGINS`), Spracherkennung, Mistral-Key; danach `sudo systemctl restart pocket-server` |
+| `sudo pocket-web-password` | Passwort der Web-UI setzen (nötig, sonst ist sie gesperrt); `--logout-all` beendet alle Sitzungen |
+| Web-UI ohne Tailscale (z. B. am Rechner) | Funnel nur für die Web-UI einschalten: [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel) |
 | `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
 
 ## Was damit schon geht

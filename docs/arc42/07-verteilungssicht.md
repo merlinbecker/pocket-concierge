@@ -5,7 +5,7 @@
 | Variante | Läuft auf | Erreichbarkeit | Zweck |
 | --- | --- | --- | --- |
 | Bootstrap | Hetzner-Server (CX23/CAX11), Claude-Code-Rollen mit Remote Control | Nur ausgehend; SSH für Admin | Agent sofort nutzbar, baut den Rest |
-| POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve` | Nur Tailnet, Login-Allowlist und Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
+| POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve`, auf Wunsch `tailscale funnel` nur für die Web-UI | Tailnet mit Login-Allowlist; Web-UI mit Passwort-Login, Geräte-API mit Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
 | V2 | Derselbe Server mit Gateway, Queue und Broker in Docker | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
 
 ```mermaid
@@ -54,16 +54,21 @@ flowchart LR
     subgraph Tailnet
         B[Browser auf eigenem Gerät]
     end
+    subgraph Internet
+        BX[Browser ohne Tailscale]
+    end
     subgraph Server[Bootstrap-Server]
         TS[tailscale serve<br/>HTTPS :443, sonst HTTP :80<br/>setzt Tailscale-User-Login]
-        PS[pocket-server<br/>uvicorn 127.0.0.1:8000<br/>Web-UI, Karten, SQLite]
+        TF[tailscale funnel<br/>HTTPS :8443, nur auf Wunsch<br/>ohne Identität]
+        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Karten, Sitzungen, SQLite]
         IN[(Inbox des Concierge)]
         W[pocket-watch]
         C[Concierge-Sitzung]
         PC[pocket-card]
     end
     MI[Mistral API<br/>nur bei PDC_STT=voxtral]
-    B -->|WireGuard| TS --> PS
+    B -->|WireGuard| TS -->|:8000| PS
+    BX -->|HTTPS über Funnel-Relay| TF -->|:8001| PS
     PS -->|pocket-inbox| IN
     W -->|weckt| C
     IN -.-> C
@@ -71,4 +76,4 @@ flowchart LR
     PS -->|HTTPS| MI
 ```
 
-Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port, kein `tailscale funnel`.
+Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Passwort-Hash der Web-UI, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, gesetztem Passwort, HTTPS und dem Knotenattribut `funnel`; er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.

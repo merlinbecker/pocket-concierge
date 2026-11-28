@@ -1,0 +1,276 @@
+"""Login der Web-UI: Passwort-Hash, Sitzungen, CSRF-Token und Bremse gegen Durchprobieren (Spec 008).
+
+Bibliothek für main.py und kleines Kommandozeilenwerkzeug für pocket-web-password:
+
+    printf '%s' "$pw" | python -I webauth.py hash     # Hash zu einem Passwort (stdin)
+    python -I webauth.py new                           # Zeile 1: Zufallspasswort, Zeile 2: Hash
+
+Das Passwort kommt nie über Argumente oder Umgebung. Gespeichert wird nur der argon2id-Hash
+(server.env) und von Sitzungen nur der SHA-256 ihres Geheimnisses (SQLite).
+"""
+import hashlib
+import hmac
+import ipaddress
+import logging
+import secrets
+import string
+import sys
+import threading
+import time
+
+try:
+    import argon2
+    from argon2.exceptions import InvalidHashError, VerificationError
+except ImportError:  # fail-closed: ohne argon2 gibt es keinen Login
+    argon2 = None
+
+log = logging.getLogger("pdc.web")
+
+MIN_PASSWORD = 20
+FAILS_PER_MINUTE = 5        # je Quelle
+GLOBAL_PER_MINUTE = 30      # öffentlicher Eingang insgesamt
+LOCK_BASE = 60              # erste Sperre: 1 Minute
+LOCK_MAX = 24 * 3600        # längste Sperre: 24 Stunden
+LEVEL_MAX = 12              # 60 s · 2^11 > 24 h
+LEVEL_RESET = 24 * 3600     # so lange ohne Fehlversuch nach Sperrende: Stufe zurück auf 0
+ENTRANCE_LABEL = {"public": "öffentlich", "tailnet": "tailnet", "local": "lokal"}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS web_sessions (
+  id_hash TEXT PRIMARY KEY, created REAL, expires REAL, last_used REAL, entrance TEXT, pw_tag TEXT);
+CREATE TABLE IF NOT EXISTS web_failures (source TEXT, entrance TEXT, ts REAL);
+CREATE INDEX IF NOT EXISTS web_failures_ts ON web_failures (ts);
+CREATE TABLE IF NOT EXISTS web_locks (
+  source TEXT PRIMARY KEY, level INTEGER, until REAL, locked_at REAL, last_fail REAL);
+"""
+
+
+# ---------- Passwort ----------
+
+def clean_hash(value: str | None) -> str:
+    """Wert aus server.env: Leerraum und ein umschließendes Paar Anführungszeichen entfernen."""
+    v = (value or "").strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        v = v[1:-1].strip()
+    return v
+
+
+def hash_is_valid(value: str) -> bool:
+    if argon2 is None or not value.startswith("$argon2"):
+        return False
+    try:
+        argon2.extract_parameters(value)
+    except (InvalidHashError, ValueError):
+        return False
+    return True
+
+
+def hash_password(password: str, fast: bool = False) -> str:
+    """argon2id mit den Standardparametern von argon2-cffi (RFC 9106); fast nur für Tests."""
+    if argon2 is None:
+        raise RuntimeError("argon2-cffi fehlt")
+    hasher = argon2.PasswordHasher(time_cost=1, memory_cost=8, parallelism=1) if fast else argon2.PasswordHasher()
+    return hasher.hash(password)
+
+
+def generate_password() -> str:
+    """24 Zufallszeichen (A–Z, a–z, 0–9, rund 143 Bit) in vier Sechsergruppen."""
+    alphabet = string.ascii_letters + string.digits
+    chars = "".join(secrets.choice(alphabet) for _ in range(24))
+    return "-".join(chars[i:i + 6] for i in range(0, 24, 6))
+
+
+# ---------- Quelle ----------
+
+def source_key(entrance: str, forwarded_for: str | None, login: str | None) -> str:
+    """Wovon Fehlversuche gezählt werden (research.md Punkt 4)."""
+    if entrance == "tailnet":
+        return f"ts:{(login or '').strip().lower()[:200]}"
+    if entrance == "local":
+        return "local"
+    last = (forwarded_for or "").split(",")[-1].strip()
+    try:
+        ip = ipaddress.ip_address(last)
+    except ValueError:
+        return "pub:unbekannt"
+    if ip.version == 6:
+        if ip.ipv4_mapped:
+            return f"pub:{ip.ipv4_mapped}"
+        return "pub:" + str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return f"pub:{ip}"
+
+
+# ---------- Login, Sitzungen, Bremse ----------
+
+class WebAuth:
+    """Zustand in SQLite über q(sql, args); Uhr über self.now (in Tests ersetzbar)."""
+
+    def __init__(self, q, password_hash: str = "", session_days: float = 30, not_before: float = 0,
+                 unlock_at: float = 0, now=time.time):
+        self.q = q
+        self.password_hash = clean_hash(password_hash)
+        self.configured = hash_is_valid(self.password_hash)
+        self.pw_tag = hashlib.sha256(self.password_hash.encode()).hexdigest()[:16] if self.configured else ""
+        self.lifetime = max(1.0, min(float(session_days), 365.0)) * 86400
+        self.not_before = float(not_before or 0)
+        self.unlock_at = float(unlock_at or 0)
+        self.now = now
+        self._verify = threading.Lock()
+        self._hasher = argon2.PasswordHasher() if argon2 else None
+        for stmt in SCHEMA.strip().split(";"):
+            if stmt.strip():
+                self.q(stmt)
+
+    def startup(self):
+        """Beim Start: widerrufene und abgelaufene Sitzungen löschen, Laufzeit kürzen, Sperren ggf. aufheben."""
+        now = self.now()
+        self.q("DELETE FROM web_sessions WHERE expires<=? OR created<?", (now, self.not_before))
+        self.q("UPDATE web_sessions SET expires=MIN(expires, ?)", (now + self.lifetime,))
+        done = self.q("SELECT v FROM state WHERE k='web_unlock_done'")
+        if self.unlock_at and (not done or float(done[0]["v"]) < self.unlock_at):
+            self.unlock()
+            self.q("INSERT OR REPLACE INTO state VALUES ('web_unlock_done', ?)", (str(self.unlock_at),))
+            log.warning("Alle Login-Sperren aufgehoben (PDC_WEB_UNLOCK_AT)")
+
+    def unlock(self):
+        self.q("DELETE FROM web_locks")
+        self.q("DELETE FROM web_failures")
+        self.q("DELETE FROM state WHERE k='web_brake_at'")
+
+    # --- Sitzungen ---
+
+    @staticmethod
+    def _id(secret: str) -> str:
+        return hashlib.sha256(secret.encode()).hexdigest()
+
+    @staticmethod
+    def csrf_for(secret: str) -> str:
+        return hmac.new(secret.encode(), b"csrf", hashlib.sha256).hexdigest()
+
+    def create_session(self, entrance: str) -> tuple[str, float]:
+        now = self.now()
+        secret = secrets.token_urlsafe(32)
+        expires = now + self.lifetime
+        self.q("DELETE FROM web_sessions WHERE expires<=?", (now,))
+        self.q("INSERT INTO web_sessions VALUES (?,?,?,?,?,?)",
+               (self._id(secret), now, expires, now, entrance, self.pw_tag))
+        return secret, expires
+
+    def session(self, secret: str | None, entrance: str):
+        """Gültige Sitzung (Zeile) oder None. Gilt nur am eigenen Eingang und für den aktuellen Hash."""
+        if not secret or not self.configured or len(secret) > 200:
+            return None
+        rows = self.q("SELECT * FROM web_sessions WHERE id_hash=?", (self._id(secret),))
+        if not rows:
+            return None
+        row, now = rows[0], self.now()
+        if (row["expires"] <= now or row["created"] < self.not_before or row["entrance"] != entrance
+                or not hmac.compare_digest(row["pw_tag"] or "", self.pw_tag)):
+            return None
+        if now - (row["last_used"] or 0) > 60:
+            self.q("UPDATE web_sessions SET last_used=? WHERE id_hash=?", (now, row["id_hash"]))
+        return row
+
+    def delete_session(self, secret: str):
+        self.q("DELETE FROM web_sessions WHERE id_hash=?", (self._id(secret),))
+
+    # --- Bremse ---
+
+    def _lock_row(self, source: str):
+        rows = self.q("SELECT * FROM web_locks WHERE source=?", (source,))
+        return rows[0] if rows else None
+
+    def blocked(self, source: str, entrance: str) -> int:
+        """Sekunden bis zum nächsten erlaubten Versuch, 0 = frei."""
+        now = self.now()
+        row = self._lock_row(source)
+        if row and row["until"] > now:
+            return int(row["until"] - now) + 1
+        if entrance == "public":
+            minute = now - now % 60
+            n = self.q("SELECT COUNT(*) AS n FROM web_failures WHERE entrance='public' AND ts>=?", (minute,))[0]["n"]
+            if n >= GLOBAL_PER_MINUTE:
+                last = self.q("SELECT v FROM state WHERE k='web_brake_at'")
+                if not last or float(last[0]["v"]) < minute:
+                    log.warning("Gesamtbremse aktiv: %d Fehlversuche über den öffentlichen Eingang in dieser Minute", n)
+                self.q("INSERT OR REPLACE INTO state VALUES ('web_brake_at', ?)", (str(now),))
+                return int(minute + 60 - now) + 1
+        return 0
+
+    def _failure(self, source: str, entrance: str):
+        now = self.now()
+        self.q("DELETE FROM web_failures WHERE ts<?", (now - 3600,))
+        self.q("INSERT INTO web_failures VALUES (?,?,?)", (source, entrance, now))
+        row = self._lock_row(source)
+        quiet = now - max(row["last_fail"] or 0, row["until"] or 0) if row else 0
+        level = row["level"] if row and quiet <= LEVEL_RESET else 0   # 24 h ruhig nach Sperrende: Stufe 0
+        since = max(now - 60, row["locked_at"] if row and level else 0)
+        n = self.q("SELECT COUNT(*) AS n FROM web_failures WHERE source=? AND ts>?", (source, since))[0]["n"]
+        until, locked_at = (row["until"], row["locked_at"]) if row and level else (0, 0)
+        if n >= FAILS_PER_MINUTE:
+            level = min(level + 1, LEVEL_MAX)
+            until, locked_at = now + min(LOCK_BASE * 2 ** (level - 1), LOCK_MAX), now
+            log.warning("Login-Sperre: eingang=%s quelle=%s stufe=%d dauer=%ds",
+                        ENTRANCE_LABEL.get(entrance, entrance), source, level, int(until - now))
+        self.q("INSERT OR REPLACE INTO web_locks VALUES (?,?,?,?,?)", (source, level, until, locked_at, now))
+        log.warning("Login fehlgeschlagen: eingang=%s quelle=%s versuche=%d stufe=%d",
+                    ENTRANCE_LABEL.get(entrance, entrance), source, n, level)
+
+    def attempt(self, source: str, entrance: str, password: str) -> tuple[str, int]:
+        """Ein Login-Versuch: ("ok", 0), ("fail", 0) oder ("blocked", Sekunden). Prüfungen nacheinander."""
+        wait = self.blocked(source, entrance)
+        if wait:
+            return "blocked", wait
+        with self._verify:
+            wait = self.blocked(source, entrance)   # während des Wartens kann eine Sperre entstanden sein
+            if wait:
+                return "blocked", wait
+            ok = False
+            if self.configured and self._hasher:
+                try:
+                    ok = self._hasher.verify(self.password_hash, password)
+                except (VerificationError, InvalidHashError):
+                    ok = False
+            if not ok:
+                self._failure(source, entrance)
+                return "fail", 0
+        self.q("DELETE FROM web_locks WHERE source=?", (source,))
+        self.q("DELETE FROM web_failures WHERE source=?", (source,))
+        return "ok", 0
+
+    def stats(self) -> dict:
+        now = self.now()
+        sessions = self.q("SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag=?",
+                          (now, self.not_before, self.pw_tag))[0]["n"] if self.configured else 0
+        locks = self.q("SELECT COUNT(*) AS n FROM web_locks WHERE until>?", (now,))[0]["n"]
+        brake = self.q("SELECT v FROM state WHERE k='web_brake_at'")
+        return {"password": self.configured, "sessions": sessions, "locks": locks,
+                "brake_last_hour": bool(brake and now - float(brake[0]["v"]) < 3600)}
+
+
+# ---------- Kommandozeile (pocket-web-password) ----------
+
+def _cli(argv: list[str]) -> int:
+    cmd = argv[1] if len(argv) > 1 else ""
+    try:
+        if cmd == "hash":
+            password = sys.stdin.read().removesuffix("\n")
+            if len(password) < MIN_PASSWORD:
+                print(f"Passwort zu kurz: mindestens {MIN_PASSWORD} Zeichen.", file=sys.stderr)
+                return 1
+            print(hash_password(password))
+            return 0
+        if cmd == "new":
+            password = generate_password()
+            print(password)
+            print(hash_password(password))
+            return 0
+    except RuntimeError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    print("Aufruf: webauth.py hash|new", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(_cli(sys.argv))

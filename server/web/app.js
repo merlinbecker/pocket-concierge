@@ -17,8 +17,15 @@
     del(k) { try { localStorage.removeItem(k); } catch (_) { /* egal */ } },
   };
 
+  // Sitzung als HttpOnly-Cookie (Spec 008); das Geräte-Token aus Spec 007 entfällt in der Web-UI.
+  store.del("pdc.token");
+  const session = {
+    get(k) { try { return sessionStorage.getItem(k) || ""; } catch (_) { return ""; } },
+    set(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (_) { /* egal */ } },
+  };
+
   const state = {
-    token: store.get("pdc.token", ""),
+    csrf: "",
     cards: store.get("pdc.cards", []),
     since: store.get("pdc.since", 0),
     index: 0,
@@ -100,9 +107,9 @@
   // ---------- Server ----------
 
   async function api(method, path, body, extra) {
-    const headers = Object.assign({ "X-Token": state.token }, extra || {});
-    const r = await fetch(path, { method, headers, body });
-    if (r.status === 401) { askToken("Token ungültig"); throw new Error("401"); }
+    const headers = Object.assign({ "X-PDC-CSRF": state.csrf }, extra || {});
+    const r = await fetch(`/web${path}`, { method, headers, body, credentials: "same-origin" });
+    if (r.status === 401) { relogin(); throw new Error("401"); }
     if (r.status === 403) { setInfo("Kein Zugang (403)"); throw new Error("403"); }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json();
@@ -120,13 +127,13 @@
     }
   }
 
-  // Push per Server-Sent Events über fetch (Token bleibt im Header), Rückfall auf Abfrage.
+  // Push per Server-Sent Events über fetch, Rückfall auf Abfrage.
   let streamFails = 0;
   async function stream() {
-    if (!state.token) return;
+    if (!state.csrf) return;
     try {
-      const r = await fetch(`/events?since=${state.since}`, { headers: { "X-Token": state.token } });
-      if (r.status === 401) { askToken("Token ungültig"); return; }
+      const r = await fetch(`/web/events?since=${state.since}`, { credentials: "same-origin" });
+      if (r.status === 401) { relogin(); return; }
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
       state.link = "live"; streamFails = 0; draw();
       const reader = r.body.getReader();
@@ -161,7 +168,7 @@
   async function poll() {
     if (polling) return;
     polling = true;
-    while (state.link === "poll" && state.token) {
+    while (state.link === "poll" && state.csrf) {
       try {
         for (;;) {
           const res = await api("GET", `/inbox?since=${state.since}&limit=20`);
@@ -231,7 +238,7 @@
   }
 
   async function startRecording() {
-    if (state.recording || !state.token) return;
+    if (state.recording || !state.csrf) return;
     if (!micAvailable()) { setInfo("Mikrofon braucht HTTPS. Texteingabe nutzen."); return; }
     try {
       const media = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -302,26 +309,37 @@
     setInfo("Aufnahme abgelegt", 4000);
   }
 
-  // ---------- Token ----------
+  // ---------- Sitzung ----------
 
-  function askToken(msg) {
-    state.token = "";
-    store.del("pdc.token");
-    $("token-form").hidden = false;
-    $("token-msg").textContent = msg || "";
-    $("token").focus();
+  // Sitzung abgelaufen oder widerrufen: Entwurf sichern, Anmeldeseite zeigen (gleiche Adresse).
+  function relogin() {
+    if (state.relogin) return;
+    state.relogin = true;
+    session.set("pdc.draft", $("text").value);
+    location.replace("/");
   }
 
-  $("token-form").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const t = $("token").value.trim();
-    if (!t) return;
-    state.token = t;
-    store.set("pdc.token", t);
-    $("token").value = "";
-    $("token-form").hidden = true;
-    streamFails = 0;
-    stream();
+  async function startSession() {
+    try {
+      const r = await fetch("/web/session", { credentials: "same-origin" });
+      if (r.status === 401) { relogin(); return; }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      state.csrf = (await r.json()).csrf;
+      stream();
+    } catch (e) {
+      setInfo(`keine Verbindung (${e.message})`);
+      setTimeout(startSession, 5000);
+    }
+  }
+
+  $("logout").addEventListener("click", async () => {
+    try {
+      await fetch("/web/logout", { method: "POST", headers: { "X-PDC-CSRF": state.csrf }, credentials: "same-origin" });
+    } catch (_) { /* Cookie verfällt ohnehin */ }
+    for (const k of ["pdc.cards", "pdc.since"]) store.del(k);   // geteilter Rechner: nichts liegen lassen
+    session.set("pdc.draft", "");
+    state.relogin = true;
+    location.replace("/");
   });
 
   // ---------- Bedienung ----------
@@ -329,8 +347,9 @@
   $("text-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const t = $("text").value.trim();
-    if (!t || !state.token) return;
+    if (!t || !state.csrf) return;
     $("text").value = "";
+    session.set("pdc.draft", "");
     sendText(t);
   });
 
@@ -371,6 +390,8 @@
 
   // ---------- Start ----------
 
+  $("text").value = session.get("pdc.draft");
+  $("text").addEventListener("input", () => session.set("pdc.draft", $("text").value));
   draw();
-  if (state.token) stream(); else askToken("");
+  startSession();
 })();

@@ -11,5 +11,5 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte- und Tool-Broker: Tokens, Rechte, Bestätigung, Protokoll | Spec geklärt |
 | [`specs/006-kartenlogik/`](../../specs/006-kartenlogik/spec.md) | Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter | Spec geklärt |
 | [`specs/007-web-poc/`](../../specs/007-web-poc/spec.md) | Web-UI als erster Geräte-POC: Karten 400×240, Voxtral, Concierge, Push | umgesetzt (Betrieb prüfen) |
-| [`specs/008-zugang-von-aussen/`](../../specs/008-zugang-von-aussen/spec.md) | Zugang von außen: Funnel nur für die Web-UI, Passwort-Login | Spec geklärt |
+| [`specs/008-zugang-von-aussen/`](../../specs/008-zugang-von-aussen/spec.md) | Zugang von außen: Funnel nur für die Web-UI, Passwort-Login | umgesetzt (Betrieb prüfen) |
 | [`specs/009-erinnerungen/`](../../specs/009-erinnerungen/spec.md) | Erinnerungen: Concierge erinnert rechtzeitig über Timer und Inbox | Spec geklärt |

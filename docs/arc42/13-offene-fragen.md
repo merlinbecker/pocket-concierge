@@ -9,3 +9,5 @@
 - Erzeugt der Concierge Geräte-Ausgaben und Zusammenfassungen selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25); offen, ob das bei mehr Geräten trägt.
 - Wie kommen Geräte ohne Tailscale (Playdate, E-Ink) an den Server, wenn der Zugang über Tailscale-Identität läuft? Kandidat: Device-Gateway mit Token je Gerät (Spec 004).
 - Reicht die Antwortzeit über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
+- Passkey (WebAuthn mit Touch ID oder Face ID) als nächster Schritt für die Web-UI: Ersatz für das Passwort nach dem ersten Login oder zweiter Faktor? Die Sitzungslogik aus Spec 008 ist dafür vorbereitet.
+- Ist die Absenderadresse bei Funnel verlässlich? Laut Tailscale-Quellcode ja (das Relay meldet die Adresse des Clients, `X-Forwarded-For`), aber nicht dokumentiert; Rückfall siehe Spec 008, research.md Punkt 4.

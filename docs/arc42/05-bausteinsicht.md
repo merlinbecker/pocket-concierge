@@ -124,14 +124,18 @@ stateDiagram-v2
 | Baustein | Aufgabe |
 | --- | --- |
 | Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Tileset `std`, Checkliste mit „vorgemerkt“ |
-| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten, Token im Browser |
-| Push-Empfang | `GET /events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/inbox` |
+| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten; Endpunkte unter `/web/…` mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
+| Anmeldeseite (`server/web/login.html`, `login.js`) | Passwort an `POST /web/login`; Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008) |
+| Push-Empfang | `GET /web/events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/web/inbox` |
 
 ### Server
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Zugang | ASGI-Middleware: `Tailscale-User-Login` gegen `PDC_ALLOWED_LOGINS`, fail-closed; lokale Ausnahme nur für `/health` und `/internal/cards` |
+| Eingänge (`serve.py`) | Zwei Sockets an 127.0.0.1: privat (8000, hinter `tailscale serve`) und, wenn Funnel an ist, öffentlich (8001, hinter `tailscale funnel`) |
+| Zugang | ASGI-Middleware: Eingang am Socket-Port (öffentlich, auch bei `Tailscale-Funnel-Request`), Tailnet (`Tailscale-User-Login` gegen `PDC_ALLOWED_LOGINS`, fail-closed) oder lokal; Zonen Web-UI, Geräte-API, Intern; öffentlich nur Web-UI, sonst 404, Identitäts-Kopfzeilen entfernt; Sicherheits-Kopfzeilen der Web-UI |
+| Login (`webauth.py`) | argon2id-Hash aus `PDC_WEB_PASSWORD_HASH` (fail-closed), Sitzungen in SQLite (nur SHA-256 des Geheimnisses, 30 Tage fest, je Eingang), CSRF-Token aus der Sitzung, Bremse je Quelle und gesamt, Widerruf über `PDC_WEB_SESSIONS_NOT_BEFORE` |
+| Web-UI-Endpunkte | `POST /web/login`, `POST /web/logout`, `GET /web/session` und dieselben Handler wie die Geräte-API unter `/web/…` mit Sitzung statt Geräte-Token |
 | Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` (Formate `u8` vom Playdate, `s16le` vom Browser) |
 | Transkription (`stt.py`) | Provider wählbar: `none`, faster-whisper/whisper.cpp lokal oder `voxtral` (Mistral-API), Sprache `de` |
 | Queue | SQLite-Tabelle `jobs` mit den Zuständen oben, dazu `waiting` (beim Concierge) |
@@ -146,6 +150,9 @@ stateDiagram-v2
 
 | Baustein | Aufgabe |
 | --- | --- |
-| `pocket-server.service` | Startet den Server als Pocket-Benutzer an 127.0.0.1 |
+| `pocket-server.service` | Startet den Server (`serve.py`) als Pocket-Benutzer an 127.0.0.1 |
+| `pocket-web-password` | Passwort der Web-UI erzeugen oder setzen (nur Hash in `server.env`), alle Sitzungen beenden, Sperren aufheben, Status |
+| `host/lib/funnel.sh` | Prüfungen und Einrichtung des öffentlichen Eingangs für `setup-host.sh` und `pocket-status` |
 | `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
-| `tailscale serve` | Einziger Weg ins Tailnet, setzt die Identitäts-Kopfzeilen |
+| `tailscale serve` | Einziger Weg ins Tailnet (443 → 8000), setzt die Identitäts-Kopfzeilen |
+| `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → 8001), nur Web-UI, ohne Identität |

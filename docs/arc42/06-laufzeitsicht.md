@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## Szenario H: Web-POC – Sprache → Voxtral → Concierge → Karte
 
-Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)).
+Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI die Pfade unter `/web/…` mit Sitzungs-Cookie statt `X-Token`; die Geräte-API bleibt wie gezeigt.
 
 ```mermaid
 sequenceDiagram
@@ -147,6 +147,36 @@ sequenceDiagram
     S->>I: Auftrag mit Kartenkontext
     C->>S: pocket-card mit gleichem key
     S-->>W: aktualisierte Karte ersetzt die alte
+```
+
+## Szenario I: Login über den öffentlichen Eingang mit Sperre und Gesamtbremse
+
+[Spec 008](../../specs/008-zugang-von-aussen/spec.md): Der Rechner hat kein Tailscale. Nur die Web-UI ist öffentlich.
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser ohne Tailscale)
+    actor A as Angreifer
+    participant F as Funnel (Relay, TLS bis zum Server)
+    participant T as tailscaled (:8443)
+    participant S as pocket-server (öffentlicher Socket :8001)
+    N->>F: GET https://<knoten>:8443/
+    F->>T: verschlüsselt durchgereicht
+    T->>S: + X-Forwarded-For, Tailscale-Funnel-Request, ohne Identität
+    S->>S: Socket-Port = öffentlich → nur Web-UI-Zone
+    S-->>N: Anmeldeseite
+    N->>S: POST /web/login (X-PDC-CSRF: login, Passwort)
+    S->>S: Quelle gesperrt? Gesamtbremse? argon2id prüfen (nacheinander)
+    S-->>N: Set-Cookie __Host-pdc-pub (HttpOnly, Secure, SameSite=Strict)
+    N->>S: GET /web/session, dann /web/events, POST /web/task-text (Cookie, CSRF-Token)
+    loop Durchprobieren
+        A->>S: POST /web/login (falsch)
+        S-->>A: 401; nach 5 in einer Minute 429, Sperre 1 min, dann 2, 4 … bis 24 h
+    end
+    Note over S: über alle Quellen ≥ 30 Fehlversuche in der Minute: Gesamtbremse bis Minutenende
+    A->>S: GET /inbox, /health, /internal/cards (mit gefälschten Kopfzeilen)
+    S-->>A: 404
+    Note over N,S: bestehende Sitzungen und der Login im Tailnet bleiben unberührt
 ```
 
 ## Szenario E: Tool-Aufruf mit Bestätigung

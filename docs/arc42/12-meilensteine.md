@@ -14,7 +14,8 @@
    - [x] Concierge bekommt Eingaben über seine Inbox und antwortet mit Karten nach der [Karten-DSL](../karten-dsl.md) (`pocket-card`)
    - [x] Interaktion wie auf dem Playdate: Auswahl, Abhaken (sofort vorgemerkt), Blättern
    - [x] Betrieb als `pocket-server` hinter `tailscale serve`, Zugang nur für freigegebene Logins
-   - [ ] Im Betrieb prüfen: HTTPS im Tailnet, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge
+   - [x] Zugang von außen: Funnel nur für die Web-UI, Passwort-Login mit Sitzung und Bremse ([Spec 008](../../specs/008-zugang-von-aussen/spec.md))
+   - [ ] Im Betrieb prüfen: HTTPS im Tailnet, Funnel vom Rechner ohne Tailscale, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge
    - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F und H)
    - [ ] Später: Beispielkatalog mit Referenzbildern, weitere Adapter (G1-Kurztext, E-Ink, Web-HTML), Android-App für die G1
 3. **POC Playdate** (Server und Karten aus Meilenstein 2 werden weiterverwendet)

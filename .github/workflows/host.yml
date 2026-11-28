@@ -1,13 +1,14 @@
-# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, pocket-card) mit Attrappen.
+# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, pocket-card, pocket-web-password,
+# Funnel) mit Attrappen.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
 
 name: Host
 
 on:
   push:
-    paths: ["host/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/webauth.py", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/webauth.py", ".github/workflows/host.yml"]
   workflow_dispatch:
 
 permissions:
@@ -18,9 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - name: shellcheck
-        run: shellcheck host/setup-host.sh host/bin/* host/tests/*.sh
+        run: shellcheck host/setup-host.sh host/bin/* host/lib/*.sh host/tests/*.sh
       - name: Test Wartungsfenster
         run: bash host/tests/test-maintenance.sh
       - name: Test pocket-card
         run: bash host/tests/test-pocket-card.sh
+      - name: Test Funnel
+        run: bash host/tests/test-funnel.sh
+      - name: Test pocket-web-password
+        run: |
+          python -m pip install --quiet argon2-cffi
+          POCKET_WEB_PYTHON="$(command -v python)" bash host/tests/test-web-password.sh

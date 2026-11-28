@@ -1,7 +1,8 @@
 """POC-Server von Pocket Concierge: Ingest, Transkription, Agent-Anbindung, Karten, Web-UI.
 
 Start:  PDC_TOKEN=geheim PDC_AGENT=echo PDC_ALLOW_LOCAL=1 uvicorn main:app --host 127.0.0.1 --port 8000
-Konfiguration über Umgebungsvariablen, siehe .env.example. Zugang: siehe check_access().
+        oder mit öffentlichem Eingang für Funnel: PDC_PORT=8000 PDC_PUBLIC_PORT=8001 python serve.py
+Konfiguration über Umgebungsvariablen, siehe .env.example. Zugang: siehe check_access(), Login: webauth.py.
 """
 import asyncio
 import contextlib
@@ -19,12 +20,17 @@ import uuid
 import wave
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.requests import cookie_parser
 
 import cards as cardlib
 import stt
+import webauth
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("pdc")
@@ -41,6 +47,7 @@ INBOX_CMD = shlex.split(os.environ.get("PDC_INBOX_CMD", "pocket-inbox"))
 CONCIERGE_ROLE = "concierge"
 DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
+PUBLIC_PORT = int(os.environ.get("PDC_PUBLIC_PORT") or 0)
 WEB_DIR = Path(__file__).with_name("web")
 CHUNK_MAX = 64 * 1024
 BODY_MAX = 64 * 1024
@@ -64,36 +71,108 @@ lock = threading.Lock()
 wakeup = threading.Event()
 
 
-# ---------- Zugang ----------
+def q(sql: str, args=()):
+    with lock:
+        cur = db.execute(sql, args)
+        db.commit()
+        return cur.fetchall()
+
+
+def env_number(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        log.warning("%s ist keine Zahl, nehme %s", name, default)
+        return default
+
+
+WEB = webauth.WebAuth(q, os.environ.get("PDC_WEB_PASSWORD_HASH", ""), env_number("PDC_WEB_SESSION_DAYS", 30),
+                      env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0), env_number("PDC_WEB_UNLOCK_AT", 0))
+WEB.startup()
+
+
+# ---------- Zugang (Spec 007, Spec 008) ----------
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
 LOCAL_PATHS = {"/health", "/internal/cards"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded")
+DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
+WEB_STATIC = {"/", "/index.html", "/app.js", "/render.js", "/style.css", "/login.html", "/login.js"}
+WEB_OPEN = {"/login.html", "/login.js", "/style.css", "/web/login"}
+COOKIE = {"public": "__Host-pdc-pub", "tailnet": "__Host-pdc-ts", "local": "__Host-pdc-local"}
+WEB_HEADERS = [
+    (b"cache-control", b"no-store"),
+    (b"x-frame-options", b"DENY"),
+    (b"content-security-policy", b"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+                                 b"frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-content-type-options", b"nosniff"),
+]
 
 
-def check_access(path: str, client_host: str, headers: dict[bytes, bytes]) -> str | None:
-    """Gibt None zurück, wenn die Anfrage durch darf, sonst den Grund für 403.
+def zone_of(path: str) -> str:
+    """internal | web | device | other (contracts/http.md)."""
+    if path in LOCAL_PATHS or path.startswith("/internal/"):
+        return "internal"
+    if path in WEB_STATIC or path.startswith("/web/"):
+        return "web"
+    if path in DEVICE_PATHS or path.startswith(("/rec/", "/assets/")):
+        return "device"
+    return "other"
 
-    1. Mit Tailscale-User-Login (von `tailscale serve` gesetzt, Fremdwerte entfernt es):
-       Login muss in PDC_ALLOWED_LOGINS stehen; /internal/* nie.
-    2. Ohne: nur von localhost ohne Weiterleitungs-Kopfzeilen, nur /health und /internal/cards,
-       mit PDC_ALLOW_LOCAL=1 alles (lokale Entwicklung).
-    """
-    login = headers.get(b"tailscale-user-login")
-    if login is not None:
-        if path.startswith("/internal/"):
-            return "intern"
-        if not ALLOWED_LOGINS:
-            return "Zugang gesperrt: PDC_ALLOWED_LOGINS leer"
-        if login.decode("latin-1").strip().lower() in ALLOWED_LOGINS:
-            return None
-        return "Login nicht freigegeben"
+
+def entrance_of(scope, headers: dict[bytes, bytes]) -> str:
+    """public | tailnet | local | unknown. Öffentlich entscheidet der lokale Socket-Port, nicht der Client."""
+    port = (scope.get("server") or ("", 0))[1]
+    if PUBLIC_PORT and port == PUBLIC_PORT:
+        return "public"
+    if b"tailscale-funnel-request" in headers:   # zweite Kennzeichnung; im Zweifel öffentlich
+        return "public"
+    if b"tailscale-user-login" in headers:
+        return "tailnet"
+    client = (scope.get("client") or ("", 0))[0]
     proxied = any(h in headers for h in TS_HEADERS + FORWARD_HEADERS)
-    if client_host in LOCAL_HOSTS and not proxied:
-        if path in LOCAL_PATHS or ALLOW_LOCAL:
+    if client in LOCAL_HOSTS and not proxied:
+        return "local"
+    return "unknown"
+
+
+def check_access(path: str, entrance: str, headers: dict[bytes, bytes]) -> tuple[int, str] | None:
+    """None, wenn die Anfrage weiter darf, sonst (Status, Grund).
+
+    öffentlich: nur die Web-UI-Zone, alles andere 404 (als gäbe es es nicht).
+    Tailnet: Login aus PDC_ALLOWED_LOGINS; /internal/* nie.
+    lokal (ohne Weiterleitungs-Kopfzeilen): /health und /internal/cards, mit PDC_ALLOW_LOCAL=1 alles.
+    Sitzung bzw. Geräte-Token prüfen danach die Endpunkte selbst.
+    """
+    zone = zone_of(path)
+    if zone == "other" or (entrance == "public" and zone != "web"):
+        return 404, "Not Found"
+    if entrance == "public":
+        return None
+    if entrance == "tailnet":
+        if path.startswith("/internal/"):
+            return 403, "intern"
+        if not ALLOWED_LOGINS:
+            return 403, "Zugang gesperrt: PDC_ALLOWED_LOGINS leer"
+        if headers[b"tailscale-user-login"].decode("latin-1").strip().lower() in ALLOWED_LOGINS:
             return None
-    return "Zugang nur über tailscale serve"
+        return 403, "Login nicht freigegeben"
+    if entrance == "local" and (path in LOCAL_PATHS or ALLOW_LOCAL):
+        return None
+    return 403, "Zugang nur über tailscale serve"
+
+
+def strip_identity(headers: list) -> list:
+    """Öffentlicher Eingang: Tailscale-Identität entfernen, in allen Schreibweisen (auch mit _)."""
+    out = []
+    for k, v in headers:
+        norm = k.lower().replace(b"_", b"-")
+        if norm.startswith(b"tailscale-user-") or norm == b"tailscale-headers-info":
+            continue
+        out.append((k, v))
+    return out
 
 
 class AccessMiddleware:
@@ -105,14 +184,38 @@ class AccessMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
+        scope = dict(scope)
         headers = dict(scope.get("headers") or [])
-        client = (scope.get("client") or ("", 0))[0]
-        reason = check_access(scope.get("path", ""), client, headers)
-        if reason:
-            log.warning("403 %s: %s", scope.get("path", "")[:60], reason)
-            resp = JSONResponse({"detail": reason}, status_code=403)
-            return await resp(scope, receive, send)
-        return await self.app(scope, receive, send)
+        entrance = entrance_of(scope, headers)
+        if entrance == "public":
+            scope["headers"] = strip_identity(scope.get("headers") or [])
+            headers = dict(scope["headers"])
+        path = scope.get("path", "")
+        denied = check_access(path, entrance, headers)
+        if denied:
+            status, reason = denied
+            if status == 403:
+                log.warning("403 %s: %s", path[:60], reason)
+            return await JSONResponse({"detail": reason}, status_code=status)(scope, receive, send)
+        scope["pdc_entrance"] = entrance
+        if zone_of(path) != "web":
+            return await self.app(scope, receive, send)
+
+        secret = cookie_parser(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE.get(entrance, ""))
+        row = WEB.session(secret, entrance) if secret else None
+        scope["pdc_session"] = (secret, row) if row else None
+
+        async def send_web(message):
+            if message["type"] == "http.response.start":
+                kept = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"cache-control"]
+                message = dict(message, headers=kept + WEB_HEADERS)
+            await send(message)
+
+        if not row and path in ("/", "/index.html"):
+            scope["path"], scope["raw_path"] = "/login.html", b"/login.html"   # ohne Sitzung nur die Anmeldeseite
+        elif not row and path in WEB_STATIC and path not in WEB_OPEN:
+            return await JSONResponse({"detail": "Anmeldung nötig"}, status_code=401)(scope, receive, send_web)
+        return await self.app(scope, receive, send_web)
 
 
 # ---------- Hilfsfunktionen ----------
@@ -122,17 +225,43 @@ def auth(token: str | None):
         raise HTTPException(401, "bad token")
 
 
+def require_token(x_token: str | None = Header(None)):
+    """Geräte-API: Geräte-Token wie in Spec 007."""
+    auth(x_token)
+
+
+def same_origin(request: Request) -> bool:
+    """CSRF: Sec-Fetch-Site und Origin, falls vorhanden, müssen zur eigenen Adresse passen."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site != "same-origin":
+        return False
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    parts = urlsplit(origin)
+    default = {"https": 443, "http": 80}.get(parts.scheme)
+    netloc = (parts.hostname or "") + (f":{parts.port}" if parts.port and parts.port != default else "")
+    host = (request.headers.get("host") or "").lower()
+    if default and host.endswith(f":{default}"):
+        host = host[: -len(f":{default}")]
+    return bool(parts.hostname) and netloc.lower() == host
+
+
+def require_session(request: Request):
+    """Web-UI: gültige Sitzung; verändernde Anfragen zusätzlich mit CSRF-Token und eigener Herkunft."""
+    sess = request.scope.get("pdc_session")
+    if not sess:
+        raise HTTPException(401, "Anmeldung nötig")
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        token = request.headers.get("x-pdc-csrf") or ""
+        if not same_origin(request) or not hmac.compare_digest(token.encode(), WEB.csrf_for(sess[0]).encode()):
+            raise HTTPException(403, "Herkunft abgelehnt")
+
+
 def safe_id(rec_id: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", rec_id or ""):
         raise HTTPException(400, "bad id")
     return rec_id
-
-
-def q(sql: str, args=()):
-    with lock:
-        cur = db.execute(sql, args)
-        db.commit()
-        return cur.fetchall()
 
 
 def set_status(job: str, status: str):
@@ -358,6 +487,8 @@ async def lifespan(_app):
         log.warning("Zugang gesperrt: PDC_ALLOWED_LOGINS ist leer. Über tailscale serve gibt es nur 403.")
     if TOKEN in ("change-me", "bitte-aendern"):
         log.warning("PDC_TOKEN ist ein Beispielwert. Bitte ein eigenes Token setzen.")
+    if not WEB.configured:
+        log.warning("Web-UI gesperrt: PDC_WEB_PASSWORD_HASH fehlt oder ist ungültig. Passwort setzen: sudo pocket-web-password")
     if AGENT == "concierge" and not CARD_TOKEN:
         log.warning("PDC_CARD_TOKEN fehlt: pocket-card kann keine Karten liefern.")
     if WORKER:
@@ -365,20 +496,21 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="pocket-concierge-poc", lifespan=lifespan)
+app = FastAPI(title="pocket-concierge-poc", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(AccessMiddleware)
+api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/web, Sitzung); unten zweimal eingebunden
 
 
 # ---------- API ----------
 
 @app.get("/health")
 def health():
-    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed"}
+    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed",
+            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT)}}
 
 
-@app.put("/rec/{rec_id}/chunk/{n}")
-async def put_chunk(rec_id: str, n: int, req: Request, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.put("/rec/{rec_id}/chunk/{n}")
+async def put_chunk(rec_id: str, n: int, req: Request):
     rec_id = safe_id(rec_id)
     body = await req.body()
     if len(body) > CHUNK_MAX or n < 0 or n > 10000:
@@ -391,18 +523,16 @@ async def put_chunk(rec_id: str, n: int, req: Request, x_token: str | None = Hea
     return {"ok": True, "n": n}
 
 
-@app.get("/rec/{rec_id}")
-def get_rec(rec_id: str, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.get("/rec/{rec_id}")
+def get_rec(rec_id: str):
     rdir = DATA / "rec" / safe_id(rec_id)
     have = sorted(int(p.stem) for p in rdir.glob("*.chunk")) if rdir.exists() else []
     row = q("SELECT status FROM jobs WHERE id=?", (rec_id,))
     return {"have": have, "status": row[0]["status"] if row else None}
 
 
-@app.post("/rec/{rec_id}/done")
-async def rec_done(rec_id: str, req: Request, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.post("/rec/{rec_id}/done")
+async def rec_done(rec_id: str, req: Request):
     rec_id = safe_id(rec_id)
     try:
         meta = json.loads((await req.body()) or b"{}")
@@ -426,9 +556,8 @@ async def rec_done(rec_id: str, req: Request, x_token: str | None = Header(None)
     return {"ok": True}
 
 
-@app.post("/task-text")
-async def task_text(req: Request, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.post("/task-text")
+async def task_text(req: Request):
     text = (await req.body()).decode("utf-8", "replace").strip()[:2000]
     if not text:
         raise HTTPException(400, "empty")
@@ -468,9 +597,8 @@ def interaction_text(data: dict, card: dict | None) -> str:
     return f"Interaktion auf {ref}: Auswahl {label}."
 
 
-@app.post("/interaction")
-async def interaction(req: Request, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.post("/interaction")
+async def interaction(req: Request):
     try:
         data = json.loads(await req.body())
         assert isinstance(data, dict)
@@ -488,25 +616,29 @@ async def interaction(req: Request, x_token: str | None = Header(None)):
     return {"job": job}
 
 
-@app.get("/inbox")
-def inbox(since: int = 0, limit: int = 10, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.get("/inbox")
+def inbox(since: int = 0, limit: int = 10):
     rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT ?", (since, max(1, min(limit, 20))))
     return {"cards": [card_out(r) for r in rows], "next": rows[-1]["seq"] if rows else since}
 
 
-@app.get("/events")
-async def events(request: Request, since: int = 0, once: int = 0, x_token: str | None = Header(None),
+@api.get("/events")
+async def events(request: Request, since: int = 0, once: int = 0,
                  last_event_id: str | None = Header(None)):
     """Server-Sent Events: je Karte ein Ereignis mit id = seq; fortsetzbar über since bzw. Last-Event-ID."""
-    auth(x_token)
     if last_event_id and last_event_id.isdigit():
         since = max(since, int(last_event_id))
+
+    sess = request.scope.get("pdc_session")
+    entrance = request.scope.get("pdc_entrance", "")
 
     async def stream():
         last, ticks = since, 0
         yield "retry: 3000\n\n"
         while True:
+            ticks += 1
+            if sess and ticks % 4 == 0 and not WEB.session(sess[0], entrance):
+                break   # abgemeldet oder widerrufen: Verbindung trennen (FR-025)
             rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT 20", (last,))
             for r in rows:
                 last = r["seq"]
@@ -515,7 +647,6 @@ async def events(request: Request, since: int = 0, once: int = 0, x_token: str |
                 break
             if not rows:
                 await asyncio.sleep(0.5)
-                ticks += 1
                 if ticks % 30 == 0:
                     yield ": ping\n\n"
 
@@ -542,9 +673,8 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
     return {"ok": True, "cards": len(result), "repaired": repaired}
 
 
-@app.get("/assets/{name}")
-def asset(name: str, x_token: str | None = Header(None)):
-    auth(x_token)
+@api.get("/assets/{name}")
+def asset(name: str):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}(\.[a-z]{2,4})?", name):
         raise HTTPException(400, "bad name")
     p = DATA / "assets" / name
@@ -552,6 +682,65 @@ def asset(name: str, x_token: str | None = Header(None)):
         raise HTTPException(404)
     return FileResponse(p)
 
+
+# ---------- Web-UI: Login und Sitzung (Spec 008) ----------
+
+@app.post("/web/login")
+async def web_login(request: Request):
+    entrance = request.scope.get("pdc_entrance", "")
+    if request.headers.get("x-pdc-csrf") != "login" or not same_origin(request):
+        raise HTTPException(403, "Herkunft abgelehnt")
+    if not WEB.configured:
+        raise HTTPException(503, "Zugang nicht eingerichtet")
+    if entrance == "tailnet" and request.headers.get("x-forwarded-proto") != "https":
+        raise HTTPException(400, "HTTPS nötig")
+    body = await request.body()
+    if len(body) > 4096:
+        raise HTTPException(413)
+    try:
+        password = json.loads(body).get("password")
+        assert isinstance(password, str) and password
+    except (ValueError, AttributeError, AssertionError):
+        raise HTTPException(400, "bad json") from None
+    source = webauth.source_key(entrance, request.headers.get("x-forwarded-for"),
+                                request.headers.get("tailscale-user-login"))
+    result, wait = await run_in_threadpool(WEB.attempt, source, entrance, password)
+    del password
+    if result == "blocked":
+        log.warning("Login abgelehnt (gesperrt): eingang=%s quelle=%s noch=%ds",
+                    webauth.ENTRANCE_LABEL.get(entrance, entrance), source, wait)
+        return JSONResponse({"detail": "Zu viele Versuche, bitte später erneut"}, status_code=429,
+                            headers={"Retry-After": str(wait)})
+    if result != "ok":
+        raise HTTPException(401, "Anmeldung fehlgeschlagen")
+    old = request.scope.get("pdc_session")
+    if old:
+        WEB.delete_session(old[0])   # nach dem Login nie die alte Kennung weiterverwenden
+    secret, expires = WEB.create_session(entrance)
+    log.info("Login: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance, entrance), source)
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
+                    secure=True, httponly=True, samesite="strict")
+    return resp
+
+
+@app.post("/web/logout", dependencies=[Depends(require_session)])
+def web_logout(request: Request):
+    WEB.delete_session(request.scope["pdc_session"][0])
+    entrance = request.scope.get("pdc_entrance", "")
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie(COOKIE[entrance], path="/", secure=True, httponly=True, samesite="strict")
+    return resp
+
+
+@app.get("/web/session", dependencies=[Depends(require_session)])
+def web_session(request: Request):
+    secret, row = request.scope["pdc_session"]
+    return {"csrf": WEB.csrf_for(secret), "expires": int(row["expires"]), "entrance": row["entrance"]}
+
+
+app.include_router(api, dependencies=[Depends(require_token)])
+app.include_router(api, prefix="/web", dependencies=[Depends(require_session)])
 
 if WEB_DIR.is_dir():
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")

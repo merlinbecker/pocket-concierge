@@ -16,6 +16,7 @@ C4Context
     System_Ext(todo, "To-do- und Notizdienst", "beliebig, per MCP")
     System_Ext(git, "GitHub", "Kleine private Code-Projekte")
     System_Ext(mentra, "MentraOS", "Plattform für Smart Glasses wie die G1")
+    System_Ext(funnel, "Tailscale Funnel", "Öffentlicher HTTPS-Eingang, nur zur Web-UI")
 
     Rel(user, pc, "Sprache, Text, Auswahl", "Dashboard, Playdate, E-Ink, Brille")
     Rel(pc, anthropic, "Modellaufrufe", "HTTPS")
@@ -24,6 +25,8 @@ C4Context
     Rel(pc, todo, "Aufgaben, Notizen", "über den Broker")
     Rel(pc, git, "Issues, Commits, PRs", "über den Broker")
     Rel(mentra, pc, "Sprache und Tasten von der Brille", "Miniapp")
+    Rel(user, funnel, "Web-UI vom Rechner ohne Tailscale", "HTTPS, Passwort")
+    Rel(funnel, pc, "nur Web-UI-Zone", "TLS endet auf dem Server")
 
     UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
 ```
@@ -35,3 +38,4 @@ C4Context
 | Transkription | ↔ | Audio hin, Text zurück; lokal oder Voxtral |
 | Kalender, Mail, To-do, GitHub | ↔ | Nur über den Rechte- und Tool-Broker |
 | MentraOS | → | Miniapp auf dem Handy leitet Brillen-Eingaben weiter und zeigt Ansichten an |
+| Tailscale Funnel | → | Öffentlicher Eingang für Browser ohne Tailscale; erreicht nur die Web-UI, Login per Passwort ([Spec 008](../../specs/008-zugang-von-aussen/spec.md)) |

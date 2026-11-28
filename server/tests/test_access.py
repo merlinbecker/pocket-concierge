@@ -1,4 +1,4 @@
-"""User Story 6: Zugang nur für Logins aus der Allowlist."""
+"""Spec 007, User Story 6: Zugang im Tailnet nur für Logins aus der Allowlist (Web-UI zusätzlich mit Login, Spec 008)."""
 from conftest import CARD_TOKEN, LOGIN, TOKEN, local_client
 from fastapi.testclient import TestClient
 

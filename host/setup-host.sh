@@ -11,7 +11,8 @@
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
 #   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster
-#   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve
+#   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve,
+#      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
 
 set -euo pipefail
 
@@ -19,6 +20,8 @@ ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.en
 REPOS_FILE="${POCKET_CONCIERGE_REPOS_FILE:-/etc/pocket-concierge/role-repos}"
 TS_KEY_FILE="${POCKET_CONCIERGE_TS_KEY_FILE:-/etc/pocket-concierge/tailscale-authkey}"
 HOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null  # host/lib/funnel.sh (Prüfungen für Funnel)
+source "$HOST_DIR/lib/funnel.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -34,6 +37,9 @@ SWAP_GB="${POCKET_CONCIERGE_SWAP_GB:-2}"
 SERVER_ENABLED="${POCKET_CONCIERGE_SERVER:-1}"
 SERVER_PORT="${POCKET_CONCIERGE_SERVER_PORT:-8000}"
 SERVER_SERVE="${POCKET_CONCIERGE_SERVER_SERVE:-tailscale}"
+SERVER_FUNNEL="${POCKET_CONCIERGE_SERVER_FUNNEL:-0}"
+SERVER_PUBLIC_PORT="${POCKET_CONCIERGE_SERVER_PUBLIC_PORT:-}"
+FUNNEL_PORT="${POCKET_CONCIERGE_SERVER_FUNNEL_PORT:-8443}"
 REPO_DIR="$(dirname "$HOST_DIR")"
 CONF_DIR="$(dirname "$ENV_FILE")"
 
@@ -181,12 +187,26 @@ MAINTENANCE_TIME="$(check_time POCKET_CONCIERGE_MAINTENANCE_TIME "${POCKET_CONCI
 REBOOT_TIME="$(check_time POCKET_CONCIERGE_REBOOT_TIME "${POCKET_CONCIERGE_REBOOT_TIME:-05:00}" 05:00)"
 
 [[ $SERVER_PORT =~ ^[0-9]{2,5}$ ]] || { warn "POCKET_CONCIERGE_SERVER_PORT='$SERVER_PORT' ungültig, nehme 8000"; SERVER_PORT=8000; }
+# Öffentlicher Eingang (Spec 008): eigener lokaler Socket, nur für tailscale funnel.
+if [[ -n $SERVER_PUBLIC_PORT ]] && ! [[ $SERVER_PUBLIC_PORT =~ ^[0-9]{2,5}$ && $SERVER_PUBLIC_PORT != "$SERVER_PORT" ]]; then
+  warn "POCKET_CONCIERGE_SERVER_PUBLIC_PORT='$SERVER_PUBLIC_PORT' ungültig, nehme $((SERVER_PORT + 1))"
+  SERVER_PUBLIC_PORT=""
+fi
+SERVER_PUBLIC_PORT="${SERVER_PUBLIC_PORT:-$((SERVER_PORT + 1))}"
+case $FUNNEL_PORT in
+  8443|10000) ;;
+  *) warn "POCKET_CONCIERGE_SERVER_FUNNEL_PORT='$FUNNEL_PORT' nicht erlaubt (8443 oder 10000; 443 gehört tailscale serve), nehme 8443"
+     FUNNEL_PORT=8443 ;;
+esac
+UNIT_PUBLIC_PORT=""
+[[ $SERVER_FUNNEL == 1 ]] && UNIT_PUBLIC_PORT="$SERVER_PUBLIC_PORT"
 
 for unit in "$HOST_DIR"/systemd/*; do
   sed -e "s/@USER@/$POCKET_CONCIERGE_USER/g" \
       -e "s|@USER_HOME@|$USER_HOME|g" \
       -e "s|@REPO_DIR@|$REPO_DIR|g" \
       -e "s/@SERVER_PORT@/$SERVER_PORT/g" \
+      -e "s/@PUBLIC_PORT@/$UNIT_PUBLIC_PORT/g" \
       -e "s/@NIGHTLY_TIME@/$NIGHTLY_TIME/g" \
       -e "s/@MAINTENANCE_TIME@/$MAINTENANCE_TIME/g" \
       -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
@@ -221,31 +241,27 @@ systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-rebo
 systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer
 
 # --- 6. POC-Server -------------------------------------------------------------
-# Web-UI und Geräte-Endpunkte. Lauscht nur an 127.0.0.1, ins Tailnet nur per tailscale serve,
-# niemals per tailscale funnel. Zugang zusätzlich nur für PDC_ALLOWED_LOGINS (server.env).
+# Web-UI und Geräte-Endpunkte. Lauscht nur an 127.0.0.1, ins Tailnet per tailscale serve (443 → privater
+# Port). Funnel nur auf Wunsch und nur auf den eigenen öffentlichen Port, der nur die Web-UI bedient
+# (Spec 008). Zugang im Tailnet nur für PDC_ALLOWED_LOGINS, Web-UI nur mit Passwort (server.env).
 SERVER_ENV="$CONF_DIR/server.env"
 CARD_ENV="$CONF_DIR/card.env"
 SERVER_URL="http://127.0.0.1:$SERVER_PORT"
 random_token() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n'; }
 
-# Ist für den Port des Servers Funnel aktiv? (Serve-Handler mit Proxy auf den Port und AllowFunnel)
+# Zeigt ein Funnel-Eintrag auf den privaten Port? Dann wäre die Geräte-API öffentlich (host/lib/funnel.sh).
 funnel_active() {
-  command -v tailscale >/dev/null 2>&1 || return 1
   local status
-  status="$(timeout 10 tailscale serve status --json 2>/dev/null)" || return 1
+  status="$(serve_json)"
   [[ -n $status ]] || return 1
-  printf '%s' "$status" | jq -e --arg port ":$SERVER_PORT" '
-    [(.Web // {}) | to_entries[]
-      | select([(.value.Handlers // {})[] | (.Proxy // "") | endswith($port)] | any) | .key] as $mine
-    | [(.AllowFunnel // {}) | to_entries[] | select(.value) | .key] as $open
-    | ([$mine[] | select(. as $k | $open | index($k))] | length) > 0' >/dev/null 2>&1
+  printf '%s' "$status" | funnel_unsafe "$SERVER_PORT"
 }
 
 write_server_env() {
   cat <<EOF
 # Konfiguration des POC-Servers (pocket-server). Nur root lesbar. Nach Änderungen:
 #   sudo systemctl restart pocket-server
-# Geräte-Token: einmal in der Web-UI eingeben.
+# Geräte-Token für Geräte wie den Playdate (die Web-UI meldet sich mit Passwort an).
 PDC_TOKEN=$(random_token)
 # Tailscale-Logins mit Zugang, kommagetrennt (z. B. du@example.org). Leer = alles gesperrt.
 PDC_ALLOWED_LOGINS=
@@ -255,6 +271,10 @@ PDC_AGENT=concierge
 PDC_STT=none
 #MISTRAL_API_KEY=
 PDC_LANG=de
+# Passwort der Web-UI: nur der argon2id-Hash, gesetzt von: sudo pocket-web-password
+# Leer = Web-UI gesperrt. Sitzungslaufzeit in Tagen (Standard 30).
+PDC_WEB_PASSWORD_HASH=
+#PDC_WEB_SESSION_DAYS=30
 EOF
 }
 
@@ -284,7 +304,7 @@ serve_tailnet() {
     return 0
   fi
   local certs
-  certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null)"
+  certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null || true)"
   if [[ ${certs:-0} =~ ^[1-9] ]]; then
     timeout 10 tailscale serve --yes --http=80 off >/dev/null 2>&1 || true
     if timeout 30 tailscale serve --bg --yes --https=443 "$SERVER_URL" >/dev/null 2>&1; then
@@ -307,8 +327,9 @@ if [[ $SERVER_ENABLED == 0 ]]; then
   log "pocket-server: abgeschaltet (POCKET_CONCIERGE_SERVER=0)"
   systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
 elif funnel_active; then
-  warn "pocket-server: Für Port $SERVER_PORT ist tailscale funnel aktiv, die Web-UI wäre öffentlich!"
+  warn "pocket-server: tailscale funnel zeigt auf den privaten Port $SERVER_PORT, die Geräte-API wäre öffentlich!"
   warn "Dienst angehalten, nichts eingerichtet. Funnel abschalten (tailscale funnel reset) und erneut ausführen."
+  warn "Für den öffentlichen Zugang nur zur Web-UI: POCKET_CONCIERGE_SERVER_FUNNEL=1 (docs/poc-setup.md)."
   systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
 else
   # server.env nur einmal anlegen; danach pflegt sie der Nutzer (Token, Allowlist, Provider, Key).
@@ -340,8 +361,11 @@ else
     warn "pocket-server: Python-Pakete konnten nicht installiert werden, Dienst nicht gestartet."
   fi
   grep -qs '^PDC_ALLOWED_LOGINS=..*' "$SERVER_ENV" ||
-    warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, die Web-UI ist für alle gesperrt (403)."
+    warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, im Tailnet ist alles gesperrt (403)."
+  has_web_password ||
+    warn "pocket-server: kein Passwort für die Web-UI gesetzt, sie ist gesperrt. Setzen: sudo pocket-web-password"
   serve_tailnet
+  setup_funnel
 fi
 
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
@@ -354,8 +378,9 @@ Nächste Schritte (einmalig):
        tmux -L pocket-<rolle> attach      (Abmelden vom Fenster: Strg+b, dann d)
      In der Sitzung /login ausführen und die Rückfrage für Remote Control bestätigen.
   2. In der Claude-App die Sitzung "concierge" öffnen.
-  3. Web-UI: deinen Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS)
-     eintragen, dann: sudo systemctl restart pocket-server. Adresse: tailscale serve status
-     Geräte-Token für die Web-UI: sudo grep PDC_TOKEN /etc/pocket-concierge/server.env
+  3. Web-UI: Passwort setzen: sudo pocket-web-password. Für das Tailnet zusätzlich deinen
+     Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS) eintragen, dann:
+     sudo systemctl restart pocket-server. Adresse: tailscale serve status
+     Öffentlich ohne Tailscale (nur die Web-UI): docs/poc-setup.md, Abschnitt „Zugang von außen“
   Status:  pocket-status
 EOF

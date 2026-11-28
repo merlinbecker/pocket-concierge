@@ -23,13 +23,14 @@ An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder er
 
 ## Infrastruktur und Host
 - `infra/`: Pulumi (Python), Standard Hetzner. Tests: `cd infra && python -m pytest -q`. Persönliche Werte nur über GitHub-Secrets/-Variablen; sensible Werte in Pulumi als Secret markieren, weil Workflow-Logs öffentlich sind.
-- `host/`: anbieterunabhängige Einrichtung (Bash, idempotent). Vor jedem Commit `shellcheck host/setup-host.sh host/bin/*`.
+- `host/`: anbieterunabhängige Einrichtung (Bash, idempotent). Vor jedem Commit `shellcheck host/setup-host.sh host/bin/* host/lib/*.sh`.
 - Den Server nie über Pulumi neu bauen lassen; Host-Änderungen laufen über `sudo pocket-update`.
 
 ## Server
 - Python 3.11+, FastAPI, SQLite. Start: `uvicorn main:app` in `server/`.
 - `PDC_AGENT=echo` für Tests ohne Claude, `PDC_AGENT=concierge` für den laufenden Concierge (Auftrag per `pocket-inbox`, Antwort per `pocket-card`, Standard auf dem Host), `PDC_AGENT=claude` für ein eigenes `claude -p`.
-- Web-UI unter `server/web/` (ohne Build, ohne Bibliotheken). Zugang nur über `tailscale serve` mit Login-Allowlist (`PDC_ALLOWED_LOGINS`), lokal `PDC_ALLOW_LOCAL=1`.
+- Web-UI unter `server/web/` (ohne Build, ohne Bibliotheken). Zugang über `tailscale serve` mit Login-Allowlist (`PDC_ALLOWED_LOGINS`), auf Wunsch öffentlich über `tailscale funnel` (eigener Socket, nur Web-UI); Web-UI immer mit Passwort-Login (`server/webauth.py`, `pocket-web-password`), lokal `PDC_ALLOW_LOCAL=1`.
+- Start auf dem Host: `python serve.py` (privater und öffentlicher Socket); `uvicorn main:app` für die Entwicklung.
 - Tests: `pytest -q server/tests` (Attrappen, kein Netz), dazu `python3 tools/fake_playdate.py` gegen einen laufenden Server.
 
 ## Playdate

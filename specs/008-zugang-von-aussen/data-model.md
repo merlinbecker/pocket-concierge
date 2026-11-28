@@ -20,7 +20,7 @@
 ### Quelle und Sperre
 
 - **Quelle**: öffentlich `pub:<ip>` (IPv6 als `/64`), ohne gültiges `X-Forwarded-For` `pub:unbekannt`; Tailnet `ts:<login>`; lokal `local`.
-- **Sperre**: 5 Fehlversuche in 60 s → `level += 1` (höchstens 12), `until = jetzt + min(60 · 2^(level−1), 86400)`. Erfolg → Zeile gelöscht, Fehlversuche der Quelle gelöscht. Letzter Fehlversuch älter als 24 h → `level` gilt als 0.
+- **Sperre**: 5 Fehlversuche in 60 s → `level += 1` (höchstens 12), `until = jetzt + min(60 · 2^(level−1), 86400)`. Erfolg → Zeile gelöscht, Fehlversuche der Quelle gelöscht. 24 h nach Sperrende ohne Fehlversuch → `level` gilt als 0.
 - **Gesamtbremse**: Fehlversuche mit `entrance = public` in der laufenden Kalenderminute ≥ 30 → öffentliche Versuche bis Minutenende abgelehnt.
 
 ## Konfiguration

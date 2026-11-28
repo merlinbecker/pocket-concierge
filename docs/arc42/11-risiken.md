@@ -14,6 +14,12 @@
 | Antwort des Concierge dauert (Watcher sammelt ca. 20 s, Quota-Pause) | Web-UI wartet auf der Statuskarte | Statuskarte „An Concierge übergeben“; nichts geht verloren; später Eingangs-Queue (Spec 002) |
 | Prompt-Injection über Transkripte und Texte | Concierge führt fremde Anweisungen aus | Zugang nur für freigegebene Logins; Concierge bestätigt Unumkehrbares; Broker (Spec 005) |
 | HTTPS-Zertifikate im Tailnet nicht aktiviert | Kein Mikrofon im Browser | Warnung in `setup-host.sh`; Texteingabe geht per HTTP im Tailnet |
-| Fehlkonfiguration öffnet die Web-UI (Funnel, offener Port, Allowlist zu weit) | Fremde steuern den Concierge | Bindung an 127.0.0.1, Funnel-Prüfung in `setup-host.sh`, fail-closed bei leerer Allowlist, Gerätetoken |
+| Fehlkonfiguration öffnet mehr als die Web-UI (Funnel auf den privaten Port, offener Port, Allowlist zu weit) | Fremde steuern den Concierge | Bindung an 127.0.0.1, eigener öffentlicher Socket nur mit Web-UI, Funnel-Prüfung in `setup-host.sh` (hält den Dienst an), fail-closed bei leerer Allowlist und fehlendem Passwort |
+| Öffentliche Adresse der Web-UI (Funnel) | Scans, Login-Versuche, Last | Nur Web-UI, 404 für alles andere; Bremse je Quelle und gesamt; Prüfungen nacheinander; standardmäßig aus |
+| DNS-Name des Servers in den Certificate-Transparency-Logs | Name und Tailnet-Domain öffentlich auffindbar | Gerätename ohne Persönliches wählen; Adresse nie ins Repo |
+| Durchprobieren des Passworts | Zugriff auf den Concierge | 24 Zufallszeichen (rund 143 Bit), argon2id, 5 Versuche pro Minute je Quelle mit wachsender Sperre, 30 pro Minute insgesamt; Neusetzen und „alle Sitzungen beenden“ per `pocket-web-password` |
+| Sperre trifft den Nutzer im geteilten Netz (gleiche Absenderadresse wie ein Angreifer) | Kein Login vom Rechner für eine Weile | Bestehende Sitzung, Login im Tailnet am Handy, `pocket-web-password --unlock` über den Concierge |
+| Absenderadresse und `Tailscale-Funnel-Request` sind nicht in der Tailscale-KB dokumentiert (nur im Quellcode) | Bremse je Quelle wirkungslos, wenn Tailscale das ändert | Rückfall: eine gemeinsame Quelle plus Gesamtbremse; Zonentrennung hängt am Socket-Port, nicht an Kopfzeilen |
+| Gestohlenes Sitzungs-Cookie | Zugriff bis zum Ablauf | HttpOnly, Secure, SameSite=Strict, feste Laufzeit, Abmelden und „alle beenden“ |
 | Playdate ohne Tailscale erreicht den Server nicht mehr | Playdate-POC im WLAN gesperrt | Zugang für Geräte ohne Tailscale über das Device-Gateway (Spec 004) |
 | Mistral ändert Modellnamen oder Formate (Voxtral 2 → 3) | Transkription scheitert | Modell und URL einstellbar (`PDC_VOXTRAL_MODEL`, `PDC_VOXTRAL_URL`), Fehlerkarte statt Absturz |

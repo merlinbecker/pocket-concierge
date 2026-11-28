@@ -11,11 +11,14 @@ cd server
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt          # optional: -r requirements-whisper.txt für faster-whisper
 cp .env.example .env   # Token setzen, PDC_ALLOW_LOCAL=1 für den Browser auf localhost
+# Passwort der Web-UI: Hash erzeugen und als PDC_WEB_PASSWORD_HASH='…' in .env eintragen
+printf '%s' 'mindestens-zwanzig-zeichen-langes-passwort' | python webauth.py hash
 set -a; . ./.env; set +a
 uvicorn main:app --host 127.0.0.1 --port 8000
+# oder mit öffentlichem Eingang wie hinter Funnel: PDC_PORT=8000 PDC_PUBLIC_PORT=8001 python serve.py
 ```
 
-Web-UI: `http://localhost:8000` (localhost gilt dem Browser als sicher, das Mikrofon geht). Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral.
+Web-UI: `http://localhost:8000` (localhost gilt dem Browser als sicher, das Mikrofon und das Secure-Cookie gehen). Ohne Sitzung zeigt sie die Anmeldeseite. Auf `localhost:8001` verhält sie sich wie über Funnel: nur Web-UI, alles andere 404. Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral.
 
 Tests ohne echte Dienste:
 
@@ -65,3 +68,31 @@ Bedienung: A halten = sprechen, A tippen = Auswahl bestätigen, ◀ ▶ = Karten
 - [ ] Funktioniert `conn:query("PUT", …)` mit Binärdaten? Sonst Chunks per `POST` und Server-Route ergänzen.
 - [ ] Wie lange dauert das Downsampling von 10 s Audio?
 - [ ] Zeit vom Loslassen bis zur ersten Karte messen.
+
+## 6. Zugang von außen (Funnel)
+
+Für einen Rechner ohne Tailscale: Nur die Web-UI wird öffentlich per HTTPS erreichbar, mit Passwort-Login ([Spec 008](../specs/008-zugang-von-aussen/spec.md)). Geräte-API und interne Endpunkte bleiben im Tailnet bzw. auf dem Server. Standardmäßig aus.
+
+1. **Tailscale-Admin-Konsole:** Unter *DNS* die HTTPS-Zertifikate aktivieren (falls noch nicht). In der Tailnet-Policy Funnel für den Server erlauben, z. B.:
+
+   ```json
+   "nodeAttrs": [{"target": ["<dein-login>"], "attr": ["funnel"]}]
+   ```
+
+   Das Ziel lässt sich auf den Besitzer des Servers oder ein Tag einschränken. Hinweis: Der DNS-Name des Servers steht in öffentlichen Certificate-Transparency-Logs; er sollte nichts Persönliches enthalten.
+2. **Passwort setzen:** `sudo pocket-web-password`. Das Passwort erscheint genau einmal; in den Passwort-Manager übernehmen. Eigenes Passwort (mindestens 20 Zeichen): `sudo pocket-web-password --own`.
+3. **Funnel einschalten:** in `/etc/pocket-concierge/pocket-concierge.env` die Zeile `POCKET_CONCIERGE_SERVER_FUNNEL=1` ergänzen (optional `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=10000` statt 8443).
+4. **Einspielen:** `sudo pocket-update`. Fehlt etwas (Passwort, HTTPS, Policy), richtet es nichts Öffentliches ein und sagt, was fehlt.
+5. **Prüfen:** `pocket-status` (als root, damit `tailscale serve status` lesbar ist) zeigt „Funnel: an, nur die Web-UI: https://…:8443/“, „Passwort gesetzt“, Sitzungen und Sperren. Die Adresse vom Rechner aus öffnen und anmelden. `…:8443/health` und `…:8443/inbox` müssen 404 liefern.
+
+Im Alltag:
+
+| Befehl | Zweck |
+| --- | --- |
+| `sudo pocket-web-password --logout-all` | Alle Sitzungen beenden (z. B. Rechner verloren) |
+| `sudo pocket-web-password` | Neues Passwort, beendet ebenfalls alle Sitzungen |
+| `sudo pocket-web-password --unlock` | Login-Sperren aufheben (etwa nach Tippfehlern im geteilten WLAN) |
+| `sudo pocket-web-password --status` | Passwort gesetzt?, Sitzungen, Sperren |
+| `POCKET_CONCIERGE_SERVER_FUNNEL=0` und `sudo pocket-update` | Öffentlichen Eingang wieder entfernen |
+
+Im Tailnet (Handy) gilt dasselbe Passwort, dazu wie bisher die Allowlist. Öffentliche und Tailnet-Adresse haben getrennte Sitzungen.

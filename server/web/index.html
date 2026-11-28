@@ -11,6 +11,7 @@
     <h1>Pocket Concierge</h1>
     <span class="profile">Kartenprofil 400×240, 1 Bit</span>
     <span id="link" class="link">offline</span>
+    <button id="logout" type="button" class="logout">Abmelden</button>
   </header>
   <main>
     <section class="device" aria-label="Display">
@@ -25,12 +26,6 @@
       <p class="keys">← → blättern · ↑ ↓ Auswahl · Enter wählen/abhaken · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
     </section>
     <aside class="controls">
-      <form id="token-form" hidden>
-        <label for="token">Geräte-Token</label>
-        <input id="token" type="password" autocomplete="off" required>
-        <button type="submit">Speichern</button>
-        <p id="token-msg" class="msg"></p>
-      </form>
       <button id="rec" type="button" class="rec" title="Halten und sprechen">● Halten und sprechen</button>
       <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
       <form id="text-form">

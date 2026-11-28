@@ -34,8 +34,11 @@ button.a { font-weight: bold; }
 label { display: block; margin: 14px 0 4px; font-weight: 600; }
 input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); width: 100%; }
 .row { display: flex; gap: 8px; }
-#token-form { padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-bottom: 12px; }
-#token-form button { margin-top: 8px; }
+.logout { padding: 4px 10px; font-size: 13px; }
+.login { display: block; max-width: 420px; margin: 0 auto; }
+.panel { padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.panel h2 { margin-top: 0; }
+.panel button { margin-top: 12px; }
 .recent { list-style: none; padding: 0; margin: 0; max-height: 320px; overflow: auto; }
 .recent button { width: 100%; text-align: left; border-color: var(--line); margin-bottom: 4px; padding: 6px 10px; }
 .recent button[aria-current] { border-color: var(--accent); font-weight: 600; }

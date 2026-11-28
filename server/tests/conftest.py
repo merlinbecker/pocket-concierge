@@ -10,9 +10,16 @@ import pytest
 SERVER = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SERVER))
 
+import webauth  # noqa: E402
+
 LOGIN = "nutzer@example.org"
 TOKEN = "geraet-test"
 CARD_TOKEN = "karte-test"
+PASSWORD = "richtiges-langes-test-passwort"
+HASH = webauth.hash_password(PASSWORD, fast=True)   # gleiches Format, nur schnelle Parameter
+PUBLIC_PORT = 8001
+PUBLIC_URL = f"https://testserver:{PUBLIC_PORT}"
+PRIVATE_URL = "https://testserver"
 
 
 @pytest.fixture
@@ -30,6 +37,8 @@ def server(tmp_path, monkeypatch):
             "PDC_AGENT": "echo",
             "PDC_STT": "none",
             "PDC_WORKER": "0",
+            "PDC_WEB_PASSWORD_HASH": HASH,
+            "PDC_PUBLIC_PORT": str(PUBLIC_PORT),
         }
         base.update(env)
         for k in list(os.environ):
@@ -74,3 +83,29 @@ def local_client(main):
     """Client von localhost ohne Tailscale-Kopfzeilen (wie pocket-card)."""
     from fastapi.testclient import TestClient
     return TestClient(main.app, client=("127.0.0.1", 50001))
+
+
+def public_client(main, ip="203.0.113.7"):
+    """Wie Funnel: öffentlicher Socket, von tailscaled über 127.0.0.1, mit X-Forwarded-For."""
+    from fastapi.testclient import TestClient
+    c = TestClient(main.app, base_url=PUBLIC_URL, client=("127.0.0.1", 50002))
+    c.headers.update({"X-Forwarded-For": ip, "X-Forwarded-Proto": "https", "Tailscale-Funnel-Request": "?1"})
+    return c
+
+
+def tailnet_client(main, login=LOGIN):
+    """Wie tailscale serve: privater Socket, mit Identität und HTTPS."""
+    from fastapi.testclient import TestClient
+    c = TestClient(main.app, base_url=PRIVATE_URL, client=("127.0.0.1", 50003))
+    c.headers.update({"Tailscale-User-Login": login, "X-Forwarded-For": "100.64.0.5", "X-Forwarded-Proto": "https"})
+    return c
+
+
+def login(c, password=PASSWORD, **headers):
+    return c.post("/web/login", json={"password": password}, headers={"X-PDC-CSRF": "login", **headers})
+
+
+def csrf(c):
+    r = c.get("/web/session")
+    assert r.status_code == 200, r.text
+    return {"X-PDC-CSRF": r.json()["csrf"]}
