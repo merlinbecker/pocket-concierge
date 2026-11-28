@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft (nur Phase „specify“; Plan folgt)
+**Status**: Geplant (2026-11-28): plan.md, tasks.md; Umsetzung folgt
 
 **Input**: Auftrag der koordinierenden Bau-Rolle: Der Nutzer kann auf seinem Mac kein Tailscale nutzen, nur auf dem Handy. Die Web-UI aus Spec 007 soll deshalb über Tailscale Funnel öffentlich per HTTPS erreichbar werden, und zwar nur die Web-UI. Anmeldung per langem Zufallspasswort für genau einen Nutzer, gespeichert nur als Hash, mit Bremse gegen Durchprobieren, sicherem Sitzungs-Cookie, CSRF-Schutz, Abmelden und Server-Befehlen zum Beenden aller Sitzungen und Neusetzen des Passworts. Passkey und OAuth sind nicht Teil des Vorhabens.
 
