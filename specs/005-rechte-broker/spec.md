@@ -20,7 +20,7 @@ Grenze: Die eingebauten Werkzeuge von Claude Code (Shell, Dateien, Websuche) lau
 
 - Wie kommt `git push` zu GitHub? → Übergangsweise eigenes, auf die Repos beschränktes Token für git; API über den Broker.
 - Wie viel Inhalt ins Protokoll? → Metadaten und gekürzte Argumente (FR-018).
-- Dienste in Version 1? → GitHub und Plaud (MCP, für die Wissens-Rolle). To-dos werden selbst gebaut und laufen nicht über den Broker.
+- Dienste in Version 1? → GitHub und Plaud (MCP, für die Wissens-Rolle). To-dos stehen vorerst nur im Gedächtnis des Concierge und laufen nicht über den Broker.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -219,7 +219,7 @@ Heute arbeitet die Bau-Rolle mit einem fine-grained PAT direkt in `git` und `gh`
 
 ## Assumptions
 
-- Erste Ausbaustufe (geklärt am 2026-11-28): **GitHub** (Übergang der Bau-Rolle) und **Plaud** (Aufnahmen und Transkripte, angebunden als MCP-Server, gebraucht von der Wissens-Rolle). To-dos sind kein externer Dienst: Sie werden selbst gebaut (eigenes Vorhaben, siehe Spec 006) und laufen daher nicht über den Broker. Kalender und Mail folgen später.
+- Erste Ausbaustufe (geklärt am 2026-11-28): **GitHub** (Übergang der Bau-Rolle) und **Plaud** (Aufnahmen und Transkripte, angebunden als MCP-Server, gebraucht von der Wissens-Rolle). To-dos sind kein externer Dienst: Sie stehen vorerst nur im Gedächtnis des Concierge (ohne eigene To-do-Funktionen, siehe Spec 006) und laufen daher nicht über den Broker. Kalender und Mail folgen später.
 - Bis Container eingeführt sind (Vision, Betrieb), reicht ein eigener Prozess unter einer eigenen Systemkennung, auf deren Daten die Rollen keinen Zugriff haben. Die Rollen laufen heute unter einer gemeinsamen Kennung; deshalb darf der Broker nicht unter ihr laufen.
 - Die Bestätigungsansicht kommt über das Gateway und die Geräte-Ansichten aus Spec 004 und wird als Auswahl-Karte nach Spec 006 dargestellt. Solange diese fehlen, genügt eine Bestätigungsseite im Web-Dashboard; der Broker hängt nicht an einem bestimmten Gerät.
 - Standardfrist für Bestätigungen: 24 Stunden, einstellbar. Höchstens 10 offene Bestätigungen je Rolle; weitere werden sofort abgelehnt.
