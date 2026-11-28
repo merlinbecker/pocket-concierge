@@ -138,6 +138,36 @@ Einmalig von Hand: `/login` und die Bestätigung für Remote Control in jeder Ro
 
 Im Bootstrap zu prüfen: ob sich Remote Control nach `--continue` zuverlässig wieder verbindet. Falls nicht, startet die Unit eine neue Sitzung, und die Rolle liest ihren Stand aus den Dateien.
 
+### Nächtliches Wartungsfenster
+
+Claude Code lädt Updates selbst, sie wirken aber erst nach einem Neustart der Sitzung. Kernel-Updates wirken erst nach einem Reboot. Drei systemd-Timer halten den Server deshalb nachts aktuell:
+
+| Zeit (Standard) | Timer | Was |
+| --- | --- | --- |
+| 03:00 | `pocket-nightly.timer` | Auftrag „Nachtwartung“ in die Inbox des Concierge (Tagesrückblick, Gedächtnis pflegen und pushen). Der Watcher weckt ihn nach den üblichen Regeln, also auch erst nach einer Quota-Pause. |
+| 04:30 | `pocket-maintenance.timer` | `claude update`, dann nur die Rollen neu starten, deren laufende Version von der installierten abweicht. Alte und neue Version stehen im Journal. |
+| 05:00 | `pocket-reboot.timer` | Reboot, wenn `/var/run/reboot-required` existiert. `unattended-upgrades` startet nie selbst neu. |
+
+Jeder Termin streut um bis zu 15 Minuten. Andere Zeiten in `/etc/pocket-concierge/maintenance.env` (oder `pocket-concierge.env`) eintragen und `sudo pocket-update` ausführen:
+
+```bash
+POCKET_CONCIERGE_NIGHTLY_TIME=03:00
+POCKET_CONCIERGE_MAINTENANCE_TIME=04:30
+POCKET_CONCIERGE_REBOOT_TIME=05:00
+```
+
+**Rolle arbeitet gerade?** Eine Rolle gilt als beschäftigt, wenn ihr Gesprächsverlauf in den letzten 5 Minuten geschrieben wurde oder ihre Sitzung „esc to interrupt“ zeigt. Dann prüft die Wartung bis zu 6 Mal im Abstand von 10 Minuten erneut und lässt die Rolle sonst bis zur nächsten Nacht in Ruhe. Für den Reboot gilt das für alle Rollen. Eine Quota-Pause verhindert keinen Neustart: Der Neustart selbst kostet keine Quota.
+
+**Verschieben, z. B. auf Reisen.** Der Concierge setzt die Verschiebung ohne sudo. Bis dahin gibt es kein Update, keinen Neustart und keinen Reboot; die Nachtwartung des Concierge läuft weiter. Danach gilt wieder der normale Plan.
+
+```bash
+pocket-maintenance --postpone "2026-12-03 18:00"   # oder "+3 days", "tomorrow 20:00", "08:00"
+pocket-maintenance --resume                        # Verschiebung aufheben
+pocket-maintenance --status                        # Verschiebung, Reboot ausstehend, nächste Termine
+```
+
+`pocket-status` zeigt eine aktive Verschiebung, einen ausstehenden Reboot, die nächste Wartung und je Rolle die laufende Version (mit Hinweis, wenn eine neuere installiert ist).
+
 ## tmux oder Herdr?
 
 [Herdr](https://www.thoughtworks.com/radar/tools/herdr) ist ein Terminal-Multiplexer für Coding-Agenten. Er zeigt an, ob eine Sitzung arbeitet, wartet oder blockiert ist, und hat eine CLI, mit der Agenten sich gegenseitig Prompts schicken können. Im ThoughtWorks Tech Radar steht er auf „Assess“, ist also einen Blick wert, aber noch nicht erprobt.

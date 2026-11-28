@@ -18,6 +18,13 @@ claude="$HOME/.local/bin/claude"
 
 cd "$dir"
 
+# Laufende Version merken: pocket-maintenance startet nur Rollen neu, deren
+# Version von der installierten abweicht.
+state="$HOME/.local/state/pocket-concierge"
+version="$(basename "$(readlink -f "$claude")")"
+[[ $version =~ ^[0-9]+\.[0-9]+ ]] || version="$("$claude" --version 2>/dev/null | awk 'NR==1 {print $1}')" || true
+mkdir -p "$state" && printf '%s\n' "$version" > "$state/version-$role" || true
+
 # Claude Code legt Verläufe unter ~/.claude/projects/<Pfad mit - statt / und .> ab.
 # Weicht die Kodierung ab, startet einfach eine neue Sitzung; das ist unkritisch.
 history_dir="$HOME/.claude/projects/$(printf '%s' "$dir" | sed 's#[^A-Za-z0-9]#-#g')"

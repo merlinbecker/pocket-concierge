@@ -10,7 +10,7 @@
 #   2. Claude Code für den Pocket-Concierge-Benutzer (offizieller Installer)
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
-#   5. systemd-Units: eine Sitzung pro Rolle plus Inbox-Watcher
+#   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster
 
 set -euo pipefail
 
@@ -157,10 +157,38 @@ done
 
 # --- 5. systemd ---------------------------------------------------------------
 log "systemd-Units"
+# Zeiten des Wartungsfensters (HH:MM, Serverzeit), optional aus maintenance.env
+MAINT_ENV_FILE="$(dirname "$ENV_FILE")/maintenance.env"
+# shellcheck source=/dev/null
+[[ -r $MAINT_ENV_FILE ]] && source "$MAINT_ENV_FILE"
+check_time() {
+  local name="$1" value="$2" default="$3"
+  if [[ $value =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+    printf '%s\n' "$value"
+  else
+    warn "$name='$value' ist keine Uhrzeit (HH:MM), nehme $default"
+    printf '%s\n' "$default"
+  fi
+}
+NIGHTLY_TIME="$(check_time POCKET_CONCIERGE_NIGHTLY_TIME "${POCKET_CONCIERGE_NIGHTLY_TIME:-03:00}" 03:00)"
+MAINTENANCE_TIME="$(check_time POCKET_CONCIERGE_MAINTENANCE_TIME "${POCKET_CONCIERGE_MAINTENANCE_TIME:-04:30}" 04:30)"
+REBOOT_TIME="$(check_time POCKET_CONCIERGE_REBOOT_TIME "${POCKET_CONCIERGE_REBOOT_TIME:-05:00}" 05:00)"
+
 for unit in "$HOST_DIR"/systemd/*; do
-  sed "s/@USER@/$POCKET_CONCIERGE_USER/g" "$unit" > "/etc/systemd/system/$(basename "$unit")"
+  sed -e "s/@USER@/$POCKET_CONCIERGE_USER/g" \
+      -e "s/@NIGHTLY_TIME@/$NIGHTLY_TIME/g" \
+      -e "s/@MAINTENANCE_TIME@/$MAINTENANCE_TIME/g" \
+      -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
+      "$unit" > "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload
+
+# Reboots löst pocket-reboot.timer aus (mit Verschiebung und Beschäftigt-Prüfung),
+# nicht unattended-upgrades.
+cat > /etc/apt/apt.conf.d/52pocket-concierge-reboot <<'EOF'
+// Von Pocket Concierge verwaltet: Reboots übernimmt pocket-reboot.timer.
+Unattended-Upgrade::Automatic-Reboot "false";
+EOF
 
 wanted=()
 for role in $POCKET_CONCIERGE_ROLES; do wanted+=("pocket-role@$role.service"); done
@@ -178,8 +206,11 @@ done < <(systemctl list-units --all --plain --no-legend 'pocket-role@*' 2>/dev/n
 
 systemctl enable --now "${wanted[@]}" pocket-watch.service
 systemctl restart pocket-watch.service
+systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer >/dev/null
+systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer
 
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
+log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
 cat <<EOF
 
 Nächste Schritte (einmalig):

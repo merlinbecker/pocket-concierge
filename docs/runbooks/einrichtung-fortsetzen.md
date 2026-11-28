@@ -108,5 +108,5 @@ Leg `~/roles/<BAU>/projekte.md` an, falls sie fehlt, mit einer Zeile für `pocke
 
 1. `pocket-status` ausführen und dem Nutzer das Ergebnis im Cheat-Sheet-Format melden.
 2. Erster Auftrag an die Bau-Rolle:
-   `pocket-inbox --to <BAU> "Lies im Repo pocket-concierge docs/backlog/wartungsfenster.md und schick mir einen kurzen Plan. Erst nach Freigabe bauen."`
+   `pocket-inbox --to <BAU> "Lies im Repo pocket-concierge docs/backlog/README.md, nimm das erste offene Vorhaben und schick mir einen kurzen Plan. Erst nach Freigabe bauen."` Gibt es kein offenes Vorhaben, entfällt dieser Schritt.
 3. In `lokal/einrichtung.md` vermerken: Einrichtung abgeschlossen.

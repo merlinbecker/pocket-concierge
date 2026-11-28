@@ -1,0 +1,14 @@
+# Pocket Concierge: Nachtwartung des Concierge (Auftrag in seine Inbox).
+# Ausgelöst von pocket-nightly.timer; von Hand: sudo systemctl start pocket-nightly.service
+
+[Unit]
+Description=Pocket Concierge: Nachtwartung des Concierge (Auftrag in seine Inbox)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/maintenance.env
+ExecStart=/usr/local/bin/pocket-maintenance nightly

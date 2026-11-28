@@ -4,4 +4,4 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Eine Datei pro Vorha
 
 | Datei | Vorhaben | Status |
 | --- | --- | --- |
-| [`wartungsfenster.md`](wartungsfenster.md) | Nächtliches Wartungsfenster: Claude-Code-Updates und Neustarts | offen |
+| [`erledigt/wartungsfenster.md`](erledigt/wartungsfenster.md) | Nächtliches Wartungsfenster: Claude-Code-Updates und Neustarts | erledigt |

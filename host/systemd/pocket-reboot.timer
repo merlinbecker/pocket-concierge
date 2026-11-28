@@ -1,0 +1,13 @@
+# Zeitplan für pocket-reboot.service. Zeit über /etc/pocket-concierge/maintenance.env
+# (Variable siehe docs/rollen.md), wirksam nach sudo pocket-update.
+
+[Unit]
+Description=Pocket Concierge: Zeitplan für Reboot nach Systemupdates, falls nötig
+
+[Timer]
+OnCalendar=*-*-* @REBOOT_TIME@:00
+RandomizedDelaySec=15min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

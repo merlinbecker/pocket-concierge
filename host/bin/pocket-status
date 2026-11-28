@@ -1,23 +1,31 @@
 #!/usr/bin/env bash
-# Kurzer Überblick: Sitzungen, offene Aufträge, Quota-Pause.
+# Kurzer Überblick: Sitzungen, offene Aufträge, Versionen, Quota-Pause, Wartungsfenster.
 
 set -uo pipefail
 
-env_file=/etc/pocket-concierge/pocket-concierge.env
+env_file="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
 # shellcheck source=/dev/null
 [[ -r $env_file ]] && source "$env_file"
 roles="${POCKET_CONCIERGE_ROLES:?POCKET_CONCIERGE_ROLES fehlt}"
 user="${POCKET_CONCIERGE_USER:-$USER}"
-home="$(getent passwd "$user" | cut -d: -f6)"
-pause_file="$home/.local/state/pocket-concierge/paused-until"
+home="${POCKET_CONCIERGE_HOME:-$(getent passwd "$user" | cut -d: -f6)}"
+state_dir="$home/.local/state/pocket-concierge"
+pause_file="$state_dir/paused-until"
 
-printf '%-14s %-10s %8s %8s\n' ROLLE DIENST OFFEN GEPARKT
+# Installierte Claude-Code-Version: Ziel des Symlinks …/versions/<version>
+installed="$(basename "$(readlink -f "$home/.local/bin/claude" 2>/dev/null)")"
+[[ $installed =~ ^[0-9]+\.[0-9]+ ]] || installed="?"
+
+printf '%-14s %-10s %8s %8s  %s\n' ROLLE DIENST OFFEN GEPARKT VERSION
 for role in $roles; do
   inbox="$home/roles/$role/inbox"
-  state="$(systemctl is-active "pocket-role@$role.service" 2>/dev/null)"
+  service="$(systemctl is-active "pocket-role@$role.service" 2>/dev/null)"
   open="$(find "$inbox" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
   parked="$(find "$inbox/parked" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
-  printf '%-14s %-10s %8s %8s\n' "$role" "$state" "$open" "$parked"
+  running="$(cat "$state_dir/version-$role" 2>/dev/null || echo '?')"
+  version="$running"
+  [[ $running != "$installed" ]] && version="$running (installiert: $installed)"
+  printf '%-14s %-10s %8s %8s  %s\n' "$role" "$service" "$open" "$parked" "$version"
 done
 printf '\nWatcher: %s\n' "$(systemctl is-active pocket-watch.service 2>/dev/null)"
 
@@ -27,4 +35,7 @@ if [[ -f $pause_file ]]; then
     printf 'Quota-Pause bis %s\n' "$(date -d "@$until" '+%F %T')"
   fi
 fi
+printf '\n'
+POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-maintenance --status 2>/dev/null \
+  | grep -v '^Wartung: normaler Plan$'
 printf '\nAn eine Sitzung hängen:  tmux -L pocket-<rolle> attach   (lösen: Strg+b, dann d)\n'

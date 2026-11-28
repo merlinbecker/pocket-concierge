@@ -1,6 +1,6 @@
 # Nächtliches Wartungsfenster: Claude-Code-Updates und Neustarts
 
-Status: offen · Zuständig: Bau-Rolle
+Status: umgesetzt (2026-11-28, Spec: [`specs/001-wartungsfenster/`](../../../specs/001-wartungsfenster/)) · Zuständig: Bau-Rolle
 
 ## Ziel
 

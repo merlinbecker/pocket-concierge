@@ -352,6 +352,37 @@ sequenceDiagram
     B-->>A: Ergebnis
 ```
 
+### Szenario G: Nächtliches Wartungsfenster
+
+```mermaid
+sequenceDiagram
+    participant T as systemd-Timer
+    participant M as pocket-maintenance
+    participant C as Claude Code
+    participant R as Rollen-Sitzung
+    T->>M: 03:00 nightly
+    M->>R: Auftrag „Nachtwartung“ in die Inbox des Concierge
+    T->>M: 04:30 run
+    alt Verschiebung aktiv
+        M->>M: nur protokollieren
+    else normaler Plan
+        M->>C: claude update
+        M->>M: installierte mit laufender Version je Rolle vergleichen
+        loop veraltete Rollen, bis zu 6 Versuche
+            alt Rolle arbeitet gerade
+                M->>M: 10 min warten
+            else frei
+                M->>R: systemctl restart (setzt mit --continue fort)
+            end
+        end
+    end
+    T->>M: 05:00 reboot
+    M->>M: Reboot nötig, keine Verschiebung, alle Rollen frei?
+    M->>M: systemctl reboot
+```
+
+Details und Befehle: [`rollen.md`](rollen.md#nächtliches-wartungsfenster).
+
 ## 7. Verteilungssicht
 
 | Variante | Läuft auf | Erreichbarkeit | Zweck |
@@ -491,6 +522,7 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 | 21 | Rollentypen (Bauen, Wissen, Allgemein) mit Vorlagen; Namen nur auf dem Server | Wiederverwendbare Rollen im öffentlichen Repo, persönliche Namen und Inhalte bleiben privat |
 | 22 | Bau-Rolle mit fine-grained PAT und `gh` statt GitHub-MCP | Lokaler Klon für Tests und Commits; PAT auf ausgewählte Repos beschränkt; MCP erst mit dem Broker |
 | 23 | Gedächtnis des Concierge als eigenes privates Repo, vom Concierge selbst gepflegt | Häufige kleine Änderungen ohne Umweg über die Bau-Rolle; Verlauf und Sicherung außerhalb des Servers |
+| 24 | Nächtliches Wartungsfenster über systemd-Timer; Neustart nur bei neuer Claude-Code-Version und freier Rolle; Reboot durch die Wartung statt durch `unattended-upgrades`; verschiebbar durch den Concierge | Updates wirken ohne Unterbrechung am Tag; eine Verschiebung gilt so für Update, Neustarts und Reboot gleichermaßen |
 
 ## 10. Qualitätsszenarien
 
@@ -534,7 +566,7 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
    - [ ] Playdate: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry
    - [ ] Inbox-Polling und Renderer für `text`, `list`, `icon`, `bar`, `choices`
    - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte
-4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Als Erstes das nächtliche Wartungsfenster ([`backlog/wartungsfenster.md`](backlog/wartungsfenster.md)).
+4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Das nächtliche Wartungsfenster ist umgesetzt ([`backlog/erledigt/wartungsfenster.md`](backlog/erledigt/wartungsfenster.md), Spec unter [`specs/001-wartungsfenster/`](../specs/001-wartungsfenster/)).
 5. **Queue, Gateway und Lagebild:** Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent.
 6. **Broker:** To-dos, Kalender, Mail und GitHub nur über den Broker, Bestätigungen per Ansicht.
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS.

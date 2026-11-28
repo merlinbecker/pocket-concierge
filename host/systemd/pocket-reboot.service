@@ -1,0 +1,14 @@
+# Pocket Concierge: Reboot nach Systemupdates, falls nötig.
+# Ausgelöst von pocket-reboot.timer; von Hand: sudo systemctl start pocket-reboot.service
+
+[Unit]
+Description=Pocket Concierge: Reboot nach Systemupdates, falls nötig
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/maintenance.env
+ExecStart=/usr/local/bin/pocket-maintenance reboot
+TimeoutStartSec=3h

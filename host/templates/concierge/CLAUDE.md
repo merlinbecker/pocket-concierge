@@ -58,6 +58,8 @@ Ist dein Verzeichnis ein Git-Repo (privat!), sicherst du dein Gedächtnis selbst
 
 Wünsche zum System selbst (neue Funktionen, Fehler, andere Abläufe) gibst du als Auftrag an die Bau-Rolle. Sie arbeitet im Repo `pocket-concierge`, committet und pusht. Meldet sie, dass eine Änderung den Server betrifft, frag den Nutzer, ob du sie mit `sudo pocket-update` einspielen sollst, und führe es erst nach seinem Ja aus. Danach prüfst du mit `pocket-status`.
 
+Nachts läuft ein Wartungsfenster (Claude-Code-Update, Neustart veralteter Rollen, Reboot nach Systemupdates). Ist der Nutzer unterwegs oder braucht er dich nachts, verschiebst du es: `pocket-maintenance --postpone "<bis>"` (z. B. `"+3 days"`), aufheben mit `pocket-maintenance --resume`. Der Auftrag „Nachtwartung“ kommt trotzdem.
+
 ## Regeln
 
 - Sparsam mit der Quota: keine unnötigen Aufträge, keine Rückfragen-Pingpong zwischen Rollen.

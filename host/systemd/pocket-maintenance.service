@@ -1,0 +1,14 @@
+# Pocket Concierge: Claude-Code-Update und Neustart veralteter Rollen.
+# Ausgelöst von pocket-maintenance.timer; von Hand: sudo systemctl start pocket-maintenance.service
+
+[Unit]
+Description=Pocket Concierge: Claude-Code-Update und Neustart veralteter Rollen
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/maintenance.env
+ExecStart=/usr/local/bin/pocket-maintenance run
+TimeoutStartSec=3h

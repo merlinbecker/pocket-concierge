@@ -1,0 +1,13 @@
+# Zeitplan für pocket-nightly.service. Zeit über /etc/pocket-concierge/maintenance.env
+# (Variable siehe docs/rollen.md), wirksam nach sudo pocket-update.
+
+[Unit]
+Description=Pocket Concierge: Zeitplan für Nachtwartung des Concierge (Auftrag in seine Inbox)
+
+[Timer]
+OnCalendar=*-*-* @NIGHTLY_TIME@:00
+RandomizedDelaySec=15min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

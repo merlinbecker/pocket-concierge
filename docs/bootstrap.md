@@ -56,11 +56,14 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 
 | Befehl | Zweck |
 | --- | --- |
-| `pocket-status` | Rollen, offene und geparkte Aufträge, Quota-Pause |
+| `pocket-status` | Rollen, offene und geparkte Aufträge, Versionen, Quota-Pause, Wartungsfenster |
 | `tmux -L pocket-<rolle> attach` | In eine Sitzung schauen (lösen: `Strg+b`, dann `d`) |
 | `pocket-inbox --to <rolle> "…"` | Auftrag in eine Inbox legen |
 | `sudo pocket-update` | Neuesten Stand dieses Repos holen und Host neu einrichten |
 | `journalctl -u pocket-watch -f` | Was der Watcher gerade tut |
+| `pocket-maintenance --postpone <bis>` / `--resume` | Nächtliches Wartungsfenster verschieben oder wieder aufnehmen ([Details](rollen.md#nächtliches-wartungsfenster)) |
+| `systemctl list-timers 'pocket-*'` | Nächste Termine von Nachtwartung, Update und Reboot-Prüfung |
+| `journalctl -u pocket-maintenance -u pocket-reboot` | Was die Wartung nachts getan hat |
 
 ## Was damit schon geht
 
