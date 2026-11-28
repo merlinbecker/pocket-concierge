@@ -388,10 +388,30 @@
     $(id).addEventListener("click", fn);
   }
 
+  // ---------- Größe ----------
+
+  // Canvas so groß wie möglich im Seitenverhältnis 5:3, ohne dass die Seite scrollt.
+  // Ganzzahlige Vergrößerung, wenn sie passt (scharfe Pixel), sonst stufenlos.
+  const wrap = $("screen-wrap");
+  function fitScreen() {
+    const border = 12; // 2 × 6px Rahmen
+    const w = wrap.clientWidth - border, h = wrap.clientHeight - border;
+    if (w <= 0 || h <= 0) return;
+    let s = Math.min(w / Render.W, h / Render.H);
+    if (s >= 1) s = Math.floor(s) + (s % 1 >= 0.5 ? 0.5 : 0);
+    s = Math.max(s, 0.25);
+    canvas.style.width = Math.floor(Render.W * s) + "px";
+    canvas.style.height = Math.floor(Render.H * s) + "px";
+  }
+  if (window.ResizeObserver) new ResizeObserver(fitScreen).observe(wrap);
+  window.addEventListener("resize", fitScreen);
+  window.addEventListener("orientationchange", fitScreen);
+
   // ---------- Start ----------
 
   $("text").value = session.get("pdc.draft");
   $("text").addEventListener("input", () => session.set("pdc.draft", $("text").value));
+  fitScreen();
   draw();
   startSession();
 })();

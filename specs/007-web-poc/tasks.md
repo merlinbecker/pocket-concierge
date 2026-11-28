@@ -63,6 +63,10 @@
 
 T001–T003 vor allem anderen. T004 vor allen Endpunkt-Tests. T006 vor T009 und T017. T008–T010 vor T020. T022 vor T023. T026 nach allen Tests.
 
+## Nachtrag
+
+- [x] T900 FR-031: Seite passt ohne Scrollen in den Bildschirm; Canvas per `fitScreen()` in `server/web/app.js` skaliert, Layout in `server/web/style.css` (Hoch- und Querformat)
+
 ## Parallel
 
 T003, T011, T013, T019, T021 berühren eigene Dateien und können parallel laufen.

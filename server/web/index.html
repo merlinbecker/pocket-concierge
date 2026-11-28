@@ -6,7 +6,7 @@
   <title>Pocket Concierge</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="app">
   <header>
     <h1>Pocket Concierge</h1>
     <span class="profile">Kartenprofil 400×240, 1 Bit</span>
@@ -15,7 +15,9 @@
   </header>
   <main>
     <section class="device" aria-label="Display">
-      <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Karte"></canvas>
+      <div id="screen-wrap" class="screen-wrap">
+        <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Karte"></canvas>
+      </div>
       <div class="pad" aria-label="Tasten wie am Playdate">
         <button id="prev" type="button" title="Vorherige Karte (←)">◀</button>
         <button id="up" type="button" title="Auswahl hoch (↑)">▲</button>

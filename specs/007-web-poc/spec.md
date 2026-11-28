@@ -201,6 +201,7 @@ Die Web-UI und alle Geräte-Endpunkte sind nur aus dem Tailnet über `tailscale 
 - **FR-028**: Ist die Allowlist leer, MUSS alles außer den lokalen Ausnahmen gesperrt sein (fail-closed), mit Warnung im Protokoll beim Start und in `pocket-status`.
 - **FR-029**: Ausnahme: Anfragen von 127.0.0.1/::1 ohne Tailscale-Kopfzeilen dürfen nur `/internal/cards` (mit Karten-Token) und `/health` erreichen. `PDC_ALLOW_LOCAL=1` erweitert das für lokale Entwicklung auf alle Endpunkte; der Host setzt es nicht.
 - **FR-030**: Das Geräte-Token (`PDC_TOKEN`) MUSS zusätzlich zur Allowlist gelten (FR-005). OAuth ist nicht Teil dieses Features.
+- **FR-031** (Nachtrag 2026-11-28, Wunsch des Nutzers): Die Web-UI MUSS auf jedem Bildschirm (Handy hoch und quer, Laptop) ohne Scrollen der Seite passen. Das Display skaliert auf die größte 5:3-Fläche, die frei ist, möglichst ganzzahlig; nur die Liste der letzten Karten darf in sich scrollen.
 
 ### Key Entities
 
