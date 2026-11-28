@@ -16,7 +16,7 @@ Ein neues Host-Skript `pocket-maintenance` mit Unterbefehlen für Nachtwartung, 
 
 **Storage**: Dateien unter `~<pocket-user>/.local/state/pocket-concierge/`: `version-<rolle>`, `maintenance-postponed-until` (Epoch-Sekunden)
 
-**Testing**: `host/tests/test-maintenance.sh` mit Attrappen für `claude`, `systemctl`, `tmux`, `pocket-inbox` über `PATH`; `shellcheck` in einem neuen CI-Workflow `host.yml` (noch offen, siehe research.md Nr. 7)
+**Testing**: `host/tests/test-maintenance.sh` mit Attrappen für `claude`, `systemctl`, `tmux`, `pocket-inbox` über `PATH`; `shellcheck` in einem neuen CI-Workflow `host.yml`
 
 **Target Platform**: Ubuntu-Server mit systemd (anbieterunabhängig)
 

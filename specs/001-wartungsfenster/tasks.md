@@ -40,7 +40,7 @@
 
 ## Phase 8: Feinschliff
 
-- [ ] T014 `.github/workflows/host.yml`: shellcheck und Test — offen: Das Token der Bau-Rolle darf keine Workflows pushen; Datei liegt bereit, braucht die Freigabe „Workflows“ im PAT
+- [x] T014 `.github/workflows/host.yml`: shellcheck und Test
 - [x] T015 Doku: `docs/rollen.md`, `docs/bootstrap.md`, `docs/arc42.md` (Laufzeitsicht, ADR), Concierge-Vorlage, Devlog
 - [x] T016 Backlog: Datei nach `docs/backlog/erledigt/`, Status in `docs/backlog/README.md`
 

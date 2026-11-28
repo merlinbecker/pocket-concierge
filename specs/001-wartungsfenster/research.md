@@ -36,4 +36,3 @@
 
 - **Entscheidung**: neuer Workflow `.github/workflows/host.yml` führt `shellcheck` und den Test bei Änderungen unter `host/` aus.
 - **Begründung**: Auf dem Server ist `shellcheck` nicht installiert; Installation wäre ein eigener Eingriff. Die GitHub-Runner bringen es mit.
-- **Stand**: Der Workflow ist noch nicht im Repo, weil das Token der Bau-Rolle keine Workflow-Dateien pushen darf. Bis dahin ist `shellcheck` für diese Änderung nicht gelaufen.

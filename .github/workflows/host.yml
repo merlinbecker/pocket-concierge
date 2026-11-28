@@ -1,0 +1,24 @@
+# Prüft die Host-Skripte: shellcheck und der Test des Wartungsfensters mit Attrappen.
+# Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
+
+name: Host
+
+on:
+  push:
+    paths: ["host/**", ".github/workflows/host.yml"]
+  pull_request:
+    paths: ["host/**", ".github/workflows/host.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck host/setup-host.sh host/bin/* host/tests/*.sh
+      - name: Test Wartungsfenster
+        run: bash host/tests/test-maintenance.sh
