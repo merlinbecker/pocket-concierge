@@ -320,7 +320,9 @@ else
   chmod 600 "$SERVER_ENV"
 
   # card.env: Karten-Token für pocket-card (Concierge) und Server; das Token bleibt erhalten.
-  card_token="$(sed -n 's/^PDC_CARD_TOKEN=//p' "$CARD_ENV" 2>/dev/null | tail -1)"
+  # Beim ersten Lauf fehlt card.env; sed würde dann mit pipefail das ganze Setup beenden.
+  card_token=""
+  [[ -r $CARD_ENV ]] && card_token="$(sed -n 's/^PDC_CARD_TOKEN=//p' "$CARD_ENV" | tail -1)"
   [[ -n $card_token ]] || card_token="$(random_token)"
   (umask 027; printf '# Von setup-host.sh verwaltet: Karten-Token für pocket-card.\nPDC_CARD_TOKEN=%s\nPDC_URL=%s\n' \
     "$card_token" "$SERVER_URL" > "$CARD_ENV.tmp")
