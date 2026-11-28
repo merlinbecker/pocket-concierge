@@ -66,6 +66,7 @@ T001–T003 vor allem anderen. T004 vor allen Endpunkt-Tests. T006 vor T009 und 
 ## Nachtrag
 
 - [x] T900 FR-031: Seite passt ohne Scrollen in den Bildschirm; Canvas per `fitScreen()` in `server/web/app.js` skaliert, Layout in `server/web/style.css` (Hoch- und Querformat)
+- [x] T901 FR-032: Tileset `std` als 16×16-Bitmaps in `server/web/render.js` (dazu Rahmen und Kästchen), Framebuffer plus `present()` in `server/web/app.js` ohne Glättung
 
 ## Parallel
 

@@ -16,6 +16,7 @@ Karten sind die einzige Ausgabe, die der Nutzer auf eingeschränkten Geräten si
 
 ### Session 2026-11-28
 
+- Offener Punkt aus dem Web-POC: Das Tileset `std` ist seit Spec 007 (FR-032) eine echte 16×16-Bitmap-Tilemap. Die Schrift ist noch eine Systemschrift mit Schwellwert und wirkt dadurch unruhig; für ein echtes Tilemap-Profil braucht es eine Bitmap-Schrift (z. B. 8×16-Glyphen als Tiles), identisch auf Web, Playdate und Brille. Im Plan dieser Spec festlegen.
 - Darstellung beim Abhaken? → Sofort „vorgemerkt“, bestätigt mit der Server-Karte (FR-016).
 - Ausgabeformat des Agenten? → Generische Ansicht mit Adaptern; zum Start ein gemeinsames Profil für Playdate, G1 und Web: 400×240, 1 Bit, tilemap-basiert (FR-018).
 

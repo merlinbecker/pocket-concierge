@@ -8,20 +8,59 @@ const Render = (() => {
   const FONT = "DejaVu Sans, Verdana, Arial, sans-serif";
   const KIND_TILE = { status: 4, result: 2, question: 8, error: 3 };
 
-  // Tileset „std“: 16×16-Tiles, mit Grafikprimitiven gezeichnet (wie im Playdate-POC).
-  const TILES = {
-    1: (c, x, y) => { c.fillRect(x + 7, y + 4, 2, 2); c.fillRect(x + 7, y + 7, 2, 6); },          // Info
-    2: (c, x, y) => { line(c, x + 4, y + 8, x + 7, y + 11); line(c, x + 7, y + 11, x + 12, y + 5); }, // Häkchen
-    3: (c, x, y) => { line(c, x + 5, y + 5, x + 11, y + 11); line(c, x + 11, y + 5, x + 5, y + 11); }, // Fehler
-    4: (c, x, y) => { circle(c, x + 8, y + 8, 5); line(c, x + 8, y + 8, x + 8, y + 5); line(c, x + 8, y + 8, x + 10, y + 9); }, // Uhr
-    5: (c, x, y) => { c.strokeRect(x + 5.5, y + 3.5, 6, 9); line(c, x + 7, y + 7, x + 10, y + 7); line(c, x + 7, y + 9, x + 10, y + 9); }, // Datei
-    6: (c, x, y) => { circle(c, x + 6, y + 4, 1.5); circle(c, x + 6, y + 12, 1.5); circle(c, x + 11, y + 7, 1.5); line(c, x + 6, y + 5, x + 6, y + 11); line(c, x + 6, y + 10, x + 11, y + 8); }, // Git
-    7: (c, x, y) => { circle(c, x + 8, y + 8, 5); line(c, x + 3, y + 8, x + 13, y + 8); c.beginPath(); c.ellipse(x + 8, y + 8, 2.5, 5, 0, 0, 2 * Math.PI); c.stroke(); }, // Web
-    8: (c, x, y) => { c.beginPath(); c.arc(x + 8, y + 6, 2.5, Math.PI, 0.4 * Math.PI); c.stroke(); line(c, x + 8, y + 8.5, x + 8, y + 10); c.fillRect(x + 7, y + 11, 2, 2); }, // Frage
+  // Tileset „std“: echte 16×16-Bitmaps („#“ = Pixel gesetzt). Ids 1–8 laut docs/karten-dsl.md,
+  // die Kästchen (box*) nutzt nur der Renderer selbst für checklist.
+  const G = (rows) => rows.map((r) => r.padEnd(16, "."));
+  const TILESET = {
+    1: G([ // Info
+      "", "", "", ".......##", ".......##", "", "......###", ".......##", ".......##",
+      ".......##", ".......##", "......####"]),
+    2: G([ // Häkchen
+      "", "", "", "", "...........##", "..........##", ".........##", "........##",
+      "...##..##", "....####", ".....##"]),
+    3: G([ // Fehler
+      "", "", "", "", "....##....##", ".....##..##", "......####", "......####",
+      ".....##..##", "....##....##"]),
+    4: G([ // Uhr
+      "", "", "", ".....######", "....#......#", "...#...##...#", "...#...##...#", "...#...####.#",
+      "...#........#", "...#........#", "....#......#", ".....######"]),
+    5: G([ // Datei
+      "", "", "", "....######", "....#....##", "....#....#.#", "....#....####", "....#.......#",
+      "....#.####.#", "....#.......#", "....#.####.#", "....#.......#", "....#########"]),
+    6: G([ // Git
+      "", "", "....##......##", "...#..#....#..#", "....##......##", ".....#.......#",
+      ".....#......#", ".....#.....#", ".....#...##", ".....#.##", "....###", "...#..#", "....##"]),
+    7: G([ // Globus / Web
+      "", "", "", ".....######", "....#..##..#", "...#..#..#..#", "...#..#..#..#", "...##########",
+      "...#..#..#..#", "...#..#..#..#", "....#..##..#", ".....######"]),
+    8: G([ // Frage
+      "", "", "", "......####", ".....##..##", ".........##", "........##", ".......##",
+      ".......##", "", ".......##", ".......##"]),
   };
+  // Rahmen mit abgerundeten Ecken für die Icons
+  const FRAME = G([
+    "..############", ".#............#", "#..............#", "#..............#", "#..............#",
+    "#..............#", "#..............#", "#..............#", "#..............#", "#..............#",
+    "#..............#", "#..............#", "#..............#", "#..............#", ".#............#",
+    "..############"]);
+  const BOX = G([
+    "", "", "..############", "..#..........#", "..#..........#", "..#..........#", "..#..........#",
+    "..#..........#", "..#..........#", "..#..........#", "..#..........#", "..#..........#",
+    "..#..........#", "..############"]);
+  const BOX_FILL = G(["", "", ""].concat(Array(10).fill("...##########")));
+  const CHECK = G([
+    "", "", "", "", "", "...........#", "..........##", ".........##", "....#...##",
+    "....##.##", ".....###", "......#"]);
+
+  function bitmap(c, rows, x, y, color) {
+    c.fillStyle = color;
+    for (let j = 0; j < rows.length; j++) {
+      const r = rows[j];
+      for (let i = 0; i < 16; i++) if (r[i] === "#") c.fillRect(x + i, y + j, 1, 1);
+    }
+  }
 
   function line(c, x1, y1, x2, y2) { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
-  function circle(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.stroke(); }
   function roundRect(c, x, y, w, h, r, fill) {
     c.beginPath();
     c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
@@ -30,12 +69,15 @@ const Render = (() => {
   }
 
   function icon(c, tile, x, y, color) {
-    c.save();
-    c.strokeStyle = c.fillStyle = color;
-    c.lineWidth = 1.5;
-    roundRect(c, x + 0.5, y + 0.5, 15, 15, 3, false);
-    (TILES[tile] || TILES[1])(c, x, y);
-    c.restore();
+    bitmap(c, FRAME, x, y, color);
+    bitmap(c, TILESET[tile] || TILESET[1], x, y, color);
+  }
+
+  // Kästchen für checklist: offen, erledigt (gefüllt, Haken ausgespart) oder vorgemerkt (Haken im offenen Kasten)
+  function checkbox(c, state, x, y, fg, bg) {
+    bitmap(c, BOX, x, y, fg);
+    if (state === "done") { bitmap(c, BOX_FILL, x, y, fg); bitmap(c, CHECK, x, y, bg); }
+    else if (state === "pending") bitmap(c, CHECK, x, y, fg);
   }
 
   // *fett* und _kursiv_ → Abschnitte mit Stil
@@ -118,7 +160,7 @@ const Render = (() => {
         list(e) {
           (e.items || []).slice(0, 6).forEach((it) => {
             c.fillStyle = "#000";
-            c.beginPath(); c.arc(PAD + 3, y + 9, 2, 0, 2 * Math.PI); c.fill();
+            c.fillRect(PAD + 2, y + 8, 4, 2); c.fillRect(PAD + 3, y + 7, 2, 4);
             drawRich(c, String(it), PAD + 12, y, W - 2 * PAD - 12, "#000");
             y += 20;
           });
@@ -148,20 +190,9 @@ const Render = (() => {
             const done = p ? p === "check" : !!it.done;
             if (focused) { c.fillStyle = "#000"; roundRect(c, PAD - 2, y, W - 2 * PAD + 4, 20, 4, true); }
             const fg = focused ? "#fff" : "#000";
-            c.strokeStyle = c.fillStyle = fg;
-            c.lineWidth = 1;
-            c.strokeRect(PAD + 2.5, y + 4.5, 11, 11);
-            if (done && !p) {
-              c.fillRect(PAD + 2, y + 4, 12, 12);
-              c.strokeStyle = focused ? "#000" : "#fff"; c.lineWidth = 2;
-              line(c, PAD + 4, y + 10, PAD + 7, y + 13); line(c, PAD + 7, y + 13, PAD + 12, y + 7);
-            } else if (p) {
-              // vorgemerkt: Häkchen im leeren Kasten, Text durchgestrichen, Uhr-Markierung rechts
-              c.lineWidth = 2;
-              if (p === "check") { line(c, PAD + 4, y + 10, PAD + 7, y + 13); line(c, PAD + 7, y + 13, PAD + 12, y + 7); }
-              c.lineWidth = 1;
-              icon(c, 4, W - PAD - 18, y + 2, fg);
-            }
+            const bg = focused ? "#000" : "#fff";
+            checkbox(c, done && !p ? "done" : (p === "check" ? "pending" : "open"), PAD, y + 2, fg, bg);
+            if (p) icon(c, 4, W - PAD - 18, y + 2, fg); // vorgemerkt: Uhr rechts
             drawRich(c, it.s || "", PAD + 20, y + 1, W - 2 * PAD - 44, fg, { strike: done });
             if (visible(y, 20)) hits.push({ x: PAD - 2, y, w: W - 2 * PAD + 4, h: 20, focus: f });
             y += 22;
@@ -227,5 +258,5 @@ const Render = (() => {
     c.putImageData(img, 0, 0);
   }
 
-  return { draw, W, H, HEADER, FOOTER, CONTENT: H - HEADER - FOOTER };
+  return { draw, icon, checkbox, TILESET, W, H, HEADER, FOOTER, CONTENT: H - HEADER - FOOTER };
 })();

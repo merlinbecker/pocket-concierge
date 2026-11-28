@@ -10,6 +10,11 @@
 
   const $ = (id) => document.getElementById(id);
   const canvas = $("screen");
+  // Gezeichnet wird in einen 400×240-Framebuffer (1 Bit). present() vergrößert ihn
+  // pixelgenau in ganzen Gerätepixeln auf das sichtbare Canvas, ohne Glättung.
+  const fb = document.createElement("canvas");
+  fb.width = 400; fb.height = 240;
+  let devScale = 1;
 
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
@@ -53,7 +58,8 @@
   function draw() {
     const card = current();
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
-    state.layout = Render.draw(canvas, card, view, { index: state.index, total: state.cards.length, info: footer() });
+    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() });
+    present();
     const list = $("recent");
     list.textContent = "";
     state.cards.slice().reverse().forEach((c, i) => {
@@ -378,8 +384,8 @@
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); scroll(e.deltaY > 0 ? 20 : -20); }, { passive: false });
   canvas.addEventListener("click", (e) => {
     const r = canvas.getBoundingClientRect();
-    const x = (e.clientX - r.left) * (Render.W / r.width);
-    const y = (e.clientY - r.top) * (Render.H / r.height);
+    const x = (e.clientX - r.left - canvas.clientLeft) * (Render.W / canvas.clientWidth);
+    const y = (e.clientY - r.top - canvas.clientTop) * (Render.H / canvas.clientHeight);
     const hit = state.layout.hits.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
     if (hit) { state.view.focus = hit.focus; activate(); }
   });
@@ -390,18 +396,29 @@
 
   // ---------- Größe ----------
 
-  // Canvas so groß wie möglich im Seitenverhältnis 5:3, ohne dass die Seite scrollt.
-  // Ganzzahlige Vergrößerung, wenn sie passt (scharfe Pixel), sonst stufenlos.
   const wrap = $("screen-wrap");
+  // Canvas so groß wie möglich im Seitenverhältnis 5:3, ohne dass die Seite scrollt.
+  // Vergrößert wird ohne Glättung (nächster Nachbar), also immer scharf. Auf normalen
+  // Bildschirmen ganzzahlig, damit alle Pixel gleich groß sind; auf hochauflösenden
+  // (devicePixelRatio ≥ 2) stufenlos, weil 1 Gerätepixel Unterschied nicht sichtbar ist.
   function fitScreen() {
     const border = 12; // 2 × 6px Rahmen
     const w = wrap.clientWidth - border, h = wrap.clientHeight - border;
     if (w <= 0 || h <= 0) return;
-    let s = Math.min(w / Render.W, h / Render.H);
-    if (s >= 1) s = Math.floor(s) + (s % 1 >= 0.5 ? 0.5 : 0);
-    s = Math.max(s, 0.25);
-    canvas.style.width = Math.floor(Render.W * s) + "px";
-    canvas.style.height = Math.floor(Render.H * s) + "px";
+    const dpr = window.devicePixelRatio || 1;
+    let k = Math.min(w / Render.W, h / Render.H) * dpr;
+    if (dpr < 2 && k >= 1) k = Math.floor(k);
+    devScale = k;
+    canvas.width = Math.max(1, Math.floor(Render.W * k));
+    canvas.height = Math.max(1, Math.floor(Render.H * k));
+    canvas.style.width = canvas.width / dpr + "px";
+    canvas.style.height = canvas.height / dpr + "px";
+    present();
+  }
+  function present() {
+    const c = canvas.getContext("2d");
+    c.imageSmoothingEnabled = false;
+    c.drawImage(fb, 0, 0, canvas.width, canvas.height);
   }
   if (window.ResizeObserver) new ResizeObserver(fitScreen).observe(wrap);
   window.addEventListener("resize", fitScreen);
