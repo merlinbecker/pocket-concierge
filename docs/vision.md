@@ -1,6 +1,6 @@
 # Vision und Scope: Pocket Concierge
 
-> Ergänzt [`arc42.md`](arc42.md). arc42 beschreibt den Playdate-POC, dieses Dokument das Zielbild und den Projektumfang.
+> Ergänzt die [Architektur nach arc42](arc42/README.md). arc42 beschreibt den Playdate-POC, dieses Dokument das Zielbild und den Projektumfang.
 
 ## 1. Ziel
 

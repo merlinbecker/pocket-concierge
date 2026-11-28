@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 ## Projekt
-Voice-Thin-Client für einen selbst gehosteten Claude-Code-Agenten. Playdate = dünner Client (Aufnahme, Puffer, Upload, Rendern). Alle Logik liegt auf dem Server. Teil von Pocket Concierge, einem 24/7-Assistenten auf Basis von Claude Code. Architektur des POC: `docs/arc42.md`, Vision und Scope: `docs/vision.md`.
+Voice-Thin-Client für einen selbst gehosteten Claude-Code-Agenten. Playdate = dünner Client (Aufnahme, Puffer, Upload, Rendern). Alle Logik liegt auf dem Server. Teil von Pocket Concierge, einem 24/7-Assistenten auf Basis von Claude Code. Architektur: `docs/arc42/` (ein Dokument pro Kapitel), Vision und Scope: `docs/vision.md`.
 
 ## Arbeitsweise
 Spec-Driven Development mit [GitHub Spec Kit](https://github.com/github/spec-kit): Grundsätze in `.specify/memory/constitution.md`, Features unter `specs/`. Ablauf: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`. Kein Code ohne Spec und Plan.
@@ -37,4 +37,4 @@ An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder er
 - Rechenintensives (Downsampling, ADPCM) später in C auslagern.
 
 ## Bekannte Risiken
-Siehe `docs/arc42.md`, Kapitel 11.
+Siehe `docs/arc42/11-risiken.md`.

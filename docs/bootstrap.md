@@ -80,7 +80,7 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | Inbox-Dateien und `tmux send-keys` | Eingangs-Queue und Gateway |
 | Diktat des Handys statt Intake-Agent | Transkription mit Whisper oder Voxtral |
 
-Die Zielarchitektur ([`arc42.md`](arc42.md)) bleibt unverändert. Remote Control bleibt auch später als Admin- und Notfallzugang erhalten.
+Die Zielarchitektur ([arc42](arc42/README.md)) bleibt unverändert. Remote Control bleibt auch später als Admin- und Notfallzugang erhalten.
 
 ## Risiken
 

@@ -1,0 +1,132 @@
+# 5. Bausteinsicht
+
+> Teil der [Architektur nach arc42](README.md).
+
+## Ebene 2: Container
+
+```mermaid
+C4Container
+    title Container von Pocket Concierge
+
+    Person(user, "Nutzer")
+
+    System_Boundary(devices, "Geräte") {
+        Container(web, "Web-Dashboard", "HTML, auch mobil", "Alles: Lagebild, Projekte, Verlauf, Terminal")
+        Container(pd, "Playdate-Client", "Lua", "Sprache, Auswahl, 1-Bit-Karten")
+        Container(glass, "G1-Miniapp", "MentraOS", "Sprache und Tasten, kurze Ansichten in der Brille")
+        Container(eink, "E-Ink-Display", "generisch", "Passives Mini-Dashboard")
+    }
+
+    System_Boundary(vm, "Pocket-Concierge-Instanz, eigener Server") {
+        Container(gw, "Device-Gateway", "Python, FastAPI", "Registry, Ingest, Push, Ausgabe-Adapter")
+        ContainerDb(q, "Eingangs-Queue", "SQLite", "Einträge mit Zustand und Verlauf")
+        Container(intake, "Intake-Agent", "Python", "Transkription und Aufbereitung")
+        Container(ar, "Main-Agent", "Claude Code CLI", "Concierge, Rollen, Projekt- und Lagebild-Subagenten")
+        Container(br, "Rechte- und Tool-Broker", "MCP-Server", "Tokens, Rechte, Protokoll")
+        Container(sched, "Scheduler", "systemd-Timer", "Nachtwartung, Erinnerungen")
+    }
+
+    System_Ext(anthropic, "Anthropic")
+    System_Ext(ext, "Kalender, Mail, To-do, GitHub")
+
+    Rel(user, web, "nutzt")
+    Rel(user, pd, "spricht, wählt")
+    Rel(user, glass, "spricht, tippt")
+    Rel(web, gw, "Eingaben, Push", "HTTPS, WebSocket")
+    Rel(pd, gw, "Chunks, Inbox", "HTTPS, Pull")
+    Rel(glass, gw, "Text, Auswahl", "HTTPS")
+    Rel(eink, gw, "holt Bild", "HTTPS, Pull")
+    Rel(gw, q, "legt ab")
+    Rel(intake, q, "bereitet auf")
+    Rel(ar, q, "holt Batches")
+    Rel(ar, gw, "generische Ansichten")
+    Rel(ar, br, "Tool-Aufrufe", "MCP")
+    Rel(br, ext, "mit gespeicherten Tokens")
+    Rel(ar, anthropic, "Modellaufrufe")
+    Rel(sched, ar, "startet")
+
+    UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")
+```
+
+| Container | Verantwortung |
+| --- | --- |
+| Device-Gateway | Einziger Eingang. Geräte-Registry mit Token und Fähigkeiten, Ingest (chunked, idempotent), Push bzw. Pull, Ausgabe-Adapter |
+| Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf |
+| Intake-Agent | Transkribiert, bereinigt, erkennt Bezug und Dringlichkeit. Kein Tool-Zugriff außer der Queue |
+| Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
+| Rechte- und Tool-Broker | Hält alle externen Tokens, stellt dem Agenten genau einen MCP-Server mit den erlaubten Tools bereit |
+| Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten |
+
+## Ebene 3: Main-Agent intern
+
+```mermaid
+flowchart LR
+    Q[(Eingangs-Queue)] --> M[Main-Agent<br/>Batch holen, zuordnen]
+    M --> T[Subagent To-dos<br/>und Erinnerungen]
+    M --> K[Subagent Kalender<br/>und Mail]
+    M --> C[Subagent Code-Projekte]
+    M --> N[Subagent Notizen<br/>und Wissen]
+    T & K & C & N --> L[Lagebild-Subagent<br/>Cheat Sheet, nächste Schritte,<br/>Tagesthemen]
+    L --> V[Generische Ansicht]
+    T & K & C & N -.->|MCP| B[Tool-Broker]
+```
+
+Welche Subagenten es gibt, ist Konfiguration im privaten Agent-Workspace, nicht Teil des Repos. Die vier oben sind die Vorlage für den persönlichen Einsatz.
+
+## Ebene 3: Device-Gateway intern
+
+```mermaid
+flowchart LR
+    V[Generische Ansicht<br/>Titel, Kernaussage, Details,<br/>Auswahl, Tagesthemen] --> R{Registry:<br/>Gerät online?<br/>Fähigkeiten?}
+    R --> A1[Adapter Web<br/>HTML, alles]
+    R --> A2[Adapter Playdate<br/>Karten-DSL, 1 Bit]
+    R --> A3[Adapter Brille<br/>wenige Zeilen Text]
+    R --> A4[Adapter E-Ink<br/>gerendertes Bild]
+    A1 -->|Push| W[Dashboard]
+    A2 -->|Inbox| P[Playdate]
+    A3 -->|Push| G[G1-Miniapp]
+    A4 -->|Abruf| E[E-Ink]
+```
+
+## Zustände eines Queue-Eintrags
+
+```mermaid
+stateDiagram-v2
+    [*] --> received: Gerät liefert
+    received --> transcribed: Audio transkribiert
+    received --> prepared: Text-Eingabe
+    transcribed --> prepared: Intake-Agent bereitet auf
+    prepared --> queued
+    queued --> in_progress: Main-Agent holt Batch
+    in_progress --> done
+    in_progress --> parked: Rückfrage, Bestätigung oder Quota leer
+    parked --> queued: Antwort da oder Quota-Reset
+    in_progress --> error
+    error --> queued: erneuter Versuch
+    done --> [*]
+```
+
+## POC-Bausteine
+
+### Playdate-Client
+
+| Baustein | Aufgabe |
+| --- | --- |
+| Recorder | Mikrofon → Sample → WAV; Downsampling auf ca. 8,8 kHz / 8 Bit |
+| Outbox | Offene Aufnahmen und Interaktionen; Chunking, Retry mit Backoff, Fortschritt |
+| Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht |
+| Renderer | Interpretiert die Karten-DSL |
+| Asset-Cache | Tilesets und Bitmaps nach Hash |
+| Input | A = sprechen/auswählen, Kurbel = scrollen, Steuerkreuz = Auswahl |
+
+### Server
+
+| Baustein | Aufgabe |
+| --- | --- |
+| Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` |
+| Transkription | Provider wählbar: faster-whisper/whisper.cpp lokal (Standard) oder Voxtral-API, Sprache `de` |
+| Queue | SQLite-Tabelle `jobs` mit den Zuständen oben |
+| Agent-Worker | Ein Thread, arbeitet Jobs nacheinander ab, hält die Session-ID |
+| Card-Service | Validiert Karten, Fallback auf Textkarte, schreibt in die Inbox |
+| Asset-Service | `GET /assets/{hash}` |
+| Interaction-API | `POST /interaction` → neuer Job in derselben Agent-Session |

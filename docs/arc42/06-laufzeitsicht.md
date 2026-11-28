@@ -1,0 +1,162 @@
+# 6. Laufzeitsicht
+
+> Teil der [Architektur nach arc42](README.md).
+
+## Szenario A: Sprechen ohne Netz (Playdate)
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer
+    participant R as Recorder
+    participant O as Outbox
+    N->>R: A halten
+    R->>R: in Sample aufnehmen
+    N->>R: A loslassen
+    R->>R: WAV speichern, auf 8,8 kHz herunterrechnen
+    R->>O: Aufnahme rec/{id} eintragen
+    O-->>N: Status „wartet auf Netz“
+    Note over O: Upload startet, sobald WLAN da ist und die App läuft
+```
+
+## Szenario B: Upload und Ausführung
+
+```mermaid
+sequenceDiagram
+    participant O as Outbox (Playdate)
+    participant G as Gateway
+    participant Q as Queue
+    participant T as Intake
+    participant A as Main-Agent
+    participant I as Inbox (Playdate)
+    O->>G: GET /rec/{id}
+    G-->>O: vorhandene Chunks
+    loop fehlende Chunks
+        O->>G: PUT /rec/{id}/chunk/{n}
+    end
+    O->>G: POST /rec/{id}/done
+    G->>Q: Eintrag „received“
+    G-->>O: Quittung „abgelegt“
+    T->>Q: transkribieren und aufbereiten
+    A->>Q: Batch holen
+    A->>A: Claude Code verarbeitet
+    A->>G: generische Ansicht
+    I->>G: GET /inbox?since=
+    G-->>I: Karten
+```
+
+## Szenario C: Bedienen ohne Sprache
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer
+    participant D as Gerät (Playdate oder Brille)
+    participant G as Gateway
+    participant A as Main-Agent
+    G-->>D: Ansicht mit Auswahl „Erledigt / Verschieben / Details“
+    N->>D: wählt „Verschieben“
+    D->>G: POST /interaction
+    G->>A: neuer Eintrag in derselben Session
+    A->>G: Folgeansicht
+    G-->>D: Folgeansicht
+```
+
+## Szenario D: Asynchrone Abarbeitung und leere Quota
+
+```mermaid
+sequenceDiagram
+    participant G as Gateway
+    participant Q as Queue
+    participant A as Main-Agent
+    participant S as Scheduler
+    G->>Q: Idee 1 ablegen
+    G->>Q: Idee 2 ablegen
+    A->>Q: Batch holen
+    Q-->>A: Idee 1, Idee 2
+    A->>A: nach Projekt gruppieren und bearbeiten
+    alt Quota reicht
+        A->>Q: beide „done“
+        A->>G: Ansichten und Lagebild
+    else Quota aufgebraucht
+        A->>Q: Rest „parked“
+        Note over A: pausiert bis zum Reset
+        G->>Q: neue Ideen werden weiter abgelegt
+    end
+    S->>A: nachts Wartung starten
+    A->>Q: Tagesverlauf lesen
+    A->>A: Zusammenfassen, Gedächtnis pflegen, nächsten Tag planen
+```
+
+## Szenario F: To-do per Sprache, Karte für den Tag
+
+Der Nutzer spricht „Ich muss noch die Spülmaschine ausräumen“. Der Concierge erkennt das Thema To-dos, trägt den Punkt ein und zeigt die Tageskarte mit allen offenen To-dos zum Abhaken. Auf Nachfrage gibt es stattdessen die Tagesübersicht mit Datum, Terminen und To-dos.
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer
+    participant W as Web-Kartensimulator (400×240)
+    participant G as Server
+    participant C as Concierge
+    N->>W: Taste halten, sprechen
+    W->>G: Audio hochladen
+    G->>C: Transkript „Spülmaschine ausräumen“
+    C->>C: Thema erkennen: To-dos
+    C->>C: To-do in die Tagesliste eintragen
+    C->>G: Karte „Heute: To-dos“ mit Häkchen-Liste
+    G-->>W: Karte
+    N->>W: Punkt abhaken
+    W->>G: Interaktion
+    G->>C: „erledigt: Spülmaschine“
+    C->>G: aktualisierte Karte
+    G-->>W: Karte
+```
+
+## Szenario E: Tool-Aufruf mit Bestätigung
+
+```mermaid
+sequenceDiagram
+    participant A as Main-Agent
+    participant B as Tool-Broker
+    participant G as Gateway
+    actor N as Nutzer
+    participant X as Mail-Dienst
+    A->>B: send_mail(...)
+    B->>B: Regel: nur nach Bestätigung
+    B->>G: Ansicht „Mail an X senden?“
+    G-->>N: auf Dashboard, Playdate oder Brille
+    N->>G: „Senden“
+    G->>B: bestätigt
+    B->>X: mit gespeichertem Token
+    B->>B: protokollieren
+    B-->>A: Ergebnis
+```
+
+## Szenario G: Nächtliches Wartungsfenster
+
+```mermaid
+sequenceDiagram
+    participant T as systemd-Timer
+    participant M as pocket-maintenance
+    participant C as Claude Code
+    participant R as Rollen-Sitzung
+    T->>M: 03:00 nightly
+    M->>R: Auftrag „Nachtwartung“ in die Inbox des Concierge
+    T->>M: 04:30 run
+    alt Verschiebung aktiv
+        M->>M: nur protokollieren
+    else normaler Plan
+        M->>C: claude update
+        M->>M: installierte mit laufender Version je Rolle vergleichen
+        loop veraltete Rollen, bis zu 6 Versuche
+            alt Rolle arbeitet gerade
+                M->>M: 10 min warten
+            else frei
+                M->>R: systemctl restart (setzt mit --continue fort)
+            end
+        end
+    end
+    T->>M: 05:00 reboot
+    M->>M: Reboot nötig, keine Verschiebung, alle Rollen frei?
+    M->>M: systemctl reboot
+```
+
+Details und Befehle: [`rollen.md`](../rollen.md#nächtliches-wartungsfenster).

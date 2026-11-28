@@ -91,7 +91,7 @@ Fragen, bei denen Gegenwind willkommen ist:
 | --- | --- |
 | [`docs/bootstrap.md`](docs/bootstrap.md) | Meilenstein 1: Agent in der Cloud zum Laufen bringen |
 | [`docs/rollen.md`](docs/rollen.md) | Concierge, Rollen-Agenten und Inboxen |
-| [`docs/arc42.md`](docs/arc42.md) | Architektur nach arc42 mit C4-Diagrammen |
+| [`docs/arc42/`](docs/arc42/README.md) | Architektur nach arc42 mit C4-Diagrammen, ein Dokument pro Kapitel |
 | [`docs/vision.md`](docs/vision.md) | Vision, Bausteine, Betriebsmodi und Quota |
 | [`docs/karten-dsl.md`](docs/karten-dsl.md) | Format der Karten für den Playdate |
 | [`docs/poc-setup.md`](docs/poc-setup.md) | POC auf dem lokalen Rechner aufsetzen |

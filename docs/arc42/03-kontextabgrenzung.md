@@ -1,0 +1,37 @@
+# 3. Kontextabgrenzung
+
+> Teil der [Architektur nach arc42](README.md).
+
+```mermaid
+C4Context
+    title Systemkontext Pocket Concierge
+
+    Person(user, "Nutzer", "Lädt Ideen und Aufgaben ab, liest Lagebild, wählt nächste Schritte")
+
+    System(pc, "Pocket Concierge", "Persönlicher Always-on-Agent auf Basis von Claude Code")
+
+    System_Ext(anthropic, "Anthropic", "Claude-Modelle über das Abo des Nutzers")
+    System_Ext(stt, "Transkription", "Lokal mit Whisper oder Voxtral-API")
+    System_Ext(pim, "Kalender und Mail", "z. B. Google, Microsoft")
+    System_Ext(todo, "To-do- und Notizdienst", "beliebig, per MCP")
+    System_Ext(git, "GitHub", "Kleine private Code-Projekte")
+    System_Ext(mentra, "MentraOS", "Plattform für Smart Glasses wie die G1")
+
+    Rel(user, pc, "Sprache, Text, Auswahl", "Dashboard, Playdate, E-Ink, Brille")
+    Rel(pc, anthropic, "Modellaufrufe", "HTTPS")
+    Rel(pc, stt, "Audio", "optional extern")
+    Rel(pc, pim, "Termine, Mails", "über den Broker")
+    Rel(pc, todo, "Aufgaben, Notizen", "über den Broker")
+    Rel(pc, git, "Issues, Commits, PRs", "über den Broker")
+    Rel(mentra, pc, "Sprache und Tasten von der Brille", "Miniapp")
+
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
+```
+
+| Nachbar | Richtung | Inhalt |
+| --- | --- | --- |
+| Geräte | ↔ | Eingaben (Audio, Text, Auswahl) hin, Ansichten zurück |
+| Anthropic | ↔ | Prompts und Antworten von Claude Code |
+| Transkription | ↔ | Audio hin, Text zurück; lokal oder Voxtral |
+| Kalender, Mail, To-do, GitHub | ↔ | Nur über den Rechte- und Tool-Broker |
+| MentraOS | → | Miniapp auf dem Handy leitet Brillen-Eingaben weiter und zeigt Ansichten an |

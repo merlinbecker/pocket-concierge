@@ -1,0 +1,26 @@
+# 12. Meilensteine
+
+> Teil der [Architektur nach arc42](README.md).
+
+1. **Bootstrap in der Cloud** ([`bootstrap.md`](../bootstrap.md), [`infra/README.md`](../../infra/README.md))
+   - [ ] Hetzner-Server per Pulumi über den GitHub-Workflow, Zugang nur über Tailscale
+   - [ ] Claude Code installiert und in jeder Rolle mit dem Abo angemeldet
+   - [ ] Concierge und Rollen laufen als systemd-Dienste mit Remote Control, Watcher aktiv
+   - [ ] Bedienung vom Handy inklusive Diktat; Trusted Devices an
+   - [ ] Erste echte Aufgabe: Der Agent baut am eigenen Repo weiter
+2. **Web-Kartensimulator** (wird mit dem laufenden Agenten gebaut)
+   - [ ] Webseite mit einem Display in Playdate-Größe: 400×240 Pixel, 1 Bit
+   - [ ] Sprachaufnahme im Browser, Upload an den Server, Transkription
+   - [ ] Concierge erkennt das Thema und erzeugt passende Karten nach der [Karten-DSL](../karten-dsl.md)
+   - [ ] Interaktion wie auf dem Playdate: Auswahl, Abhaken, Blättern
+   - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F)
+3. **POC Playdate** (Server und Karten aus Meilenstein 2 werden weiterverwendet)
+   - [ ] Chunk-Ingest und Transkription auf dem Server
+   - [ ] `tools/fake_playdate.py` für Tests ohne Hardware
+   - [ ] Playdate: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry
+   - [ ] Inbox-Polling und Renderer für `text`, `list`, `icon`, `bar`, `choices`
+   - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte
+4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Das nächtliche Wartungsfenster ist umgesetzt ([`backlog/erledigt/wartungsfenster.md`](../backlog/erledigt/wartungsfenster.md), Spec unter [`specs/001-wartungsfenster/`](../../specs/001-wartungsfenster/)).
+5. **Queue, Gateway und Lagebild:** Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent.
+6. **Broker:** To-dos, Kalender, Mail und GitHub nur über den Broker, Bestätigungen per Ansicht.
+7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS.
