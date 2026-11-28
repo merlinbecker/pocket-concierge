@@ -6,6 +6,7 @@ Konfiguration über Umgebungsvariablen, siehe .env.example. Zugang: siehe check_
 """
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import logging
@@ -24,7 +25,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import cookie_parser
 
@@ -50,6 +51,9 @@ DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
 PUBLIC_PORT = int(os.environ.get("PDC_PUBLIC_PORT") or 0)
 WEB_DIR = Path(__file__).with_name("web")
+# Tiles und Schriften (Spec 010): Standard <repo>/assets, einstellbar
+ASSETS_DIR = Path(os.path.expanduser(os.environ.get("PDC_ASSETS_DIR") or
+                                     str(Path(__file__).resolve().parent.parent / "assets"))).resolve()
 CHUNK_MAX = 64 * 1024
 BODY_MAX = 64 * 1024
 
@@ -101,6 +105,7 @@ FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
 WEB_STATIC = {"/", "/index.html", "/app.js", "/render.js", "/style.css", "/login.html", "/login.js"}
 WEB_OPEN = {"/login.html", "/login.js", "/style.css", "/web/login"}
+GFX_PREFIX = "/web/gfx/"
 COOKIE = {"public": "__Host-pdc-pub", "tailnet": "__Host-pdc-ts", "local": "__Host-pdc-local"}
 WEB_HEADERS = [
     (b"cache-control", b"no-store"),
@@ -206,10 +211,16 @@ class AccessMiddleware:
         row = WEB.session(secret, entrance) if secret else None
         scope["pdc_session"] = (secret, row) if row else None
 
+        # Grafik-Assets (Spec 010) behalten ihr „private, no-cache“ mit ETag, alles andere no-store
+        own_cache = path.startswith(GFX_PREFIX)
+
         async def send_web(message):
             if message["type"] == "http.response.start":
-                kept = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"cache-control"]
-                message = dict(message, headers=kept + WEB_HEADERS)
+                hdrs = message.get("headers", [])
+                cache = [(k, v) for k, v in hdrs if k.lower() == b"cache-control"] if own_cache else []
+                kept = [(k, v) for k, v in hdrs if k.lower() != b"cache-control"]
+                extra = [(k, v) for k, v in WEB_HEADERS if not (cache and k == b"cache-control")]
+                message = dict(message, headers=kept + cache + extra)
             await send(message)
 
         if not row and path in ("/", "/index.html"):
@@ -807,6 +818,29 @@ def web_logout(request: Request):
 def web_session(request: Request):
     secret, row = request.scope["pdc_session"]
     return {"csrf": WEB.csrf_for(secret), "expires": int(row["expires"]), "entrance": row["entrance"]}
+
+
+# ---------- Web-UI: Tiles und Schriften (Spec 010) ----------
+
+GFX_FOLDERS = {"tilemap", "fonts"}
+GFX_TYPES = {".png": "image/png", ".fnt": "text/plain; charset=utf-8", ".json": "application/json"}
+GFX_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.(png|fnt|json)")
+
+
+@app.get(GFX_PREFIX + "{folder}/{name}", dependencies=[Depends(require_session)])
+def web_gfx(folder: str, name: str, request: Request):
+    """Nur Dateien aus assets/tilemap und assets/fonts mit festem Namensmuster; ETag, kein veralteter Cache."""
+    if folder not in GFX_FOLDERS or not GFX_NAME.fullmatch(name):
+        raise HTTPException(404)
+    p = ASSETS_DIR / folder / name
+    if not p.is_file():
+        raise HTTPException(404)
+    data = p.read_bytes()
+    etag = '"' + hashlib.sha256(data).hexdigest()[:20] + '"'
+    headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
+    if etag in [t.strip() for t in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=headers)
+    return Response(data, media_type=GFX_TYPES[p.suffix], headers=headers)
 
 
 app.include_router(api, dependencies=[Depends(require_token)])

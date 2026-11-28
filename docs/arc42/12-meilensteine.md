@@ -15,6 +15,7 @@
    - [x] Interaktion wie auf dem Playdate: Auswahl, Abhaken (sofort vorgemerkt), Blättern
    - [x] Betrieb als `pocket-server` hinter `tailscale serve`, Zugang nur für freigegebene Logins
    - [x] Zugang von außen: Funnel nur für die Web-UI, Passwort-Login mit Sitzung und Bremse ([Spec 008](../../specs/008-zugang-von-aussen/spec.md))
+   - [x] Tileset und Bitmapschrift als Dateien im Playdate-Format, Werkzeuge zum Zeichnen und Prüfen ([Spec 010](../../specs/010-tilemap-und-schrift/spec.md))
    - [ ] Im Betrieb prüfen: HTTPS im Tailnet, Funnel vom Rechner ohne Tailscale, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge
    - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F und H)
    - [ ] Später: Beispielkatalog mit Referenzbildern, weitere Adapter (G1-Kurztext, E-Ink, Web-HTML), Android-App für die G1
@@ -22,7 +23,7 @@
    - [ ] Chunk-Ingest und Transkription auf dem Server
    - [ ] `tools/fake_playdate.py` für Tests ohne Hardware
    - [ ] Playdate: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry
-   - [ ] Inbox-Polling und Renderer für `text`, `list`, `icon`, `bar`, `choices`
+   - [ ] Inbox-Polling und Renderer für `text`, `list`, `icon`, `bar`, `choices`, mit Tileset und Schrift aus `assets/` (`imagetable`, `font`)
    - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte
 4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Das nächtliche Wartungsfenster ist umgesetzt ([`backlog/erledigt/wartungsfenster.md`](../backlog/erledigt/wartungsfenster.md), Spec unter [`specs/001-wartungsfenster/`](../../specs/001-wartungsfenster/)). Als zweiter Teil des Schedulers sind Erinnerungen umgesetzt ([Spec 009](../../specs/009-erinnerungen/spec.md)): Timer, dringender Auftrag, Rückfallkarte, Antworten ohne Modell; im Betrieb prüfen.
 5. **Queue, Gateway und Lagebild:** Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent. Specs: [`002-eingangs-queue`](../../specs/002-eingangs-queue/spec.md), [`003-quota-management`](../../specs/003-quota-management/spec.md), [`004-device-gateway-push`](../../specs/004-device-gateway-push/spec.md), [`006-kartenlogik`](../../specs/006-kartenlogik/spec.md).

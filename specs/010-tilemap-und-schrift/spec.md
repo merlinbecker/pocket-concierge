@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Geplant (2026-11-28)
+**Status**: Umgesetzt (2026-11-28); im Betrieb zu prüfen: Darstellung in der Web-UI auf Handy und Laptop, Laden über den öffentlichen Eingang
 
 **Input**: Wunsch des Nutzers: „Ja, wir machen auch eine Bitmap-Schrift, die auch in der Tilemap ist. Lege es initial an, dann kann ich beim Zeichnen unterstützen.“ Der Nutzer will die Tiles und die Schrift später selbst in einem Pixel-Editor bearbeiten und teilen. Deshalb sind Tilemap und Schrift Dateien, nicht Code. Offener Punkt aus Spec 006 (Clarifications) und Spec 007 (FR-032).
 

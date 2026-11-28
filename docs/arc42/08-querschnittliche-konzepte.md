@@ -10,6 +10,16 @@ Im POC gibt es genau einen Adapter, das **Kartenprofil 400×240** (1 Bit, Tilese
 
 Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `choices` (z. B. „Erinnere mich morgen“, „Erledigt“, „Später“), To-dos als `checklist`. Auswahl und Abhaken gehen als Interaktion an den Concierge zurück; Abhaken erscheint sofort als „vorgemerkt“.
 
+## Tilemap und Schrift als Assets
+
+Grafik ist Daten, nicht Code (Spec 010). Tiles und Schrift liegen als Dateien im Playdate-Format unter `assets/`: Bildtabellen `<name>-table-<b>-<h>.png` (1 Bit, Zelle n ab 1, links nach rechts, oben nach unten) und für Schriften eine `.fnt`-Textdatei mit Zeichen und Breiten in Zellreihenfolge. Dieselben Dateien sollen Web-UI, Playdate (nativ über `imagetable` und `font`) und später die Brille nutzen.
+
+- **Quelle der Wahrheit** ist die PNG; geändert wird im Pixel-Editor, geprüft mit `tools/tilemap/check.py` (auch in der CI), angesehen mit `preview.py`.
+- **Farben**: gesetzt = deckend schwarz; weiß oder durchsichtig = leer. Die erzeugten Dateien sind 1-Bit-Graustufen mit durchsichtigem Weiß, damit der Playdate sie ohne Kasten über jeden Grund zeichnet.
+- **Web**: Der Renderer lädt die Dateien nach dem Login von `/web/gfx/…`, macht daraus Bitmasken und je Farbe einen Atlas und kopiert Zellen pixelgenau. Neue Versionen sind nach dem Neuladen sichtbar (ETag, `no-cache`), ohne Neustart des Servers.
+- **Text**: Monospace 8×16, Zeilenhöhe 18; `*fett*` = fette Variante, `_kursiv_` = unterstrichen; unbekannte Zeichen ohne Akzent oder als Ersatzzeichen.
+- **Lizenz**: Startschrift aus Terminus Font (SIL OFL 1.1) mit eigenem Namen `pocket-8x16`, weil „Terminus Font“ ein reservierter Name ist; Lizenztext liegt neben den Dateien.
+
 ## Anpassbarkeit
 
 | Erweiterungspunkt | Wo | Beispiel |
@@ -17,6 +27,7 @@ Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `c
 | Neues Gerät | Ausgabe-Adapter im Gateway, Eintrag in der Registry | E-Ink-Display, andere Brille |
 | Neues Tool | Im Broker anmelden, Regel setzen | Kalender, To-do-Dienst |
 | Neuer Anwendungsfall | Subagent oder Skill im privaten Agent-Workspace | Haushaltsbuch, Lernplan |
+| Neue Icons oder Glyphen | PNG unter `assets/` im Pixel-Editor ändern, `tools/tilemap/check.py` | eigenes Icon in Zelle 14 |
 | Andere Transkription | Provider-Konfiguration (`PDC_STT`, `server/stt.py`) | Whisper lokal, Voxtral |
 | Weitere Instanz | Pulumi-Stack mit eigenen Parametern | getrennte Instanzen |
 

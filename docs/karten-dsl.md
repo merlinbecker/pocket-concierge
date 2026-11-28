@@ -108,7 +108,22 @@ Eine Erinnerung trägt den Schlüssel `remind-<id>` (z. B. `remind-r3`) und das 
 | 7 | Globus / Web |
 | 8 | Frage |
 
-Im POC zeichnet der Client diese Icons mit Grafikprimitiven, ein echtes Tileset-Bild folgt später.
+Das Tileset ist eine Datei im Playdate-Format (Spec 010): [`assets/tilemap/std-table-16-16.png`](../assets/tilemap/std-table-16-16.png), 1 Bit, Zellen 16×16, 8 pro Zeile. Zelle n (ab 1, links nach rechts, oben nach unten) ist Tile n; jedes Icon enthält seinen Rahmen. Ab Zelle 9 liegen Tiles nur für den Renderer (Rahmen-Vorlage, Kästchen offen, erledigt, vorgemerkt, Haken), beschrieben in [`std.json`](../assets/tilemap/std.json). Unbekannte Tile-Nummern zeigen das Info-Icon. Bearbeiten: [`assets/README.md`](../assets/README.md).
+
+## Schrift und Zeilenmaße
+
+Aller Text ist in der Bitmapschrift `pocket-8x16` gesetzt (Spec 010): Monospace, Zellen 8×16, abgeleitet aus Terminus Font (SIL OFL 1.1), normal und fett, als `.fnt` plus Bildtabelle unter [`assets/fonts/`](../assets/fonts/README.md).
+
+| Maß | Wert |
+| --- | --- |
+| Zeichen | 8 px breit, 16 px hoch; 48 Zeichen pro Inhaltszeile (Regel für den Agenten: höchstens 40) |
+| Zeilenhöhe | 18 px (Glyph 1 px unter der Zeilenoberkante) |
+| Kopf / Inhalt / Fuß | 24 / 196 / 20 px; sechs Zeilen Text passen sicher |
+| `*fett*` | fette Variante der Schrift |
+| `_kursiv_` | unterstrichen (eine Monospace-Bitmapschrift hat kein Kursiv) |
+| erledigt (`checklist`) | durchgestrichen |
+
+Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —, …, •, ·, ←↑→↓, ✓. Andere Zeichen erscheinen ohne Akzent (é → e) oder als Ersatzzeichen (◆), Emojis also als ◆.
 
 ## Änderungen
 
@@ -116,3 +131,4 @@ Im POC zeichnet der Client diese Icons mit Grafikprimitiven, ein echtes Tileset-
 | --- | --- | --- |
 | 1.0 | 2026-11-28 | Erste Fassung (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `choices`) |
 | 1.1 | 2026-11-28 | Abwärtskompatibel: Element `checklist`, Felder `key` und `topic`, Prüfregeln des Servers, Interaktionen mit `action` und `item` (Spec 007). Der Playdate-Client überspringt `checklist` noch |
+| 1.1 | 2026-11-28 | Ohne Formatänderung: Tileset `std` und Schrift `pocket-8x16` als Dateien unter `assets/`, Zeilenmaße, `_kursiv_` als Unterstreichung (Spec 010) |

@@ -430,5 +430,9 @@
   $("text").addEventListener("input", () => session.set("pdc.draft", $("text").value));
   fitScreen();
   draw();
+  // Tiles und Schrift (Spec 010); bis dahin zeigt das Display eine Lademeldung
+  (function loadAssets() {
+    Render.load().then(draw, () => { draw(); setTimeout(loadAssets, 5000); });
+  })();
   startSession();
 })();

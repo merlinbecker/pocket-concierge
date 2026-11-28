@@ -13,3 +13,5 @@
 - Ist die Absenderadresse bei Funnel verlässlich? Laut Tailscale-Quellcode ja (das Relay meldet die Adresse des Clients, `X-Forwarded-For`), aber nicht dokumentiert; Rückfall siehe Spec 008, research.md Punkt 4.
 - Externer To-do- oder Kalenderdienst für Erinnerungen und Termine: später über den Broker (Spec 005)? Bis dahin nur `todos.md` und `pocket-remind`.
 - Weitere Wiederholungsregeln (monatlich, Ausnahmen, Enddatum) für Erinnerungen, wenn der Bedarf entsteht.
+- Playdate-Client auf `assets/` umstellen (Tileset als `imagetable`, Schrift `pocket-8x16`): eigene Spec; vorher prüfen, ob der Playdate-Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz so übernimmt (Spec 010).
+- Braucht es weitere Schriftgrößen (z. B. 6×12 für dichte Listen, groß für Zahlen) und echte Proportionalschrift?

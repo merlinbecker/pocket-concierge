@@ -125,10 +125,18 @@ stateDiagram-v2
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Tileset `std`, Checkliste mit „vorgemerkt“ |
+| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `/web/gfx/…`, zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
 | Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten; Endpunkte unter `/web/…` mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
 | Anmeldeseite (`server/web/login.html`, `login.js`) | Passwort an `POST /web/login`; Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008) |
 | Push-Empfang | `GET /web/events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/web/inbox` |
+
+### Grafik-Assets und Werkzeuge (Spec 010)
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `assets/tilemap/` | Tileset `std` als Playdate-Bildtabelle `std-table-16-16.png` (Quelle der Wahrheit) und `std.json` (Zellen, Namen) |
+| `assets/fonts/` | Bitmapschrift `pocket-8x16` und `pocket-8x16-bold` als `.fnt` + `…-table-8-16.png`, Lizenz (OFL) und Herkunft |
+| `tools/tilemap/` | `psf2fnt.py` (PSF-Konsolenschrift → Playdate-Schrift), `build_std.py` (einmalig: alte Bitmaps → PNG), `preview.py` (Übersicht mit Raster und Nummern), `check.py` (Prüfung nach dem Zeichnen, auch in der CI), `pngio.py` (PNG und `.fnt` ohne Abhängigkeiten) |
 
 ### Server
 
@@ -146,6 +154,7 @@ stateDiagram-v2
 | Karten-Endpunkt | `POST /internal/cards`: nimmt Karten von `pocket-card` an (nur localhost, eigenes Token) |
 | Push | `GET /events` (Server-Sent Events, Cursor = `seq`), `GET /inbox?since=` für Geräte ohne Push |
 | Asset-Service | `GET /assets/{hash}` |
+| Grafik-Assets (Spec 010) | `GET /web/gfx/{tilemap\|fonts}/{datei}`: Tiles und Schriften aus `PDC_ASSETS_DIR` (Standard `assets/` im Repo), nur mit Sitzung, festes Namensmuster, `ETag` mit `Cache-Control: private, no-cache` |
 | Interaction-API | `POST /interaction` mit `action` (`choose`, `check`, `uncheck`) und `item` → neuer Job mit Kartenkontext |
 | Erinnerungs-Antworten (Spec 009) | Werte `remind:<id>:<n>:<done\|1h\|tomorrow>` führt der Server sofort ohne Modell aus (`pocket-remind answer`), ersetzt die Karte über den Schlüssel `remind-<id>` durch eine Bestätigung und gibt die Interaktion ohne Antwortpflicht an den Concierge; Karten des Concierge mit diesem Schlüssel quittieren die Erinnerung (`pocket-remind ack`) |
 

@@ -1,13 +1,14 @@
 # Prüft den POC-Server und die Web-UI: pytest mit Attrappen (kein Netz, kein Mistral,
-# kein Claude, kein Concierge) und eine Syntaxprüfung der JavaScript-Dateien.
+# kein Claude, kein Concierge), eine Syntaxprüfung der JavaScript-Dateien und die
+# Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010).
 
 name: Server
 
 on:
   push:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
   pull_request:
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,5 +26,9 @@ jobs:
         run: pip install -r server/requirements.txt -r server/requirements-dev.txt
       - name: pytest
         run: python -m pytest -q server/tests
+      - name: Tilemap-Werkzeuge
+        run: python -m pytest -q tools/tilemap/tests
+      - name: Tiles und Schriften prüfen
+        run: python tools/tilemap/check.py
       - name: JavaScript-Syntax
         run: for f in server/web/*.js; do node --check "$f"; done

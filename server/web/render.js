@@ -1,84 +1,171 @@
 // Referenz-Renderer der Karten-DSL v1 im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
-// Maße und Aufteilung wie playdate/source/renderer.lua. Nach dem Zeichnen wird jedes Pixel
-// per Schwellwert auf Schwarz oder Weiß gesetzt, damit die Ausgabe echt 1 Bit ist.
+// Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
+// Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
+// pocket-8x16 (normal und fett, .fnt + Bildtabelle). Nach dem Zeichnen wird jedes Pixel per
+// Schwellwert auf Schwarz oder Weiß gesetzt (Sicherung für Linien und Rahmen).
 "use strict";
 
 const Render = (() => {
   const W = 400, H = 240, HEADER = 24, FOOTER = 20, PAD = 8;
-  const FONT = "DejaVu Sans, Verdana, Arial, sans-serif";
+  const LINE = 18;                                  // Zeilenhöhe: 16 Glyph + 2
+  const GLYPH_Y = 1, STRIKE_Y = 9, UNDERLINE_Y = 14; // Lage in der Zeile (Terminus: Grundlinie unter Zeile 11)
   const KIND_TILE = { status: 4, result: 2, question: 8, error: 3 };
-
-  // Tileset „std“: echte 16×16-Bitmaps („#“ = Pixel gesetzt). Ids 1–8 laut docs/karten-dsl.md,
-  // die Kästchen (box*) nutzt nur der Renderer selbst für checklist.
-  const G = (rows) => rows.map((r) => r.padEnd(16, "."));
-  const TILESET = {
-    1: G([ // Info
-      "", "", "", ".......##", ".......##", "", "......###", ".......##", ".......##",
-      ".......##", ".......##", "......####"]),
-    2: G([ // Häkchen
-      "", "", "", "", "...........##", "..........##", ".........##", "........##",
-      "...##..##", "....####", ".....##"]),
-    3: G([ // Fehler
-      "", "", "", "", "....##....##", ".....##..##", "......####", "......####",
-      ".....##..##", "....##....##"]),
-    4: G([ // Uhr
-      "", "", "", ".....######", "....#......#", "...#...##...#", "...#...##...#", "...#...####.#",
-      "...#........#", "...#........#", "....#......#", ".....######"]),
-    5: G([ // Datei
-      "", "", "", "....######", "....#....##", "....#....#.#", "....#....####", "....#.......#",
-      "....#.####.#", "....#.......#", "....#.####.#", "....#.......#", "....#########"]),
-    6: G([ // Git
-      "", "", "....##......##", "...#..#....#..#", "....##......##", ".....#.......#",
-      ".....#......#", ".....#.....#", ".....#...##", ".....#.##", "....###", "...#..#", "....##"]),
-    7: G([ // Globus / Web
-      "", "", "", ".....######", "....#..##..#", "...#..#..#..#", "...#..#..#..#", "...##########",
-      "...#..#..#..#", "...#..#..#..#", "....#..##..#", ".....######"]),
-    8: G([ // Frage
-      "", "", "", "......####", ".....##..##", ".........##", "........##", ".......##",
-      ".......##", "", ".......##", ".......##"]),
+  // Zellen im Tileset std (1-basiert wie Playdate imagetable, assets/tilemap/std.json)
+  const TILE = { FRAME: 9, BOX_OPEN: 10, BOX_DONE: 11, BOX_PENDING: 12, CHECKMARK: 13, DSL_MAX: 8 };
+  const FILES = {
+    tiles: ["tilemap/std-table-16-16.png", 16, 16],
+    regular: "fonts/pocket-8x16",
+    bold: "fonts/pocket-8x16-bold",
   };
-  // Rahmen mit abgerundeten Ecken für die Icons
-  const FRAME = G([
-    "..############", ".#............#", "#..............#", "#..............#", "#..............#",
-    "#..............#", "#..............#", "#..............#", "#..............#", "#..............#",
-    "#..............#", "#..............#", "#..............#", "#..............#", ".#............#",
-    "..############"]);
-  const BOX = G([
-    "", "", "..############", "..#..........#", "..#..........#", "..#..........#", "..#..........#",
-    "..#..........#", "..#..........#", "..#..........#", "..#..........#", "..#..........#",
-    "..#..........#", "..############"]);
-  const BOX_FILL = G(["", "", ""].concat(Array(10).fill("...##########")));
-  const CHECK = G([
-    "", "", "", "", "", "...........#", "..........##", ".........##", "....#...##",
-    "....##.##", ".....###", "......#"]);
+  let base = "/web/gfx/";
+  let assets = null;
+  let status = "Lade Schrift und Tiles …";
 
-  function bitmap(c, rows, x, y, color) {
-    c.fillStyle = color;
-    for (let j = 0; j < rows.length; j++) {
-      const r = rows[j];
-      for (let i = 0; i < 16; i++) if (r[i] === "#") c.fillRect(x + i, y + j, 1, 1);
+  // ---------- Assets laden ----------
+
+  async function get(path) {
+    const r = await fetch(base + path, { credentials: "same-origin", cache: "no-cache" });
+    if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+    return r;
+  }
+
+  // PNG → Bitmaske (1 = gesetzt: deckend und dunkel; Weiß und Durchsichtig = leer)
+  async function sheet(path, cw, ch) {
+    const bmp = await createImageBitmap(await (await get(path)).blob());
+    const cv = document.createElement("canvas");
+    cv.width = bmp.width; cv.height = bmp.height;
+    const c = cv.getContext("2d");
+    c.drawImage(bmp, 0, 0);
+    const d = c.getImageData(0, 0, cv.width, cv.height).data;
+    const mask = new Uint8Array(cv.width * cv.height);
+    for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+      mask[p] = d[i + 3] >= 128 && d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 128 ? 1 : 0;
+    }
+    if (cv.width < cw || cv.height < ch) throw new Error(`${path}: kleiner als eine Zelle`);
+    return { w: cv.width, h: cv.height, cw, ch, cols: Math.floor(cv.width / cw), mask, atlas: {} };
+  }
+
+  // .fnt im Playdate-Format: „Zeichen Breite“ je Zeile in Zellreihenfolge, space, U+xxxx, tracking=, -- Kommentar
+  function parseFnt(text) {
+    const map = new Map(), width = [];
+    let tracking = 0;
+    for (const raw of String(text).split(/\r?\n/)) {
+      const s = raw.trim();
+      if (!s || s.startsWith("--")) continue;
+      const t = /^tracking\s*=\s*(-?\d+)$/.exec(s);
+      if (t) { tracking = Number(t[1]); continue; }
+      if (/^[A-Za-z]+\s*=/.test(s)) continue;
+      const m = /^(\S+)\s+(-?\d+)$/.exec(s);
+      if (!m) continue;
+      let ch = m[1];
+      if (ch === "space") ch = " ";
+      else if (/^U\+[0-9A-F]{1,6}$/i.test(ch)) ch = String.fromCodePoint(parseInt(ch.slice(2), 16));
+      else if ([...ch].length !== 1) continue; // Kerning-Paar: nicht genutzt (Monospace)
+      if (!map.has(ch)) map.set(ch, width.length);
+      width.push(Number(m[2]));
+    }
+    return { map, width, tracking };
+  }
+
+  async function font(name) {
+    const fnt = parseFnt(await (await get(`${name}.fnt`)).text());
+    const s = await sheet(`${name}-table-8-16.png`, 8, 16);
+    if (!fnt.width.length) throw new Error(`${name}.fnt: keine Zeichen`);
+    const fallback = fnt.map.has("\ufffd") ? fnt.map.get("\ufffd") : fnt.map.get("?");
+    return Object.assign(fnt, { sheet: s, fallback });
+  }
+
+  async function load(prefix) {
+    if (prefix) base = prefix;
+    try {
+      const [tiles, regular, bold] = await Promise.all([
+        sheet(...FILES.tiles), font(FILES.regular), font(FILES.bold)]);
+      assets = { tiles, regular, bold };
+      status = "";
+    } catch (e) {
+      status = `Schrift und Tiles nicht geladen (${e.message})`;
+      throw e;
     }
   }
 
-  function line(c, x1, y1, x2, y2) { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
-  function roundRect(c, x, y, w, h, r, fill) {
-    c.beginPath();
-    c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
-    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
-    if (fill) c.fill(); else c.stroke();
+  // Für jede Farbe einmal ein Atlas mit genau den gesetzten Pixeln, sonst durchsichtig
+  function atlas(s, color) {
+    if (s.atlas[color]) return s.atlas[color];
+    const cv = document.createElement("canvas");
+    cv.width = s.w; cv.height = s.h;
+    const c = cv.getContext("2d");
+    const img = c.createImageData(s.w, s.h);
+    const v = color === "#fff" ? 255 : 0;
+    for (let p = 0; p < s.mask.length; p++) {
+      if (s.mask[p]) { const i = p * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    }
+    c.putImageData(img, 0, 0);
+    return (s.atlas[color] = cv);
   }
 
-  function icon(c, tile, x, y, color) {
-    bitmap(c, FRAME, x, y, color);
-    bitmap(c, TILESET[tile] || TILESET[1], x, y, color);
+  // Zelle (0-basiert) an ganzzahlige Position kopieren, ohne Glättung
+  function blit(c, s, index, x, y, color, width) {
+    const sx = (index % s.cols) * s.cw, sy = Math.floor(index / s.cols) * s.ch;
+    if (index < 0 || sy + s.ch > s.h) return;
+    const w = Math.min(s.cw, width || s.cw);
+    if (w > 0) c.drawImage(atlas(s, color), sx, sy, w, s.ch, Math.round(x), Math.round(y), w, s.ch);
   }
 
-  // Kästchen für checklist: offen, erledigt (gefüllt, Haken ausgespart) oder vorgemerkt (Haken im offenen Kasten)
-  function checkbox(c, state, x, y, fg, bg) {
-    bitmap(c, BOX, x, y, fg);
-    if (state === "done") { bitmap(c, BOX_FILL, x, y, fg); bitmap(c, CHECK, x, y, bg); }
-    else if (state === "pending") bitmap(c, CHECK, x, y, fg);
+  // ---------- Tiles ----------
+
+  function tile(c, cell, x, y, color) {
+    if (assets) blit(c, assets.tiles, cell - 1, x, y, color);
   }
+
+  // Icon der DSL (Tiles 1–8, mit Rahmen); unbekannte Nummern → Info
+  function icon(c, n, x, y, color) {
+    const t = Number(n);
+    tile(c, Number.isInteger(t) && t >= 1 && t <= TILE.DSL_MAX ? t : 1, x, y, color);
+  }
+
+  // Kästchen für checklist: offen, erledigt (gefüllt, Haken ausgespart) oder vorgemerkt (Haken im offenen Kasten).
+  // Ausgesparte Pixel zeigen den Zeilenhintergrund.
+  function checkbox(c, state, x, y, fg) {
+    tile(c, state === "done" ? TILE.BOX_DONE : state === "pending" ? TILE.BOX_PENDING : TILE.BOX_OPEN, x, y, fg);
+  }
+
+  // ---------- Text ----------
+
+  // Tab und geschütztes Leerzeichen → Leerzeichen, Steuer- und unsichtbare Zeichen entfallen
+  function clean(s) {
+    return String(s).replace(/[\t\u00a0\u2007\u202f]/g, " ").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200d\u2060\ufe0e\ufe0f]/g, "");
+  }
+
+  function fontFor(bold) { return bold ? assets.bold : assets.regular; }
+
+  // Glyph-Index: Zeichen, sonst Grundbuchstabe ohne Akzent, sonst Ersatz-Glyph (U+FFFD oder ?)
+  function glyphOf(f, ch) {
+    let i = f.map.get(ch);
+    if (i === undefined) {
+      const plain = ch.normalize("NFD")[0];
+      if (plain !== ch) i = f.map.get(plain);
+    }
+    return i === undefined ? f.fallback : i;
+  }
+
+  function measure(f, s) {
+    let w = 0;
+    for (const ch of s) { const i = glyphOf(f, ch); w += (i === undefined ? 8 : f.width[i]) + f.tracking; }
+    return w;
+  }
+
+  function drawText(c, f, s, x, y, color) {
+    let cx = Math.round(x);
+    for (const ch of s) {
+      const i = glyphOf(f, ch);
+      const w = i === undefined ? 8 : f.width[i];
+      if (i !== undefined && ch !== " ") blit(c, f.sheet, i, cx, y, color, w);
+      cx += w + f.tracking;
+    }
+    return cx;
+  }
+
+  function textWidth(text, bold) { return assets ? measure(fontFor(bold), clean(text)) : 0; }
 
   // *fett* und _kursiv_ → Abschnitte mit Stil
   function runs(text) {
@@ -95,34 +182,52 @@ const Render = (() => {
     return out;
   }
 
-  function font(r, size) { return `${r.i ? "italic " : ""}${r.b ? "bold " : ""}${size || 14}px ${FONT}`; }
-
-  // Zeichnet Text mit Umbruch in die Breite w; gibt die Zahl der Zeilen zurück.
+  // Zeichnet Text mit Umbruch nach Wörtern in die Breite w; gibt die Zahl der Zeilen zurück.
+  // *fett* = fette Schrift, _kursiv_ = unterstrichen, opts.strike = durchgestrichen.
   function drawRich(c, text, x, y, w, color, opts) {
     const o = opts || {};
-    const lh = o.lineHeight || 18;
+    const lh = o.lineHeight || LINE;
     const words = [];
-    for (const r of runs(text)) {
-      for (const part of r.s.split(/(\s+)/)) if (part) words.push({ s: part, b: r.b, i: r.i });
+    for (const r of runs(clean(text))) {
+      for (const part of r.s.split(/( +)/)) if (part) words.push({ s: part, b: r.b, i: r.i });
     }
     let cx = x, cy = y, lines = 1;
-    c.fillStyle = c.strokeStyle = color;
-    c.textBaseline = "top";
+    c.fillStyle = color;
     for (const wd of words) {
-      c.font = font(wd, o.size);
-      const ww = c.measureText(wd.s).width;
-      if (/^\s+$/.test(wd.s)) { if (cx > x) cx += ww; continue; }
+      const f = fontFor(wd.b);
+      const ww = measure(f, wd.s);
+      if (/^ +$/.test(wd.s)) { if (cx > x) cx += ww; continue; }
       if (cx + ww > x + w && cx > x) { cx = x; cy += lh; lines++; }
       if (!o.measureOnly) {
-        c.fillText(wd.s, cx, cy + 1);
-        if (o.strike) c.fillRect(cx, cy + 9, ww, 1);
+        drawText(c, f, wd.s, cx, cy + GLYPH_Y, color);
+        if (wd.i) c.fillRect(cx, cy + UNDERLINE_Y, ww, 1);
+        if (o.strike) c.fillRect(cx, cy + STRIKE_Y, ww, 1);
       }
       cx += ww;
     }
     return lines;
   }
 
-  function textWidth(c, text, bold) { c.font = font({ b: bold }); return c.measureText(String(text)).width; }
+  // Einfache Textzeile ohne Format, z. B. Seitenzahl
+  function plain(c, text, x, y, color, bold) { drawText(c, fontFor(bold), clean(text), x, y, color); }
+  function centered(c, text, y, bold) { plain(c, text, Math.round((W - textWidth(text, bold)) / 2), y, "#000", bold); }
+
+  function roundRect(c, x, y, w, h, r, fill) {
+    c.beginPath();
+    c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+    if (fill) c.fill(); else c.stroke();
+  }
+
+  // Bis Schrift und Tiles geladen sind: kurze Meldung (einzige Stelle mit Systemschrift, Spec 010 FR-012)
+  function drawStatus(c) {
+    c.fillStyle = "#000";
+    c.textAlign = "center";
+    c.textBaseline = "top";
+    c.font = "14px sans-serif";
+    c.fillText(status || "Lade …", W / 2, H / 2 - 8);
+    c.textAlign = "left";
+  }
 
   // card: Karte; view: {scroll, focus, pending:{itemId:'check'|'uncheck'}}; nav: {index,total,info}
   // Rückgabe: {hits:[{x,y,w,h,focus}], focusables:[...], contentHeight}
@@ -135,16 +240,12 @@ const Render = (() => {
     const hits = [], focusables = [];
     let contentHeight = 0;
 
-    if (!card) {
-      c.fillStyle = "#000";
-      c.textAlign = "center";
-      c.textBaseline = "top";
-      c.font = font({ b: true });
-      c.fillText("Leertaste halten und sprechen", W / 2, 96);
-      c.font = font({});
-      c.fillText("oder unten Text eingeben", W / 2, 116);
-      c.fillText(nav.info || "", W / 2, 140);
-      c.textAlign = "left";
+    if (!assets) {
+      drawStatus(c);
+    } else if (!card) {
+      centered(c, "Leertaste halten und sprechen", 96, true);
+      centered(c, "oder unten Text eingeben", 116, false);
+      centered(c, nav.info || "", 140, false);
     } else {
       const top = HEADER, bottom = H - FOOTER;
       c.save();
@@ -155,7 +256,7 @@ const Render = (() => {
       const els = {
         text(e) {
           const n = drawRich(c, e.s || "", PAD, y, W - 2 * PAD, "#000");
-          y += Math.max(n * 18, 18) + 2;
+          y += Math.max(n * LINE, LINE) + 2;
         },
         list(e) {
           (e.items || []).slice(0, 6).forEach((it) => {
@@ -168,7 +269,7 @@ const Render = (() => {
         icon(e) { icon(c, e.tile, PAD, y, "#000"); y += 20; },
         bar(e) {
           const v = Math.max(0, Math.min(1, Number(e.value) || 0));
-          if (e.label) { drawRich(c, e.label, PAD, y, W - 2 * PAD, "#000"); y += 18; }
+          if (e.label) { drawRich(c, e.label, PAD, y, W - 2 * PAD, "#000"); y += LINE; }
           c.strokeStyle = "#000"; c.strokeRect(PAD + 0.5, y + 0.5, W - 2 * PAD - 1, 9);
           c.fillStyle = "#000"; c.fillRect(PAD + 2, y + 2, Math.floor((W - 2 * PAD - 4) * v), 6);
           y += 16;
@@ -176,8 +277,7 @@ const Render = (() => {
         kv(e) {
           drawRich(c, String(e.k || ""), PAD, y, W / 2, "#000");
           const val = String(e.val || "");
-          const vw = textWidth(c, val, true);
-          c.font = font({ b: true }); c.fillStyle = "#000"; c.fillText(val, W - PAD - vw, y + 1);
+          plain(c, val, W - PAD - textWidth(val, true), y + GLYPH_Y, "#000", true);
           y += 20;
         },
         sep() { c.fillStyle = "#000"; c.fillRect(PAD, y + 4, W - 2 * PAD, 1); y += 10; },
@@ -190,10 +290,9 @@ const Render = (() => {
             const done = p ? p === "check" : !!it.done;
             if (focused) { c.fillStyle = "#000"; roundRect(c, PAD - 2, y, W - 2 * PAD + 4, 20, 4, true); }
             const fg = focused ? "#fff" : "#000";
-            const bg = focused ? "#000" : "#fff";
-            checkbox(c, done && !p ? "done" : (p === "check" ? "pending" : "open"), PAD, y + 2, fg, bg);
+            checkbox(c, done && !p ? "done" : (p === "check" ? "pending" : "open"), PAD, y + 2, fg);
             if (p) icon(c, 4, W - PAD - 18, y + 2, fg); // vorgemerkt: Uhr rechts
-            drawRich(c, it.s || "", PAD + 20, y + 1, W - 2 * PAD - 44, fg, { strike: done });
+            drawRich(c, it.s || "", PAD + 20, y + 2, W - 2 * PAD - 44, fg, { strike: done });
             if (visible(y, 20)) hits.push({ x: PAD - 2, y, w: W - 2 * PAD + 4, h: 20, focus: f });
             y += 22;
           });
@@ -212,7 +311,7 @@ const Render = (() => {
           const focused = view.focus === f;
           c.fillStyle = c.strokeStyle = "#000";
           roundRect(c, PAD + 0.5, y + 0.5, W - 2 * PAD - 1, 19, 4, focused);
-          drawRich(c, String(ch.label || ""), PAD + 8, y + 1, W - 2 * PAD - 16, focused ? "#fff" : "#000");
+          drawRich(c, String(ch.label || ""), PAD + 8, y + 2, W - 2 * PAD - 16, focused ? "#fff" : "#000");
           if (visible(y, 20)) hits.push({ x: PAD, y, w: W - 2 * PAD, h: 20, focus: f });
           y += 24;
         });
@@ -224,12 +323,12 @@ const Render = (() => {
       c.fillStyle = "#000";
       c.fillRect(0, 0, W, HEADER);
       const pos = `${nav.index}/${nav.total}`;
-      const pw = textWidth(c, pos, false);
+      const pw = textWidth(pos, false);
       c.save();
       c.beginPath(); c.rect(28, 0, W - 28 - PAD - pw - 6, HEADER); c.clip();
-      drawRich(c, `*${card.title || ""}*`, 28, 3, 1000, "#fff");
+      drawRich(c, `*${card.title || ""}*`, 28, 4, 1000, "#fff");
       c.restore();
-      c.font = font({}); c.fillStyle = "#fff"; c.fillText(pos, W - PAD - pw, 4);
+      plain(c, pos, W - PAD - pw, 4 + GLYPH_Y, "#fff", false);
       c.fillStyle = "#fff";
       roundRect(c, 5, 3, 18, 18, 3, true);
       icon(c, KIND_TILE[card.kind] || 1, 6, 4, "#000");
@@ -258,5 +357,8 @@ const Render = (() => {
     c.putImageData(img, 0, 0);
   }
 
-  return { draw, icon, checkbox, TILESET, W, H, HEADER, FOOTER, CONTENT: H - HEADER - FOOTER };
+  return {
+    draw, load, icon, checkbox, parseFnt, ready: () => !!assets,
+    TILE, W, H, HEADER, FOOTER, LINE, CONTENT: H - HEADER - FOOTER,
+  };
 })();

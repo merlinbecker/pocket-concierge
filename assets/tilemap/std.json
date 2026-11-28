@@ -1,0 +1,91 @@
+{
+  "name": "std",
+  "image": "std-table-16-16.png",
+  "cell": [
+    16,
+    16
+  ],
+  "columns": 8,
+  "rows": 2,
+  "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer.",
+  "tiles": [
+    {
+      "cell": 1,
+      "name": "info",
+      "meaning": "Info",
+      "dsl": true
+    },
+    {
+      "cell": 2,
+      "name": "check",
+      "meaning": "Häkchen",
+      "dsl": true
+    },
+    {
+      "cell": 3,
+      "name": "error",
+      "meaning": "Fehler",
+      "dsl": true
+    },
+    {
+      "cell": 4,
+      "name": "clock",
+      "meaning": "Uhr / läuft",
+      "dsl": true
+    },
+    {
+      "cell": 5,
+      "name": "file",
+      "meaning": "Datei",
+      "dsl": true
+    },
+    {
+      "cell": 6,
+      "name": "git",
+      "meaning": "Git",
+      "dsl": true
+    },
+    {
+      "cell": 7,
+      "name": "web",
+      "meaning": "Globus / Web",
+      "dsl": true
+    },
+    {
+      "cell": 8,
+      "name": "question",
+      "meaning": "Frage",
+      "dsl": true
+    },
+    {
+      "cell": 9,
+      "name": "frame",
+      "meaning": "leerer Icon-Rahmen, Vorlage für neue Icons",
+      "dsl": false
+    },
+    {
+      "cell": 10,
+      "name": "box-open",
+      "meaning": "Kästchen offen (checklist)",
+      "dsl": false
+    },
+    {
+      "cell": 11,
+      "name": "box-done",
+      "meaning": "Kästchen erledigt: gefüllt, Haken ausgespart",
+      "dsl": false
+    },
+    {
+      "cell": 12,
+      "name": "box-pending",
+      "meaning": "Kästchen vorgemerkt: offen mit Haken",
+      "dsl": false
+    },
+    {
+      "cell": 13,
+      "name": "checkmark",
+      "meaning": "Haken allein",
+      "dsl": false
+    }
+  ]
+}
