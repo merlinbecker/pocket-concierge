@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Concierge</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Pocket Concierge</h1>
+    <span class="profile">Kartenprofil 400×240, 1 Bit</span>
+    <span id="link" class="link">offline</span>
+  </header>
+  <main>
+    <section class="device" aria-label="Display">
+      <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Karte"></canvas>
+      <div class="pad" aria-label="Tasten wie am Playdate">
+        <button id="prev" type="button" title="Vorherige Karte (←)">◀</button>
+        <button id="up" type="button" title="Auswahl hoch (↑)">▲</button>
+        <button id="down" type="button" title="Auswahl runter (↓)">▼</button>
+        <button id="next" type="button" title="Nächste Karte (→)">▶</button>
+        <button id="a" type="button" class="a" title="Wählen / abhaken (Enter)">A</button>
+      </div>
+      <p class="keys">← → blättern · ↑ ↓ Auswahl · Enter wählen/abhaken · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
+    </section>
+    <aside class="controls">
+      <form id="token-form" hidden>
+        <label for="token">Geräte-Token</label>
+        <input id="token" type="password" autocomplete="off" required>
+        <button type="submit">Speichern</button>
+        <p id="token-msg" class="msg"></p>
+      </form>
+      <button id="rec" type="button" class="rec" title="Halten und sprechen">● Halten und sprechen</button>
+      <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
+      <form id="text-form">
+        <label for="text">Text statt Sprache</label>
+        <div class="row">
+          <input id="text" type="text" maxlength="2000" autocomplete="off" placeholder="z. B. Ich muss noch die Spülmaschine ausräumen">
+          <button type="submit">Senden</button>
+        </div>
+      </form>
+      <h2>Letzte Karten</h2>
+      <ol id="recent" class="recent"></ol>
+    </aside>
+  </main>
+  <script src="render.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

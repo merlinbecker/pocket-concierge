@@ -1,0 +1,2 @@
+# Optional: lokale Transkription mit PDC_STT=faster-whisper
+faster-whisper>=1.0

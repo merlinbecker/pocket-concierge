@@ -1,6 +1,6 @@
 # Karten-DSL (Version 1)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Der Playdate rendert sie mit einem generischen Renderer. Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen.
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen.
 
 ## Aufbau einer Karte
 
@@ -33,8 +33,10 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `title` | ja | Max. 30 Zeichen |
 | `kind` | nein | `status`, `result`, `question`, `error` – steuert das Icon im Kopf |
 | `tileset` | nein | Name oder Hash eines Tilesets, Standard `std` |
+| `key` | nein | Kartenschlüssel, `[A-Za-z0-9_.:-]`, max. 64 Zeichen. Eine neue Karte mit demselben Schlüssel ersetzt die alte (z. B. `todos-2026-11-28`) |
+| `topic` | nein | Thema, max. 24 Zeichen, z. B. `todos`, `kalender`, `projekt` |
 | `elements` | ja | Liste von Elementen, von oben nach unten gesetzt |
-| `choices` | nein | Max. 4 Auswahlmöglichkeiten |
+| `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte |
 
 ## Elementtypen
 
@@ -46,10 +48,39 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `bar` | `value` (0–1), `label` | Fortschrittsbalken |
 | `kv` | `k`, `val` | Schlüssel links, Wert rechts |
 | `sep` | – | Trennlinie |
+| `checklist` | `items`: Liste aus `{"id", "s", "done"}` | Abhakbare Einträge, max. 6; Abhaken wird sofort „vorgemerkt“ angezeigt und als Interaktion gesendet (ab 1.1, ältere Clients überspringen es) |
 | `image` | `hash`, `w`, `h` | 1-Bit-Bitmap aus dem Asset-Service (ab V2) |
 | `anim` | `tiles`, `fps` | Tile-Folge als Animation (ab V2) |
 
 Ohne `x`/`y` setzt der Renderer die Elemente untereinander. Mit `x`/`y` positioniert er absolut.
+
+## Prüfung durch den Server
+
+Jede Karte läuft durch den Adapter „Kartenprofil 400×240“ (`server/cards.py`), bevor ein Gerät sie sieht:
+
+| Grenze | Wert | Bei Verstoß |
+| --- | --- | --- |
+| Version `v` | 1 | fehlt → 1; andere → Textkarte |
+| Titel | 30 Zeichen | gekürzt mit „…“; fehlt → „Antwort“ |
+| `kind` | `status`, `result`, `question`, `error` | sonst `result` |
+| Text je Element | 120 Zeichen | gekürzt; Steuerzeichen, Emojis und unpaarige `*`/`_` entfernt |
+| Listen, Checklisten | 6 Einträge à 40 Zeichen | Liste: „… und N weitere“ |
+| Elemente je Karte | 12 | Rest entfällt |
+| Auswahlen | 4 | Rest entfällt; fehlt `value` → `label`; keine Auswahl → „OK“ (außer `status`) |
+| Karten je Antwort | 5 | Rest entfällt, letzte Karte bekommt „Mehr“ |
+
+Was nicht als Karte taugt (kein JSON, abgeschnitten, leer), wird zur Textkarte; jede Reparatur steht im Protokoll.
+
+## Interaktionen
+
+Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
+
+```json
+{"id": "a1b2c3", "card": 17, "action": "check", "item": "t1"}
+{"id": "d4e5f6", "card": 17, "action": "choose", "value": "later"}
+```
+
+`id` vergibt das Gerät (idempotent), `card` ist die `id` der Karte, `action` ist `choose`, `check` oder `uncheck`. Der Server ergänzt Titel, Schlüssel und Thema der Karte und gibt das als Eingabe an den Agenten.
 
 ## Regeln für den Agenten
 
@@ -57,6 +88,8 @@ Ohne `x`/`y` setzt der Renderer die Elemente untereinander. Mit `x`/`y` position
 - Max. sechs Zeilen à 40 Zeichen.
 - Details als Folgekarte statt Textwand.
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann.
+- Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
+- Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
 
 ## Standard-Tileset `std`
 
@@ -72,3 +105,10 @@ Ohne `x`/`y` setzt der Renderer die Elemente untereinander. Mit `x`/`y` position
 | 8 | Frage |
 
 Im POC zeichnet der Client diese Icons mit Grafikprimitiven, ein echtes Tileset-Bild folgt später.
+
+## Änderungen
+
+| Version | Datum | Änderung |
+| --- | --- | --- |
+| 1.0 | 2026-11-28 | Erste Fassung (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `choices`) |
+| 1.1 | 2026-11-28 | Abwärtskompatibel: Element `checklist`, Felder `key` und `topic`, Prüfregeln des Servers, Interaktionen mit `action` und `item` (Spec 007). Der Playdate-Client überspringt `checklist` noch |

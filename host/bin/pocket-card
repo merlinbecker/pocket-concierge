@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Schickt Karten des Concierge an den lokalen Pocket-Concierge-Server (Web-UI und andere Geräte).
+#
+#   pocket-card --job <id> [datei|-]      Karte(n) als JSON (Karte, Liste oder {"cards":[…]})
+#   pocket-card --job <id> --text "…"     kurze Antwort als Textkarte
+#   pocket-card --check                   Server erreichbar?
+#
+# Karten-DSL: docs/karten-dsl.md. Der Server prüft und repariert; Unbrauchbares wird zur Textkarte.
+
+set -euo pipefail
+
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+job="" text="" check=0 have_text=0
+while (($#)); do
+  case $1 in
+    --job) job="${2:-}"; shift 2 || usage ;;
+    --text) text="${2:-}"; have_text=1; shift 2 || usage ;;
+    --check) check=1; shift ;;
+    -h|--help) usage ;;
+    --) shift; break ;;
+    -) break ;;
+    -*) echo "Unbekannte Option: $1" >&2; usage ;;
+    *) break ;;
+  esac
+done
+
+if [[ -n $job && ! $job =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
+  echo "Ungültige Job-ID: $job" >&2
+  exit 2
+fi
+
+# Token und URL aus der Umgebung oder aus card.env (nur lesen, nicht als Shell ausführen)
+env_file="${POCKET_CARD_ENV:-/etc/pocket-concierge/card.env}"
+read_env() {
+  [[ -r $env_file ]] || return 0
+  sed -n "s/^$1=//p" "$env_file" | tail -1 | tr -d '"'"'"'\r'
+}
+token="${PDC_CARD_TOKEN:-$(read_env PDC_CARD_TOKEN)}"
+url="${PDC_URL:-$(read_env PDC_URL)}"
+url="${url:-http://127.0.0.1:8000}"
+
+if ((check)); then
+  if curl -fsS --max-time 5 "$url/health"; then echo; exit 0; fi
+  echo "Server nicht erreichbar: $url" >&2
+  exit 1
+fi
+
+[[ -n $token ]] || { echo "Kein Karten-Token (PDC_CARD_TOKEN oder $env_file)" >&2; exit 1; }
+
+body="$(mktemp)"
+headers="$(mktemp)"
+trap 'rm -f "$body" "$headers"' EXIT
+chmod 600 "$headers"
+
+if ((have_text)); then
+  printf '%s' "$text" > "$body"
+  ctype="text/plain; charset=utf-8"
+else
+  src="${1:--}"
+  if [[ $src == - ]]; then cat > "$body"; else cat -- "$src" > "$body"; fi
+  ctype="application/json"
+fi
+[[ -n $(tr -d '[:space:]' < "$body") ]] || { echo "Leerer Inhalt" >&2; exit 2; }
+
+# Token über eine Datei statt als Argument, damit er nicht in der Prozessliste steht
+printf 'X-Card-Token: %s\nContent-Type: %s\n' "$token" "$ctype" > "$headers"
+
+target="$url/internal/cards"
+[[ -n $job ]] && target="$target?job=$job"
+
+if ! response="$(curl -sS --max-time 15 -w '\n%{http_code}' -H "@$headers" --data-binary "@$body" "$target")"; then
+  echo "Server nicht erreichbar: $url" >&2
+  exit 1
+fi
+code="${response##*$'\n'}"
+response="${response%$'\n'*}"
+if [[ $code != 200 ]]; then
+  echo "Server lehnt ab (HTTP $code): $response" >&2
+  exit 1
+fi
+n="$(printf '%s' "$response" | sed -n 's/.*"cards":\([0-9]*\).*/\1/p')"
+echo "Karte angenommen (${n:-?})"

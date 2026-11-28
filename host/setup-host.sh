@@ -11,6 +11,7 @@
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
 #   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster
+#   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve
 
 set -euo pipefail
 
@@ -30,6 +31,11 @@ source "$ENV_FILE"
 : "${POCKET_CONCIERGE_USER:?POCKET_CONCIERGE_USER fehlt in $ENV_FILE}"
 : "${POCKET_CONCIERGE_ROLES:?POCKET_CONCIERGE_ROLES fehlt in $ENV_FILE}"
 SWAP_GB="${POCKET_CONCIERGE_SWAP_GB:-2}"
+SERVER_ENABLED="${POCKET_CONCIERGE_SERVER:-1}"
+SERVER_PORT="${POCKET_CONCIERGE_SERVER_PORT:-8000}"
+SERVER_SERVE="${POCKET_CONCIERGE_SERVER_SERVE:-tailscale}"
+REPO_DIR="$(dirname "$HOST_DIR")"
+CONF_DIR="$(dirname "$ENV_FILE")"
 
 id "$POCKET_CONCIERGE_USER" >/dev/null 2>&1 || { echo "Benutzer $POCKET_CONCIERGE_USER existiert nicht." >&2; exit 1; }
 USER_HOME="$(getent passwd "$POCKET_CONCIERGE_USER" | cut -d: -f6)"
@@ -44,7 +50,7 @@ as_user() { (cd "$USER_HOME" && runuser -u "$POCKET_CONCIERGE_USER" -- env HOME=
 log "Pakete"
 export DEBIAN_FRONTEND=noninteractive
 missing=()
-for pkg in git tmux inotify-tools curl jq gh; do
+for pkg in git tmux inotify-tools curl jq gh python3-venv; do
   dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
 done
 if ((${#missing[@]})); then
@@ -174,8 +180,13 @@ NIGHTLY_TIME="$(check_time POCKET_CONCIERGE_NIGHTLY_TIME "${POCKET_CONCIERGE_NIG
 MAINTENANCE_TIME="$(check_time POCKET_CONCIERGE_MAINTENANCE_TIME "${POCKET_CONCIERGE_MAINTENANCE_TIME:-04:30}" 04:30)"
 REBOOT_TIME="$(check_time POCKET_CONCIERGE_REBOOT_TIME "${POCKET_CONCIERGE_REBOOT_TIME:-05:00}" 05:00)"
 
+[[ $SERVER_PORT =~ ^[0-9]{2,5}$ ]] || { warn "POCKET_CONCIERGE_SERVER_PORT='$SERVER_PORT' ungültig, nehme 8000"; SERVER_PORT=8000; }
+
 for unit in "$HOST_DIR"/systemd/*; do
   sed -e "s/@USER@/$POCKET_CONCIERGE_USER/g" \
+      -e "s|@USER_HOME@|$USER_HOME|g" \
+      -e "s|@REPO_DIR@|$REPO_DIR|g" \
+      -e "s/@SERVER_PORT@/$SERVER_PORT/g" \
       -e "s/@NIGHTLY_TIME@/$NIGHTLY_TIME/g" \
       -e "s/@MAINTENANCE_TIME@/$MAINTENANCE_TIME/g" \
       -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
@@ -209,6 +220,128 @@ systemctl restart pocket-watch.service
 systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer >/dev/null
 systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer
 
+# --- 6. POC-Server -------------------------------------------------------------
+# Web-UI und Geräte-Endpunkte. Lauscht nur an 127.0.0.1, ins Tailnet nur per tailscale serve,
+# niemals per tailscale funnel. Zugang zusätzlich nur für PDC_ALLOWED_LOGINS (server.env).
+SERVER_ENV="$CONF_DIR/server.env"
+CARD_ENV="$CONF_DIR/card.env"
+SERVER_URL="http://127.0.0.1:$SERVER_PORT"
+random_token() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n'; }
+
+# Ist für den Port des Servers Funnel aktiv? (Serve-Handler mit Proxy auf den Port und AllowFunnel)
+funnel_active() {
+  command -v tailscale >/dev/null 2>&1 || return 1
+  local status
+  status="$(timeout 10 tailscale serve status --json 2>/dev/null)" || return 1
+  [[ -n $status ]] || return 1
+  printf '%s' "$status" | jq -e --arg port ":$SERVER_PORT" '
+    [(.Web // {}) | to_entries[]
+      | select([(.value.Handlers // {})[] | (.Proxy // "") | endswith($port)] | any) | .key] as $mine
+    | [(.AllowFunnel // {}) | to_entries[] | select(.value) | .key] as $open
+    | ([$mine[] | select(. as $k | $open | index($k))] | length) > 0' >/dev/null 2>&1
+}
+
+write_server_env() {
+  cat <<EOF
+# Konfiguration des POC-Servers (pocket-server). Nur root lesbar. Nach Änderungen:
+#   sudo systemctl restart pocket-server
+# Geräte-Token: einmal in der Web-UI eingeben.
+PDC_TOKEN=$(random_token)
+# Tailscale-Logins mit Zugang, kommagetrennt (z. B. du@example.org). Leer = alles gesperrt.
+PDC_ALLOWED_LOGINS=
+PDC_AGENT=concierge
+# Spracherkennung: none | voxtral | faster-whisper | whisper-cli
+# Für Voxtral PDC_STT=voxtral setzen und den Key von Mistral eintragen. Nur dann geht Audio an Mistral.
+PDC_STT=none
+#MISTRAL_API_KEY=
+PDC_LANG=de
+EOF
+}
+
+server_venv() {
+  local server="$REPO_DIR/server" venv="$REPO_DIR/server/.venv" sum r
+  local reqs=(requirements.txt)
+  if grep -qs '^PDC_STT=faster-whisper' "$SERVER_ENV"; then reqs+=(requirements-whisper.txt); fi
+  sum="$(cd "$server" && cat "${reqs[@]}" | sha256sum | cut -d' ' -f1)"
+  if [[ -x $venv/bin/uvicorn && $(cat "$venv/.requirements.sha256" 2>/dev/null) == "$sum" ]]; then
+    return 0
+  fi
+  log "pocket-server: Python-Umgebung ($venv)"
+  [[ -x $venv/bin/python ]] || python3 -m venv "$venv" || return 1
+  local args=()
+  for r in "${reqs[@]}"; do args+=(-r "$server/$r"); done
+  "$venv/bin/pip" install --quiet --disable-pip-version-check "${args[@]}" || return 1
+  echo "$sum" > "$venv/.requirements.sha256"
+}
+
+serve_tailnet() {
+  if [[ $SERVER_SERVE != tailscale ]]; then
+    log "pocket-server: kein tailscale serve (POCKET_CONCIERGE_SERVER_SERVE=$SERVER_SERVE)"
+    return 0
+  fi
+  if ! command -v tailscale >/dev/null 2>&1 || ! tailscale status >/dev/null 2>&1; then
+    warn "pocket-server: Tailscale nicht verbunden, die Web-UI ist nur auf dem Server selbst erreichbar."
+    return 0
+  fi
+  local certs
+  certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null)"
+  if [[ ${certs:-0} =~ ^[1-9] ]]; then
+    timeout 10 tailscale serve --yes --http=80 off >/dev/null 2>&1 || true
+    if timeout 30 tailscale serve --bg --yes --https=443 "$SERVER_URL" >/dev/null 2>&1; then
+      log "pocket-server: im Tailnet per HTTPS erreichbar (Adresse: tailscale serve status)"
+    else
+      warn "pocket-server: tailscale serve (HTTPS) fehlgeschlagen. Von Hand: tailscale serve --bg --https=443 $SERVER_URL"
+    fi
+  else
+    warn "pocket-server: HTTPS-Zertifikate sind im Tailnet nicht aktiviert (Tailscale-Admin-Konsole → DNS → HTTPS Certificates)."
+    warn "Ohne HTTPS erlaubt der Browser kein Mikrofon; die Texteingabe geht per HTTP im Tailnet. Nach dem Aktivieren: sudo pocket-update"
+    if timeout 30 tailscale serve --bg --yes --http=80 "$SERVER_URL" >/dev/null 2>&1; then
+      log "pocket-server: im Tailnet per HTTP erreichbar (Adresse: tailscale serve status)"
+    else
+      warn "pocket-server: tailscale serve (HTTP) fehlgeschlagen; die Web-UI ist nur auf dem Server selbst erreichbar."
+    fi
+  fi
+}
+
+if [[ $SERVER_ENABLED == 0 ]]; then
+  log "pocket-server: abgeschaltet (POCKET_CONCIERGE_SERVER=0)"
+  systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
+elif funnel_active; then
+  warn "pocket-server: Für Port $SERVER_PORT ist tailscale funnel aktiv, die Web-UI wäre öffentlich!"
+  warn "Dienst angehalten, nichts eingerichtet. Funnel abschalten (tailscale funnel reset) und erneut ausführen."
+  systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
+else
+  # server.env nur einmal anlegen; danach pflegt sie der Nutzer (Token, Allowlist, Provider, Key).
+  if [[ ! -e $SERVER_ENV ]]; then
+    log "pocket-server: $SERVER_ENV anlegen (Geräte-Token zufällig)"
+    (umask 077; write_server_env > "$SERVER_ENV")
+  fi
+  chown root:root "$SERVER_ENV"
+  chmod 600 "$SERVER_ENV"
+
+  # card.env: Karten-Token für pocket-card (Concierge) und Server; das Token bleibt erhalten.
+  card_token="$(sed -n 's/^PDC_CARD_TOKEN=//p' "$CARD_ENV" 2>/dev/null | tail -1)"
+  [[ -n $card_token ]] || card_token="$(random_token)"
+  (umask 027; printf '# Von setup-host.sh verwaltet: Karten-Token für pocket-card.\nPDC_CARD_TOKEN=%s\nPDC_URL=%s\n' \
+    "$card_token" "$SERVER_URL" > "$CARD_ENV.tmp")
+  unset card_token
+  chown "root:$(id -gn "$POCKET_CONCIERGE_USER")" "$CARD_ENV.tmp"
+  chmod 640 "$CARD_ENV.tmp"
+  mv "$CARD_ENV.tmp" "$CARD_ENV"
+
+  as_user mkdir -p "$USER_HOME/.local/share/pocket-concierge/server"
+  if server_venv; then
+    systemctl enable pocket-server.service >/dev/null 2>&1
+    systemctl restart pocket-server.service
+    log "pocket-server: läuft an $SERVER_URL"
+  else
+    warn "pocket-server: Python-Pakete konnten nicht installiert werden, Dienst nicht gestartet."
+  fi
+  grep -qs '^PDC_ALLOWED_LOGINS=..*' "$SERVER_ENV" ||
+    warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, die Web-UI ist für alle gesperrt (403)."
+  serve_tailnet
+fi
+
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
 cat <<EOF
@@ -219,5 +352,8 @@ Nächste Schritte (einmalig):
        tmux -L pocket-<rolle> attach      (Abmelden vom Fenster: Strg+b, dann d)
      In der Sitzung /login ausführen und die Rückfrage für Remote Control bestätigen.
   2. In der Claude-App die Sitzung "concierge" öffnen.
+  3. Web-UI: deinen Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS)
+     eintragen, dann: sudo systemctl restart pocket-server. Adresse: tailscale serve status
+     Geräte-Token für die Web-UI: sudo grep PDC_TOKEN /etc/pocket-concierge/server.env
   Status:  pocket-status
 EOF

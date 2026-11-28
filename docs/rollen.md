@@ -168,6 +168,43 @@ pocket-maintenance --status                        # Verschiebung, Reboot ausste
 
 `pocket-status` zeigt eine aktive Verschiebung, einen ausstehenden Reboot, die nächste Wartung und je Rolle die laufende Version (mit Hinweis, wenn eine neuere installiert ist).
 
+## Web-UI und pocket-server
+
+Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als systemd-Dienst `pocket-server` neben den Rollen. Er liefert die Web-UI aus: ein Display im Kartenprofil 400×240, 1 Bit, mit Aufnahme-Knopf, Texteingabe und den letzten Karten.
+
+**Ablauf:** Eingabe in der Web-UI → Server (bei Sprache Transkription mit Voxtral) → Auftrag per `pocket-inbox --to concierge --from web` mit Job-ID → der Watcher weckt den Concierge → er antwortet mit `pocket-card --job <id>` → der Server prüft die Karten und schiebt sie per Server-Sent Events in die offene Web-UI. Auswahl und Abhaken auf einer Karte gehen als neuer Auftrag an den Concierge.
+
+**Zugang, drei Schichten:**
+
+1. Der Server lauscht nur an `127.0.0.1`. Ins Tailnet kommt er nur über `tailscale serve` (HTTPS, solange HTTPS-Zertifikate im Tailnet fehlen per HTTP). Nie `tailscale funnel`: Ist Funnel für den Port aktiv, hält `setup-host.sh` den Dienst an.
+2. `tailscale serve` setzt bei Anfragen aus dem Tailnet `Tailscale-User-Login` und entfernt gefälschte Werte. Der Server lässt nur Logins aus `PDC_ALLOWED_LOGINS` durch. Leere Liste heißt: alles gesperrt. Getaggte Geräte haben keinen Login und kommen nicht hinein.
+3. Zusätzlich das Geräte-Token `PDC_TOKEN`, einmal in der Web-UI eingegeben.
+
+**Konfiguration** (legt `setup-host.sh` an, Werte bleiben bei jedem `pocket-update` erhalten):
+
+| Datei | Inhalt | Wer pflegt |
+| --- | --- | --- |
+| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY` | Nutzer |
+| `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
+| `pocket-concierge.env` | optional `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`) | Nutzer |
+
+Spracherkennung mit Voxtral einschalten:
+
+```bash
+sudoedit /etc/pocket-concierge/server.env   # PDC_ALLOWED_LOGINS=…, PDC_STT=voxtral, MISTRAL_API_KEY=…
+sudo systemctl restart pocket-server
+```
+
+Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erlaubt der Browser nur über HTTPS: In der Tailscale-Admin-Konsole unter DNS die HTTPS-Zertifikate aktivieren, dann `sudo pocket-update`. Bis dahin geht die Texteingabe.
+
+| Befehl | Zweck |
+| --- | --- |
+| `tailscale serve status` | Adresse der Web-UI im Tailnet |
+| `sudo grep PDC_TOKEN /etc/pocket-concierge/server.env` | Geräte-Token für die Web-UI |
+| `pocket-card --job <id> < karte.json` / `--text "…"` | Antwort des Concierge an das Gerät |
+| `pocket-card --check` | Server erreichbar? |
+| `journalctl -u pocket-server -f` | Protokoll (Reparaturen von Karten, Zugriffsverweigerungen) |
+
 ## tmux oder Herdr?
 
 [Herdr](https://www.thoughtworks.com/radar/tools/herdr) ist ein Terminal-Multiplexer für Coding-Agenten. Er zeigt an, ob eine Sitzung arbeitet, wartet oder blockiert ist, und hat eine CLI, mit der Agenten sich gegenseitig Prompts schicken können. Im ThoughtWorks Tech Radar steht er auf „Assess“, ist also einen Blick wert, aber noch nicht erprobt.

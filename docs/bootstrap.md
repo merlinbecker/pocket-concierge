@@ -64,11 +64,14 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | `pocket-maintenance --postpone <bis>` / `--resume` | Nächtliches Wartungsfenster verschieben oder wieder aufnehmen ([Details](rollen.md#nächtliches-wartungsfenster)) |
 | `systemctl list-timers 'pocket-*'` | Nächste Termine von Nachtwartung, Update und Reboot-Prüfung |
 | `journalctl -u pocket-maintenance -u pocket-reboot` | Was die Wartung nachts getan hat |
+| `tailscale serve status` | Adresse der Web-UI im Tailnet ([Details](rollen.md#web-ui-und-pocket-server)) |
+| `sudoedit /etc/pocket-concierge/server.env` | Web-UI: Tailscale-Login (`PDC_ALLOWED_LOGINS`), Spracherkennung, Mistral-Key; danach `sudo systemctl restart pocket-server` |
+| `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
 
 ## Was damit schon geht
 
 - Ideen und Aufgaben per Sprache vom Handy an den Concierge geben; er verteilt sie an die Rollen.
-- Am Repo weiterbauen: als Nächstes der Web-Kartensimulator (Meilenstein 2).
+- Am Repo weiterbauen. Der Web-Kartensimulator (Meilenstein 2) läuft als `pocket-server` mit Web-UI im Tailnet.
 - Mehrere Rollen parallel; bei leerer Quota wird gewartet, nichts geht verloren.
 
 ## Bewusste Abkürzungen

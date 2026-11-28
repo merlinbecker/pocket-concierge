@@ -1,4 +1,4 @@
-# Prüft die Host-Skripte: shellcheck und der Test des Wartungsfensters mit Attrappen.
+# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, pocket-card) mit Attrappen.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
 
 name: Host
@@ -22,3 +22,5 @@ jobs:
         run: shellcheck host/setup-host.sh host/bin/* host/tests/*.sh
       - name: Test Wartungsfenster
         run: bash host/tests/test-maintenance.sh
+      - name: Test pocket-card
+        run: bash host/tests/test-pocket-card.sh

@@ -10,3 +10,4 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/004-device-gateway-push/`](../../specs/004-device-gateway-push/spec.md) | Device-Gateway: Registry, Push/Pub-Sub und Pull für Geräte | Spec geklärt |
 | [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte- und Tool-Broker: Tokens, Rechte, Bestätigung, Protokoll | Spec geklärt |
 | [`specs/006-kartenlogik/`](../../specs/006-kartenlogik/spec.md) | Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter | Spec geklärt |
+| [`specs/007-web-poc/`](../../specs/007-web-poc/spec.md) | Web-UI als erster Geräte-POC: Karten 400×240, Voxtral, Concierge, Push | umgesetzt (Betrieb prüfen) |

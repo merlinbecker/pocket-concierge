@@ -5,7 +5,7 @@
 | Variante | Läuft auf | Erreichbarkeit | Zweck |
 | --- | --- | --- | --- |
 | Bootstrap | Hetzner-Server (CX23/CAX11), Claude-Code-Rollen mit Remote Control | Nur ausgehend; SSH für Admin | Agent sofort nutzbar, baut den Rest |
-| POC | Lokaler Rechner oder die VM | LAN bzw. HTTPS mit Token | Playdate-Ablauf und Latenz testen |
+| POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve` | Nur Tailnet, Login-Allowlist und Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
 | V2 | Derselbe Server mit Gateway, Queue und Broker in Docker | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
 
 ```mermaid
@@ -46,3 +46,29 @@ flowchart TB
 ```
 
 Netzwerk: Der Agent-Container darf nur zum Broker und zu Anthropic. Nur der Reverse Proxy ist von außen erreichbar. Für den POC reicht ein Prozess.
+
+## POC auf dem Bootstrap-Server
+
+```mermaid
+flowchart LR
+    subgraph Tailnet
+        B[Browser auf eigenem Gerät]
+    end
+    subgraph Server[Bootstrap-Server]
+        TS[tailscale serve<br/>HTTPS :443, sonst HTTP :80<br/>setzt Tailscale-User-Login]
+        PS[pocket-server<br/>uvicorn 127.0.0.1:8000<br/>Web-UI, Karten, SQLite]
+        IN[(Inbox des Concierge)]
+        W[pocket-watch]
+        C[Concierge-Sitzung]
+        PC[pocket-card]
+    end
+    MI[Mistral API<br/>nur bei PDC_STT=voxtral]
+    B -->|WireGuard| TS --> PS
+    PS -->|pocket-inbox| IN
+    W -->|weckt| C
+    IN -.-> C
+    C --> PC -->|localhost, Karten-Token| PS
+    PS -->|HTTPS| MI
+```
+
+Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port, kein `tailscale funnel`.

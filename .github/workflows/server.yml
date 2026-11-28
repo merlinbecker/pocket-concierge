@@ -1,0 +1,29 @@
+# Prüft den POC-Server und die Web-UI: pytest mit Attrappen (kein Netz, kein Mistral,
+# kein Claude, kein Concierge) und eine Syntaxprüfung der JavaScript-Dateien.
+
+name: Server
+
+on:
+  push:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  pull_request:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pakete
+        run: pip install -r server/requirements.txt -r server/requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q server/tests
+      - name: JavaScript-Syntax
+        run: for f in server/web/*.js; do node --check "$f"; done

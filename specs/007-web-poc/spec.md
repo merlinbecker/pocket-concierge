@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Plan und Tasks fertig (2026-11-28), Umsetzung läuft
+**Status**: Umgesetzt (2026-11-28); im Betrieb zu prüfen: HTTPS im Tailnet, Mikrofon, Antwortzeit
 
 **Input**: Auftrag des Nutzers: „Erst eine Web-UI bauen, die das Karten-Dashboard erprobt, und den Ablauf Spracheingabe → Transkription mit Voxtral (ein Mistral-API-Key wird hinterlegt) → Bearbeitung durch den Concierge → Ausgabe von Karten und Antwort-Vorlagen für den Nutzer, die je nach Kontext sind.“ Eine Android-App für die Even Realities G1 kommt später. Die koordinierende Bau-Rolle hat Darstellung, Agent-Format, Vorlagen, Transkription, Concierge-Anbindung, Push, Betrieb und Tests vorab entschieden (siehe Clarifications).
 
@@ -231,4 +231,5 @@ Die Web-UI und alle Geräte-Endpunkte sind nur aus dem Tailnet über `tailscale 
 - Die Validierung deckt die Grenzen der DSL v1 ab (Titel 30, Listen 6, Auswahl 4, Karten 5, Text 120 Zeichen je Element, Steuerzeichen entfernt). Volle Spec 006 (Themenkatalog, Herabstufung je Geräteversion, Prüfbericht als Daten, Referenzbilder) bleibt dort.
 - Der Concierge pflegt To-dos weiter in `todos.md`; der Kartenstand auf dem Server ist nur der zuletzt ausgelieferte Stand.
 - Tailscale-Doku (Stand 2026-11-28): `tailscale serve` setzt für Anfragen aus dem Tailnet `Tailscale-User-Login`, `Tailscale-User-Name` und `Tailscale-User-Profile-Pic`, entfernt gleichnamige Kopfzeilen des Clients und setzt sie nicht für getaggte Geräte und Funnel-Verkehr. Nutzer müssen die UI also von einem persönlichen, nicht getaggten Gerät öffnen.
+- Folge der Zugangsregel: Geräte ohne Tailscale-Identität (Playdate im WLAN) erreichen den Server nicht mehr direkt, nur noch von localhost mit `PDC_ALLOW_LOCAL=1`. Ihr Zugang kommt mit dem Device-Gateway (Spec 004).
 - Betroffene arc42-Kapitel: 5, 6, 7, 8, 9, 11, 12, 13.

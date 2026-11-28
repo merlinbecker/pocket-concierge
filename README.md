@@ -57,7 +57,7 @@ flowchart LR
 
 | Gerät | Status | Eingabe | Ausgabe |
 | --- | --- | --- | --- |
-| Web-Kartensimulator | als Nächstes (Meilenstein 2) | Sprache, Auswahl | 1-Bit-Karten in Playdate-Größe |
+| Web-UI (Kartensimulator) | erster POC läuft ([Spec 007](specs/007-web-poc/spec.md)) | Sprache (Voxtral), Text, Auswahl, Abhaken | 1-Bit-Karten 400×240 |
 | Web-Dashboard | geplant (Meilenstein 4) | Sprache, Text, Terminal | alles |
 | Playdate | POC in Arbeit | Sprache (auch offline gepuffert), Kurbel, Tasten | 1-Bit-Karten |
 | E-Ink-Display | geplant | – | Mini-Dashboard |
@@ -93,7 +93,7 @@ Fragen, bei denen Gegenwind willkommen ist:
 | [`docs/rollen.md`](docs/rollen.md) | Concierge, Rollen-Agenten und Inboxen |
 | [`docs/arc42/`](docs/arc42/README.md) | Architektur nach arc42 mit C4-Diagrammen, ein Dokument pro Kapitel |
 | [`docs/vision.md`](docs/vision.md) | Vision, Bausteine, Betriebsmodi und Quota |
-| [`docs/karten-dsl.md`](docs/karten-dsl.md) | Format der Karten für den Playdate |
+| [`docs/karten-dsl.md`](docs/karten-dsl.md) | Format der Karten für Web-UI, Playdate und G1 |
 | [`docs/poc-setup.md`](docs/poc-setup.md) | POC auf dem lokalen Rechner aufsetzen |
 | [`docs/runbooks/`](docs/runbooks/einrichtung-fortsetzen.md) | Anleitungen, die der Concierge selbst ausführt |
 | [`docs/backlog/`](docs/backlog/README.md) | Beschriebene Vorhaben für die Bau-Rolle |
@@ -105,7 +105,7 @@ Fragen, bei denen Gegenwind willkommen ist:
 | --- | --- |
 | `infra/` | Server per Pulumi anlegen (Standard Hetzner), gesteuert über GitHub-Workflow |
 | `host/` | Einrichtung des Servers: Rollen-Sitzungen, Inbox-Watcher, Vorlagen |
-| `server/` | Ingest-API, Transkription, Queue, Agent-Worker |
+| `server/` | Ingest-API, Transkription (lokal oder Voxtral), Queue, Concierge-Anbindung, Web-UI (`server/web/`) |
 | `playdate/` | Playdate-Client (Lua) |
 | `tools/fake_playdate.py` | Simuliert den Playdate vom Rechner aus |
 
@@ -115,7 +115,7 @@ Fragen, bei denen Gegenwind willkommen ist:
 cd server
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-PDC_TOKEN=geheim PDC_AGENT=echo uvicorn main:app --host 0.0.0.0 --port 8000
+PDC_TOKEN=geheim PDC_AGENT=echo PDC_ALLOW_LOCAL=1 uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Dann `python3 tools/fake_playdate.py --text "Hallo"` – Details in [`docs/poc-setup.md`](docs/poc-setup.md).
+Dann `http://localhost:8000` im Browser öffnen (Token `geheim`) oder `python3 tools/fake_playdate.py --token geheim --text "Hallo"`. Tests: `pip install -r requirements-dev.txt && pytest -q tests`. Details in [`docs/poc-setup.md`](docs/poc-setup.md), Betrieb auf dem Server in [`docs/rollen.md`](docs/rollen.md#web-ui-und-pocket-server).

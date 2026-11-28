@@ -29,6 +29,20 @@ for role in $roles; do
 done
 printf '\nWatcher: %s\n' "$(systemctl is-active pocket-watch.service 2>/dev/null)"
 
+# POC-Server: Dienst und Zugang (/health liefert "access": "closed" bei leerer Allowlist)
+server_state="$(systemctl is-active pocket-server.service 2>/dev/null)"
+if [[ $server_state == active ]]; then
+  card_env="${POCKET_CARD_ENV:-/etc/pocket-concierge/card.env}"
+  server_url="$(sed -n 's/^PDC_URL=//p' "$card_env" 2>/dev/null | tail -1)"
+  health="$(curl -fsS --max-time 3 "${server_url:-http://127.0.0.1:8000}/health" 2>/dev/null)"
+  case $health in
+    *'"access":"closed"'*) server_state="$server_state, Zugang gesperrt: PDC_ALLOWED_LOGINS leer" ;;
+    *'"access":"open"'*) server_state="$server_state, Zugang für freigegebene Tailscale-Logins" ;;
+    *) server_state="$server_state, antwortet nicht" ;;
+  esac
+fi
+[[ -n $server_state ]] && printf 'Server:  %s\n' "$server_state"
+
 if [[ -f $pause_file ]]; then
   until="$(cat "$pause_file")"
   if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then

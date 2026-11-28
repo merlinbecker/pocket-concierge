@@ -119,14 +119,33 @@ stateDiagram-v2
 | Asset-Cache | Tilesets und Bitmaps nach Hash |
 | Input | A = sprechen/auswählen, Kurbel = scrollen, Steuerkreuz = Auswahl |
 
+### Web-UI (Spec 007)
+
+| Baustein | Aufgabe |
+| --- | --- |
+| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Tileset `std`, Checkliste mit „vorgemerkt“ |
+| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten, Token im Browser |
+| Push-Empfang | `GET /events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/inbox` |
+
 ### Server
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` |
-| Transkription | Provider wählbar: faster-whisper/whisper.cpp lokal (Standard) oder Voxtral-API, Sprache `de` |
-| Queue | SQLite-Tabelle `jobs` mit den Zuständen oben |
-| Agent-Worker | Ein Thread, arbeitet Jobs nacheinander ab, hält die Session-ID |
-| Card-Service | Validiert Karten, Fallback auf Textkarte, schreibt in die Inbox |
+| Zugang | ASGI-Middleware: `Tailscale-User-Login` gegen `PDC_ALLOWED_LOGINS`, fail-closed; lokale Ausnahme nur für `/health` und `/internal/cards` |
+| Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` (Formate `u8` vom Playdate, `s16le` vom Browser) |
+| Transkription (`stt.py`) | Provider wählbar: `none`, faster-whisper/whisper.cpp lokal oder `voxtral` (Mistral-API), Sprache `de` |
+| Queue | SQLite-Tabelle `jobs` mit den Zuständen oben, dazu `waiting` (beim Concierge) |
+| Agent-Worker | Ein Thread, arbeitet Jobs nacheinander ab. Modus `concierge`: Auftrag per `pocket-inbox` an den laufenden Concierge (Standard auf dem Host); `echo` für Tests; `claude` mit eigener Session |
+| Card-Service (`cards.py`) | Adapter „Kartenprofil 400×240“: validiert und repariert Karten, Fallback auf Textkarte, protokolliert Reparaturen |
+| Karten-Endpunkt | `POST /internal/cards`: nimmt Karten von `pocket-card` an (nur localhost, eigenes Token) |
+| Push | `GET /events` (Server-Sent Events, Cursor = `seq`), `GET /inbox?since=` für Geräte ohne Push |
 | Asset-Service | `GET /assets/{hash}` |
-| Interaction-API | `POST /interaction` → neuer Job in derselben Agent-Session |
+| Interaction-API | `POST /interaction` mit `action` (`choose`, `check`, `uncheck`) und `item` → neuer Job mit Kartenkontext |
+
+### Host
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `pocket-server.service` | Startet den Server als Pocket-Benutzer an 127.0.0.1 |
+| `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
+| `tailscale serve` | Einziger Weg ins Tailnet, setzt die Identitäts-Kopfzeilen |

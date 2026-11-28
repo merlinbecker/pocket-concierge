@@ -6,6 +6,10 @@
 
 Der Agent beschreibt Ausgaben geräteunabhängig: Titel, eine Kernaussage, optionale Details, auswählbare nächste Schritte, Tagesthemen. Jedes Gerät meldet bei der Registrierung seine Fähigkeiten (Eingabe: Sprache, Text, Auswahl; Ausgabe: HTML, 1-Bit-Karte, Kurztext, Bild). Der passende Adapter kürzt und rendert. Der Playdate nutzt dafür die [Karten-DSL](../karten-dsl.md).
 
+Im POC gibt es genau einen Adapter, das **Kartenprofil 400×240** (1 Bit, Tileset `std`, DSL v1): Er prüft und kürzt jede Karte nach den Grenzen der DSL (`server/cards.py`). Web-UI, Playdate und G1 zeigen zum Start dieselbe Darstellung. Weitere Adapter (Kurztext für die Brille, HTML für das Dashboard, Bild für E-Ink) und die Herabstufung je Geräteversion folgen mit Spec 004 und 006.
+
+Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `choices` (z. B. „Erinnere mich morgen“, „Erledigt“, „Später“), To-dos als `checklist`. Auswahl und Abhaken gehen als Interaktion an den Concierge zurück; Abhaken erscheint sofort als „vorgemerkt“.
+
 ## Anpassbarkeit
 
 | Erweiterungspunkt | Wo | Beispiel |
@@ -13,7 +17,7 @@ Der Agent beschreibt Ausgaben geräteunabhängig: Titel, eine Kernaussage, optio
 | Neues Gerät | Ausgabe-Adapter im Gateway, Eintrag in der Registry | E-Ink-Display, andere Brille |
 | Neues Tool | Im Broker anmelden, Regel setzen | Kalender, To-do-Dienst |
 | Neuer Anwendungsfall | Subagent oder Skill im privaten Agent-Workspace | Haushaltsbuch, Lernplan |
-| Andere Transkription | Provider-Konfiguration | Whisper lokal, Voxtral |
+| Andere Transkription | Provider-Konfiguration (`PDC_STT`, `server/stt.py`) | Whisper lokal, Voxtral |
 | Weitere Instanz | Pulumi-Stack mit eigenen Parametern | getrennte Instanzen |
 
 ## Rollen und Sitzungen
@@ -59,8 +63,11 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 
 ## Sicherheit
 
-- Gerätetoken im Header `X-Token`, pro Gerät widerrufbar.
-- POC nur im LAN. V2 nur über HTTPS, Port 443, Rate-Limit am Reverse Proxy.
+- Gerätetoken im Header `X-Token`, pro Gerät widerrufbar (im POC ein Token für alle Geräte).
+- POC-Zugang in drei Schichten: Server nur an 127.0.0.1, ins Tailnet nur per `tailscale serve` (nie Funnel); Login aus `Tailscale-User-Login` muss in `PDC_ALLOWED_LOGINS` stehen, leere Liste sperrt alles; dazu das Gerätetoken. Die Kopfzeile ist vertrauenswürdig, weil `tailscale serve` sie selbst setzt und gefälschte Werte entfernt und niemand außer Prozessen auf dem Host den Server direkt erreicht.
+- Karten des Concierge kommen über `pocket-card` mit eigenem Karten-Token, nur von localhost.
+- Keys von Drittanbietern (Mistral) nur in `/etc/pocket-concierge/server.env` (root), nie in Logs, Karten oder Fehlermeldungen. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.
+- V2 nur über HTTPS, Port 443, Rate-Limit am Reverse Proxy. Wird eine UI je öffentlich, dann mit OAuth-Proxy davor.
 - Externe Tokens nur im Broker (Key Vault). Der Agent-Container enthält keine Zugangsdaten.
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.

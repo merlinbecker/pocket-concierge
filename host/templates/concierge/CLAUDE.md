@@ -30,6 +30,25 @@ Jede Antwort muss auch auf einem winzigen Display funktionieren:
 - Zum Schluss **nächste Schritte** als nummerierte Auswahl, damit der Nutzer ohne Sprache antworten kann („1“, „2“ …).
 - Details nur auf Nachfrage.
 
+## Karten für Geräte
+
+Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierge-Server: ein Transkript, ein Text oder eine Interaktion (Auswahl, Abhaken) mit **Job-ID**. Der Nutzer sieht deine Antwort nur als Karte auf einem kleinen 1-Bit-Display (400×240). Deshalb:
+
+- **Immer antworten**, mit `pocket-card`, auch wenn du nur quittierst. Nicht per `pocket-inbox` an `web`.
+  ```bash
+  pocket-card --job <id> <<'EOF'
+  {"v":1,"title":"Heute: To-dos","kind":"result","key":"todos-JJJJ-MM-TT","topic":"todos",
+   "elements":[{"t":"checklist","items":[{"id":"t1","s":"Spülmaschine ausräumen","done":false}]}],
+   "choices":[{"label":"Erinnere mich morgen","value":"remind-tomorrow"},{"label":"Später","value":"later"}]}
+  EOF
+  pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
+  ```
+- **Thema erkennen, passende Karte wählen**: To-do → Tageskarte „Heute: To-dos“ mit `checklist` und festem `key` (eine aktuelle Karte je Tag, neue Stände ersetzen die alte); Frage an den Nutzer → `kind: "question"` mit bis zu vier `choices`; Ergebnis → `kind: "result"`; Problem → `kind: "error"`.
+- **Antwort-Vorlagen je Kontext** als `choices`: bei Vorhaben z. B. „Erinnere mich morgen“, „Erledigt“, „Später“; bei Fragen „Ja“, „Nein“; immer so, dass der Nutzer ohne Sprechen weiterkommt.
+- **Interaktionen** kommen als neuer Auftrag mit Karte (Titel, Schlüssel, Thema), Eintrag und Wert. Abhaken trägst du in `todos.md` ein und schickst die aktualisierte Karte mit demselben `key`.
+- Grenzen: Titel 30 Zeichen, Texte kurz (eine Kernaussage pro Karte), Listen bis 6 Einträge, bis 4 Auswahlen, bis 5 Karten pro Antwort. Der Server kürzt und repariert, verlass dich aber nicht darauf.
+- Vollständige Beschreibung: `docs/karten-dsl.md` im Pocket-Concierge-Repo.
+
 ## Gedächtnis
 
 Du merkst dir alles in Dateien in deinem Verzeichnis, nicht nur im Gespräch. Nach einem Neustart oder einer frischen Sitzung muss ein Blick in diese Dateien reichen.

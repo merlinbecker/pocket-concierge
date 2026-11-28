@@ -8,12 +8,15 @@
    - [ ] Concierge und Rollen laufen als systemd-Dienste mit Remote Control, Watcher aktiv
    - [ ] Bedienung vom Handy inklusive Diktat; Trusted Devices an
    - [ ] Erste echte Aufgabe: Der Agent baut am eigenen Repo weiter
-2. **Web-Kartensimulator** (wird mit dem laufenden Agenten gebaut)
-   - [ ] Webseite mit einem Display in Playdate-Größe: 400×240 Pixel, 1 Bit
-   - [ ] Sprachaufnahme im Browser, Upload an den Server, Transkription
-   - [ ] Concierge erkennt das Thema und erzeugt passende Karten nach der [Karten-DSL](../karten-dsl.md)
-   - [ ] Interaktion wie auf dem Playdate: Auswahl, Abhaken, Blättern
-   - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F)
+2. **Web-Kartensimulator** (wird mit dem laufenden Agenten gebaut, [Spec 007](../../specs/007-web-poc/spec.md))
+   - [x] Webseite mit einem Display in Playdate-Größe: 400×240 Pixel, 1 Bit
+   - [x] Sprachaufnahme im Browser, Upload an den Server, Transkription (Voxtral)
+   - [x] Concierge bekommt Eingaben über seine Inbox und antwortet mit Karten nach der [Karten-DSL](../karten-dsl.md) (`pocket-card`)
+   - [x] Interaktion wie auf dem Playdate: Auswahl, Abhaken (sofort vorgemerkt), Blättern
+   - [x] Betrieb als `pocket-server` hinter `tailscale serve`, Zugang nur für freigegebene Logins
+   - [ ] Im Betrieb prüfen: HTTPS im Tailnet, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge
+   - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F und H)
+   - [ ] Später: Beispielkatalog mit Referenzbildern, weitere Adapter (G1-Kurztext, E-Ink, Web-HTML), Android-App für die G1
 3. **POC Playdate** (Server und Karten aus Meilenstein 2 werden weiterverwendet)
    - [ ] Chunk-Ingest und Transkription auf dem Server
    - [ ] `tools/fake_playdate.py` für Tests ohne Hardware

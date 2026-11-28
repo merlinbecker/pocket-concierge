@@ -110,6 +110,45 @@ sequenceDiagram
     G-->>W: Karte
 ```
 
+## Szenario H: Web-POC – Sprache → Voxtral → Concierge → Karte
+
+Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)).
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer
+    participant W as Web-UI (400×240)
+    participant TS as tailscale serve
+    participant S as pocket-server
+    participant M as Mistral (Voxtral)
+    participant I as Inbox des Concierge
+    participant C as Concierge
+    N->>W: Leertaste halten, sprechen
+    W->>W: MediaRecorder → 16 kHz PCM
+    loop Stücke à 32 KB
+        W->>TS: PUT /rec/{id}/chunk/{n} (HTTPS, X-Token)
+        TS->>S: + Tailscale-User-Login
+        S->>S: Login in der Allowlist?
+    end
+    W->>S: POST /rec/{id}/done (format s16le)
+    S->>M: WAV, nur bei PDC_STT=voxtral
+    M-->>S: Text
+    S-->>W: Karte „Verstanden“ (SSE)
+    S->>I: pocket-inbox --to concierge --from web (Job-ID, Text, Anleitung)
+    S-->>W: Karte „An Concierge übergeben“
+    Note over I,C: Watcher weckt den Concierge, respektiert die Quota-Pause
+    C->>C: Thema erkennen, todos.md pflegen
+    C->>S: pocket-card --job {id} (localhost, Karten-Token)
+    S->>S: prüfen, reparieren, sonst Textkarte
+    S-->>W: Karte „Heute: To-dos“ mit Checkliste und Vorlagen (SSE)
+    N->>W: Eintrag abhaken
+    W->>W: sofort „vorgemerkt“
+    W->>S: POST /interaction (check, Eintrag)
+    S->>I: Auftrag mit Kartenkontext
+    C->>S: pocket-card mit gleichem key
+    S-->>W: aktualisierte Karte ersetzt die alte
+```
+
 ## Szenario E: Tool-Aufruf mit Bestätigung
 
 ```mermaid

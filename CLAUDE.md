@@ -28,8 +28,9 @@ An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder er
 
 ## Server
 - Python 3.11+, FastAPI, SQLite. Start: `uvicorn main:app` in `server/`.
-- `PDC_AGENT=echo` für Tests ohne Claude, `PDC_AGENT=claude` für den echten Agenten.
-- Tests: `python3 tools/fake_playdate.py` gegen einen laufenden Server.
+- `PDC_AGENT=echo` für Tests ohne Claude, `PDC_AGENT=concierge` für den laufenden Concierge (Auftrag per `pocket-inbox`, Antwort per `pocket-card`, Standard auf dem Host), `PDC_AGENT=claude` für ein eigenes `claude -p`.
+- Web-UI unter `server/web/` (ohne Build, ohne Bibliotheken). Zugang nur über `tailscale serve` mit Login-Allowlist (`PDC_ALLOWED_LOGINS`), lokal `PDC_ALLOW_LOCAL=1`.
+- Tests: `pytest -q server/tests` (Attrappen, kein Netz), dazu `python3 tools/fake_playdate.py` gegen einen laufenden Server.
 
 ## Playdate
 - SDK 2.x, Lua. Netzwerk-API und Mikrofon-API gegen die aktuelle SDK-Doku prüfen, bevor etwas als „funktioniert“ gilt.
