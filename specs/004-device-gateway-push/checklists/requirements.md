@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -36,3 +36,4 @@
 - Abgrenzung zum Rechte- und Tool-Broker (Spec 005) und Bezug zur Eingangs-Queue (Spec 002) stehen im Abschnitt „Abgrenzung“ und in den Annahmen.
 - Konstitution: Prinzip I (FR-005, keine Geräte oder Tokens im Repo), II (FR-015), III (FR-013, FR-016, FR-025), V (FR-028), VII (Abschnitt „Betroffene arc42-Kapitel“) berücksichtigt.
 - Validierung: 1 Durchlauf; alle Punkte außer den offenen Rückfragen erfüllt.
+- 2026-11-28: Alle Rückfragen mit dem Nutzer geklärt, siehe Abschnitt „Clarifications“ in der Spec.

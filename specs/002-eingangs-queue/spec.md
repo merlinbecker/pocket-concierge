@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Spec (Entwurf, noch nicht geplant)
+**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
 
 **Input**: `docs/vision.md` Abschnitt 3.3 „Eingangs-Queue“ und Backlog-Eintrag „Eingangs-Queue: dauerhaftes Ablegen, Zustände, Batches“. Auftrag: Jede Eingabe wird dauerhaft abgelegt, bevor ein Modell beteiligt ist. Quittung „abgelegt“ sofort. Zustandsmodell `received → transcribed → prepared → queued → in_progress → done/parked/error` mit Verlauf. Abarbeitung in Batches, nach Projekt bzw. Thema gruppiert. Idempotenz. Wiederaufnahme nach Neustart. Schnittstellen zu Quota-Management (Spec 003) und Device-Gateway (Spec 004), Bezug zum heutigen Inbox-Mechanismus der Rollen.
 
@@ -13,6 +13,12 @@
 Der heutige Server hält Aufträge in einer einfachen Tabelle `jobs` mit den Zuständen `uploading`, `transcribing`, `queued`, `running`, `done` und `error`. Ein einzelner Worker holt immer genau einen Auftrag, den ältesten, und arbeitet ihn ab. Nach einem Neustart werden laufende Aufträge wieder auf `queued` gesetzt. Es gibt keinen Verlauf der Zustandswechsel, keine Batches, keine Gruppierung, keinen Zustand für Wartendes (`parked`) und keine Priorität. Ein erneut eingereichter Text überschreibt einen bestehenden Eintrag mit gleicher ID, statt ihn zu erkennen.
 
 Zwischen den Rollen läuft die Arbeit über Inbox-Dateien (`docs/rollen.md`, Inbox-Protokoll) mit Absender, Empfänger, Priorität, `reply_to` und den Ordnern `done/` und `parked/`. Das Protokoll sieht vor, dass die Eingangs-Queue diese Dateien später ersetzt, ohne die Felder zu ändern.
+
+## Clarifications
+
+### Session 2026-11-28
+
+- Ersetzt die Queue auch die Inboxen zwischen den Rollen? → Nein. In diesem Feature nur der Eingang von Geräten bis zum Concierge; die Rollen-Inboxen bleiben Dateien (FR-023).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -189,7 +195,7 @@ Der Concierge und später das Dashboard sehen auf einen Blick, wie viele Einträ
 - **FR-020** (Quota-Management, Spec 003): Die Queue MUSS ein Signal „Quota leer“ annehmen und dann keine Batches mehr ziehen, offene Einträge des laufenden Batches nach `parked` (Grund „Quota“) setzen und keine Sitzung wecken. Beim Signal „Quota-Reset“ MUSS sie die Quota-geparkten Einträge nach `queued` holen, dringende zuerst. Wie Quota-Stand und Reset-Zeit ermittelt werden, regelt Spec 003.
 - **FR-021** (Device-Gateway, Spec 004): Die Queue MUSS dem Gateway eine Operation „ablegen“ bieten, die eine fertige Eingabe mit Geräte-ID annimmt und Quittung bzw. Fehler liefert, sowie eine Abfrage des Zustands eines Eintrags. Chunked Upload, Gerätetoken, Registry und Zustellung von Ausgaben bleiben im Gateway.
 - **FR-022** (Intake): Transkription und Aufbereitung MÜSSEN ihre Ergebnisse in den Eintrag zurückschreiben (Transkript, bereinigte Anweisung, Projekt bzw. Thema, Dringlichkeit) und den Zustand weiterschalten. Sie haben keinen anderen Zugriff als auf die Queue.
-- **FR-023** (Inbox der Rollen): Die Felder eines Eintrags MÜSSEN sich verlustfrei auf das Inbox-Protokoll der Rollen abbilden lassen (`id`, `from`, `to`, `created`, `priority`, `reply_to`, Inhalt) und umgekehrt; `inbox/done/` entspricht `done`, `inbox/parked/` entspricht `parked`. Der Umfang der Ablösung: [NEEDS CLARIFICATION: Ersetzt die Queue in diesem Feature auch die Inbox-Dateien zwischen den Rollen, oder nur den Eingang von Geräten zum Concierge, während die Rollen-Inboxen vorerst Dateien bleiben?]
+- **FR-023** (Inbox der Rollen): Die Felder eines Eintrags MÜSSEN sich verlustfrei auf das Inbox-Protokoll der Rollen abbilden lassen (`id`, `from`, `to`, `created`, `priority`, `reply_to`, Inhalt) und umgekehrt; `inbox/done/` entspricht `done`, `inbox/parked/` entspricht `parked`. Umfang (geklärt am 2026-11-28): Die Queue übernimmt in diesem Feature nur den Eingang von Geräten bis zum Concierge. Die Inboxen zwischen den Rollen bleiben Dateien; die Abbildung oben stellt sicher, dass sie später ohne Verlust übernommen werden können.
 
 **Überblick und Bedienung**
 

@@ -4,13 +4,20 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft
+**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
 
 **Input**: Backlog-Eintrag „Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter“ (`docs/backlog/README.md`) und Auftrag: „Wie der Agent aus Eingaben Karten erzeugt, wie sie validiert, ausgewählt und auf Geräten dargestellt und bedient werden. Kartentypen und Themen der DSL; Karten passend zum Thema (z. B. To-do-Tageskarte aus ‚Ich muss noch die Spülmaschine ausräumen‘); strikte Validierung, Fallback auf Textkarte, nie ein Absturz; Versionierung der DSL; Interaktionen (abhaken, Auswahl, nächste Schritte) fließen als Eingaben zurück; Zustand einer Karte bleibt erhalten; geräteunabhängig erzeugt, von Adaptern pro Gerät gekürzt (Bezug zu Spec 004); Web-Kartensimulator in Playdate-Größe als Referenz-Renderer und Test; neue Darstellungen ohne Client-Update.“
 
 ## Überblick
 
 Karten sind die einzige Ausgabe, die der Nutzer auf eingeschränkten Geräten sieht. Heute schreibt der Agent Karten direkt in der Playdate-Karten-DSL (`docs/karten-dsl.md`), der Server prüft sie grob und legt sie in eine Inbox, aus der der Playdate sie abholt. Diese Spec beschreibt die vollständige Kartenlogik: vom erkannten Thema einer Eingabe über eine geräteunabhängige Karte, ihre strenge Prüfung und ihren Zustand bis zur Darstellung pro Gerät und der Rückmeldung von Interaktionen. Sie ersetzt keinen Teil der Spec 004 (Device-Gateway), sondern liefert ihr den Inhalt, den die Adapter ausliefern.
+
+## Clarifications
+
+### Session 2026-11-28
+
+- Darstellung beim Abhaken? → Sofort „vorgemerkt“, bestätigt mit der Server-Karte (FR-016).
+- Ausgabeformat des Agenten? → Generische Ansicht mit Adaptern; zum Start ein gemeinsames Profil für Playdate, G1 und Web: 400×240, 1 Bit, tilemap-basiert (FR-018).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -158,12 +165,12 @@ Neue Kartenarten und Themen entstehen auf dem Server, nicht im Client. Die DSL h
 - **FR-013**: Jede Interaktion MUSS eine vom Gerät vergebene Kennung tragen und idempotent sein: Wiederholtes Senden erzeugt genau eine Eingabe.
 - **FR-014**: Der Zustand einer Karte (z. B. erledigte To-dos) MUSS über Neustarts von Server, Agent und Gerät erhalten bleiben und beim nächsten Abruf wieder so erscheinen.
 - **FR-015**: Das Gerät MUSS eine gesendete Interaktion sofort sichtbar quittieren (z. B. „gesendet“, „wartet“), bevor die aktualisierte Karte da ist.
-- **FR-016**: Der Abhak-Zustand MUSS [NEEDS CLARIFICATION: Soll das Gerät einen Punkt sofort lokal als erledigt zeigen (optimistisch, auch offline) oder erst, wenn die aktualisierte Karte vom Server kommt?] dargestellt werden.
+- **FR-016**: Der Abhak-Zustand MUSS sofort auf dem Gerät als „vorgemerkt“ dargestellt werden (auch offline, z. B. durchgestrichen mit Markierung) und wird erst mit der aktualisierten Karte vom Server zu „erledigt“; meldet der Server etwas anderes, gilt der Server (geklärt am 2026-11-28).
 - **FR-017**: Zwischenkarten eines Auftrags (Verstanden, Arbeite daran) MÜSSEN durch dessen Ergebnis ersetzt werden.
 
 **Geräteunabhängigkeit und Adapter**
 
-- **FR-018**: Karten MÜSSEN geräteunabhängig vorliegen und erst durch den Adapter des Zielgeräts (Spec 004) in dessen Darstellung übersetzt werden. Dabei ist [NEEDS CLARIFICATION: Gibt der Agent eine geräteunabhängige generische Ansicht aus, aus der ein Adapter u. a. die Playdate-DSL erzeugt, oder bleibt die Karten-DSL das Ausgabeformat des Agenten und andere Geräte werden daraus abgeleitet?].
+- **FR-018**: Karten MÜSSEN geräteunabhängig vorliegen und erst durch den Adapter des Zielgeräts (Spec 004) in dessen Darstellung übersetzt werden. Geklärt am 2026-11-28: Der Agent gibt eine geräteunabhängige generische Ansicht aus; Adapter erzeugen daraus die Gerätedarstellung, die Karten-DSL wird das Format des ersten Adapters. Zum Start laufen **Playdate, Even Realities G1 und Web gleich**: ein gemeinsames Profil mit 400×240 Pixeln, 1 Bit, tilemap-basiert. Gerätespezifische Adapter (andere Auflösungen, Farben, Kurztext) folgen später.
 - **FR-019**: Adapter MÜSSEN nach festen Regeln kürzen, mit dieser Rangfolge: Titel und Kernaussage bleiben immer, dann nächste Schritte, dann offene Einträge, dann Details. Gekürztes wird als „+N weitere“ bzw. Auswahl „Mehr“ angezeigt.
 - **FR-020**: Ein Gerät MUSS die höchste DSL-Version melden, die es darstellen kann; der Adapter MUSS Karten auf diese Version herabstufen (z. B. abhakbare Liste → Liste mit Häkchen-Zeichen), statt sie zu verwerfen.
 
@@ -210,7 +217,7 @@ Neue Kartenarten und Themen entstehen auf dem Server, nicht im Client. Die DSL h
 - Die Zuordnung Thema → Kartenart und der Katalog der Kartenarten liegen in der Agent-Anweisung (Beispiel im Repo, echte Fassung über `PDC_AGENT_PROMPT`) und in Kartenvorlagen auf dem Server, nie im Client.
 - Tageswechsel ist Mitternacht in der Zeitzone der Instanz; offene To-dos übernimmt der Concierge auf die neue Tageskarte, erledigte bleiben auf der Karte des Vortags.
 - Die Agent-Attrappe (`PDC_AGENT=echo`) wird so erweitert, dass sie Katalogkarten und kaputte Ausgaben liefern kann (Prinzip V); Tests brauchen weder echten Agenten noch Hardware.
-- Bis die Registry aus Spec 004 steht, gilt ein festes Geräteprofil „Playdate-Größe, DSL-Version 1, Auswahl ja“ für Simulator und Playdate.
+- Zum Start gilt ein gemeinsames Geräteprofil „400×240, 1 Bit, tilemap-basiert, DSL-Version 1, Auswahl ja“ für Web-Simulator, Playdate und Even Realities G1, die dieselbe Darstellung zeigen. Risiko: Die G1 hat ein eigenes natives Displayformat; im Plan ist gegen die aktuelle MentraOS-Doku zu prüfen, wie das 400×240-Bild dort eingepasst wird (skalieren, Rand oder Ausschnitt).
 - Elemente `image` und `anim` (DSL „ab V2“) und absolute Positionierung sind nicht Teil dieses Vorhabens; sie bleiben in der DSL beschrieben und werden vom Referenz-Renderer übersprungen.
 - Abhängigkeiten: Spec 002 (Eingangs-Queue) für Interaktionen als Einträge, Spec 003 (Quota) für das Verhalten bei leerer Quota, Spec 004 (Device-Gateway) für Registry, Geräteprofile, Adapter und Auslieferung.
 

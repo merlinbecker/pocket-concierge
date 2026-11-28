@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft
+**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
 
 **Input**: Wunsch des Nutzers nach einem „Push-Pub/Sub-Broker“, mit dem sich verschiedene Geräte bedienen lassen. In `docs/vision.md` (3.2) und `docs/arc42/05-bausteinsicht.md` heißt dieser Baustein **Device-Gateway** mit den Teilen Ingest, Push, Registry und Adapter. Diese Spec beschreibt die Ausgabeseite (Registry, Verteilung, Push und Pull, Quittungen, Adapter) und den Bezug zum Eingang.
 
@@ -24,6 +24,14 @@ Das Gateway ist also ein Broker für **Nachrichten zwischen Agent und Geräten**
 - Der Agent schreibt Karten in eine einzige Liste mit fortlaufender Nummer. Jeder Client holt sie mit `GET /inbox?since=<Nummer>` ab und merkt sich den Cursor selbst.
 - Es gibt keinen Push, keine Quittung, keine Fähigkeiten pro Gerät und nur ein Ausgabeformat (Karten-DSL).
 - `tools/fake_playdate.py` testet Upload, Interaktion und das Abholen per Cursor.
+
+## Clarifications
+
+### Session 2026-11-28
+
+- Wie wird ein Gerät angemeldet? → Zuerst per Befehl bzw. Concierge mit Token von Hand, später zusätzlich Kopplungscode im Dashboard (FR-004).
+- Web-Push bei geschlossenem Browser? → Spätere Ausbaustufe; vorerst Push nur bei offener Seite (User Story 4).
+- (aus Spec 006) Startprofil: Playdate, G1 und Web zeigen zuerst dieselbe Darstellung, 400×240, 1 Bit, tilemap-basiert.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -95,7 +103,7 @@ Dashboard und Handy-Browser halten eine Verbindung zum Gateway. Neue Ausgaben er
 1. **Given** ein verbundenes Push-Gerät, **When** eine Ausgabe für es entsteht, **Then** erscheint sie dort ohne Zutun des Nutzers.
 2. **Given** die Verbindung war unterbrochen, **When** das Gerät sich mit seinem letzten Cursor wieder verbindet, **Then** bekommt es alle verpassten Ausgaben, bevor neue folgen.
 3. **Given** ein Push-Gerät ist gerade nicht verbunden, **When** eine Ausgabe entsteht, **Then** bleibt sie für das Gerät aufbewahrt wie bei einem Pull-Gerät.
-4. **Given** das Handy hat den Browser geschlossen, **When** eine dringende Ausgabe (z. B. Bestätigung) entsteht, **Then** [NEEDS CLARIFICATION: Gehört eine Benachrichtigung bei geschlossenem Browser (Web-Push über den Browser-Anbieter) in diese Spec, oder reicht vorerst Push bei offener Seite und Benachrichtigungen kommen in einer späteren Ausbaustufe?]
+4. **Given** das Handy hat den Browser geschlossen, **When** eine dringende Ausgabe (z. B. Bestätigung) entsteht, **Then** bekommt es in diesem Feature keine Benachrichtigung; die Ausgabe wartet und wird beim nächsten Öffnen nachgeliefert. Benachrichtigungen bei geschlossenem Browser (Web-Push über den Browser-Anbieter) sind eine spätere Ausbaustufe (geklärt am 2026-11-28).
 
 ---
 
@@ -153,7 +161,7 @@ Alle Geräte schicken Eingaben (Audio in Stücken, Text, Auswahl) an das Gateway
 - **FR-001**: Das Gateway MUSS eine Geräteliste führen mit eindeutiger Geräte-ID, Name, Gerätetyp, Fähigkeiten (Eingabe, Ausgabe, Push-Kanal), abonnierten Themen, Zeitpunkt der Registrierung und „zuletzt gesehen“.
 - **FR-002**: Jedes Gerät MUSS ein eigenes Token erhalten. Tokens DÜRFEN nur bei der Registrierung einmal im Klartext sichtbar sein und MÜSSEN danach nur in nicht umkehrbarer Form gespeichert werden.
 - **FR-003**: Ein Token MUSS einzeln widerrufbar sein; nach dem Widerruf MUSS jede Anfrage damit abgelehnt werden, auch bestehende Verbindungen.
-- **FR-004**: Neue Geräte MÜSSEN über einen vom Nutzer kontrollierten Weg registriert werden: [NEEDS CLARIFICATION: Wie wird ein neues Gerät angemeldet? A) Befehl auf dem Server bzw. durch den Concierge, Token wird von Hand ins Gerät übertragen; B) Kopplungscode, den ein bereits angemeldetes Gerät (Dashboard) erzeugt und das neue Gerät einmalig eingibt; C) beides.]
+- **FR-004**: Neue Geräte MÜSSEN über einen vom Nutzer kontrollierten Weg registriert werden (geklärt am 2026-11-28): zuerst per Befehl auf dem Server bzw. auf Zuruf an den Concierge, das Token wird von Hand ins Gerät übertragen. Sobald es ein angemeldetes Dashboard gibt, kommt ein Kopplungscode hinzu, den das Dashboard erzeugt und das neue Gerät einmalig eingibt. Gebaut wird zuerst der Befehl.
 - **FR-005**: Geräte, Tokens und Themen DÜRFEN NICHT im Repo stehen; sie liegen ausschließlich im Datenbereich der Instanz (Prinzip I).
 - **FR-006**: Das Gateway DARF keine Tokens externer Dienste halten und keine externen Dienste aufrufen; das ist Aufgabe des Rechte- und Tool-Brokers (Spec 005).
 
@@ -230,7 +238,7 @@ Alle Geräte schicken Eingaben (Audio in Stücken, Text, Auswahl) an das Gateway
 - **Erste Antwort gewinnt** bei Auswahl auf mehreren Geräten (FR-022).
 - **Standardziel** einer Ausgabe ohne Angabe sind alle aktiven Geräte; Geräte ohne Themen-Angabe abonnieren alles.
 - **Kurztext als Rückfall** für jedes Gerät ohne passenden Adapter.
-- **Adapter E-Ink (Bild) und Brille** werden in dieser Spec nur als Erweiterungspunkt vorgesehen; Pflicht sind HTML, Karte und Kurztext (Ausbaustufe 5). E-Ink und G1 folgen mit Ausbaustufe 7.
+- **Gemeinsames Startprofil** (Entscheidung vom 2026-11-28, siehe Spec 006): Playdate, Even Realities G1 und Web zeigen zuerst dieselbe Darstellung, 400×240 Pixel, 1 Bit, tilemap-basiert. Der erste Adapter ist daher dieses gemeinsame Kartenprofil; HTML-Dashboard und Kurztext folgen. Ein E-Ink-Adapter (Bild) und gerätespezifische Adapter für die G1 bleiben Erweiterungspunkte.
 - **Wer die generische Ansicht erzeugt** (Concierge selbst oder Lagebild-Subagent, arc42 Kapitel 13) ist für das Gateway unerheblich; es nimmt Ausgaben vom Agenten über eine Schnittstelle entgegen.
 - **Abhängigkeit zu Spec 002**: Der Ingest übergibt an die Eingangs-Queue und quittiert erst danach. Bis Spec 002 umgesetzt ist, bleibt der heutige Weg (Jobs-Tabelle) die Übergabestelle.
 - **Abhängigkeit zu Spec 005**: Bestätigungsanfragen des Brokers sind für das Gateway normale Ausgaben im Thema „Bestätigungen“; Rechte und Bestätigungslogik liegen beim Broker.

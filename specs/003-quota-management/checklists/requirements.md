@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -38,3 +38,4 @@
 - Die Spec nennt bestehende Befehle und Orte (`pocket-status`, `/etc/pocket-concierge/`, `inbox/parked/`), weil sie die Schnittstelle zum Nutzer bilden. Das ist bewusst so und kein Implementierungsdetail.
 - Die Verfügbarkeit von Verbrauchsdaten ist als Annahme und Risiko festgehalten (Abschnitt „Was über den Verbrauch verlässlich bekannt ist“); US 1 und US 2 sind ohne Verbrauchsdaten umsetzbar.
 - Abweichung von Spec 001: Die Nachtwartung wird bei aktiver Quota-Pause nicht gestartet (FR-014).
+- 2026-11-28: Alle Rückfragen mit dem Nutzer geklärt, siehe Abschnitt „Clarifications“ in der Spec.

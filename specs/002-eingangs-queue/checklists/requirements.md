@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -36,3 +36,4 @@
 - Die Zustandsnamen (`received`, `queued` usw.) stammen aus der Architektur (arc42 Kapitel 5) und sind fachliche Begriffe, keine API.
 - Offene Punkte aus `vision.md` (Batch-Größe und Takt, Queue-Technik) sind als Annahmen mit Standardwerten festgehalten und über FR-027 einstellbar.
 - Abhängigkeiten: Spec 003 (Quota-Signal „leer“ und „Reset“), Spec 004 (Ingest, Geräte-ID, Zustandsabfrage), Spec 001 (Neustarts im Wartungsfenster werden wie Abstürze behandelt).
+- 2026-11-28: Alle Rückfragen mit dem Nutzer geklärt, siehe Abschnitt „Clarifications“ in der Spec.

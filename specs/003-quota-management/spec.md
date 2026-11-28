@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Spec (Entwurf, wartet auf Klärung von drei Fragen)
+**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
 
 **Input**: Backlog-Eintrag „Quota-Management: Reset-Zeit, Vorrang, Budgets, Sichtbarkeit“ (`docs/backlog/README.md`). Alle Rollen teilen sich eine Abo-Quota (Fünf-Stunden-Fenster und Wochenlimit, keine Überlauf-Abrechnung). Limit erkennen und die echte Reset-Zeit übernehmen statt pauschal zu warten. Nach dem Reset dringende Aufträge zuerst, Rollen nacheinander wecken. Budgets für die Nachtwartung, gegebenenfalls je Rolle. Verbrauch und Pause in `pocket-status` und für den Concierge sichtbar. Warnung, bevor das Wochenlimit erreicht ist. Zusammenspiel mit Eingangs-Queue (Spec 002) und Wartungsfenster (Spec 001). Ehrlich festhalten, welche Verbrauchsdaten verlässlich verfügbar sind.
 
@@ -26,6 +26,14 @@ Diese Spec erfindet keine Schnittstelle. Stand November 2026 gilt nach bestem Wi
 | Öffentliche Angaben zum Abo | Es gibt ein Fünf-Stunden-Fenster und ein Wochenlimit | Höhe der Limits nicht fest zugesagt, kann sich ändern |
 
 Daraus folgt: Die einzige sichere Grundlage ist die Limit-Meldung. Alles andere (Prozentanzeige, Prognose, Budgets in Anteilen) ist eine Schätzung und wird überall als solche gekennzeichnet. Die Funktion muss auch dann sinnvoll arbeiten, wenn nur die Limit-Meldung verfügbar ist.
+
+## Clarifications
+
+### Session 2026-11-28
+
+- Was passiert ab der Warnschwelle? → Zwei Stufen: 80 % Warnung, 95 % Sparbetrieb (FR-012).
+- Budgets je Rolle? → Nein, nur das Nachtwartungs-Budget; Verbrauch je Rolle wird angezeigt (FR-015).
+- Aktive Abfrage der Verbrauchsanzeige in Sitzungen? → Nein, nur passive Auswertung (FR-017).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -149,18 +157,18 @@ Die Nachtwartung (Spec 001, US 4) zählt auf dasselbe Wochenlimit. Sie bekommt e
 
 **Warnung und Sparbetrieb**
 
-- **FR-012**: Das System MUSS den Concierge über den Inbox-Weg warnen, wenn der geschätzte Wochenverbrauch eine einstellbare Schwelle überschreitet (Standard 80 %), höchstens einmal je Schwelle und Woche. Was ab der Schwelle zusätzlich passiert, ist offen: [NEEDS CLARIFICATION: Nur warnen, oder ab der Schwelle automatisch Sparbetrieb (nur noch dringende Aufträge wecken, Nachtwartung aussetzen)? siehe Frage 1]
+- **FR-012**: Das System MUSS den Concierge über den Inbox-Weg warnen, wenn der geschätzte Wochenverbrauch eine einstellbare Schwelle überschreitet (Standard 80 %), höchstens einmal je Schwelle und Woche. Geklärt am 2026-11-28: zwei Stufen. Ab 80 % (einstellbar) nur Warnung; ab 95 % (einstellbar) Sparbetrieb: Es werden nur noch dringende Aufträge geweckt, die Nachtwartung entfällt, der Concierge wird informiert. Der Sparbetrieb endet automatisch mit dem Wochen-Reset.
 - **FR-013**: Ohne verlässliche Verbrauchsdaten MUSS die Warnung entfallen und der Status das ausweisen; es DARF kein erfundener Schätzwert verwendet werden.
 
 **Budgets**
 
 - **FR-014**: Die Nachtwartung MUSS ein einstellbares festes Budget haben und bei Erreichen geordnet enden. Bei aktiver Pause DARF sie nicht gestartet werden (Abweichung von Spec 001, wo der Auftrag nur „nach den üblichen Regeln“ zugestellt wird).
-- **FR-015**: [NEEDS CLARIFICATION: Gibt es zusätzlich Budgets je Rolle (Anteil am Wochenverbrauch), oder nur das Nachtwartungs-Budget? siehe Frage 2]
+- **FR-015**: Es gibt kein Budget je Rolle (geklärt am 2026-11-28). Begrenzt wird nur die Nachtwartung (FR-014); der geschätzte Verbrauch je Rolle wird in `pocket-status` und für den Concierge nur angezeigt.
 
 **Bedienung und Betrieb**
 
 - **FR-016**: Der Concierge MUSS eine Pause von Hand aufheben und eine Pause von Hand bis zu einem Zeitpunkt setzen können, ohne Root-Rechte; unlesbare oder vergangene Zeitpunkte werden abgelehnt (gleiche Regeln wie die Verschiebung in Spec 001).
-- **FR-017**: Ob das System Verbrauchsdaten aktiv aus einer Rollensitzung abfragen darf, ist offen: [NEEDS CLARIFICATION: Aktive Abfrage der Verbrauchsanzeige in einer Sitzung erlaubt, oder nur passive Auswertung? siehe Frage 3]
+- **FR-017**: Das System DARF keine Befehle in Rollensitzungen tippen, um Verbrauchsdaten abzufragen (geklärt am 2026-11-28). Ausgewertet werden nur passiv vorhandene Quellen: Limit-Meldungen im Terminal und die Gesprächsverläufe.
 - **FR-018**: Alle Schwellen, Abstände und Budgets MÜSSEN über die Konfiguration unter `/etc/pocket-concierge/` einstellbar sein; Einrichtung idempotent über das Host-Setup.
 - **FR-019**: Der gesamte Ablauf MUSS lokal mit Attrappen für Claude Code und tmux testbar sein, einschließlich verschiedener Wortlaute der Limit-Meldung.
 - **FR-020**: Das Erkennen eines Limits und das Lesen des Status DÜRFEN selbst keine Quota verbrauchen.
@@ -210,6 +218,6 @@ Die Nachtwartung (Spec 001, US 4) zählt auf dasselbe Wochenlimit. Sie bekommt e
 | 09 Architekturentscheidungen | Neue ADR: Pause nach echter Reset-Zeit, Verbrauch nur als Schätzung; Bezug zu ADR 10 und 12 |
 | 10 Qualitätsszenarien | Szenario „Wochenlimit erreicht: keine Weckversuche bis zum Reset, dringender Auftrag zuerst danach“ |
 | 11 Risiken | „Quota reicht nicht“ präzisieren; neu: „Wortlaut der Limit-Meldung ändert sich“, „Verbrauchsdaten nicht verfügbar“ |
-| 13 Offene Fragen | Verlässliche Verbrauchsquelle; Budgets je Rolle (falls nicht geklärt) |
+| 13 Offene Fragen | Verlässliche Verbrauchsquelle; Budgets je Rolle: geklärt, keine |
 
 Außerdem `docs/rollen.md` (Abschnitt Quota) und gegebenenfalls Spec 001 (Nachtwartung entfällt bei Pause).

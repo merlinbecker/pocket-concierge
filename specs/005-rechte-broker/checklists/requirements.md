@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -40,3 +40,4 @@
 - „Selbst bauen oder bestehendes MCP-Gateway“ ist bewusst nicht entschieden (FR-029); das gehört in den Plan.
 - Spec 004 (Geräte-Ansichten über das Gateway) und Spec 006 (Karten) sind Abhängigkeiten für die Bestätigung; Rückfallebene ist eine Bestätigungsseite im Web-Dashboard.
 - Die Einschränkung der eingebauten Werkzeuge von Claude Code (Einstellungen, Netzwerkregeln) ist Voraussetzung, aber eigenes Vorhaben.
+- 2026-11-28: Alle Rückfragen mit dem Nutzer geklärt, siehe Abschnitt „Clarifications“ in der Spec.

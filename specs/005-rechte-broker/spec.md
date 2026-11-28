@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft
+**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
 
 **Input**: `docs/vision.md` (3.7 Rechte- und Tool-Broker, Ausbaustufe 6, offene Frage „selbst bauen oder bestehendes MCP-Gateway“), ADR 9 und ADR 22. Auftrag: „Der Broker hält alle Tokens externer Dienste, der Agent sieht nie ein Token. Genau ein MCP-Server für die Agenten mit den jeweils erlaubten Tools. Rechte je Rolle und je Tool (lesen, schreiben, nur mit Bestätigung). Bestätigung durch den Nutzer über eine Ansicht bzw. ein Gerät. Protokoll aller Aufrufe. Anmeldung bei Diensten im Broker. Widerruf. Trennung vom Agenten. Ausdrücklich nicht die Claude-Anmeldung verwalten. Übergang vom heutigen Stand (Bau-Rolle mit fine-grained PAT direkt).“
 
@@ -13,6 +13,14 @@
 Heute hängen externe Zugänge direkt an den Rollen: Die Bau-Rolle ist mit einem fine-grained PAT bei `git` und `gh` angemeldet (ADR 22), das Token liegt also in Reichweite einer Sitzung mit Shell-Zugriff. Der Broker ändert das: Er ist die einzige Stelle, die Zugangsdaten externer Dienste (GitHub, Kalender, Mail, To-do) kennt. Jede Rolle sieht genau einen MCP-Server, den des Brokers, und darin nur die Tools, die ihr erlaubt sind. Schreibende oder heikle Aufrufe kann der Nutzer einzeln bestätigen, auf dem Gerät, das er gerade in der Hand hat. Jeder Aufruf steht im Protokoll.
 
 Grenze: Die eingebauten Werkzeuge von Claude Code (Shell, Dateien, Websuche) laufen nicht über den Broker. Sie werden über die Claude-Code-Einstellungen und Netzwerkregeln eingeschränkt. Die Claude-Anmeldung selbst (Abo) verwaltet der Broker nie.
+
+## Clarifications
+
+### Session 2026-11-28
+
+- Wie kommt `git push` zu GitHub? → Übergangsweise eigenes, auf die Repos beschränktes Token für git; API über den Broker.
+- Wie viel Inhalt ins Protokoll? → Metadaten und gekürzte Argumente (FR-018).
+- Dienste in Version 1? → GitHub und Plaud (MCP, für die Wissens-Rolle). To-dos werden selbst gebaut und laufen nicht über den Broker.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -117,7 +125,7 @@ Heute arbeitet die Bau-Rolle mit einem fine-grained PAT direkt in `git` und `gh`
 1. **Given** der Broker hält das GitHub-Token, **When** die Bau-Rolle einen Pull Request anlegt, **Then** geschieht das über den Broker und steht im Protokoll.
 2. **Given** der Übergang ist abgeschlossen, **When** man in der Umgebung der Bau-Rolle nach dem GitHub-Token sucht (Anmeldung von `gh`, Git-Zugangsdaten, Umgebung), **Then** findet man keins.
 3. **Given** die Bau-Rolle braucht ein neues Repo, **When** es im Token nicht freigegeben ist, **Then** meldet sie das wie heute an den Concierge; die Freigabe erfolgt beim Dienst bzw. in der Broker-Ansicht, nicht in der Rolle.
-4. **Given** die Bau-Rolle muss Commits in einen lokalen Klon pushen, **When** sie pusht, **Then** geschieht das ohne Token in ihrer Reichweite. [NEEDS CLARIFICATION: Wie kommt `git push` zu GitHub? (A) Übergangsweise bleibt für `git` ein auf die Repos beschränktes Token auf dem Server, nur die GitHub-API läuft über den Broker; (B) der Broker vermittelt auch den Git-Transport, kein Token mehr in Reichweite der Rolle; (C) Pushen nur über ein Broker-Tool, kein direkter Git-Zugang zu GitHub.]
+4. **Given** die Bau-Rolle muss Commits in einen lokalen Klon pushen, **When** sie pusht, **Then** geschieht das ohne Token in ihrer Reichweite. Geklärt am 2026-11-28: Übergangsweise bleibt für `git` ein auf die freigegebenen Repos beschränktes Token auf dem Server; die GitHub-API (Issues, PRs usw.) läuft über den Broker. Diese Lücke ist bewusst und wird in einer späteren Ausbaustufe geschlossen (Broker vermittelt den Git-Transport).
 
 ### Edge Cases
 
@@ -167,7 +175,7 @@ Heute arbeitet die Bau-Rolle mit einem fine-grained PAT direkt in `git` und `gh`
 
 **Protokoll**
 
-- **FR-018**: Der Broker MUSS jeden Aufruf protokollieren: Zeit, Rolle, Dienst, Tool, Kurzfassung der Argumente, angewandte Regel, Bestätigung (Gerät, Zeit), Ergebnis. Das Protokoll DARF keine Zugangsdaten enthalten. [NEEDS CLARIFICATION: Wie viel Inhalt darf ins Protokoll? (A) nur Metadaten und gekürzte Argumente, z. B. Empfänger und Betreff, nicht den Mailtext; (B) vollständige Argumente und Ergebnisse; (C) Metadaten dauerhaft, volle Inhalte nur für eine kurze Frist.]
+- **FR-018**: Der Broker MUSS jeden Aufruf protokollieren: Zeit, Rolle, Dienst, Tool, Kurzfassung der Argumente, angewandte Regel, Bestätigung (Gerät, Zeit), Ergebnis. Das Protokoll DARF keine Zugangsdaten enthalten. Ins Protokoll kommen nur Metadaten und gekürzte Argumente (z. B. Empfänger und Betreff, nicht der Mailtext); geklärt am 2026-11-28.
 - **FR-019**: Rollen DÜRFEN das Protokoll weder ändern noch löschen.
 - **FR-020**: Der Nutzer MUSS das Protokoll im Web-Dashboard ansehen und nach Rolle, Dienst und Ergebnis filtern können.
 
@@ -211,7 +219,7 @@ Heute arbeitet die Bau-Rolle mit einem fine-grained PAT direkt in `git` und `gh`
 
 ## Assumptions
 
-- Erste Ausbaustufe ist GitHub (Übergang der Bau-Rolle) plus mindestens ein weiterer Dienst, um Bestätigung und Mehr-Dienst-Betrieb zu zeigen. [NEEDS CLARIFICATION: Welche Dienste gehören in die erste Version? (A) nur GitHub; (B) GitHub und To-do; (C) GitHub, To-do, Kalender und Mail.]
+- Erste Ausbaustufe (geklärt am 2026-11-28): **GitHub** (Übergang der Bau-Rolle) und **Plaud** (Aufnahmen und Transkripte, angebunden als MCP-Server, gebraucht von der Wissens-Rolle). To-dos sind kein externer Dienst: Sie werden selbst gebaut (eigenes Vorhaben, siehe Spec 006) und laufen daher nicht über den Broker. Kalender und Mail folgen später.
 - Bis Container eingeführt sind (Vision, Betrieb), reicht ein eigener Prozess unter einer eigenen Systemkennung, auf deren Daten die Rollen keinen Zugriff haben. Die Rollen laufen heute unter einer gemeinsamen Kennung; deshalb darf der Broker nicht unter ihr laufen.
 - Die Bestätigungsansicht kommt über das Gateway und die Geräte-Ansichten aus Spec 004 und wird als Auswahl-Karte nach Spec 006 dargestellt. Solange diese fehlen, genügt eine Bestätigungsseite im Web-Dashboard; der Broker hängt nicht an einem bestimmten Gerät.
 - Standardfrist für Bestätigungen: 24 Stunden, einstellbar. Höchstens 10 offene Bestätigungen je Rolle; weitere werden sofort abgelehnt.
