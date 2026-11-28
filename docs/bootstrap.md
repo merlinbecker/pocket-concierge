@@ -56,13 +56,14 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 
 | Befehl | Zweck |
 | --- | --- |
-| `pocket-status` | Rollen, offene und geparkte Aufträge, Versionen, Quota-Pause, Wartungsfenster |
+| `pocket-status` | Rollen, offene und geparkte Aufträge, Versionen, Quota-Pause, Erinnerungen, Wartungsfenster |
 | `tmux -L pocket-<rolle> attach` | In eine Sitzung schauen (lösen: `Strg+b`, dann `d`) |
 | `pocket-inbox --to <rolle> "…"` | Auftrag in eine Inbox legen |
 | `sudo pocket-update` | Neuesten Stand dieses Repos holen und Host neu einrichten |
 | `journalctl -u pocket-watch -f` | Was der Watcher gerade tut |
 | `pocket-maintenance --postpone <bis>` / `--resume` | Nächtliches Wartungsfenster verschieben oder wieder aufnehmen ([Details](rollen.md#nächtliches-wartungsfenster)) |
-| `systemctl list-timers 'pocket-*'` | Nächste Termine von Nachtwartung, Update und Reboot-Prüfung |
+| `systemctl list-timers 'pocket-*'` | Nächste Termine von Nachtwartung, Update, Reboot-Prüfung und Erinnerungen |
+| `pocket-remind add "<wann>" "<text>"` / `list` / `move` / `delete` | Erinnerungen des Concierge ([Details](rollen.md#erinnerungen)); Protokoll: `journalctl -u pocket-remind` |
 | `journalctl -u pocket-maintenance -u pocket-reboot` | Was die Wartung nachts getan hat |
 | `tailscale serve status` | Adresse der Web-UI im Tailnet ([Details](rollen.md#web-ui-und-pocket-server)) |
 | `sudoedit /etc/pocket-concierge/server.env` | Web-UI: Tailscale-Login (`PDC_ALLOWED_LOGINS`), Spracherkennung, Mistral-Key; danach `sudo systemctl restart pocket-server` |

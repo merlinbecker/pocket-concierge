@@ -56,3 +56,9 @@ Entscheidungen und Annahmen der Bau-Rolle zu den Punkten, die die Spec dem Plan 
 ## 11. Testbarkeit
 
 - Uhr über `POCKET_REMIND_NOW` (Epoch), Zustandsordner über `POCKET_CONCIERGE_HOME`, Pausendatei im selben Ordner, Attrappen für `pocket-inbox` und `pocket-card` per `PATH`. Relative Zeitangaben („+2 hours“) bezieht `date` immer auf die echte Uhr; die Tests nutzen dafür absolute Zeiten in der Zukunft.
+
+## 12. Grenzen und Abweichungen
+
+- Scheitert `pocket-inbox` dauerhaft (z. B. Inbox des Concierge fehlt), bleibt die Erinnerung geplant, und es gibt auch keine Rückfallkarte; der Timer protokolliert das jede Minute (arc42 Kapitel 11). Bewusst so, damit „zugestellt“ nur nach geschriebenem Auftrag gilt.
+- Eine zugestellte, nie beantwortete einmalige Erinnerung bleibt offen, bis der Concierge sie in der Nachtwartung löscht; `pocket-status` zählt sie als „zugestellt“.
+- Die Bestätigungskarte zeigt nur das Ergebnis („Neu um …“), nicht den Text der Erinnerung; der Server kennt die Texte nicht.

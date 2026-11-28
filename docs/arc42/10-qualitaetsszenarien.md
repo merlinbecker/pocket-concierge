@@ -9,3 +9,5 @@
 - WLAN reißt bei Chunk 5 von 10 ab: Upload setzt bei Chunk 6 fort, keine Duplikate.
 - Agent liefert kaputtes JSON: Nutzer sieht eine lesbare Textansicht.
 - Server neu gestartet: Queue und Verlauf bleiben erhalten, offene Einträge werden fortgesetzt.
+- Erinnerung für 09:00, Quota-Pause aktiv: Der Nutzer bekommt spätestens 09:02 eine Erinnerungskarte vom Server, „In 1 Stunde“ wirkt sofort, ohne Modell.
+- Server um 08:55 neu gestartet, Erinnerung für 09:00: Sie kommt trotzdem, nach einem längeren Ausfall als „verspätet“ mit dem ursprünglichen Zeitpunkt; keine geht verloren, keine kommt doppelt.

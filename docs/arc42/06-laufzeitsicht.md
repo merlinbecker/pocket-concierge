@@ -229,3 +229,36 @@ sequenceDiagram
 ```
 
 Details und Befehle: [`rollen.md`](../rollen.md#nächtliches-wartungsfenster).
+
+## Szenario J: Erinnerung fällig
+
+```mermaid
+sequenceDiagram
+    participant T as pocket-remind.timer
+    participant P as pocket-remind tick
+    participant I as Inbox Concierge
+    participant W as Watcher
+    participant C as Concierge
+    participant S as Server
+    participant U as Web-UI
+    T->>P: jede Minute
+    P->>P: fällige Erinnerungen (r3, 09:00)
+    P->>I: ein Auftrag, priority dringend, mit fertiger Karte
+    P->>P: Zustand „zugestellt“ (erst nach dem Auftrag)
+    alt Quota-Pause aktiv
+        P->>S: sofort Rückfallkarte (pocket-card, key remind-r3)
+    else keine Pause
+        W->>C: wecken
+        C->>S: Karte mit key remind-r3 (pocket-card)
+        S->>P: pocket-remind ack r3 (übernommen)
+        Note over P: ohne Übernahme nach 10 min: Rückfallkarte
+    end
+    S-->>U: Karte „Erinnerung“ mit Erledigt / In 1 Stunde / Morgen
+    U->>S: Auswahl remind:r3:1:1h
+    S->>P: pocket-remind answer (ohne Modell)
+    S-->>U: Bestätigung mit key remind-r3 ersetzt die Karte
+    S->>I: Interaktion „vom Server schon ausgeführt“
+    C->>C: später: todos.md nachziehen
+```
+
+Die Rückfallkarte und die Karte des Concierge tragen denselben Schlüssel, deshalb ist je Erinnerung nur eine Karte sichtbar. Nach einem Ausfall holt der erste Lauf alles Fällige nach und markiert es als verspätet. Details: [Spec 009](../../specs/009-erinnerungen/spec.md), [`rollen.md`](../rollen.md#erinnerungen).

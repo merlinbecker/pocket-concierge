@@ -55,7 +55,7 @@ C4Container
 | Intake-Agent | Transkribiert, bereinigt, erkennt Bezug und Dringlichkeit. Kein Tool-Zugriff außer der Queue |
 | Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
 | Rechte- und Tool-Broker | Hält alle externen Tokens, stellt dem Agenten genau einen MCP-Server mit den erlaubten Tools bereit |
-| Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten |
+| Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten. Umgesetzt als systemd-Timer: Wartungsfenster (Spec 001) und Erinnerungen (`pocket-remind.timer`, Spec 009) |
 
 ## Ebene 3: Main-Agent intern
 
@@ -72,6 +72,8 @@ flowchart LR
 ```
 
 Welche Subagenten es gibt, ist Konfiguration im privaten Agent-Workspace, nicht Teil des Repos. Die vier oben sind die Vorlage für den persönlichen Einsatz.
+
+Stand POC: „To-dos und Erinnerungen“ ist der Concierge selbst mit `todos.md` in seinem Gedächtnis; neu ist nur der Wecker `pocket-remind` außerhalb des Modells (Spec 005, Spec 009).
 
 ## Ebene 3: Device-Gateway intern
 
@@ -145,6 +147,7 @@ stateDiagram-v2
 | Push | `GET /events` (Server-Sent Events, Cursor = `seq`), `GET /inbox?since=` für Geräte ohne Push |
 | Asset-Service | `GET /assets/{hash}` |
 | Interaction-API | `POST /interaction` mit `action` (`choose`, `check`, `uncheck`) und `item` → neuer Job mit Kartenkontext |
+| Erinnerungs-Antworten (Spec 009) | Werte `remind:<id>:<n>:<done\|1h\|tomorrow>` führt der Server sofort ohne Modell aus (`pocket-remind answer`), ersetzt die Karte über den Schlüssel `remind-<id>` durch eine Bestätigung und gibt die Interaktion ohne Antwortpflicht an den Concierge; Karten des Concierge mit diesem Schlüssel quittieren die Erinnerung (`pocket-remind ack`) |
 
 ### Host
 
@@ -154,5 +157,7 @@ stateDiagram-v2
 | `pocket-web-password` | Passwort der Web-UI erzeugen oder setzen (nur Hash in `server.env`), alle Sitzungen beenden, Sperren aufheben, Status |
 | `host/lib/funnel.sh` | Prüfungen und Einrichtung des öffentlichen Eingangs für `setup-host.sh` und `pocket-status` |
 | `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
+| `pocket-remind` | Erinnerungen anlegen, auflisten, verschieben, löschen, quittieren (Concierge, ohne sudo); `tick` stellt fällige zu: dringender Auftrag an den Concierge, Rückfallkarte per `pocket-card` bei Quota-Pause oder nach der Frist; Zustand als JSON-Dateien im Zustandsordner (Spec 009) |
+| `pocket-remind.timer` | Scheduler für Erinnerungen, Takt eine Minute |
 | `tailscale serve` | Einziger Weg ins Tailnet (443 → 8000), setzt die Identitäts-Kopfzeilen |
 | `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → 8001), nur Web-UI, ohne Identität |

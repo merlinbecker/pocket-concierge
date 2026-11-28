@@ -65,6 +65,8 @@ flowchart LR
         W[pocket-watch]
         C[Concierge-Sitzung]
         PC[pocket-card]
+        RT[pocket-remind.timer<br/>jede Minute]
+        RS[(reminders/*.json<br/>Zustandsordner)]
     end
     MI[Mistral API<br/>nur bei PDC_STT=voxtral]
     B -->|WireGuard| TS -->|:8000| PS
@@ -74,6 +76,12 @@ flowchart LR
     IN -.-> C
     C --> PC -->|localhost, Karten-Token| PS
     PS -->|HTTPS| MI
+    RT --> RS
+    RT -->|dringend| IN
+    RT -->|Rückfallkarte| PC
+    PS -->|pocket-remind answer, ack| RS
 ```
 
 Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Passwort-Hash der Web-UI, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, gesetztem Passwort, HTTPS und dem Knotenattribut `funnel`; er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.
+
+Erinnerungen (Spec 009): `pocket-remind.timer` und `pocket-remind.service` laufen als Pocket-Benutzer im Minutentakt; Zustand unter `~/.local/state/pocket-concierge/reminders/`, Einstellungen optional in `/etc/pocket-concierge/remind.env` (Zeitzone, Frist, Takt).

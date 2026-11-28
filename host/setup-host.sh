@@ -10,7 +10,7 @@
 #   2. Claude Code für den Pocket-Concierge-Benutzer (offizieller Installer)
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
-#   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster
+#   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster und für Erinnerungen
 #   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve,
 #      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
 
@@ -186,6 +186,28 @@ NIGHTLY_TIME="$(check_time POCKET_CONCIERGE_NIGHTLY_TIME "${POCKET_CONCIERGE_NIG
 MAINTENANCE_TIME="$(check_time POCKET_CONCIERGE_MAINTENANCE_TIME "${POCKET_CONCIERGE_MAINTENANCE_TIME:-04:30}" 04:30)"
 REBOOT_TIME="$(check_time POCKET_CONCIERGE_REBOOT_TIME "${POCKET_CONCIERGE_REBOOT_TIME:-05:00}" 05:00)"
 
+# Erinnerungen (Spec 009): Takt (Sekunden) und Zeitzone aus remind.env, zeilenweise gelesen statt per Pipe in $(...),
+# damit eine fehlende Datei mit set -euo pipefail nicht das Setup beendet.
+REMIND_ENV_FILE="$CONF_DIR/remind.env"
+REMIND_TICK=60
+REMIND_TZ="${POCKET_CONCIERGE_TZ:-Europe/Berlin}"
+if [[ -r $REMIND_ENV_FILE ]]; then
+  while IFS='=' read -r key value || [[ -n $key ]]; do
+    value="${value//[\"\' $'\r']/}"
+    case $key in
+      POCKET_CONCIERGE_REMIND_TICK) REMIND_TICK="$value" ;;
+      POCKET_CONCIERGE_TZ) REMIND_TZ="$value" ;;
+    esac
+  done < "$REMIND_ENV_FILE"
+fi
+[[ -f /usr/share/zoneinfo/$REMIND_TZ ]] || warn "Zeitzone '$REMIND_TZ' (POCKET_CONCIERGE_TZ) unbekannt, Erinnerungen nutzen Europe/Berlin"
+case $REMIND_TICK in
+  15|20|30) REMIND_CALENDAR="*:*:00/$REMIND_TICK" ;;
+  60) REMIND_CALENDAR="*:*:00" ;;
+  *) warn "POCKET_CONCIERGE_REMIND_TICK='$REMIND_TICK' nicht erlaubt (15, 20, 30 oder 60 Sekunden), nehme 60"
+     REMIND_TICK=60; REMIND_CALENDAR="*:*:00" ;;
+esac
+
 [[ $SERVER_PORT =~ ^[0-9]{2,5}$ ]] || { warn "POCKET_CONCIERGE_SERVER_PORT='$SERVER_PORT' ungültig, nehme 8000"; SERVER_PORT=8000; }
 # Öffentlicher Eingang (Spec 008): eigener lokaler Socket, nur für tailscale funnel.
 if [[ -n $SERVER_PUBLIC_PORT ]] && ! [[ $SERVER_PUBLIC_PORT =~ ^[0-9]{2,5}$ && $SERVER_PUBLIC_PORT != "$SERVER_PORT" ]]; then
@@ -210,6 +232,7 @@ for unit in "$HOST_DIR"/systemd/*; do
       -e "s/@NIGHTLY_TIME@/$NIGHTLY_TIME/g" \
       -e "s/@MAINTENANCE_TIME@/$MAINTENANCE_TIME/g" \
       -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
+      -e "s|@REMIND_CALENDAR@|$REMIND_CALENDAR|g" \
       "$unit" > "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload
@@ -237,8 +260,8 @@ done < <(systemctl list-units --all --plain --no-legend 'pocket-role@*' 2>/dev/n
 
 systemctl enable --now "${wanted[@]}" pocket-watch.service
 systemctl restart pocket-watch.service
-systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer >/dev/null
-systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer
+systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer >/dev/null
+systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer
 
 # --- 6. POC-Server -------------------------------------------------------------
 # Web-UI und Geräte-Endpunkte. Lauscht nur an 127.0.0.1, ins Tailnet per tailscale serve (443 → privater
@@ -370,6 +393,7 @@ fi
 
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
+log "Erinnerungen: Takt ${REMIND_TICK}s, Zeitzone $REMIND_TZ"
 cat <<EOF
 
 Nächste Schritte (einmalig):

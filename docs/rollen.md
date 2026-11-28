@@ -168,6 +168,29 @@ pocket-maintenance --status                        # Verschiebung, Reboot ausste
 
 `pocket-status` zeigt eine aktive Verschiebung, einen ausstehenden Reboot, die nächste Wartung und je Rolle die laufende Version (mit Hinweis, wenn eine neuere installiert ist).
 
+### Erinnerungen
+
+Der Concierge kann nicht von selbst aufwachen. Damit er rechtzeitig erinnert, gibt es einen Wecker außerhalb des Modells ([Spec 009](../specs/009-erinnerungen/spec.md)). Die Vorhaben selbst stehen nur in seiner `todos.md`; eine Erinnerung ist ein Zeitpunkt mit kurzem Text.
+
+```bash
+pocket-remind add "tomorrow 09:00" "Werkstatt anrufen"   # auch "+2 hours", "2026-12-03 18:00", "08:00"
+pocket-remind add --repeat weekdays "07:30" "Bus"        # daily, weekdays, weekly
+pocket-remind list                                      # Kennung, Termin in Ortszeit, Zustand, Text
+pocket-remind move r3 "+1 hour"                         # verschieben
+pocket-remind delete r3                                 # löschen
+pocket-remind ack r3                                    # übernommen, keine Rückfallkarte
+```
+
+**Ablauf:** `pocket-remind.timer` prüft jede Minute. Fällige Erinnerungen gehen gebündelt als **dringender Auftrag** in die Inbox des Concierge, mit fertiger Karte („Erledigt“, „In 1 Stunde“, „Morgen“, Schlüssel `remind-<id>`). Schickt er sie, gilt die Erinnerung als übernommen. Ist die Quota pausiert, schickt der Timer **sofort** selbst eine einfache Erinnerungskarte per `pocket-card`, sonst, wenn der Concierge nach **10 Minuten** nicht übernommen hat. Beide Karten tragen denselben Schlüssel, der Nutzer sieht nur eine. Die Antworten wirken im Server ohne Modell; der Concierge bekommt sie danach als Interaktion und zieht `todos.md` nach. Nach einem Ausfall holt der erste Lauf alles nach und markiert es als verspätet.
+
+Zustand: `~/.local/state/pocket-concierge/reminders/` (eine JSON-Datei je Erinnerung). Im Journal (`journalctl -u pocket-remind`) stehen nur Kennungen und Zeiten, keine Texte. `pocket-status` zeigt Anzahl und nächsten Termin. Einstellungen optional in `/etc/pocket-concierge/remind.env`, danach `sudo pocket-update`:
+
+```bash
+POCKET_CONCIERGE_TZ=Europe/Berlin       # Ortszeit aller Erinnerungen (Server läuft in UTC)
+POCKET_CONCIERGE_REMIND_GRACE=10        # Minuten bis zur Rückfallkarte ohne Übernahme
+POCKET_CONCIERGE_REMIND_TICK=60         # Takt in Sekunden: 15, 20, 30 oder 60
+```
+
 ## Web-UI und pocket-server
 
 Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als systemd-Dienst `pocket-server` neben den Rollen. Er liefert die Web-UI aus: ein Display im Kartenprofil 400×240, 1 Bit, mit Aufnahme-Knopf, Texteingabe und den letzten Karten.
@@ -204,6 +227,7 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 | `sudo grep PDC_TOKEN /etc/pocket-concierge/server.env` | Geräte-Token für Geräte wie den Playdate |
 | `pocket-card --job <id> < karte.json` / `--text "…"` | Antwort des Concierge an das Gerät |
 | `pocket-card --check` | Server erreichbar? |
+| `pocket-remind list` | Erinnerungen; Antworten `remind:<id>:<n>:<aktion>` auf Erinnerungskarten führt der Server selbst aus (`PDC_REMIND_CMD`, Standard `pocket-remind`) |
 | `journalctl -u pocket-server -f` | Protokoll (Reparaturen von Karten, Zugriffsverweigerungen) |
 
 ## tmux oder Herdr?

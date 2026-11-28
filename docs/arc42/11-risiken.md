@@ -23,3 +23,6 @@
 | Gestohlenes Sitzungs-Cookie | Zugriff bis zum Ablauf | HttpOnly, Secure, SameSite=Strict, feste Laufzeit, Abmelden und „alle beenden“ |
 | Playdate ohne Tailscale erreicht den Server nicht mehr | Playdate-POC im WLAN gesperrt | Zugang für Geräte ohne Tailscale über das Device-Gateway (Spec 004) |
 | Mistral ändert Modellnamen oder Formate (Voxtral 2 → 3) | Transkription scheitert | Modell und URL einstellbar (`PDC_VOXTRAL_MODEL`, `PDC_VOXTRAL_URL`), Fehlerkarte statt Absturz |
+| Erinnerung doppelt oder gar nicht (Absturz zwischen Auftrag und Zustand, Server nicht erreichbar) | Nutzer wird zweimal oder zu spät erinnert | Zustand erst nach geschriebenem Auftrag (lieber doppelt, Concierge erkennt Kennung und Vorkommen); gleicher Kartenschlüssel zeigt nur eine Karte; Rückfallkarte wird jede Minute erneut versucht; Tests mit Attrappen |
+| Zeitzone oder Sommerzeit falsch (Server UTC) | Erinnerung zur falschen Stunde | Alle Umrechnungen mit `POCKET_CONCIERGE_TZ`, Wiederholung über Datum und Ortszeit statt „+24 Stunden“; Tests über die Umstellung; ungültige Zeitzone fällt laut auf `Europe/Berlin` zurück |
+| `pocket-inbox` schlägt dauerhaft fehl (Inbox des Concierge fehlt) | Erinnerung bleibt geplant, auch keine Rückfallkarte | Protokolleintrag jede Minute; `pocket-status` zeigt die offene Erinnerung; Inbox legt `setup-host.sh` an |

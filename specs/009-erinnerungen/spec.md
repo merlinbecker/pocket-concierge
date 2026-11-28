@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Draft
+**Status**: Umgesetzt (2026-11-28); im Betrieb zu prüfen: Pünktlichkeit, Rückfallkarte bei Quota-Pause, Antworten in der Web-UI
 
 **Input**: Entscheidung des Nutzers: „To-dos sind erst mal nur im Gedächtnis des Concierge, ich brauche keine großen Funktionen. Er soll sich nur merken, was ich vorhabe, und mich ggf. rechtzeitig erinnern.“ Es gibt also keine To-do-App und keinen externen To-do-Dienst. Der Concierge führt `todos.md` in seinem privaten Gedächtnis-Repo. Neu ist nur der Auslöser zum Erinnern: Der Concierge kann nicht von selbst aufwachen, daher braucht es einen kleinen Mechanismus außerhalb des Modells (Scheduler, `docs/vision.md`: „Kein Polling durch das Modell“).
 

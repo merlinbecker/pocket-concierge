@@ -227,7 +227,7 @@ run_reboot() {
 run_nightly() {
   [[ -d $USER_HOME/roles/concierge/inbox ]] || { log "Keine Concierge-Inbox, übersprungen"; return 0; }
   as_user pocket-inbox --to concierge --from concierge \
-    "Nachtwartung: Tagesrückblick schreiben, Gedächtnis und To-dos pflegen, Gedächtnis-Repo committen und pushen. Kurz halten."
+    "Nachtwartung: Tagesrückblick schreiben, Gedächtnis und To-dos pflegen, Erinnerungen mit todos.md abgleichen (pocket-remind list), Gedächtnis-Repo committen und pushen. Kurz halten."
 }
 
 case "${1:-}" in

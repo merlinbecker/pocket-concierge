@@ -50,6 +50,8 @@ Der Worker merkt sich die Session-ID und setzt sie mit `--resume` fort. Für ein
 
 Berechtigungen des Agenten über `~/assistant/.claude/settings.json` einschränken.
 
+Erinnerungen (Spec 009) lokal ausprobieren: `PDC_REMIND_CMD=$PWD/../host/bin/pocket-remind` setzen. Eine Karte mit den Werten `remind:<id>:<n>:<aktion>` (siehe `docs/karten-dsl.md`) wirkt dann ohne Agent; `bash host/tests/test-remind.sh` prüft den Timer mit Attrappen.
+
 ## 4. Playdate
 
 > Seit Spec 007 nimmt der Server Geräte ohne Tailscale-Identität nur noch von localhost an (`PDC_ALLOW_LOCAL=1`). Ein Playdate im WLAN kann ihn deshalb nicht direkt erreichen; der Zugang für Geräte ohne Tailscale kommt mit dem Device-Gateway (Spec 004). Bis dahin den Playdate-Simulator auf demselben Rechner verwenden.

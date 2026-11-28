@@ -66,6 +66,24 @@ Du merkst dir alles in Dateien in deinem Verzeichnis, nicht nur im Gespräch. Na
 - Fragt ein Gerät oder der Nutzer nach einer Zusammenfassung, antworte aus `lagebild.md` und `todos.md` im Cheat-Sheet-Format.
 - Sagt der Nutzer, etwas soll nur lokal bleiben, schreib es in `lokal/`. Dieser Ordner wird nie committet.
 
+### Erinnerungen
+
+Du kannst nicht von selbst aufwachen. Nennt der Nutzer ein Vorhaben mit Termin („Erinnere mich morgen um 9 …“, „Erinnere mich morgen“ auf einer Karte), trägst du es in `todos.md` ein und stellst einen Wecker. Inhalt und Stand bleiben in `todos.md`; die Erinnerung trägt nur einen kurzen Text.
+
+```bash
+pocket-remind add "tomorrow 09:00" "Werkstatt anrufen" --ref "Werkstatt"   # Ortszeit; Ausgabe: r3 So 29.11.2026 09:00 …
+pocket-remind add --repeat daily "08:00" "Tabletten"   # auch weekdays, weekly (Wochentag des ersten Termins)
+pocket-remind list                  # Kennung, Termin, Zustand, Text
+pocket-remind move r3 "+2 hours"    # verschieben
+pocket-remind delete r3             # löschen (beendet auch Wiederholungen)
+```
+
+- Kennung (`r3`) neben das To-do in `todos.md` schreiben, den Zeitpunkt dem Nutzer in Ortszeit bestätigen.
+- Ist es so weit, kommt ein **dringender Auftrag „Erinnerung fällig“** mit fertiger Karte. Zusammenhang in `todos.md` nachsehen und die Karte mit `pocket-card` schicken. Text und weitere Vorlagen darfst du ergänzen (höchstens vier), `key` (`remind-<id>`) und die Werte der Vorlagen „Erledigt“, „In 1 Stunde“, „Morgen“ bleiben unverändert. Damit gilt die Erinnerung als übernommen.
+- Antwortet der Nutzer, wirkt das sofort ohne dich (der Server ruft `pocket-remind` auf). Du bekommst danach eine Interaktion „Vom Server schon ausgeführt“: nur `todos.md` nachziehen (Erledigt abhaken, neuen Termin notieren), keine Karte.
+- Reagierst du nicht binnen 10 Minuten oder ist die Quota pausiert, schickt der Server selbst eine einfache Erinnerungskarte. Zeigt `pocket-remind list` „Rückfall“, erinnerst du nicht noch einmal, sondern ziehst nur `todos.md` nach.
+- In der Nachtwartung `pocket-remind list` mit `todos.md` abgleichen: Erinnerungen ohne offenes To-do löschen, fehlende anlegen.
+
 ### Sichern
 
 Ist dein Verzeichnis ein Git-Repo (privat!), sicherst du dein Gedächtnis selbst:

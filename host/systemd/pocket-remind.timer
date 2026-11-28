@@ -1,0 +1,14 @@
+# Takt für pocket-remind.service (Standard jede Minute). Takt, Frist und Zeitzone über
+# /etc/pocket-concierge/remind.env (Variablen siehe docs/rollen.md), wirksam nach sudo pocket-update.
+# Nach einem Neustart läuft der Timer mit dem System an; verpasste Erinnerungen holt der erste Lauf nach.
+
+[Unit]
+Description=Pocket Concierge: Takt für Erinnerungen
+
+[Timer]
+OnCalendar=@REMIND_CALENDAR@
+AccuracySec=1s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

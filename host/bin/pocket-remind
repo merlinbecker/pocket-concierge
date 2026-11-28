@@ -1,0 +1,430 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # jq-Filter und Befehle im Auftragstext stehen bewusst in einfachen Anführungszeichen
+# Erinnerungen: der Wecker zu Vorhaben in todos.md des Concierge (Spec 009).
+#
+#   pocket-remind add [--repeat daily|weekdays|weekly] [--ref "<todo>"] <wann> <text>
+#   pocket-remind list                   alle Erinnerungen mit Termin, Zustand und Text
+#   pocket-remind move <id> <wann>       neuer Termin
+#   pocket-remind delete <id>            löschen (beendet auch eine Wiederholung)
+#   pocket-remind ack <id>               übernommen: keine Rückfallkarte
+#   pocket-remind answer remind:<id>:<n>:<done|1h|tomorrow>   Antwort vom Gerät (Server)
+#   pocket-remind tick                   fällige zustellen (Timer, jede Minute)
+#   pocket-remind summary                Anzahl und nächster Termin, ohne Texte
+#
+# <wann>: alles, was `date -d` versteht, in der Zeitzone POCKET_CONCIERGE_TZ (Standard
+# Europe/Berlin), z. B. "tomorrow 09:00", "+2 hours", "2026-12-03 18:00", "monday 07:00".
+# Eine reine Uhrzeit (08:00) meint ihr nächstes Vorkommen.
+
+set -uo pipefail
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+REMIND_ENV="${POCKET_CONCIERGE_REMIND_ENV:-$(dirname "$ENV_FILE")/remind.env}"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck source=/dev/null
+[[ -r $REMIND_ENV ]] && source "$REMIND_ENV"
+
+USER_NAME="${POCKET_CONCIERGE_USER:-$(id -un)}"
+USER_HOME="${POCKET_CONCIERGE_HOME:-$(getent passwd "$USER_NAME" | cut -d: -f6)}"
+
+# Als root: als Pocket-Benutzer ausführen, damit die Dateien ihm gehören.
+if [[ $(id -u) == 0 && $USER_NAME != root ]]; then
+  cd "$USER_HOME" || exit 1
+  exec runuser -u "$USER_NAME" -- env HOME="$USER_HOME" USER="$USER_NAME" LOGNAME="$USER_NAME" \
+    PATH="$USER_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$(readlink -f "$0")" "$@"
+fi
+
+STATE="$USER_HOME/.local/state/pocket-concierge"
+DIR="$STATE/reminders"
+PAUSE_FILE="$STATE/paused-until"
+LATE_AFTER=120          # Sekunden nach dem Termin: gilt als verspätet
+MAX_FALLBACK=5          # Rückfallkarten je Lauf (Spec 006: höchstens fünf Karten auf einmal)
+DEFAULT_TZ=Europe/Berlin
+
+log() { printf '[pocket-remind] %s\n' "$*"; }
+warn() { printf '[pocket-remind] %s\n' "$*" >&2; }
+die() { printf '[pocket-remind] %s\n' "$1" >&2; exit "${2:-1}"; }
+usage() { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+TZ_NAME="${POCKET_CONCIERGE_TZ:-$DEFAULT_TZ}"
+if [[ ! $TZ_NAME =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ || ! -f /usr/share/zoneinfo/$TZ_NAME ]]; then
+  warn "Zeitzone '$TZ_NAME' ungültig (POCKET_CONCIERGE_TZ), nehme $DEFAULT_TZ"
+  TZ_NAME="$DEFAULT_TZ"
+fi
+GRACE="${POCKET_CONCIERGE_REMIND_GRACE:-10}"
+if [[ ! $GRACE =~ ^[0-9]{1,4}$ ]] || (( GRACE < 1 )); then
+  warn "POCKET_CONCIERGE_REMIND_GRACE='$GRACE' ist keine Minutenzahl, nehme 10"
+  GRACE=10
+fi
+
+# --- Zeit ------------------------------------------------------------------------
+
+now() { printf '%s\n' "${POCKET_REMIND_NOW:-$(date +%s)}"; }
+ldate() { TZ="$TZ_NAME" date "$@"; }
+local_day() { ldate -d "@$1" +%F; }
+add_days() { TZ=UTC date -d "$1 + $2 day" +%F; }
+weekday() { TZ=UTC date -d "$1" +%u; }
+DAYS=(Mo Di Mi Do Fr Sa So)
+LQ='„' RQ='“'
+show() { printf '%s %s\n' "${DAYS[$(( $(ldate -d "@$1" +%u) - 1 ))]}" "$(ldate -d "@$1" '+%d.%m.%Y %H:%M')"; }
+short() { printf '%s %s\n' "${DAYS[$(( $(ldate -d "@$1" +%u) - 1 ))]}" "$(ldate -d "@$1" '+%d.%m. %H:%M')"; }
+
+# Datum (JJJJ-MM-TT) und Ortszeit (HH:MM) → Epoch. In einer Sommerzeit-Lücke gilt die Zeit
+# um die Länge der Lücke später (02:30 → 03:30), wie bei den meisten Kalendern.
+at_local() {
+  local e naive off sign secs
+  if e="$(ldate -d "$1 $2" +%s 2>/dev/null)"; then printf '%s\n' "$e"; return 0; fi
+  naive="$(TZ=UTC date -d "$1 $2" +%s 2>/dev/null)" || return 1
+  off="$(ldate -d "@$((naive - 86400))" +%z)"
+  sign="${off:0:1}"
+  secs=$(( 10#${off:1:2} * 3600 + 10#${off:3:2} * 60 ))
+  [[ $sign == - ]] && secs=$(( -secs ))
+  printf '%s\n' "$(( naive - secs ))"
+}
+
+# Zeitangabe → Epoch in der Zukunft; Meldung und Exit 2 bei Fehlern.
+parse_when() {
+  local spec="$1" t d hm t_now; t_now="$(now)"
+  [[ -n ${spec//[[:space:]]/} ]] || { warn "Zeitpunkt fehlt, z. B. \"tomorrow 09:00\" oder \"+2 hours\""; return 2; }
+  if [[ $spec =~ ^([0-9]{1,2}):([0-9]{2})$ ]]; then
+    (( 10#${BASH_REMATCH[1]} < 24 && 10#${BASH_REMATCH[2]} < 60 )) || { warn "Uhrzeit nicht lesbar: $spec"; return 2; }
+    hm="$(printf '%02d:%s' "$((10#${BASH_REMATCH[1]}))" "${BASH_REMATCH[2]}")"
+    d="$(local_day "$t_now")"
+    t="$(at_local "$d" "$hm")" || { warn "Uhrzeit nicht lesbar: $spec"; return 2; }
+    (( t > t_now )) || t="$(at_local "$(add_days "$d" 1)" "$hm")"
+  elif [[ $spec =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})[T\ ]([0-9]{1,2}:[0-9]{2})$ ]]; then
+    t="$(at_local "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}")" || { warn "Zeitpunkt nicht lesbar: $spec"; return 2; }
+  else
+    t="$(ldate -d "$spec" +%s 2>/dev/null)" || { warn "Zeitpunkt nicht lesbar: $spec"; return 2; }
+  fi
+  (( t > t_now )) || { warn "Zeitpunkt liegt in der Vergangenheit: $(show "$t")"; return 2; }
+  printf '%s\n' "$t"
+}
+
+# Erstes Vorkommen einer Wiederholung zur Ortszeit hm nach dem Zeitpunkt after.
+next_occurrence() {
+  local repeat="$1" hm="$2" dow="$3" after="$4" d i dd e u
+  d="$(local_day "$after")"
+  for i in 0 1 2 3 4 5 6 7 8; do
+    dd="$(add_days "$d" "$i")"
+    e="$(at_local "$dd" "$hm")" || continue
+    (( e > after )) || continue
+    u="$(weekday "$dd")"
+    case $repeat in
+      daily) ;;
+      weekdays) (( u <= 5 )) || continue ;;
+      weekly) (( u == dow )) || continue ;;
+      *) return 1 ;;
+    esac
+    printf '%s\n' "$e"
+    return 0
+  done
+  return 1
+}
+
+repeat_label() {
+  case $1 in
+    daily) echo "täglich" ;;
+    weekdays) echo "werktags" ;;
+    weekly) echo "wöchentlich (${DAYS[$(( $2 - 1 ))]})" ;;
+    *) echo "" ;;
+  esac
+}
+
+# --- Dateien ---------------------------------------------------------------------
+
+file_of() { printf '%s/%s.json\n' "$DIR" "$1"; }
+field() { jq -r --arg k "$2" '.[$k] | if . == null then empty else . end' "$(file_of "$1")"; }
+
+take_lock() {
+  mkdir -p "$DIR" || die "Zustandsordner nicht anlegbar: $DIR"
+  exec 8>"$DIR/.lock" || die "Sperre nicht anlegbar"
+  flock -w 60 8 || die "Sperre belegt"
+}
+
+# Atomar schreiben: erst temporär, dann umbenennen.
+write_json() {
+  local id="$1" json="$2" tmp="$DIR/.$1.tmp"
+  printf '%s\n' "$json" > "$tmp" && mv "$tmp" "$(file_of "$id")"
+}
+
+# jq-Filter auf eine Erinnerung anwenden und atomar zurückschreiben.
+update() {
+  local id="$1" json; shift
+  json="$(jq -c "$@" "$(file_of "$id")")" || return 1
+  write_json "$id" "$json"
+}
+
+check_id() {
+  [[ ${1:-} =~ ^r[0-9]{1,9}$ ]] || die "Kennung ungültig: ${1:-} (z. B. r3)" 2
+  [[ -f $(file_of "$1") ]] || die "Erinnerung $1 gibt es nicht" 3
+}
+
+ids() {
+  local f
+  shopt -s nullglob
+  for f in "$DIR"/r*.json; do f="${f##*/}"; printf '%s\n' "${f%.json}"; done | sort -t r -k2 -n
+}
+
+paused() {
+  local until
+  until="$(cat "$PAUSE_FILE" 2>/dev/null)" || return 1
+  [[ $until =~ ^[0-9]+$ ]] && (( $(now) < until ))
+}
+
+# Erste Zeit eines Vorkommens für eine Wiederholung anpassen (werktags: nicht am Wochenende).
+first_due() {
+  local repeat="$1" t="$2" hm dow
+  [[ $repeat == weekdays ]] || { printf '%s\n' "$t"; return; }
+  hm="$(ldate -d "@$t" +%H:%M)"; dow="$(ldate -d "@$t" +%u)"
+  next_occurrence weekdays "$hm" "$dow" "$(( t - 1 ))"
+}
+
+# --- Befehle ---------------------------------------------------------------------
+
+cmd_add() {
+  local repeat=none ref="" when text t id seq hm dow json label args=()
+  # Optionen dürfen vor oder nach Zeit und Text stehen; nach -- ist alles Text.
+  while (($#)); do
+    case $1 in
+      --repeat) repeat="${2:-}"; shift 2 || usage ;;
+      --ref) ref="${2:-}"; shift 2 || usage ;;
+      --) shift; args+=("$@"); break ;;
+      --*) echo "Unbekannte Option: $1" >&2; usage ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  case $repeat in none|daily|weekdays|weekly) ;; *) die "--repeat: daily, weekdays oder weekly" 2 ;; esac
+  when="${args[0]:-}"
+  text="$(printf '%s' "${args[*]:1}" | tr '\n\r\t' '   ' | sed 's/^ *//; s/ *$//')"
+  [[ -n $text ]] || die "Text fehlt: pocket-remind add \"tomorrow 09:00\" \"Werkstatt anrufen\"" 2
+  text="${text:0:500}"
+  ref="$(printf '%s' "$ref" | tr '\n\r\t' '   ')"; ref="${ref:0:120}"
+  t="$(parse_when "$when")" || exit 2
+  t="$(first_due "$repeat" "$t")"
+  take_lock
+  seq="$(cat "$DIR/.seq" 2>/dev/null)"
+  [[ $seq =~ ^[0-9]+$ ]] || seq=0
+  seq=$((seq + 1))
+  while [[ -e $(file_of "r$seq") ]]; do seq=$((seq + 1)); done
+  printf '%s\n' "$seq" > "$DIR/.seq.tmp" && mv "$DIR/.seq.tmp" "$DIR/.seq"
+  id="r$seq"
+  hm="$(ldate -d "@$t" +%H:%M)"; dow="$(ldate -d "@$t" +%u)"
+  json="$(jq -nc --arg id "$id" --arg text "$text" --arg ref "$ref" --arg repeat "$repeat" --arg hm "$hm" \
+    --argjson dow "$dow" --argjson t "$t" --argjson now "$(now)" \
+    '{id:$id, text:$text, ref:$ref, repeat:$repeat, hm:$hm, dow:$dow, anchor:$t, due:$t,
+      state:"scheduled", n:0, fired:null, late:false, next:null, created:$now}')" || die "Erinnerung nicht anlegbar"
+  write_json "$id" "$json" || die "Erinnerung nicht speicherbar"
+  label="$(repeat_label "$repeat" "$dow")"
+  echo "$id $(show "$t") $text${label:+ ($label)}"
+}
+
+cmd_list() {
+  local id due state repeat dow next text ref label when
+  if [[ -z $(ids) ]]; then echo "Keine Erinnerungen"; return 0; fi
+  while IFS=$'\t' read -r id due state repeat dow next text ref; do
+    label="$(repeat_label "$repeat" "$dow")"
+    case $state in
+      scheduled) when="$(show "$due")  geplant" ;;
+      due) when="$(show "$due")  zugestellt" ;;
+      acked) when="$(show "$due")  übernommen" ;;
+      fallback) when="$(show "$due")  Rückfall" ;;
+      *) when="$(show "$due")  $state" ;;
+    esac
+    [[ $state != scheduled && $repeat != none && $next =~ ^[0-9]+$ && $next != 0 ]] && label="$label, nächste $(show "$next")"
+    printf '%-5s %s  %s%s%s\n' "$id" "$when" "$text" "${label:+  [$label]}" "${ref:+  [To-do: $ref]}"
+  done < <(jq -rs 'sort_by(.due)[] | [.id, (.due|tostring), .state, .repeat, (.dow|tostring),
+                   ((.next // 0)|tostring), .text, .ref] | @tsv' "$DIR"/r*.json)
+}
+
+cmd_move() {
+  local id="${1:-}" t hm dow repeat label
+  check_id "$id"
+  t="$(parse_when "${2:-}")" || exit 2
+  repeat="$(field "$id" repeat)"
+  t="$(first_due "$repeat" "$t")"
+  take_lock
+  check_id "$id"
+  hm="$(ldate -d "@$t" +%H:%M)"; dow="$(ldate -d "@$t" +%u)"
+  update "$id" --argjson t "$t" --arg hm "$hm" --argjson dow "$dow" \
+    '.due=$t | .anchor=$t | .hm=$hm | .dow=$dow | .state="scheduled" | .next=null | .late=false' || die "Nicht speicherbar"
+  label="$(repeat_label "$repeat" "$dow")"
+  echo "$id $(show "$t") $(field "$id" text)${label:+ ($label)}"
+}
+
+cmd_delete() {
+  local id="${1:-}"
+  check_id "$id"
+  take_lock
+  rm -f "$(file_of "$id")"
+  echo "$id gelöscht"
+}
+
+cmd_ack() {
+  local id="${1:-}" state
+  check_id "$id"
+  take_lock
+  check_id "$id"
+  state="$(field "$id" state)"
+  case $state in
+    due) update "$id" '.state="acked"' && echo "$id übernommen" ;;
+    acked) echo "$id übernommen" ;;
+    fallback) echo "$id: Rückfallkarte schon zugestellt, nicht erneut erinnern" ;;
+    *) echo "$id ist nicht fällig, nichts zu tun" ;;
+  esac
+}
+
+cmd_answer() {
+  local value="${1:-}" id n action state cur repeat t_now t next anchor
+  [[ $value =~ ^remind:(r[0-9]{1,9}):([0-9]{1,9}):(done|1h|tomorrow)$ ]] || die "Antwort ungültig: $value" 2
+  id="${BASH_REMATCH[1]}"; n="${BASH_REMATCH[2]}"; action="${BASH_REMATCH[3]}"
+  take_lock
+  if [[ ! -f $(file_of "$id") ]]; then echo "Erinnerung gibt es nicht mehr"; exit 3; fi
+  state="$(field "$id" state)"; cur="$(field "$id" n)"; repeat="$(field "$id" repeat)"
+  case $state in due|acked|fallback) ;; *) echo "Erinnerung gibt es nicht mehr"; exit 3 ;; esac
+  [[ $cur == "$n" ]] || { echo "Erinnerung gibt es nicht mehr"; exit 3; }
+  t_now="$(now)"
+  case $action in
+    done)
+      if [[ $repeat == none ]]; then
+        rm -f "$(file_of "$id")"
+        echo "Erledigt."
+        return 0
+      fi
+      next="$(field "$id" next)"; anchor="$(field "$id" anchor)"
+      if [[ ! $next =~ ^[0-9]+$ ]] || (( next <= t_now )); then
+        next="$(next_occurrence "$repeat" "$(field "$id" hm)" "$(field "$id" dow)" "$(( anchor > t_now ? anchor : t_now ))")" || exit 1
+      fi
+      update "$id" --argjson t "$next" '.due=$t | .anchor=$t | .state="scheduled" | .next=null | .late=false' || exit 1
+      echo "Erledigt. Nächste: $(short "$next")"
+      ;;
+    1h)
+      t=$(( t_now + 3600 ))
+      update "$id" --argjson t "$t" '.due=$t | .state="scheduled" | .late=false' || exit 1
+      echo "Neu um $(short "$t")"
+      ;;
+    tomorrow)
+      t="$(at_local "$(add_days "$(local_day "$t_now")" 1)" "$(field "$id" hm)")" || exit 1
+      if [[ $repeat == none ]]; then
+        update "$id" --argjson t "$t" '.due=$t | .anchor=$t | .state="scheduled" | .late=false' || exit 1
+      else
+        update "$id" --argjson t "$t" '.due=$t | .state="scheduled" | .late=false' || exit 1
+      fi
+      echo "Morgen, $(short "$t")"
+      ;;
+  esac
+}
+
+# Karte zur Erinnerung (Rückfallkarte und Vorlage für den Concierge).
+card_json() {
+  local id="$1" n="$2" late="$3"
+  jq -c --arg n "$n" --arg when "$(short "$(field "$id" due)")" --argjson late "$late" '
+    {v:1, title:"Erinnerung", kind:"question", key:("remind-" + .id), topic:"erinnerung",
+     elements:([{t:"icon", tile:4}, {t:"text", s:.text}, {t:"kv", k:"Geplant", val:$when}]
+               + (if $late then [{t:"text", s:"_verspätet_"}] else [] end)),
+     choices:[{label:"Erledigt", value:("remind:" + .id + ":" + $n + ":done")},
+              {label:"In 1 Stunde", value:("remind:" + .id + ":" + $n + ":1h")},
+              {label:"Morgen", value:("remind:" + .id + ":" + $n + ":tomorrow")}]}' "$(file_of "$id")"
+}
+
+cmd_tick() {
+  local t_now id state repeat next due anchor n late
+  take_lock
+  t_now="$(now)"
+
+  # 1. Wiederholungen: ist das nächste Vorkommen erreicht, beginnt es neu.
+  for id in $(ids); do
+    state="$(field "$id" state)"; repeat="$(field "$id" repeat)"; next="$(field "$id" next)"
+    if [[ $repeat == none || $state == scheduled || ! $next =~ ^[0-9]+$ ]] || (( next > t_now )); then continue; fi
+    update "$id" --argjson t "$next" '.due=$t | .anchor=$t | .state="scheduled" | .next=null'
+  done
+
+  # 2. Fällige gesammelt als ein dringender Auftrag an den Concierge.
+  local fired=() lates=() cards=() lines=() label ref
+  for id in $(ids); do
+    [[ $(field "$id" state) == scheduled ]] || continue
+    due="$(field "$id" due)"
+    (( due <= t_now )) || continue
+    n=$(( $(field "$id" n) + 1 ))
+    late=false; (( t_now - due > LATE_AFTER )) && late=true
+    fired+=("$id"); lates+=("$late")
+    cards+=("$(card_json "$id" "$n" "$late")")
+    label="$(repeat_label "$(field "$id" repeat)" "$(field "$id" dow)")"; ref="$(field "$id" ref)"
+    lines+=("- $id ${LQ}$(field "$id" text)${RQ}, geplant $(show "$due"), Vorkommen $n$([[ $late == true ]] && echo ", verspätet")${label:+, $label}${ref:+, To-do: $ref}")
+  done
+  if ((${#fired[@]})); then
+    local body i
+    body="$(
+      printf 'Erinnerung fällig (pocket-remind, Zeiten in %s):\n\n' "$TZ_NAME"
+      printf '%s\n' "${lines[@]}"
+      printf '\nJetzt erinnern: Zusammenhang in todos.md nachsehen und die Karte schicken. Text und weitere Vorlagen\n'
+      printf 'darfst du ergänzen (höchstens vier), `key` und die Werte der drei Vorlagen bleiben unverändert: Sie wirken\n'
+      printf 'ohne dich, die Antwort bekommst du danach als Interaktion.\n'
+      for ((i = 0; i < ${#cards[@]}; i += MAX_FALLBACK)); do
+        printf "\npocket-card <<'KARTE'\n[%s]\nKARTE\n" "$(IFS=,; echo "${cards[*]:i:MAX_FALLBACK}")"
+      done
+      printf '\nZeigt `pocket-remind list` schon „Rückfall“, hat der Server erinnert: keine Karte mehr, nur todos.md nachziehen.\n'
+      printf 'Ohne eigene Karte übernehmen: pocket-remind ack <id>.\n'
+    )"
+    if printf '%s\n' "$body" | pocket-inbox --to concierge --from concierge --priority dringend - >/dev/null 2>&1; then
+      for i in "${!fired[@]}"; do
+        id="${fired[$i]}"; repeat="$(field "$id" repeat)"; next=null
+        if [[ $repeat != none ]]; then
+          anchor="$(field "$id" anchor)"
+          next="$(next_occurrence "$repeat" "$(field "$id" hm)" "$(field "$id" dow)" "$(( anchor > t_now ? anchor : t_now ))")" || next=null
+        fi
+        update "$id" --argjson now "$t_now" --argjson late "${lates[$i]}" --argjson next "$next" \
+          '.state="due" | .n=(.n + 1) | .fired=$now | .late=$late | .next=$next'
+        log "$id zugestellt an den Concierge (geplant $(ldate -d "@$(field "$id" due)" '+%F %H:%M')$([[ ${lates[$i]} == true ]] && echo ", verspätet"))"
+      done
+    else
+      log "pocket-inbox fehlgeschlagen, neuer Versuch im nächsten Lauf: ${fired[*]}"
+    fi
+  fi
+
+  # 3. Rückfallkarte ohne Modell: bei Quota-Pause sofort, sonst nach der Frist.
+  local sent=0 waiting=() is_paused=0 fired_at
+  paused && is_paused=1
+  for id in $(ids); do
+    [[ $(field "$id" state) == due ]] || continue
+    fired_at="$(field "$id" fired)"
+    (( is_paused || t_now - ${fired_at:-0} >= GRACE * 60 )) || continue
+    if (( sent >= MAX_FALLBACK )); then waiting+=("$id"); continue; fi
+    if card_json "$id" "$(field "$id" n)" "$(field "$id" late)" | pocket-card --job "remind-$id" - >/dev/null 2>&1; then
+      update "$id" '.state="fallback"'
+      sent=$((sent + 1))
+      log "$id: Rückfallkarte zugestellt ($( ((is_paused)) && echo "Quota-Pause" || echo "nicht übernommen"))"
+    else
+      log "$id: Rückfallkarte nicht angenommen, neuer Versuch im nächsten Lauf"
+    fi
+  done
+  ((${#waiting[@]})) && log "Weitere Rückfallkarten im nächsten Lauf: ${waiting[*]}"
+  return 0
+}
+
+cmd_summary() {
+  local total delivered next
+  if [[ -z $(ids) ]]; then echo "Erinnerungen: keine"; return 0; fi
+  read -r total delivered next < <(jq -rs '
+    [length, (map(select(.state != "scheduled")) | length),
+     ((map(if .state == "scheduled" then .due else (.next // empty) end) | min) // 0)] | @tsv' "$DIR"/r*.json)
+  printf 'Erinnerungen: %s offen' "$total"
+  (( delivered > 0 )) && printf ' (%s zugestellt)' "$delivered"
+  (( next > 0 )) && printf ', nächste %s' "$(show "$next")"
+  printf '\n'
+}
+
+command -v jq >/dev/null 2>&1 || die "jq fehlt"
+
+case "${1:-}" in
+  add) shift; cmd_add "$@" ;;
+  list) cmd_list ;;
+  move) shift; cmd_move "$@" ;;
+  delete|rm) shift; cmd_delete "$@" ;;
+  ack) shift; cmd_ack "$@" ;;
+  answer) shift; cmd_answer "$@" ;;
+  tick) cmd_tick ;;
+  summary) cmd_summary ;;
+  -h|--help|"") usage ;;
+  *) echo "Unbekannter Befehl: $1" >&2; usage ;;
+esac

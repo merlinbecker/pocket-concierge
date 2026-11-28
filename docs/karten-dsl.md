@@ -91,6 +91,10 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
 
+## Erinnerungskarten (Spec 009)
+
+Eine Erinnerung trägt den Schlüssel `remind-<id>` (z. B. `remind-r3`) und das Thema `erinnerung`. Die Vorlagen „Erledigt“, „In 1 Stunde“, „Morgen“ haben die Werte `remind:<id>:<n>:done`, `remind:<id>:<n>:1h`, `remind:<id>:<n>:tomorrow` (`n` = Vorkommen). Der Server führt diese Werte selbst aus, ohne Modell, und ersetzt die Karte über den Schlüssel durch eine kurze Bestätigung. Die Rückfallkarte des Servers und die Karte des Concierge haben denselben Schlüssel, sichtbar ist immer nur die neueste.
+
 ## Standard-Tileset `std`
 
 | Tile | Bedeutung |

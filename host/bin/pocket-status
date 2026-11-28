@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kurzer Überblick: Sitzungen, offene Aufträge, Versionen, Quota-Pause, Wartungsfenster.
+# Kurzer Überblick: Sitzungen, offene Aufträge, Versionen, Quota-Pause, Erinnerungen, Wartungsfenster.
 
 set -uo pipefail
 
@@ -77,6 +77,10 @@ if [[ -f $pause_file ]]; then
   if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then
     printf 'Quota-Pause bis %s\n' "$(date -d "@$until" '+%F %T')"
   fi
+fi
+# Erinnerungen (Spec 009): nur Anzahl und nächster Termin, keine Texte
+if command -v pocket-remind >/dev/null 2>&1; then
+  POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-remind summary 2>/dev/null
 fi
 printf '\n'
 POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-maintenance --status 2>/dev/null \

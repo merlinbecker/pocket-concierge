@@ -49,6 +49,12 @@ flowchart LR
 
 Jede Rolle hält ihr Wissen in Dateien in ihrem Arbeitsverzeichnis, nicht nur im Gesprächsverlauf. Der Concierge führt `ich.md` (über den Nutzer), `todos.md`, `lagebild.md` und ein Tagebuch. Sein Verzeichnis ist ein **eigenes privates Git-Repo**, das er selbst committet und pusht – nach größeren Änderungen und spätestens in der Nachtwartung. So gibt es Verlauf und eine Sicherung außerhalb des Servers. Was nur lokal bleiben soll, liegt in `lokal/` und wird nie committet. Persönliche Inhalte liegen nie im öffentlichen Pocket-Concierge-Repo.
 
+**To-dos und Erinnerungen** (Spec 005, Spec 009): `todos.md` ist die einzige Quelle der Wahrheit für Vorhaben, es gibt keine To-do-App und keinen To-do-Dienst. Eine Erinnerung ist nur der Wecker dazu (Zeitpunkt, kurzer Text, optional Verweis auf das To-do), weil das Modell nicht von selbst aufwacht. Ein Timer außerhalb des Modells legt fällige Erinnerungen als dringenden Auftrag in die Inbox; bei Quota-Pause oder ohne Übernahme nach 10 Minuten schickt er selbst eine Karte. Antworten auf Erinnerungskarten wirken ohne Modell; der Concierge zieht `todos.md` danach nach.
+
+## Zeitzone
+
+Der Server läuft in UTC, der Nutzer denkt in Ortszeit. Alle Zeitangaben des Nutzers und der Rollen (Erinnerungen) gelten in `POCKET_CONCIERGE_TZ` (Standard `Europe/Berlin`); gespeichert wird ein eindeutiger Zeitpunkt (Epoch) plus die geplante Ortszeit, damit Wiederholungen über Sommerzeit-Umstellungen bei derselben Uhrzeit bleiben. Zeitangaben in einer Sommerzeit-Lücke gelten um die Länge der Lücke später. Die Uhrzeiten des Wartungsfensters (Spec 001) sind weiterhin Serverzeit.
+
 ## Audioformat (Playdate)
 
 - Aufnahme: 44,1 kHz, 8 Bit mono im Playdate-Sample.
@@ -70,6 +76,7 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 - **Sitzung**: Cookie `__Host-pdc-pub` bzw. `__Host-pdc-ts` (HttpOnly, Secure, SameSite=Strict), serverseitig in SQLite nur als SHA-256, fest 30 Tage, gebunden an Eingang und Passwort; Abmelden, „alle beenden“ und neues Passwort widerrufen. **CSRF**: `Sec-Fetch-Site`/`Origin` müssen passen, dazu die Kopfzeile `X-PDC-CSRF` mit einem aus der Sitzung abgeleiteten Token. Die Web-UI sendet `no-store`, `X-Frame-Options: DENY` und eine strenge CSP.
 - **Bremse**: je Quelle (öffentlich die von Tailscale gemeldete Absenderadresse aus `X-Forwarded-For`, IPv6 je /64; Tailnet der Login) 5 Fehlversuche pro Minute, dann Sperre 1 min, verdoppelt bis 24 h; öffentlich zusätzlich höchstens 30 Fehlversuche pro Minute insgesamt. Ohne gültige Adresse zählt alles als eine gemeinsame Quelle. Sitzungen und Tailnet sind nie betroffen; Sperren überstehen Neustarts, `pocket-web-password --unlock` hebt sie auf. Protokoll ohne Passwort, Hash oder Cookie.
 - Karten des Concierge kommen über `pocket-card` mit eigenem Karten-Token, nur von localhost.
+- Erinnerungstexte stehen nur in den Zustandsdateien, im Auftrag an den Concierge und auf Karten, nie im Systemjournal (dort nur Kennung und Zeitpunkte) und nie im Repo. Werte `remind:…` aus Interaktionen prüft der Server per regulärem Ausdruck und übergibt sie ohne Shell an `pocket-remind`.
 - Keys von Drittanbietern (Mistral) nur in `/etc/pocket-concierge/server.env` (root), nie in Logs, Karten oder Fehlermeldungen. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.
 - V2 nur über HTTPS, Port 443, Rate-Limit am Reverse Proxy. Für die öffentliche Web-UI gilt bis dahin Passwort-Login mit Bremse (ADR 29); Passkey folgt, OAuth erst bei mehreren Nutzern.
 - Externe Tokens nur im Broker (Key Vault). Der Agent-Container enthält keine Zugangsdaten.

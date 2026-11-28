@@ -1,0 +1,16 @@
+# Pocket Concierge: fällige Erinnerungen zustellen (Auftrag an den Concierge, Rückfallkarte ohne Modell).
+# Ausgelöst von pocket-remind.timer; von Hand: sudo systemctl start pocket-remind.service
+# Im Journal stehen nur Kennungen und Zeiten, keine Erinnerungstexte (Spec 009).
+
+[Unit]
+Description=Pocket Concierge: fällige Erinnerungen zustellen
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=~
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/pocket-remind tick
+TimeoutStartSec=5min

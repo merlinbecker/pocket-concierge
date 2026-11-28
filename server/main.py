@@ -44,6 +44,7 @@ AGENT = os.environ.get("PDC_AGENT", "echo")  # echo | concierge | claude
 AGENT_DIR = os.path.expanduser(os.environ.get("PDC_AGENT_DIR", "~"))
 AGENT_PROMPT = os.environ.get("PDC_AGENT_PROMPT", str(Path(__file__).with_name("agent_prompt.example.md")))
 INBOX_CMD = shlex.split(os.environ.get("PDC_INBOX_CMD", "pocket-inbox"))
+REMIND_CMD = shlex.split(os.environ.get("PDC_REMIND_CMD", "pocket-remind"))
 CONCIERGE_ROLE = "concierge"
 DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
@@ -355,7 +356,10 @@ def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = Fal
 KIND_LABEL = {"text": "Text", "voice": "Sprache", "interaction": "Interaktion"}
 
 
-def concierge_task(job_id: str, kind: str, text: str) -> str:
+def concierge_task(job_id: str, kind: str, text: str, reply: bool = True) -> str:
+    if not reply:
+        return (f"Eingabe vom Gerät „{DEVICE}“ (Job {job_id}, {KIND_LABEL.get(kind, kind)}):\n\n{text}\n\n"
+                "Keine Karte nötig: Die Bestätigung hat der Server schon geschickt.\n")
     return (
         f"Eingabe vom Gerät „{DEVICE}“ (Job {job_id}, {KIND_LABEL.get(kind, kind)}):\n\n"
         f"{text}\n\n"
@@ -368,9 +372,9 @@ def concierge_task(job_id: str, kind: str, text: str) -> str:
     )
 
 
-def handoff_concierge(job) -> None:
+def handoff_concierge(job, reply: bool = True) -> None:
     """Legt den Auftrag per pocket-inbox in die Inbox des Concierge. Ruft kein claude auf."""
-    body = concierge_task(job["id"], job["kind"], job["input"])
+    body = concierge_task(job["id"], job["kind"], job["input"], reply)
     cmd = INBOX_CMD + ["--to", CONCIERGE_ROLE, "--from", DEVICE, "-"]
     try:
         r = subprocess.run(cmd, input=body, capture_output=True, text=True, timeout=30)
@@ -434,6 +438,51 @@ def claude_agent(prompt: str) -> list[dict]:
     return cardlib.parse_payload(text)[0]
 
 
+# ---------- Erinnerungen (Spec 009) ----------
+
+REMIND_VALUE = re.compile(r"remind:(r[0-9]{1,9}):([0-9]{1,9}):(done|1h|tomorrow)")
+REMIND_KEY = re.compile(r"remind-(r[0-9]{1,9})")
+REMIND_LABEL = {"done": "Erledigt", "1h": "In 1 Stunde", "tomorrow": "Morgen"}
+
+
+def run_remind(*args: str) -> tuple[int, str]:
+    """pocket-remind ohne Shell aufrufen. (Exit-Code, erste Ausgabezeile); -1, wenn nicht nutzbar."""
+    try:
+        r = subprocess.run(REMIND_CMD + list(args), capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log.error("pocket-remind nicht nutzbar: %s", type(e).__name__)
+        return -1, ""
+    lines = (r.stdout or "").strip().splitlines()
+    return r.returncode, lines[0] if lines else ""
+
+
+def answer_reminder(job: str, value: str) -> str:
+    """Antwort auf eine Erinnerungskarte ohne Modell ausführen; Bestätigung ersetzt die Karte (gleicher key)."""
+    rid, _n, action = REMIND_VALUE.fullmatch(value).groups()
+    code, line = run_remind("answer", value)
+    if code == 0:
+        result, text, icon = "ok", line or "Erledigt.", 2
+    elif code == 3:
+        result, text, icon = "stale", "Erinnerung gibt es nicht mehr", 1
+        log.info("Antwort auf Erinnerung %s (%s) ignoriert: nicht mehr aktuell", rid, action)
+    else:
+        result, text, icon = "error", "Erinnerung gerade nicht änderbar", 3
+        log.warning("Antwort auf Erinnerung %s (%s) fehlgeschlagen: Code %s", rid, action, code)
+    emit(job, {"v": 1, "title": "Erinnerung", "kind": "status", "key": f"remind-{rid}", "topic": "erinnerung",
+               "elements": [{"t": "icon", "tile": icon}, {"t": "text", "s": cardlib.clean(text, cardlib.MAX_TEXT)}]})
+    return result
+
+
+def ack_reminders(job_id: str, sent: list[dict]) -> None:
+    """Karte des Concierge mit Schlüssel remind-<id>: Erinnerung gilt als übernommen (keine Rückfallkarte)."""
+    if job_id.startswith("remind-"):
+        return   # Rückfallkarte des Timers selbst
+    for rid in sorted({m.group(1) for c in sent if (m := REMIND_KEY.fullmatch(c.get("key") or ""))}):
+        code, _ = run_remind("ack", rid)
+        if code != 0:
+            log.warning("Erinnerung %s nicht quittiert: Code %s", rid, code)
+
+
 def process_next() -> bool:
     """Bearbeitet den ältesten wartenden Job. False, wenn keiner da war."""
     rows = q("SELECT * FROM jobs WHERE status='queued' ORDER BY created LIMIT 1")
@@ -441,7 +490,14 @@ def process_next() -> bool:
         return False
     job = rows[0]
     set_status(job["id"], "running")
+    remind = json.loads(job["meta"] or "{}").get("remind")
     try:
+        if remind:
+            # Erinnerungs-Antwort ist schon ausgeführt; der Concierge zieht nur todos.md nach.
+            if AGENT == "concierge":
+                handoff_concierge(job, reply=False)
+            set_status(job["id"], "done")
+            return True
         if AGENT == "concierge":
             emit(job["id"], status_card("An Concierge übergeben", job["input"][:80]))
             handoff_concierge(job)
@@ -612,6 +668,19 @@ async def interaction(req: Request):
         raise HTTPException(400, "bad action")
     card = get_card(data.get("card")) if data.get("card") is not None else None
     meta = {"card": data.get("card"), "action": action, "item": data.get("item"), "value": data.get("value")}
+    value = data.get("value")
+    if action == "choose" and isinstance(value, str) and REMIND_VALUE.fullmatch(value):
+        result = await run_in_threadpool(answer_reminder, job, value)
+        text = interaction_text(data, card)
+        if result != "ok":
+            q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
+              (job, "interaction", text, "done", time.time(), json.dumps(meta, ensure_ascii=False)))
+            return {"job": job, "remind": result}
+        rid, _n, action_name = REMIND_VALUE.fullmatch(value).groups()
+        text += (f"\nVom Server schon ausgeführt: Erinnerung {rid} „{REMIND_LABEL[action_name]}“ "
+                 "(pocket-remind list zeigt den Stand). Bitte nur todos.md nachziehen, keine Karte nötig.")
+        enqueue(job, "interaction", text, {**meta, "remind": rid})
+        return {"job": job, "remind": result}
     enqueue(job, "interaction", interaction_text(data, card), meta)
     return {"job": job}
 
@@ -670,6 +739,7 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
     for c in result:
         emit(job_id, c)
     q("UPDATE jobs SET status='done' WHERE id=? AND status IN ('running','waiting')", (job_id,))
+    await run_in_threadpool(ack_reminders, job_id, result)
     return {"ok": True, "cards": len(result), "repaired": repaired}
 
 
