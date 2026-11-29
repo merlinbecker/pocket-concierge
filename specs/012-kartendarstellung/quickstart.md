@@ -31,5 +31,5 @@ Nach `sudo pocket-update` die Web-UI unter `/concierge/` öffnen und neu laden.
 
 **Laptop**
 - [ ] Fenster vergrößern und verkleinern: Karte passt sich an, Pixel gleichmäßig, wo möglich.
-- [ ] Tastatur: ← → blättern, ↑ ↓ Fokus, A oder Enter öffnet Aktionen, ↑ ↓ wählen, A bestätigt, B oder Escape schließt, Leertaste halten = sprechen.
+- [ ] Tastatur: ← → blättern, ↑ ↓ Fokus, A oder Enter öffnet Aktionen, ↑ ↓ wählen, A bestätigt, B oder Escape schließt, T öffnet das Textfeld (bei schmaler Leiste hinter ⌨), Leertaste halten = sprechen.
 - [ ] Statuskarte ohne Auswahl: Knopf „Aktionen“ ist aus.

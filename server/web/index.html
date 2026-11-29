@@ -2,45 +2,53 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Pocket Concierge</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="app">
-  <header>
-    <h1>Pocket Concierge</h1>
-    <span class="profile">Kartenprofil 400×240, 1 Bit</span>
-    <span id="link" class="link">offline</span>
-    <button id="logout" type="button" class="logout">Abmelden</button>
-  </header>
+  <!-- Spec 012: Karte so groß wie möglich, Bedienung als Leiste, alles andere im Menü -->
   <main>
     <section class="device" aria-label="Display">
       <div id="screen-wrap" class="screen-wrap">
         <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Karte"></canvas>
       </div>
-      <div class="pad" aria-label="Tasten wie am Playdate">
-        <button id="prev" type="button" title="Vorherige Karte (←)">◀</button>
-        <button id="up" type="button" title="Auswahl hoch (↑)">▲</button>
-        <button id="down" type="button" title="Auswahl runter (↓)">▼</button>
-        <button id="next" type="button" title="Nächste Karte (→)">▶</button>
-        <button id="a" type="button" class="a" title="Wählen / abhaken (Enter)">A</button>
-      </div>
-      <p class="keys">← → blättern · ↑ ↓ Auswahl · Enter wählen/abhaken · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
     </section>
-    <aside class="controls">
-      <button id="rec" type="button" class="rec" title="Halten und sprechen">● Halten und sprechen</button>
-      <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
-      <form id="text-form">
-        <label for="text">Text statt Sprache</label>
-        <div class="row">
-          <input id="text" type="text" maxlength="2000" autocomplete="off" placeholder="z. B. Ich muss noch die Spülmaschine ausräumen">
-          <button type="submit">Senden</button>
+    <nav class="bar" aria-label="Bedienung">
+      <div class="bar-inner">
+        <div class="pad" aria-label="Tasten wie am Playdate">
+          <button id="prev" type="button" title="Vorherige Karte (←)" aria-label="Vorherige Karte">◀</button>
+          <button id="up" type="button" title="Hoch (↑)" aria-label="Hoch">▲</button>
+          <button id="down" type="button" title="Runter (↓)" aria-label="Runter">▼</button>
+          <button id="next" type="button" title="Nächste Karte (→)" aria-label="Nächste Karte">▶</button>
+          <button id="a" type="button" class="a" title="Aktionen öffnen bzw. wählen (A, Enter)"><span class="long">Aktionen</span><span class="short" aria-hidden="true">A</span></button>
+          <button id="b" type="button" class="b" title="Zurück (B, Esc)" aria-label="Zurück">B</button>
         </div>
-      </form>
-      <h2>Letzte Karten</h2>
-      <ol id="recent" class="recent"></ol>
-    </aside>
+        <button id="rec" type="button" class="rec" title="Halten und sprechen (Leertaste)"><span class="long">● Halten und sprechen</span><span class="short" aria-hidden="true">●</span></button>
+        <form id="text-form" class="text-form">
+          <label for="text" class="sr-only">Text statt Sprache</label>
+          <input id="text" type="text" maxlength="2000" autocomplete="off" placeholder="Text statt Sprache">
+          <button type="submit">Senden</button>
+        </form>
+        <div class="tools">
+          <button id="type" type="button" class="type" title="Text eingeben" aria-label="Text eingeben">⌨</button>
+          <button id="menu" type="button" class="menu" title="Menü" aria-label="Menü" aria-expanded="false" aria-controls="panel">☰</button>
+        </div>
+      </div>
+    </nav>
   </main>
+  <div id="panel" class="sheet" role="dialog" aria-label="Menü" hidden>
+    <div class="sheet-head">
+      <h1>Pocket Concierge</h1>
+      <button id="panel-close" type="button" aria-label="Menü schließen">✕</button>
+    </div>
+    <p class="status"><span id="link" class="link">offline</span> · <span class="profile">Kartenprofil 400×240, 1 Bit</span></p>
+    <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
+    <h2>Letzte Karten</h2>
+    <ol id="recent" class="recent"></ol>
+    <p class="keys">← → blättern · ↑ ↓ Fokus bzw. Auswahl · A oder Enter: Aktionen · B oder Esc: zurück · T: Text eingeben · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
+    <button id="logout" type="button" class="logout">Abmelden</button>
+  </div>
   <script src="render.js"></script>
   <script src="app.js"></script>
 </body>

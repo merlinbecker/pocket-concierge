@@ -46,6 +46,8 @@ sequenceDiagram
 
 ## Szenario C: Bedienen ohne Sprache
 
+Seit [Spec 012](../../specs/012-kartendarstellung/spec.md) stehen die Auswahlen nicht mehr auf der Karte, sondern erscheinen erst nach A (bzw. „Aktionen“) als Overlay; B schließt es.
+
 ```mermaid
 sequenceDiagram
     actor N as Nutzer
@@ -53,7 +55,8 @@ sequenceDiagram
     participant G as Gateway
     participant A as Main-Agent
     G-->>D: Ansicht mit Auswahl „Erledigt / Verschieben / Details“
-    N->>D: wählt „Verschieben“
+    N->>D: A: Aktionen öffnen (Overlay)
+    N->>D: ▼, A: wählt „Verschieben“
     D->>G: POST /interaction
     G->>A: neuer Eintrag in derselben Session
     A->>G: Folgeansicht
@@ -137,7 +140,8 @@ sequenceDiagram
     C->>C: To-do in die Tagesliste eintragen
     C->>G: Karte „Heute: To-dos“ mit Häkchen-Liste
     G-->>W: Karte
-    N->>W: Punkt abhaken
+    N->>W: Punkt fokussieren, A (Aktionen), A („Abhaken“)
+    W->>W: sofort „vorgemerkt“
     W->>G: Interaktion
     G->>C: „erledigt: Spülmaschine“
     C->>G: aktualisierte Karte

@@ -20,6 +20,12 @@ Karten sind die einzige Ausgabe, die der Nutzer auf eingeschränkten Geräten si
 - Darstellung beim Abhaken? → Sofort „vorgemerkt“, bestätigt mit der Server-Karte (FR-016).
 - Ausgabeformat des Agenten? → Generische Ansicht mit Adaptern; zum Start ein gemeinsames Profil für Playdate, G1 und Web: 400×240, 1 Bit, tilemap-basiert (FR-018).
 
+### Nachtrag 2026-11-29 (Spec 012, Feedback des Nutzers)
+
+- Wo stehen die Auswahlen? → Nicht mehr auf der Karte. `choices` erscheinen als **Aktionen** in einem Overlay, das A öffnet (↑↓ wählen, A bestätigen, B schließen); Format unverändert, Karten-DSL 1.2 ([Spec 012](../012-kartendarstellung/spec.md)).
+- Wie wird abgehakt? → Ebenfalls über die Aktionen: Eintrag mit ↑↓ fokussieren, A öffnet die Aktionen mit „Abhaken“ bzw. „Wieder offen“ vorgewählt, A bestätigt. „Vorgemerkt“ (FR-016) bleibt unverändert.
+- Offener Punkt: Der Playdate-Client (Lua) zeigt `choices` noch als Knöpfe und kennt `checklist` nicht; Umstellung auf die Aktionen (A kurz, B, ▲▼) mit SDK und Hardware (arc42 Kapitel 13).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Karten kommen immer an, auch wenn der Agent Unsinn ausgibt (Priority: P1)

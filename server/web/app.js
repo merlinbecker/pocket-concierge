@@ -34,12 +34,12 @@
     cards: store.get("pdc.cards", []),
     since: store.get("pdc.since", 0),
     index: 0,
-    view: { scroll: 0, focus: 0 },
+    view: { scroll: 0, focus: 0, actions: null },   // actions: null oder {focus} = Overlay offen (Spec 012)
     pending: {},          // cardId -> {itemId: 'check'|'uncheck'}
     info: "",
     link: "offline",
     recording: null,
-    layout: { hits: [], focusables: [], contentHeight: 0 },
+    layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
   };
   state.index = state.cards.length;
 
@@ -59,7 +59,10 @@
     const card = current();
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
     state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() });
+    if (state.view.actions && !state.layout.actions.length) state.view.actions = null;
     present();
+    $("a").disabled = !state.layout.actions.length;
+    $("b").disabled = !state.view.actions;
     const list = $("recent");
     list.textContent = "";
     state.cards.slice().reverse().forEach((c, i) => {
@@ -68,7 +71,7 @@
       b.type = "button";
       b.textContent = `${c.title || "?"}${c.kind === "status" ? " …" : ""}`;
       if (state.cards.length - i === state.index) b.setAttribute("aria-current", "true");
-      b.addEventListener("click", () => show(state.cards.length - i));
+      b.addEventListener("click", () => { show(state.cards.length - i); menu(false); });
       li.appendChild(b);
       list.appendChild(li);
     });
@@ -77,7 +80,7 @@
 
   function show(i) {
     state.index = Math.max(state.cards.length ? 1 : 0, Math.min(i, state.cards.length));
-    state.view = { scroll: 0, focus: 0 };
+    state.view = { scroll: 0, focus: 0, actions: null };
     draw();
   }
 
@@ -206,23 +209,44 @@
     } catch (e) { setInfo(`nicht gesendet (${e.message})`); }
   }
 
+  // A bzw. Enter: Aktionen öffnen; im offenen Overlay die gewählte Aktion ausführen (Spec 012).
   function activate() {
+    if (state.view.actions) { confirm(state.view.actions.focus); return; }
+    if (!current() || !state.layout.actions.length) return;
+    state.view.actions = { focus: 0 };
+    draw();
+  }
+
+  // B bzw. Escape: Overlay schließen
+  function back() {
+    if (!state.view.actions) return;
+    state.view.actions = null;
+    draw();
+  }
+
+  function confirm(i) {
     const card = current();
-    const f = state.layout.focusables[state.view.focus];
-    if (!card || !f) return;
-    if (f.type === "choice") {
-      sendInteraction({ card: card.id, action: "choose", value: f.choice.value }, f.choice.label);
+    const a = state.layout.actions[i];
+    state.view.actions = null;
+    if (!card || !a) { draw(); return; }
+    if (a.type === "choice") {
+      draw();
+      sendInteraction({ card: card.id, action: "choose", value: a.choice.value }, a.choice.label);
     } else {
       const marks = state.pending[card.id] || (state.pending[card.id] = {});
-      const isDone = marks[f.item.id] ? marks[f.item.id] === "check" : !!f.item.done;
-      const action = isDone ? "uncheck" : "check";
-      marks[f.item.id] = action;       // sofort „vorgemerkt“ (Spec 006, FR-016)
+      marks[a.item.id] = a.action;     // sofort „vorgemerkt“ (Spec 006, FR-016)
       draw();
-      sendInteraction({ card: card.id, action, item: f.item.id }, action === "check" ? "vorgemerkt" : "wieder offen");
+      sendInteraction({ card: card.id, action: a.action, item: a.item.id }, a.action === "check" ? "vorgemerkt" : "wieder offen");
     }
   }
 
   function moveFocus(d) {
+    if (state.view.actions) {
+      const n = state.layout.actions.length;
+      state.view.actions.focus = Math.max(0, Math.min(n - 1, state.view.actions.focus + d));
+      draw();
+      return;
+    }
     const n = state.layout.focusables.length;
     if (!n) { scroll(d * 20); return; }
     state.view.focus = Math.max(0, Math.min(n - 1, state.view.focus + d));
@@ -230,6 +254,8 @@
     if (!hit) scroll(d * 22);
     draw();
   }
+
+  function page(d) { if (!state.view.actions) show(state.index + d); }
 
   function scroll(dy) {
     const max = Math.max(0, state.layout.contentHeight - Render.CONTENT + 6);
@@ -365,14 +391,42 @@
   if (!micAvailable()) $("mic-hint").hidden = false;
 
   const typing = () => ["INPUT", "TEXTAREA"].includes(document.activeElement && document.activeElement.tagName);
+
+  // Menü (Spec 012): letzte Karten, Status, Hilfe, Abmelden
+  const panel = $("panel");
+  function menu(open) {
+    panel.hidden = !open;
+    $("menu").setAttribute("aria-expanded", String(open));
+    if (open) $("panel-close").focus(); else canvas.focus({ preventScroll: true });
+  }
+  $("menu").addEventListener("click", () => menu(panel.hidden));
+  $("panel-close").addEventListener("click", () => menu(false));
+
+  // Texteingabe in der schmalen Leiste: als Leiste über der Karte einblenden
+  function textBar(open) {
+    document.body.classList.toggle("typing", open);
+    if (open) $("text").focus(); else if (document.activeElement === $("text")) $("text").blur();
+  }
+  $("type").addEventListener("click", () => textBar(!document.body.classList.contains("typing")));
+  $("text").addEventListener("keydown", (e) => { if (e.key === "Escape") textBar(false); });
+  $("text-form").addEventListener("submit", () => textBar(false));
+
   document.addEventListener("keydown", (e) => {
-    if (typing()) return;
+    if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!panel.hidden) { if (e.key === "Escape") { e.preventDefault(); menu(false); } return; }
     const keys = {
-      ArrowLeft: () => show(state.index - 1),
-      ArrowRight: () => show(state.index + 1),
+      ArrowLeft: () => page(-1),
+      ArrowRight: () => page(1),
       ArrowUp: () => moveFocus(-1),
       ArrowDown: () => moveFocus(1),
       Enter: activate,
+      a: activate,
+      A: activate,
+      b: back,
+      B: back,
+      Escape: back,
+      Backspace: back,
+      t: () => textBar(true),
       PageUp: () => scroll(-60),
       PageDown: () => scroll(60),
       " ": () => { if (!e.repeat) startRecording(); },
@@ -382,32 +436,39 @@
   document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) stopRecording(); });
 
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); scroll(e.deltaY > 0 ? 20 : -20); }, { passive: false });
+  // Klick und Tippen: offenes Overlay → Eintrag wählen, daneben schließen;
+  // sonst Checklistenpunkt fokussieren und Aktionen öffnen (abgehakt wird erst im Overlay).
   canvas.addEventListener("click", (e) => {
     const r = canvas.getBoundingClientRect();
     const x = (e.clientX - r.left - canvas.clientLeft) * (Render.W / canvas.clientWidth);
     const y = (e.clientY - r.top - canvas.clientTop) * (Render.H / canvas.clientHeight);
     const hit = state.layout.hits.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
-    if (hit) { state.view.focus = hit.focus; activate(); }
+    if (state.view.actions) {
+      if (hit && hit.action !== undefined) confirm(hit.action); else back();
+    } else if (hit && hit.focus !== undefined) {
+      state.view.focus = hit.focus;
+      draw();
+      activate();
+    }
   });
-  for (const [id, fn] of [["prev", () => show(state.index - 1)], ["next", () => show(state.index + 1)],
-    ["up", () => moveFocus(-1)], ["down", () => moveFocus(1)], ["a", activate]]) {
+  for (const [id, fn] of [["prev", () => page(-1)], ["next", () => page(1)],
+    ["up", () => moveFocus(-1)], ["down", () => moveFocus(1)], ["a", activate], ["b", back]]) {
     $(id).addEventListener("click", fn);
   }
 
   // ---------- Größe ----------
 
   const wrap = $("screen-wrap");
-  // Canvas so groß wie möglich im Seitenverhältnis 5:3, ohne dass die Seite scrollt.
-  // Vergrößert wird ohne Glättung (nächster Nachbar), also immer scharf. Auf normalen
-  // Bildschirmen ganzzahlig, damit alle Pixel gleich groß sind; auf hochauflösenden
-  // (devicePixelRatio ≥ 2) stufenlos, weil 1 Gerätepixel Unterschied nicht sichtbar ist.
+  // Canvas so groß wie möglich im Seitenverhältnis 5:3, ohne dass die Seite scrollt (Spec 012).
+  // Vergrößert wird ohne Glättung (nächster Nachbar). Render.fitScale wählt ganzzahlige
+  // Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos.
   function fitScreen() {
-    const border = 12; // 2 × 6px Rahmen
-    const w = wrap.clientWidth - border, h = wrap.clientHeight - border;
+    const inset = 8; // Innenabstand von .screen-wrap (2 × 4 px) für Ring und Schatten
+    const w = wrap.clientWidth - inset, h = wrap.clientHeight - inset;
     if (w <= 0 || h <= 0) return;
     const dpr = window.devicePixelRatio || 1;
-    let k = Math.min(w / Render.W, h / Render.H) * dpr;
-    if (dpr < 2 && k >= 1) k = Math.floor(k);
+    const k = Render.fitScale(w, h, dpr);
+    if (!k) return;
     devScale = k;
     canvas.width = Math.max(1, Math.floor(Render.W * k));
     canvas.height = Math.max(1, Math.floor(Render.H * k));

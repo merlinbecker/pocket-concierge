@@ -1,6 +1,7 @@
 # Prüft den POC-Server und die Web-UI: pytest mit Attrappen (kein Netz, kein Mistral,
 # kein Claude, kein Concierge), eine Syntaxprüfung der JavaScript-Dateien und die
-# Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010).
+# Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010) und die
+# Renderer-Tests der Web-UI in node mit einer Canvas-Nachbildung (Spec 012).
 
 name: Server
 
@@ -32,3 +33,5 @@ jobs:
         run: python tools/tilemap/check.py
       - name: JavaScript-Syntax
         run: for f in server/web/*.js; do node --check "$f"; done
+      - name: Renderer-Tests (node, ohne Browser)
+        run: node --test server/web/test/render.test.js

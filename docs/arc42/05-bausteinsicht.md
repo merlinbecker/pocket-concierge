@@ -119,14 +119,14 @@ stateDiagram-v2
 | Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht |
 | Renderer | Interpretiert die Karten-DSL |
 | Asset-Cache | Tilesets und Bitmaps nach Hash |
-| Input | A = sprechen/auswählen, Kurbel = scrollen, Steuerkreuz = Auswahl |
+| Input | A halten = sprechen, A kurz = auswählen, Kurbel = scrollen, Steuerkreuz = Auswahl. Ziel laut [Karten-DSL 1.2](../karten-dsl.md#darstellung-und-bedienung-ab-12): A kurz öffnet bzw. bestätigt das Overlay „Aktionen“, B schließt (noch nicht umgesetzt, Kapitel 13) |
 
 ### Web-UI (Spec 007)
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `gfx/…` (relativ zu `/concierge/`), zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
-| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten; Endpunkte unter `/concierge/api/…` (relativ) mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
+| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Seit Spec 012 ohne Auswahlknöpfe im Inhalt: berechnet die Aktionen einer Karte (Abhaken des fokussierten Eintrags, dann `choices`), zeigt „A Aktionen“ in der Fußzeile und zeichnet das Overlay „Aktionen“ samt Trefferflächen; `fitScale` wählt die Skalierung (ganzzahlig, wenn höchstens 15 % kleiner). Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `gfx/…` (relativ zu `/concierge/`), zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
+| Steuerleiste (`server/web/app.js`) | Karte auf der größten 5:3-Fläche, Bedienleiste (hoch: unten, quer: schmal daneben), Menü mit letzten Karten, Status und Abmelden (Spec 012); Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate (A Aktionen, B zurück); Endpunkte unter `/concierge/api/…` (relativ) mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
 | Anmeldeseite (`server/web/login.html`, `login.js`) | Gemeinsame Anmeldung der Frontdoor unter `/login`: Passwort an `POST /auth/login`, danach zurück zu `?next=` (nur eigene Pfade); Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008, 011) |
 | Startseite (`/`, `server/web/home.js`) | Liste der Seiten der Zone (Web-UI und Seiten aus `sites.json`), Abmelden für alle Seiten (Spec 011) |
 | Push-Empfang | `GET /concierge/api/events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/concierge/api/inbox` |

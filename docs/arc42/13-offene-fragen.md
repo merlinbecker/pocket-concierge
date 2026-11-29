@@ -20,3 +20,4 @@
 - Verlässliche Verbrauchsquelle: Bleibt der Limit-Eintrag im Verlauf (`quotaLimits.resetsAt`) stabil, und kommt eine dokumentierte Schnittstelle? Bis dahin Statuszeile plus Rückfälle (Spec 003). Wie sieht die Wochen-Meldung im Terminal genau aus (mit Datum)?
 - Budgets je Rolle: geklärt, keine (Spec 003, FR-015); nur das Budget der Nachtwartung. Bei Bedarf aus der Statistik ableiten.
 - Taugt die Gewichtung der Token (an Preisverhältnisse angelehnt) als Schätzung für die Abo-Quota, oder lässt sie sich mit den Statuszeilen-Werten kalibrieren?
+- Playdate-Client auf die Aktionen umstellen (Spec 012, Karten-DSL 1.2): A kurz öffnet bzw. bestätigt das Overlay, B schließt, ▲▼ fokussiert Checklisten-Einträge; dazu `checklist` im Lua-Renderer. Offen: Soll die Kurbel im Overlay die Auswahl bewegen? Erst mit SDK und Hardware prüfen.

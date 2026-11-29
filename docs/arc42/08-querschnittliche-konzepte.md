@@ -10,6 +10,8 @@ Im POC gibt es genau einen Adapter, das **Kartenprofil 400×240** (1 Bit, Tilese
 
 Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `choices` (z. B. „Erinnere mich morgen“, „Erledigt“, „Später“), To-dos als `checklist`. Auswahl und Abhaken gehen als Interaktion an den Concierge zurück; Abhaken erscheint sofort als „vorgemerkt“.
 
+Darstellung (Spec 012, ADR 34): Die Karte gehört dem Inhalt. `choices` und das Abhaken des fokussierten Checklisten-Eintrags sind **Aktionen**, die erst A als Overlay im 1-Bit-Stil einblendet (↑↓ wählen, A bestätigen, B schließen). Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche, ganzzahlig, wenn das höchstens 15 % Größe kostet, sonst stufenlos mit nächstem Nachbarn; der Rahmen ist ein dünner grauer Ring mit Schatten.
+
 ## Tilemap und Schrift als Assets
 
 Grafik ist Daten, nicht Code (Spec 010). Tiles und Schrift liegen als Dateien im Playdate-Format unter `assets/`: Bildtabellen `<name>-table-<b>-<h>.png` (1 Bit, Zelle n ab 1, links nach rechts, oben nach unten) und für Schriften eine `.fnt`-Textdatei mit Zeichen und Breiten in Zellreihenfolge. Dieselben Dateien sollen Web-UI, Playdate (nativ über `imagetable` und `font`) und später die Brille nutzen.

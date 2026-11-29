@@ -1,6 +1,6 @@
 # Karten-DSL (Version 1)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen.
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)).
 
 ## Aufbau einer Karte
 
@@ -36,7 +36,7 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `key` | nein | Kartenschlüssel, `[A-Za-z0-9_.:-]`, max. 64 Zeichen. Eine neue Karte mit demselben Schlüssel ersetzt die alte (z. B. `todos-2026-11-28`) |
 | `topic` | nein | Thema, max. 24 Zeichen, z. B. `todos`, `kalender`, `projekt` |
 | `elements` | ja | Liste von Elementen, von oben nach unten gesetzt |
-| `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte |
+| `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte. Ab 1.2 als Aktionen im Overlay, nicht im Inhalt |
 
 ## Elementtypen
 
@@ -48,7 +48,7 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `bar` | `value` (0–1), `label` | Fortschrittsbalken |
 | `kv` | `k`, `val` | Schlüssel links, Wert rechts |
 | `sep` | – | Trennlinie |
-| `checklist` | `items`: Liste aus `{"id", "s", "done"}` | Abhakbare Einträge, max. 6; Abhaken wird sofort „vorgemerkt“ angezeigt und als Interaktion gesendet (ab 1.1, ältere Clients überspringen es) |
+| `checklist` | `items`: Liste aus `{"id", "s", "done"}` | Abhakbare Einträge, max. 6; ↑↓ fokussiert einen Eintrag, abgehakt wird über die Aktionen (ab 1.2); Abhaken wird sofort „vorgemerkt“ angezeigt und als Interaktion gesendet (ab 1.1, ältere Clients überspringen es) |
 | `image` | `hash`, `w`, `h` | 1-Bit-Bitmap aus dem Asset-Service (ab V2) |
 | `anim` | `tiles`, `fps` | Tile-Folge als Animation (ab V2) |
 
@@ -71,6 +71,30 @@ Jede Karte läuft durch den Adapter „Kartenprofil 400×240“ (`server/cards.p
 
 Was nicht als Karte taugt (kein JSON, abgeschnitten, leer), wird zur Textkarte; jede Reparatur steht im Protokoll.
 
+## Darstellung und Bedienung (ab 1.2)
+
+Die Karte zeigt nur Kopf, Inhalt und Fußzeile. Hat sie Aktionen, steht rechts in der Fußzeile „A Aktionen“. A öffnet ein Overlay „Aktionen“ über dem Inhalt (1 Bit, Kasten mit Rand und Schatten, unten bündig über der Fußzeile, fokussierter Eintrag invertiert; Fußzeile dann „↑↓ wählen · A ok · B zurück“). Gezeichnet wird es vom Renderer selbst, damit es auf allen Geräten des Profils gleich aussieht.
+
+**Aktionen einer Karte**, in dieser Reihenfolge:
+
+1. Ist ein Eintrag einer `checklist` fokussiert: „✓ Abhaken: …“ bzw. „Wieder offen: …“ (sendet `check` bzw. `uncheck`). Er ist vorgewählt; Abhaken ist also A, A.
+2. Die `choices` der Karte (sendet `choose` mit `value`).
+
+Hat eine Karte weder `choices` noch `checklist` (z. B. Statuskarte), gibt es keine Aktionen; der Knopf ist aus.
+
+| Taste | Web (Tastatur bzw. Knöpfe) | Playdate | Overlay offen |
+| --- | --- | --- | --- |
+| Aktionen / bestätigen | A oder Enter, Knopf „Aktionen“, Tippen auf einen Checklisten-Eintrag | A kurz | gewählte Aktion senden, Overlay schließt |
+| Zurück | B, Escape oder Rücktaste, Tippen neben das Overlay | B | Overlay schließen |
+| Fokus bzw. Auswahl | ↑ ↓ | ▲ ▼ | Auswahl im Overlay |
+| Blättern | ← → | ◀ ▶ | gesperrt |
+| Scrollen | Bild ↑↓, Mausrad | Kurbel | – |
+| Sprechen | Leertaste halten, Knopf „Halten und sprechen“ | A halten (ab 250 ms) | Overlay schließt |
+
+Ohne fokussierbaren Eintrag scrollt ↑↓ den Inhalt. Eine neue Karte oder Blättern schließt das Overlay. Der Playdate-Client setzt das noch nicht um und zeigt `choices` bis dahin wie in 1.1 als Knöpfe im Inhalt (offener Punkt, arc42 Kapitel 13); das Format ist dasselbe.
+
+Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche: ganzzahlige Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos ohne Glättung (Spec 012).
+
 ## Interaktionen
 
 Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
@@ -87,7 +111,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Eine Kernaussage pro Karte.
 - Max. sechs Zeilen à 40 Zeichen.
 - Details als Folgekarte statt Textwand.
-- Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann.
+- Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
 
@@ -156,3 +180,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.1 | 2026-11-28 | Abwärtskompatibel: Element `checklist`, Felder `key` und `topic`, Prüfregeln des Servers, Interaktionen mit `action` und `item` (Spec 007). Der Playdate-Client überspringt `checklist` noch |
 | 1.1 | 2026-11-28 | Ohne Formatänderung: Tileset `std` und Schrift `pocket-8x16` als Dateien unter `assets/`, Zeilenmaße, `_kursiv_` als Unterstreichung (Spec 010) |
 | 1.1 | 2026-11-29 | Ohne Formatänderung: Beispiel Quota-Karte mit `bar` und `kv`, Schlüssel `quota` (Spec 003) |
+| 1.2 | 2026-11-29 | Ohne Formatänderung: `choices` erscheinen als Aktionen (Overlay per A), nicht mehr im Inhalt; Abhaken über die Aktionen; Bedienung für Web und Playdate (Spec 012) |

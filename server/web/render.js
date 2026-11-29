@@ -1,4 +1,5 @@
 // Referenz-Renderer der Karten-DSL v1 im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
+// choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
 // Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
 // pocket-8x16 (normal und fett, .fnt + Bildtabelle). Nach dem Zeichnen wird jedes Pixel per
@@ -8,6 +9,9 @@
 const Render = (() => {
   const W = 400, H = 240, HEADER = 24, FOOTER = 20, PAD = 8;
   const LINE = 18;                                  // Zeilenhöhe: 16 Glyph + 2
+  const HINT = "A Aktionen", HINT_OPEN = "↑↓ wählen · A ok · B zurück";
+  // Overlay „Aktionen“ (Spec 012): Kasten über dem Inhalt, unten bündig über der Fußzeile
+  const OV = { X: 24, W: 352, ROW: 22, TOP: 24, GAP: 6 };
   const GLYPH_Y = 1, STRIKE_Y = 9, UNDERLINE_Y = 14; // Lage in der Zeile (Terminus: Grundlinie unter Zeile 11)
   const KIND_TILE = { status: 4, result: 2, question: 8, error: 3 };
   // Zellen im Tileset std (1-basiert wie Playdate imagetable, assets/tilemap/std.json)
@@ -229,8 +233,63 @@ const Render = (() => {
     c.textAlign = "left";
   }
 
-  // card: Karte; view: {scroll, focus, pending:{itemId:'check'|'uncheck'}}; nav: {index,total,info}
-  // Rückgabe: {hits:[{x,y,w,h,focus}], focusables:[...], contentHeight}
+  // ---------- Aktionen (Spec 012) ----------
+
+  // Aktionen einer Karte: zuerst Abhaken bzw. Wieder offen für den fokussierten Checklistenpunkt,
+  // dann die choices in ihrer Reihenfolge.
+  function actionsFor(card, focused, pending) {
+    const out = [];
+    if (focused && focused.type === "item") {
+      const it = focused.item, p = (pending || {})[it.id];
+      const done = p ? p === "check" : !!it.done;
+      out.push({ type: "item", item: it, action: done ? "uncheck" : "check",
+        label: `${done ? "Wieder offen" : "✓ Abhaken"}: ${it.s || ""}` });
+    }
+    for (const ch of (card && card.choices) || []) {
+      if (ch && typeof ch === "object") out.push({ type: "choice", choice: ch, label: String(ch.label || ch.value || "") });
+    }
+    return out;
+  }
+
+  // Geometrie des Overlays für n Einträge
+  function overlayBox(n) {
+    const h = OV.TOP + 2 + n * OV.ROW + 2;
+    return { x: OV.X, y: H - FOOTER - OV.GAP - h, w: OV.W, h };
+  }
+
+  function overlay(c, actions, focus, hits) {
+    const b = overlayBox(actions.length);
+    c.fillStyle = "#000";
+    roundRect(c, b.x + 2, b.y + 2, b.w, b.h, 4, true);          // Schatten, 2 px versetzt
+    c.fillStyle = "#fff";
+    roundRect(c, b.x, b.y, b.w, b.h, 4, true);
+    c.strokeStyle = "#000";
+    roundRect(c, b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1, 4, false);
+    drawRich(c, "*Aktionen*", b.x + 8, b.y + 3, b.w - 16, "#000");
+    c.fillStyle = "#000"; c.fillRect(b.x + 1, b.y + OV.TOP - 2, b.w - 2, 1);
+    actions.forEach((a, i) => {
+      const y = b.y + OV.TOP + 2 + i * OV.ROW;
+      const focused = i === focus;
+      if (focused) { c.fillStyle = "#000"; roundRect(c, b.x + 4, y, b.w - 8, 20, 4, true); }
+      c.save();
+      c.beginPath(); c.rect(b.x + 4, y, b.w - 8, 20); c.clip();
+      drawRich(c, a.label, b.x + 10, y + 1, 1000, focused ? "#fff" : "#000");
+      c.restore();
+      hits.push({ x: b.x + 4, y, w: b.w - 8, h: 20, action: i });
+    });
+  }
+
+  // Skalierung (Spec 012, FR-002): Gerätepixel je Kartenpixel für die freie Fläche w×h (CSS-Pixel).
+  // Ganzzahlig, wenn das höchstens 15 % kostet; sonst stufenlos (nächster Nachbar).
+  function fitScale(w, h, dpr) {
+    const k = Math.min(w / W, h / H) * (dpr || 1);
+    if (!(k > 0)) return 0;
+    const n = Math.floor(k);
+    return n >= 1 && n >= k * 0.85 ? n : k;
+  }
+
+  // card: Karte; view: {scroll, focus, actions: null|{focus}, pending:{itemId:'check'|'uncheck'}};
+  // nav: {index,total,info}. Rückgabe: {hits:[{x,y,w,h,focus|action}], focusables, actions, contentHeight}
   function draw(canvas, card, view, nav) {
     const c = canvas.getContext("2d");
     c.save();
@@ -238,13 +297,13 @@ const Render = (() => {
     c.fillRect(0, 0, W, H);
     c.lineWidth = 1;
     const hits = [], focusables = [];
-    let contentHeight = 0;
+    let contentHeight = 0, actions = [];
 
     if (!assets) {
       drawStatus(c);
     } else if (!card) {
       centered(c, "Leertaste halten und sprechen", 96, true);
-      centered(c, "oder unten Text eingeben", 116, false);
+      centered(c, "oder Text eingeben", 116, false);
       centered(c, nav.info || "", 140, false);
     } else {
       const top = HEADER, bottom = H - FOOTER;
@@ -302,20 +361,6 @@ const Render = (() => {
         const f = e && els[e.t];
         if (f) f(e); // unbekannte Typen überspringen
       }
-      const choices = card.choices || [];
-      if (choices.length) {
-        y += 4;
-        choices.forEach((ch) => {
-          const f = focusables.length;
-          focusables.push({ type: "choice", choice: ch });
-          const focused = view.focus === f;
-          c.fillStyle = c.strokeStyle = "#000";
-          roundRect(c, PAD + 0.5, y + 0.5, W - 2 * PAD - 1, 19, 4, focused);
-          drawRich(c, String(ch.label || ""), PAD + 8, y + 2, W - 2 * PAD - 16, focused ? "#fff" : "#000");
-          if (visible(y, 20)) hits.push({ x: PAD, y, w: W - 2 * PAD, h: 20, focus: f });
-          y += 24;
-        });
-      }
       contentHeight = y + (view.scroll || 0) - top;
       c.restore();
 
@@ -333,17 +378,28 @@ const Render = (() => {
       roundRect(c, 5, 3, 18, 18, 3, true);
       icon(c, KIND_TILE[card.kind] || 1, 6, 4, "#000");
 
-      // Fußzeile
+      // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012)
+      actions = actionsFor(card, focusables[view.focus], pending);
+      const open = view.actions && actions.length;
+      if (open) {
+        hits.length = 0; // Overlay ist modal: nur seine Einträge sind anklickbar
+        overlay(c, actions, view.actions.focus || 0, hits);
+      }
+
+      // Fußzeile: links Status, rechts Hinweis auf die Aktionen
       c.fillStyle = "#fff"; c.fillRect(0, H - FOOTER, W, FOOTER);
       c.fillStyle = "#000"; c.fillRect(0, H - FOOTER, W, 1);
+      const hint = open ? HINT_OPEN : actions.length ? HINT : "";
+      const hw = open ? 0 : textWidth(hint, false);
       c.save();
-      c.beginPath(); c.rect(0, H - FOOTER, W, FOOTER); c.clip();
-      drawRich(c, nav.info || "", PAD, H - FOOTER + 2, 1000, "#000");
+      c.beginPath(); c.rect(0, H - FOOTER, W - (hw ? hw + 2 * PAD : 0), FOOTER); c.clip();
+      drawRich(c, open ? hint : nav.info || "", PAD, H - FOOTER + 2, 1000, "#000");
       c.restore();
+      if (hw) plain(c, hint, W - PAD - hw, H - FOOTER + 2 + GLYPH_Y, "#000", false);
     }
     c.restore();
     threshold(c);
-    return { hits, focusables, contentHeight };
+    return { hits, focusables, actions, contentHeight };
   }
 
   function threshold(c) {
@@ -358,7 +414,7 @@ const Render = (() => {
   }
 
   return {
-    draw, load, icon, checkbox, parseFnt, ready: () => !!assets,
+    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, ready: () => !!assets,
     TILE, W, H, HEADER, FOOTER, LINE, CONTENT: H - HEADER - FOOTER,
   };
 })();

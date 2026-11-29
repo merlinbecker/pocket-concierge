@@ -6,9 +6,12 @@
   --panel: #fff;
   --accent: #000;
   --rec: #b00020;
+  --frame: #c9c9c3;                 /* dezenter Rahmen der Karte (Spec 012) */
+  --shadow: rgba(0, 0, 0, .14);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #161616; --fg: #eee; --muted: #aaa; --line: #333; --panel: #1f1f1f; --accent: #fff; --rec: #ff5a6e; }
+  :root { --bg: #161616; --fg: #eee; --muted: #aaa; --line: #333; --panel: #1f1f1f; --accent: #fff; --rec: #ff5a6e;
+    --frame: #4a4a4a; --shadow: rgba(0, 0, 0, .6); }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
@@ -19,14 +22,15 @@ h2 { font-size: 15px; margin: 16px 0 6px; }
 .link { margin-left: auto; }
 main { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; }
 .device { flex: 0 0 auto; }
+/* Karte: 1 px Ring und weicher Schatten statt schwarzem Gehäuse; liegt außerhalb des Canvas (Spec 012) */
 canvas { display: block; width: 400px; height: 240px; image-rendering: pixelated; image-rendering: crisp-edges;
-  border: 6px solid #222; border-radius: 6px; background: #fff; outline: none; }
-canvas:focus-visible { border-color: #555; }
-.pad { display: flex; gap: 8px; margin-top: 8px; justify-content: center; flex: 0 0 auto; }
-.keys { max-width: 800px; }
-.controls { flex: 1 1 280px; max-width: 480px; }
+  border: 0; border-radius: 3px; background: #fff; outline: none;
+  box-shadow: 0 0 0 1px var(--frame), 0 2px 10px var(--shadow); }
+canvas:focus-visible { box-shadow: 0 0 0 1px var(--muted), 0 2px 10px var(--shadow); }
 button { font: inherit; padding: 8px 12px; border: 1px solid var(--accent); background: var(--panel); color: var(--fg); border-radius: 6px; cursor: pointer; }
 button.a { font-weight: bold; }
+button:disabled { opacity: .4; cursor: default; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .rec { width: 100%; padding: 16px; font-size: 17px; touch-action: none; user-select: none; }
 .rec.on { background: var(--rec); color: #fff; border-color: var(--rec); }
 label { display: block; margin: 14px 0 4px; font-weight: 600; }
@@ -37,33 +41,75 @@ input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radiu
 .panel { padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .panel h2 { margin-top: 0; }
 .panel button { margin-top: 12px; }
-.recent { list-style: none; padding: 0; margin: 0; max-height: 320px; overflow: auto; }
+.recent { list-style: none; padding: 0; margin: 0; }
 .recent button { width: 100%; text-align: left; border-color: var(--line); margin-bottom: 4px; padding: 6px 10px; }
 .recent button[aria-current] { border-color: var(--accent); font-weight: 600; }
 
-/* App-Seite: immer genau ein Bildschirm, nichts scrollt außer der Kartenliste.
-   Das Canvas skaliert app.js (fitScreen) auf die größte 5:3-Fläche, die in .screen-wrap passt. */
+/* App-Seite (Spec 012): immer genau ein Bildschirm, ohne Kopfzeile. Die Karte bekommt die größte
+   5:3-Fläche (app.js, fitScreen); die Bedienung ist eine Leiste, alles andere liegt im Menü.
+   Hochformat: Karte oben in voller Breite, Leiste unten. Querformat: Karte in voller Höhe, Leiste
+   mit der Restbreite daneben; unter 200 px zeigt sie nur Symbole. */
 html:has(body.app) { height: 100%; }
-body.app { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
-body.app header { flex: 0 0 auto; padding: 8px 12px; }
-body.app main { flex: 1 1 auto; min-height: 0; flex-wrap: nowrap; gap: 16px; padding: 12px; }
-body.app .device { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-body.app .screen-wrap { flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-body.app .keys { flex: 0 0 auto; margin: 6px 0 0; text-align: center; max-width: none; }
-body.app .controls { flex: 0 0 320px; max-width: 420px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-body.app .controls h2 { flex: 0 0 auto; }
-body.app .recent { flex: 1 1 auto; min-height: 0; max-height: none; }
-body.app .rec { flex: 0 0 auto; }
-/* Hochformat bzw. schmal: Display oben, Bedienung darunter. */
-@media (max-width: 760px), (orientation: portrait) {
-  body.app main { flex-direction: column; gap: 10px; padding: 8px; }
-  body.app .controls { flex: 0 1 auto; max-width: none; max-height: 45%; }
-  body.app .rec { padding: 12px; }
-  body.app label { margin-top: 8px; }
-  body.app .profile { display: none; }
+body.app { height: 100vh; height: 100dvh; overflow: hidden; }
+body.app main { height: 100%; display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; padding: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+body.app .device { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; }
+body.app .screen-wrap { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 4px; display: flex;
+  align-items: center; justify-content: center; overflow: hidden; }
+body.app .bar { flex: 0 0 auto; min-height: 0; container: bar / inline-size;
+  width: clamp(64px, calc(100vw - (100vh - 16px) * 5 / 3 - 24px), 320px);
+  width: clamp(64px, calc(100vw - (100dvh - 16px) * 5 / 3 - 24px), 320px); }
+.bar-inner { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.bar button { min-height: 40px; padding: 6px 10px; }
+.bar .pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.bar .pad .a { grid-column: span 3; }
+.bar .rec { width: 100%; padding: 12px; font-size: 16px; }
+.text-form { display: flex; gap: 6px; }
+.text-form input { min-width: 0; }
+.tools { display: flex; gap: 6px; justify-content: flex-end; }
+.bar .type { display: none; }
+.short { display: none; }
+
+/* Schmale Leiste (Handy quer): Symbole untereinander, Textfeld hinter ⌨ */
+@container bar (max-width: 199px) {
+  .bar-inner { justify-content: space-between; gap: 6px; }
+  .bar .pad { grid-template-columns: 1fr 1fr; }
+  .bar .pad .a { grid-column: span 1; }
+  .bar button { padding: 4px; }
+  .long { display: none; }
+  .short { display: inline; }
+  .bar .rec { padding: 10px 4px; }
+  .tools { flex-direction: column; }
+  .bar .type { display: block; }
+  .text-form { display: none; }
 }
-/* Touch-Geräte brauchen die Tastaturhilfe nicht. */
-@media (pointer: coarse) { body.app .keys { display: none; } }
+/* Eingeblendetes Textfeld als Leiste über der Karte */
+body.typing .text-form { display: flex; position: fixed; z-index: 5; left: 8px; right: 8px; top: 8px;
+  padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+
+/* Hochformat: Spalte, Karte oben in voller Breite, Leiste unten in Daumenreichweite:
+   Steuerkreuz, Aktionen, B | Sprechen | Textfeld, Menü */
+@media (orientation: portrait) {
+  body.app main { flex-direction: column; }
+  body.app .screen-wrap { align-items: flex-start; }
+  body.app .bar { width: auto; }
+  .bar-inner { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .bar .pad { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr) 2fr 1fr; }
+  .bar .pad .a { grid-column: span 1; }
+  .bar .rec { grid-column: 1 / -1; }
+}
+
+/* Menü: Panel über der Seite, scrollt in sich */
+.sheet { position: fixed; z-index: 10; top: 8px; right: 8px; bottom: 8px; width: min(380px, calc(100vw - 16px));
+  overflow: auto; padding: 12px 16px; background: var(--panel); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 24px var(--shadow); }
+.sheet[hidden] { display: none; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sheet-head button { padding: 4px 10px; }
+.sheet .status { margin: 4px 0 0; }
+.sheet .keys { margin-top: 16px; }
+.sheet .logout { margin-top: 8px; }
 /* Startseite der Frontdoor (Spec 011) */
 .home { display: block; max-width: 560px; margin: 0 auto; }
 .sites { list-style: none; padding: 0; }
