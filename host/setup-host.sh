@@ -8,6 +8,7 @@
 #   1. Pakete und Swap
 #   1b. Tailscale: Beitritt zum Tailnet mit Tailscale SSH (einziger Zugang von außen)
 #   2. Claude Code für den Pocket-Concierge-Benutzer (offizieller Installer)
+#   2b. Optional Node.js (POCKET_CONCIERGE_NODE_MAJOR), z. B. zum Bauen von Webseiten der Rollen
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
 #   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster und für Erinnerungen
@@ -111,6 +112,46 @@ else
 fi
 # shellcheck disable=SC2016  # \$HOME soll erst in der Shell des Benutzers aufgelöst werden
 as_user bash -c 'grep -q ".local/bin" ~/.profile 2>/dev/null || echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> ~/.profile'
+
+# --- 2b. Node.js (optional, z. B. für Webseiten von Rollen) -------------------
+# POCKET_CONCIERGE_NODE_MAJOR=24 in pocket-concierge.env: offizielles Linux-Tarball von
+# nodejs.org (neueste Version dieser Hauptversion), SHA256 gegen SHASUMS256.txt geprüft,
+# entpackt nach ~/.local/opt/node-vX, Links in ~/.local/bin. Ist die Hauptversion schon
+# da, passiert nichts (Updates: Version in ~/.local/opt löschen und Setup erneut laufen lassen).
+NODE_MAJOR="${POCKET_CONCIERGE_NODE_MAJOR:-}"
+if [[ -n $NODE_MAJOR ]]; then
+  if [[ ! $NODE_MAJOR =~ ^[0-9]{2}$ ]]; then
+    warn "POCKET_CONCIERGE_NODE_MAJOR='$NODE_MAJOR' ist keine Hauptversion (z. B. 24), Node übersprungen"
+  else
+    node_have=""
+    [[ -x $USER_HOME/.local/bin/node ]] && node_have="$(as_user "$USER_HOME/.local/bin/node" --version 2>/dev/null || true)"
+    if [[ $node_have == v$NODE_MAJOR.* ]]; then
+      log "Node.js $node_have ist installiert"
+    else
+      log "Node.js $NODE_MAJOR installieren"
+      node_tmp="$(mktemp -d)"
+      node_base="https://nodejs.org/dist/latest-v$NODE_MAJOR.x"
+      node_ok=0
+      if curl -fsSL "$node_base/SHASUMS256.txt" -o "$node_tmp/SHASUMS256.txt"; then
+        node_file="$(grep -oE "node-v$NODE_MAJOR\.[0-9]+\.[0-9]+-linux-x64\.tar\.xz" "$node_tmp/SHASUMS256.txt" | head -1 || true)"
+        if [[ -n $node_file ]] && curl -fsSL "$node_base/$node_file" -o "$node_tmp/$node_file" \
+          && (cd "$node_tmp" && grep " $node_file\$" SHASUMS256.txt | sha256sum -c --quiet -); then
+          chmod 755 "$node_tmp" && chmod 644 "$node_tmp/$node_file"
+          node_dir="${node_file%.tar.xz}"
+          as_user mkdir -p "$USER_HOME/.local/opt" "$USER_HOME/.local/bin"
+          as_user tar -xJf "$node_tmp/$node_file" -C "$USER_HOME/.local/opt"
+          as_user ln -sfn "$USER_HOME/.local/opt/$node_dir" "$USER_HOME/.local/opt/node"
+          for b in node npm npx corepack; do
+            as_user ln -sfn "$USER_HOME/.local/opt/node/bin/$b" "$USER_HOME/.local/bin/$b"
+          done
+          node_ok=1
+        fi
+      fi
+      rm -rf "$node_tmp"
+      if ((node_ok)); then log "Node.js installiert: $node_dir"; else warn "Node.js $NODE_MAJOR: Download oder Prüfsumme fehlgeschlagen, nichts installiert"; fi
+    fi
+  fi
+fi
 
 # --- 3. Rollen ----------------------------------------------------------------
 # Rollentyp je Rolle (Vorlage): POCKET_CONCIERGE_ROLE_TYPES="rolle=typ ...", Typen = Ordner unter templates/

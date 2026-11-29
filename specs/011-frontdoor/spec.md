@@ -206,6 +206,7 @@ Die bestehende Web-UI liegt künftig unter `/concierge/`. Alte Lesezeichen (`/`,
 - **FR-029**: `pocket-status` MUSS zeigen, ob die Frontdoor läuft, und die angemeldeten Seiten mit Typ und Zone.
 - **FR-030**: Alles MUSS lokal ohne Tailscale und ohne Internet testbar sein; in CI wird die erzeugte Konfiguration mit dem echten Prüfwerkzeug der Frontdoor geprüft und ein kleiner Durchlauf mit Login, statischer Seite und lokalem Dienst gemacht (Prinzip V).
 - **FR-031**: Im Repo DÜRFEN keine Namen von Rollen außer `concierge`, Hostnamen, Adressen oder Pfade einer Instanz stehen (Prinzip I).
+- **FR-032** (Nachtrag 2026-11-29): Rollen, deren Webseiten gebaut werden müssen, brauchen eine Build-Laufzeit. `setup-host.sh` MUSS Node.js optional und idempotent bereitstellen (`POCKET_CONCIERGE_NODE_MAJOR`, offizielles Tarball, SHA256-Prüfung, nur im Home des Pocket-Benutzers), damit es einen Neuaufbau des Servers übersteht.
 
 ### Key Entities
 

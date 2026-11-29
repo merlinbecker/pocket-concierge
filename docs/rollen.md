@@ -249,6 +249,8 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 
 **Regeln:** Namen nur `a–z`, `0–9`, `-`; reserviert sind u. a. `concierge`, `login`, `auth`, `api`, `web`, `internal`, `health` und die Pfade der Geräte-API. Statische Ziele nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; Symlinks innerhalb des Ordners, Dotfiles und Verzeichnislisten liefert die Frontdoor nicht aus, und sie schreibt nichts. Lokale Dienste nur auf `127.0.0.1`/`::1`, nicht auf den Ports von pocket-server oder Frontdoor; sie bekommen das Sitzungs-Cookie nicht und lesen die Zone aus `X-PDC-Zone` (`tailnet` oder `public`). Alle Seiten teilen sich eine Herkunft: nur Seiten eigener Rollen anmelden. Prüfen: `sudo pocket-site check`, Überblick: `pocket-status`.
 
+**Node.js zum Bauen:** Braucht eine Rolle Node (z. B. für einen Vite-Build), trägt man `POCKET_CONCIERGE_NODE_MAJOR=24` in `/etc/pocket-concierge/pocket-concierge.env` ein und führt `sudo pocket-update` aus. Das Setup lädt dann die neueste Version dieser Hauptversion von nodejs.org, prüft die SHA256-Summe und legt `node`, `npm` und `npx` unter `~/.local/bin` des Pocket-Benutzers ab. Ist die Hauptversion schon da, passiert nichts.
+
 ## tmux oder Herdr?
 
 [Herdr](https://www.thoughtworks.com/radar/tools/herdr) ist ein Terminal-Multiplexer für Coding-Agenten. Er zeigt an, ob eine Sitzung arbeitet, wartet oder blockiert ist, und hat eine CLI, mit der Agenten sich gegenseitig Prompts schicken können. Im ThoughtWorks Tech Radar steht er auf „Assess“, ist also einen Blick wert, aber noch nicht erprobt.
