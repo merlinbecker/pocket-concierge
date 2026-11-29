@@ -17,7 +17,7 @@ const Render = (() => {
     regular: "fonts/pocket-8x16",
     bold: "fonts/pocket-8x16-bold",
   };
-  let base = "/web/gfx/";
+  let base = "gfx/";   // relativ zu /concierge/ (Spec 011)
   let assets = null;
   let status = "Lade Schrift und Tiles …";
 

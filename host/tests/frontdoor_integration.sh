@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Integrationstest der Frontdoor (Spec 011): echtes nginx, pocket-server (PDC_AGENT=echo) und ein
+# Test-Dienst, alles an 127.0.0.1 in einem Temp-Ordner. Braucht nginx (mit auth_request), curl und ein
+# Python mit den Paketen aus server/requirements.txt.
+#
+#   FRONTDOOR_NGINX=/usr/sbin/nginx PYTHON=server/.venv/bin/python bash host/tests/frontdoor_integration.sh
+#
+# Nicht NGINX: diese Umgebungsvariable liest nginx selbst (geerbte Sockets).
+
+set -uo pipefail
+unset NGINX   # liest nginx selbst (geerbte Sockets)
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(dirname "$(dirname "$HERE")")"
+NGX="${FRONTDOOR_NGINX:-$(command -v nginx || echo /usr/sbin/nginx)}"
+PYTHON="$(command -v "${PYTHON:-python3}")" || { echo "Python fehlt" >&2; exit 1; }
+[[ $PYTHON == /* ]] || PYTHON="$PWD/$PYTHON"
+MIME="${MIME_TYPES:-/etc/nginx/mime.types}"
+[[ -x $NGX ]] || { echo "nginx fehlt ($NGX)" >&2; exit 1; }
+[[ -r $MIME ]] || MIME="$(dirname "$(dirname "$NGX")")/../etc/nginx/mime.types"
+
+W="$(mktemp -d)"
+pids=()
+cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; wait 2>/dev/null; rm -rf "$W"; }
+trap cleanup EXIT
+
+fails=0
+ok() { printf 'ok   %s\n' "$1"; }
+fail() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
+expect() { if [[ $2 == "$3" ]]; then ok "$1"; else fail "$1 (erwartet $3, bekommen $2)"; fi; }
+has() { if [[ $2 == *"$3"* ]]; then ok "$1"; else fail "$1 (fehlt: $3)"; fi; }
+hasnt() { if [[ $2 != *"$3"* ]]; then ok "$1"; else fail "$1 (enthält: $3)"; fi; }
+
+SP=18000 SPP=18001 FP=18080 FPP=18081 UP=18123
+LOGIN=nutzer@example.org
+PASSWORD=ein-langes-test-passwort-fuer-ci
+TS=(-H "Tailscale-User-Login: $LOGIN" -H "X-Forwarded-For: 100.64.0.5" -H "X-Forwarded-Proto: https")
+PUB=(-H "X-Forwarded-For: 203.0.113.7" -H "X-Forwarded-Proto: https" -H "Tailscale-Funnel-Request: ?1")
+
+# --- Testseite, Geheimnis außerhalb, Symlink nach draußen ---------------------------
+mkdir -p "$W/home/projekt/dist/sub" "$W/home/projekt/dist/assets" "$W/sites" "$W/out" "$W/rt" "$W/data"
+echo '<h1>Testseite</h1>' > "$W/home/projekt/dist/index.html"
+echo 'datei-inhalt' > "$W/home/projekt/dist/sub/file.txt"
+echo 'console.log(1)' > "$W/home/projekt/dist/assets/app.js"
+echo 'GEHEIM-DOTFILE' > "$W/home/projekt/dist/.env"
+echo 'GEHEIM-DRAUSSEN' > "$W/home/draussen.txt"
+ln -s "$W/home/draussen.txt" "$W/home/projekt/dist/link.txt"
+printf 'NAME=testseite\nTITLE=Testseite\nTYPE=static\nTARGET=%s\n' "$W/home/projekt/dist" > "$W/sites/testseite.conf"
+mkdir -p "$W/home/projekt2/dist/assets" "$W/home/projekt2/dist/sub"
+echo '<h1>Ohne SPA v1</h1>' > "$W/home/projekt2/dist/index.html"
+echo 'asset-v1' > "$W/home/projekt2/dist/assets/x.js"
+echo 'unterseite' > "$W/home/projekt2/dist/sub/index.html"
+printf 'NAME=ohne\nTYPE=static\nTARGET=%s\nSPA=0\n' "$W/home/projekt2/dist" > "$W/sites/ohne.conf"
+printf 'NAME=dienst\nTITLE=Dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:%s\nZONE=tailnet-only\nSTRIP=1\n' "$UP" > "$W/sites/dienst.conf"
+printf 'NAME=offen\nTYPE=upstream\nTARGET=http://127.0.0.1:%s\n' "$UP" > "$W/sites/offen.conf"
+
+# --- Test-Dienst: gibt Pfad und Kopfzeilen als JSON zurück ------------------------
+cat > "$W/echo.py" <<'EOF'
+import json, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def reply(self):
+        n = int(self.headers.get("content-length") or 0)
+        if n: self.rfile.read(n)
+        body = json.dumps({"path": self.path, "method": self.command,
+                           "headers": {k.lower(): v for k, v in self.headers.items()}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    do_GET = do_POST = reply
+    def log_message(self, *a): pass
+HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+EOF
+"$PYTHON" -I "$W/echo.py" "$UP" & pids+=($!)
+
+# --- pocket-server -------------------------------------------------------------------
+HASH="$(printf '%s' "$PASSWORD" | "$PYTHON" -I "$REPO/server/webauth.py" hash)"
+(cd "$REPO/server" && exec env PDC_DATA="$W/data" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo PDC_STT=none \
+  PDC_ALLOWED_LOGINS="$LOGIN" PDC_WEB_PASSWORD_HASH="$HASH" PDC_SITES_FILE="$W/out/sites.json" \
+  PDC_PORT=$SP PDC_PUBLIC_PORT=$SPP "$PYTHON" serve.py >"$W/server.log" 2>&1) & pids+=($!)
+
+# --- Frontdoor -----------------------------------------------------------------------
+python3 -I "$REPO/host/lib/frontdoor.py" render --sites-dir "$W/sites" --root "$W/home" --out-dir "$W/out" \
+  --port $FP --public-port $FPP --server-port $SP --server-public-port $SPP --runtime-dir "$W/rt" \
+  --mime-types "$MIME" --access-log "$W/access.log"
+if "$NGX" -e stderr -t -q -c "$W/out/nginx.conf"; then ok "nginx -t"; else fail "nginx -t"; exit 1; fi
+"$NGX" -e "$W/error.log" -c "$W/out/nginx.conf" -g 'daemon off;' & pids+=($!)
+
+for _ in $(seq 50); do
+  curl -s -o /dev/null "http://127.0.0.1:$SP/health" && curl -s -o /dev/null "http://127.0.0.1:$FP/login" && break
+  sleep 0.2
+done
+curl -s -o /dev/null "http://127.0.0.1:$SP/health" || { echo "pocket-server startet nicht:"; cat "$W/server.log"; exit 1; }
+
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+pub() { local p="$1"; shift; curl -s "${PUB[@]}" "$@" "http://127.0.0.1:$FPP$p"; }
+tsn() { local p="$1"; shift; curl -s "${TS[@]}" "$@" "http://127.0.0.1:$FP$p"; }
+cookie_of() { sed -n 's/^set-cookie: \(__Host-pdc-[a-z]*=[^;]*\).*/\1/Ip' | tr -d '\r' | head -1; }
+
+# --- ohne Sitzung ----------------------------------------------------------------------
+loc="$(pub /testseite/ -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html,*/*')"
+has "öffentlich ohne Sitzung: Navigation → Anmeldung" "$loc" "302 http://127.0.0.1:$FPP/login?next=/testseite/"
+expect "öffentlich ohne Sitzung: Abruf → 401" "$(pub /testseite/ -o /dev/null -w '%{http_code}')" 401
+expect "öffentlich ohne Sitzung: /concierge/api → 401" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}')" 401
+expect "/login offen" "$(pub /login -o /dev/null -w '%{http_code}')" 200
+expect "/ ohne Sitzung → Anmeldung" "$(pub / -o /dev/null -w '%{http_code}')" 302
+
+# --- öffentlich: nie intern ----------------------------------------------------------------
+for p in /internal/cards /health /auth/check /inbox /task-text /events /rec/x /assets/x.png /dienst/ /.env; do
+  expect "öffentlich $p → 404" "$(pub "$p" -o /dev/null -w '%{http_code}' -H "X-Token: geraet" -H "Tailscale-User-Login: $LOGIN" -H "X-PDC-Zone: tailnet")" 404
+done
+expect "Tailnet /internal/cards → 404" "$(tsn /internal/cards -o /dev/null -w '%{http_code}' -X POST)" 404
+expect "Tailnet /health → 404" "$(tsn /health -o /dev/null -w '%{http_code}')" 404
+
+# --- Login öffentlich -------------------------------------------------------------------------
+resp="$(pub /auth/login -i -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
+PC="$(printf '%s\n' "$resp" | cookie_of)"
+has "öffentlich: Login setzt Cookie" "$PC" "__Host-pdc-pub="
+has "Cookie gilt für alle Seiten (Path=/)" "$resp" "Path=/"
+
+expect "öffentlich: Testseite mit Sitzung" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 200
+has "Testseite liefert index.html" "$(pub /testseite/ -H "Cookie: $PC")" "Testseite"
+has "Unterordner" "$(pub /testseite/sub/file.txt -H "Cookie: $PC")" "datei-inhalt"
+has "SPA-Rückfall" "$(pub /testseite/irgendwo/route -H "Cookie: $PC")" "Testseite"
+expect "ohne Schrägstrich → 301" "$(pub /testseite -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 301
+hdrs="$(pub /testseite/ -D - -o /dev/null -H "Cookie: $PC")"
+has "HSTS öffentlich" "$hdrs" "Strict-Transport-Security"
+has "nosniff" "$hdrs" "X-Content-Type-Options: nosniff"
+has "frame-ancestors" "$hdrs" "frame-ancestors 'none'"
+has "index.html nicht speichern" "$hdrs" "Cache-Control: no-store"
+has "kein gemeinsamer Zwischenspeicher" "$(pub /testseite/sub/file.txt -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: private, no-cache"
+for p in /testseite/.env /testseite/link.txt "/testseite/%2e%2e/draussen.txt" "/testseite/../draussen.txt" \
+         "/testseite/..%2fdraussen.txt" "/testseite/sub/%2e%2e/%2e%2e/draussen.txt"; do
+  body="$(pub "$p" --path-as-is -H "Cookie: $PC")"
+  hasnt "kein Ausbruch: $p" "$body" "GEHEIM"
+done
+# Seite ohne SPA-Rückfall, gebaut mit base "/ohne/" (Pfad ohne Präfix-Entfernen auf das Verzeichnis)
+expect "ohne SPA: Asset ohne Sitzung 401" "$(pub /ohne/assets/x.js -o /dev/null -w '%{http_code}')" 401
+expect "ohne SPA: /ohne → 301" "$(pub /ohne -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 301
+has "ohne SPA: index.html für /ohne/" "$(pub /ohne/ -H "Cookie: $PC")" "Ohne SPA v1"
+has "ohne SPA: Asset" "$(pub /ohne/assets/x.js -H "Cookie: $PC")" "asset-v1"
+expect "ohne SPA: unbekannter Pfad 404" "$(pub /ohne/route -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+expect "ohne SPA: index.html nur für /ohne/" "$(pub /ohne/sub/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+has "Cache: index no-store" "$(pub /ohne/ -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: no-store"
+has "Cache: Asset privat" "$(pub /ohne/assets/x.js -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: private, no-cache"
+has "Cache: 404 privat" "$(pub /ohne/route -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: private, no-cache"
+has "Cache: Anmeldung nicht speichern" "$(pub /ohne/assets/x.js -D - -o /dev/null)" "Cache-Control: no-store"
+# Neu-Build: dist/ wird ersetzt, die Frontdoor liefert ohne Reload den neuen Stand
+rm -rf "$W/home/projekt2/dist" && mkdir -p "$W/home/projekt2/dist/assets"
+echo '<h1>Ohne SPA v2</h1>' > "$W/home/projekt2/dist/index.html"
+echo 'asset-v2' > "$W/home/projekt2/dist/assets/y.js"
+has "Neu-Build: neue index.html" "$(pub /ohne/ -H "Cookie: $PC")" "Ohne SPA v2"
+has "Neu-Build: neues Asset" "$(pub /ohne/assets/y.js -H "Cookie: $PC")" "asset-v2"
+expect "Neu-Build: altes Asset weg" "$(pub /ohne/assets/x.js -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+expect "statisch nur lesend (POST → 403)" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC")" 403
+expect "tailnet-only öffentlich auch mit Sitzung 404" "$(pub /dienst/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+has "Startseite listet öffentliche Seite" "$(pub / -H "Cookie: $PC")" 'href="/testseite/"'
+hasnt "Startseite öffentlich ohne tailnet-only" "$(pub / -H "Cookie: $PC")" 'href="/dienst/"'
+has "Web-UI unter /concierge/" "$(pub /concierge/ -H "Cookie: $PC")" 'id="screen"'
+has "SSE über die Frontdoor" "$(pub '/concierge/api/events?once=1' -D - -H "Cookie: $PC")" "text/event-stream"
+echo_pub="$(pub /offen/x -H "Cookie: $PC; fremd=1" -H "Tailscale-User-Login: $LOGIN")"
+has "öffentlicher Dienst: Pfad unverändert" "$echo_pub" '"path": "/offen/x"'
+hasnt "öffentlicher Dienst: kein Sitzungs-Cookie" "$echo_pub" "__Host-pdc"
+has "öffentlicher Dienst: eigene Cookies bleiben" "$echo_pub" "fremd=1"
+hasnt "öffentlicher Dienst: keine Tailscale-Identität" "$echo_pub" "tailscale-user-login"
+has "öffentlicher Dienst: Zone public" "$echo_pub" '"x-pdc-zone": "public"'
+
+# --- Tailnet ------------------------------------------------------------------------------------
+resp="$(tsn /auth/login -i -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
+TC="$(printf '%s\n' "$resp" | cookie_of)"
+has "Tailnet: Login setzt eigenes Cookie" "$TC" "__Host-pdc-ts="
+expect "Tailnet: öffentliche Sitzung gilt nicht" "$(tsn /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: ${PC/pub/ts}")" 401
+expect "Tailnet: Testseite" "$(tsn /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $TC")" 200
+hasnt "Tailnet: kein HSTS" "$(tsn /testseite/ -D - -o /dev/null -H "Cookie: $TC")" "Strict-Transport-Security"
+echo_ts="$(tsn /dienst/x?a=1 -H "Cookie: andere=2; $TC" -H 'Connection: Upgrade' -H 'Upgrade: websocket')"
+has "Dienst: Präfix entfernt" "$echo_ts" '"path": "/x?a=1"'
+hasnt "Dienst: kein Sitzungs-Cookie" "$echo_ts" "__Host-pdc"
+has "Dienst: eigene Cookies bleiben" "$echo_ts" "andere=2"
+has "Dienst: WebSocket-Upgrade weitergereicht" "$echo_ts" '"upgrade": "websocket"'
+has "Dienst: Zone tailnet" "$echo_ts" '"x-pdc-zone": "tailnet"'
+has "Startseite im Tailnet mit tailnet-only" "$(tsn / -H "Cookie: $TC")" 'href="/dienst/"'
+expect "Dienst: POST gleiche Herkunft" "$(tsn /dienst/x -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC" -H "Origin: http://127.0.0.1:$FP")" 200
+expect "Dienst: POST fremde Herkunft → 403" "$(tsn /dienst/x -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC" -H 'Origin: https://evil.example')" 403
+expect "Tailnet: fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: fremd@example.org' -H "Cookie: $TC" "http://127.0.0.1:$FP/testseite/")" 403
+expect "Tailnet: Geräte-API mit Token" "$(tsn /inbox -o /dev/null -w '%{http_code}' -H 'X-Token: geraet')" 200
+expect "alter Pfad /index.html → 308" "$(tsn /index.html -o /dev/null -w '%{http_code}')" 308
+
+# --- Abmelden gilt für alle Seiten -------------------------------------------------------------
+csrf="$(pub /auth/session -H "Cookie: $PC" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
+expect "Abmelden" "$(pub /auth/logout -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC" -H "X-PDC-CSRF: $csrf")" 200
+expect "nach Abmelden: Testseite 401" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 401
+expect "nach Abmelden: Dienst 401" "$(pub /offen/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 401
+expect "nach Abmelden: Web-UI 401" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 401
+
+# --- Protokoll ohne Geheimnisse ----------------------------------------------------------------
+log="$(cat "$W/access.log" "$W/error.log" 2>/dev/null)"
+has "Zugriffsprotokoll geschrieben" "$log" "/testseite/"
+hasnt "Protokoll ohne Cookie" "$log" "${PC#*=}"
+hasnt "Protokoll ohne Passwort" "$log" "$PASSWORD"
+hasnt "Protokoll ohne Query-String" "$log" "a=1"
+
+if ((fails)); then
+  echo "--- server.log"; tail -20 "$W/server.log"; echo "--- error.log"; tail -20 "$W/error.log"
+  printf '\n%d Fehler\n' "$fails"; exit 1
+fi
+printf '\nAlle Prüfungen bestanden.\n'

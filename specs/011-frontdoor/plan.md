@@ -20,7 +20,7 @@ Weitere Seiten beschreibt je eine Datei `/etc/pocket-concierge/sites.d/<name>.co
 
 **Storage**: Dateien: `sites.d/*.conf` (Eingabe), `frontdoor/nginx.conf` und `frontdoor/sites.json` (erzeugt); Sitzungen in SQLite wie Spec 008
 
-**Testing**: pytest (`server/tests/test_frontdoor.py`, `host/tests/test_frontdoor.py`), Shell-Test `host/tests/test-pocket-site.sh` mit Attrappen, in CI `nginx -t` und ein Integrationsdurchlauf `host/tests/frontdoor_integration.sh`
+**Testing**: pytest (`server/tests/test_frontdoor.py`, `host/tests/test_frontdoor_generator.py`), Shell-Test `host/tests/test-pocket-site.sh` mit Attrappen, in CI `nginx -t` und ein Integrationsdurchlauf `host/tests/frontdoor_integration.sh`
 
 **Target Platform**: Ubuntu-Server mit systemd und Tailscale
 
@@ -55,7 +55,7 @@ Neue Abhängigkeit (nginx) ist vom Auftrag ausdrücklich vorgesehen; Begründung
 | 6 Laufzeit | Szenario „Seite über die Frontdoor“ (ohne Sitzung → Login → zurück → `auth_request` → Seite) |
 | 7 Verteilung | Ports 8080/8081, Serve 443 → 8080, Funnel 8443 → 8081, pocket-server 8000/8001 dahinter |
 | 8 Konzepte | Sicherheit: Single Sign-on, Zone am Listener, Zonen-Kopfzeile, Cookies nicht an Dienste, Kopfzeilen, Pfadregeln |
-| 9 ADR | ADR 30 „Frontdoor mit gemeinsamem Login (nginx, auth_request)“ |
+| 9 ADR | ADR 32 „Frontdoor mit gemeinsamem Login (nginx, auth_request)“ |
 | 11 Risiken | gemeinsame Herkunft aller Seiten; Frontdoor liest im Home; Fehlkonfiguration; Rückfall |
 | 12 Meilensteine | Meilenstein 2: Teilschritt Frontdoor |
 | 13 Offene Fragen | Subdomains je Seite; Rechte je Seite |
@@ -90,7 +90,7 @@ host/
 ├── setup-host.sh          # nginx, Frontdoor, Serve/Funnel auf die Frontdoor
 ├── systemd/pocket-frontdoor.service   # neu
 ├── templates/concierge/CLAUDE.md, templates/role/CLAUDE.md   # Seite anmelden lassen
-└── tests/test_frontdoor.py, test-pocket-site.sh, frontdoor_integration.sh   # neu
+└── tests/test_frontdoor_generator.py, test-pocket-site.sh, frontdoor_integration.sh   # neu
 .github/workflows/host.yml, server.yml
 docs/arc42/*, docs/poc-setup.md, docs/bootstrap.md, docs/rollen.md, docs/devlog/2026-11-29.md
 specs/008-zugang-von-aussen/spec.md, contracts/http.md   # Nachtrag

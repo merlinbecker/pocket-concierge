@@ -34,6 +34,12 @@ Drei Zonen, die sich nicht vermischen dürfen:
 - Voraussetzungen beim Nutzer? → HTTPS-Zertifikate im Tailnet aktiviert, Funnel in der Tailscale-Policy für diesen Knoten erlaubt (Attribut `funnel`), gegen die Tailscale-Doku geprüft (siehe Assumptions).
 - Sicherheits-Randfälle? → Funnel-Verkehr trägt keine Identity-Header; gefälschte Header von außen dürfen nichts freischalten; fehlt der Passwort-Hash, ist der Zugang gesperrt (fail-closed) (FR-029 bis FR-033).
 
+### Nachtrag 2026-11-29: Frontdoor ([Spec 011](../011-frontdoor/spec.md))
+
+- Gilt der Login nur für die Web-UI? → **Nein, für alle Seiten der Frontdoor.** Vor pocket-server steht eine Frontdoor (nginx) als einziger Eingang für Tailnet und Funnel; sie prüft vor jeder Seite die Sitzung bei pocket-server (`/auth/check`). Das Cookie (`Path=/`) gilt damit für alle Seiten einer Zone; Abmelden beendet die Sitzung für alle Seiten. FR-018 („beschränkt auf genau die Adresse“) gilt weiter: eine Sitzung je Zone.
+- Pfade? → Web-UI unter `/concierge/` (API `/concierge/api/*`, Grafiken `/concierge/gfx/*`), Anmeldung `/login`, Login-Endpunkte `/auth/login`, `/auth/logout`, `/auth/session`, Startseite `/`. Die bisherigen Pfade (`/`, `/index.html`, `/login.html`, `/web/*`) leiten weiter. Die Geräte-API bleibt an der Wurzel.
+- Eingänge? → Unverändert am Socket von pocket-server erkannt (8000 privat, 8001 öffentlich). Die Frontdoor hat dafür zwei eigene Listener (8080 → 8000, 8081 → 8001); `tailscale serve` (443) und Funnel (8443) zeigen auf die Frontdoor. FR-001 bis FR-006 gelten sinngemäß für die Frontdoor: Über den öffentlichen Eingang sind nur Login, Startseite, Web-UI und öffentliche Seiten erreichbar.
+
 ### Annahmen dieser Spec zu offenen Punkten (vom Plan zu bestätigen)
 
 - Der Passwort-Login **ersetzt in der Web-UI die Eingabe des Geräte-Tokens** aus Spec 007 (FR-005, FR-030 dort). Grund: Ein im Browser gespeichertes, für Skripte lesbares Token ist schwächer als ein HttpOnly-Cookie und wäre auf dem Mac eine zweite Eingabe ohne Mehrwert. Für die Geräte-API bleibt das Geräte-Token unverändert.

@@ -1,6 +1,7 @@
 # POC-Server von Pocket Concierge: Web-UI, Ingest, Transkription, Karten.
 # Lauscht nur an 127.0.0.1: privater Port für `tailscale serve` (Tailnet), auf Wunsch ein
-# öffentlicher Port nur für `tailscale funnel` (Web-UI, Spec 008); beides richtet setup-host.sh ein.
+# öffentlicher Port nur für `tailscale funnel` (Web-UI, Spec 008); davor steht die Frontdoor
+# (pocket-frontdoor.service, Spec 011). Beides richtet setup-host.sh ein.
 # Konfiguration: /etc/pocket-concierge/server.env (Token, Allowlist, Passwort-Hash, Provider, Key),
 # /etc/pocket-concierge/card.env (Karten-Token für pocket-card, von setup-host.sh erzeugt).
 
@@ -22,6 +23,8 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PDC_HOST=127.0.0.1
 Environment=PDC_PORT=@SERVER_PORT@
 Environment=PDC_PUBLIC_PORT=@PUBLIC_PORT@
+# Seiten der Frontdoor für die Startseite (Spec 011)
+Environment=PDC_SITES_FILE=/etc/pocket-concierge/frontdoor/sites.json
 EnvironmentFile=-/etc/pocket-concierge/server.env
 EnvironmentFile=-/etc/pocket-concierge/card.env
 ExecStart=@REPO_DIR@/server/.venv/bin/python serve.py

@@ -36,11 +36,16 @@ def clock_for(monkeypatch):
 def test_without_session_only_login_page(server):
     main, _ = server()
     c = public_client(main)
-    r = c.get("/")
+    r = c.get("/", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login"
+    r = c.get("/concierge/", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/login?next=/concierge/"
+    r = c.get("/login")
     assert r.status_code == 200 and 'id="login-form"' in r.text and "screen" not in r.text
-    assert c.get("/index.html").text == r.text
-    assert c.get("/login.js").status_code == 200 and c.get("/style.css").status_code == 200
-    for path in ("/app.js", "/render.js", "/web/inbox", "/web/session", "/web/events?once=1"):
+    assert c.get("/index.html").text == r.text   # alte Adresse → /concierge/ → Anmeldung
+    assert c.get("/auth/login.js").status_code == 200 and c.get("/auth/style.css").status_code == 200
+    for path in ("/concierge/app.js", "/concierge/render.js", "/concierge/style.css", "/auth/home.js",
+                 "/concierge/api/inbox", "/auth/session", "/concierge/api/events?once=1"):
         assert c.get(path).status_code == 401, path
 
 
@@ -53,14 +58,15 @@ def test_login_ok_and_web_ui_works(server):
     for attr in ("__Host-pdc-pub=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2592000"):
         assert attr.lower() in cookie.lower(), attr
     assert "Domain" not in cookie
-    assert 'id="screen"' in c.get("/").text
-    assert c.get("/app.js").status_code == 200
+    assert 'id="screen"' in c.get("/concierge/").text
+    assert 'href="/concierge/"' in c.get("/").text
+    assert c.get("/concierge/app.js").status_code == 200
     h = csrf(c)
-    job = c.post("/web/task-text", content="Hallo", headers=h).json()["job"]
+    job = c.post("/concierge/api/task-text", content="Hallo", headers=h).json()["job"]
     main.process_next()
-    cards = c.get("/web/inbox").json()["cards"]
+    cards = c.get("/concierge/api/inbox").json()["cards"]
     assert cards[-1]["job"] == job and cards[-1]["title"] == "Echo"
-    body = c.get("/web/events?once=1").text
+    body = c.get("/concierge/api/events?once=1").text
     assert f'"job": "{job}"' in body
 
 
@@ -70,7 +76,7 @@ def test_wrong_password_no_session(server):
     r = login(c, "falsch-falsch-falsch-falsch")
     assert r.status_code == 401 and r.json()["detail"] == "Anmeldung fehlgeschlagen"
     assert "set-cookie" not in r.headers
-    assert c.get("/web/session").status_code == 401
+    assert c.get("/auth/session").status_code == 401
 
 
 def test_new_session_id_on_each_login(server):
@@ -83,7 +89,7 @@ def test_new_session_id_on_each_login(server):
     assert first != second
     old = public_client(main)
     old.cookies.set("__Host-pdc-pub", first)
-    assert old.get("/web/session").status_code == 401   # alte Kennung nach Login nicht weiter gültig
+    assert old.get("/auth/session").status_code == 401   # alte Kennung nach Login nicht weiter gültig
 
 
 def test_session_expires(server, clock_for):
@@ -92,9 +98,9 @@ def test_session_expires(server, clock_for):
     c = public_client(main)
     login(c)
     clock.tick(2 * 86400 - 10)
-    assert c.get("/web/session").status_code == 200
+    assert c.get("/auth/session").status_code == 200
     clock.tick(20)
-    assert c.get("/web/session").status_code == 401
+    assert c.get("/auth/session").status_code == 401
     assert 'id="login-form"' in c.get("/").text
 
 
@@ -106,7 +112,7 @@ def test_session_survives_restart_and_stored_hashed(server):
     main2, _ = server()   # gleicher Datenordner, neuer Prozess
     c2 = public_client(main2)
     c2.cookies.set("__Host-pdc-pub", secret)
-    assert c2.get("/web/session").status_code == 200
+    assert c2.get("/auth/session").status_code == 200
     dump = "\n".join(main2.db.iterdump())
     assert secret not in dump and main2.WEB.csrf_for(secret) not in dump
 
@@ -121,7 +127,7 @@ def test_shorter_lifetime_applies_to_existing(server, clock_for):
     clock.t = time.time() + 86400 + 60
     c2 = public_client(main2)
     c2.cookies.set("__Host-pdc-pub", secret)
-    assert c2.get("/web/session").status_code == 401
+    assert c2.get("/auth/session").status_code == 401
 
 
 def test_missing_hash_fail_closed(server, caplog):
@@ -131,7 +137,7 @@ def test_missing_hash_fail_closed(server, caplog):
             assert 'id="login-form"' in c.get("/").text
             r = login(c)
             assert r.status_code == 503 and r.json()["detail"] == "Zugang nicht eingerichtet"
-            assert c.get("/app.js").status_code == 401 and c.get("/web/inbox").status_code == 401
+            assert c.get("/concierge/app.js").status_code == 401 and c.get("/concierge/api/inbox").status_code == 401
         assert local_client(main).get("/health").json()["web"]["password"] is False
         assert tailnet_client(main).get("/inbox", headers={"X-Token": TOKEN}).status_code == 200
     with caplog.at_level("WARNING"):
@@ -150,24 +156,24 @@ def test_hash_in_quotes_accepted(server):
 def test_csrf_rejected(server):
     main, _ = server()
     c = public_client(main)
-    assert c.post("/web/login", json={"password": PASSWORD}).status_code == 403          # ohne X-PDC-CSRF
+    assert c.post("/auth/login", json={"password": PASSWORD}).status_code == 403          # ohne X-PDC-CSRF
     assert login(c, **{"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert login(c, Origin="https://angreifer.example").status_code == 403
     assert login(c, Origin="null").status_code == 403
     assert login(c, Origin=f"https://testserver:{PUBLIC_PORT}", **{"Sec-Fetch-Site": "same-origin"}).status_code == 200
     h = csrf(c)
-    assert c.post("/web/task-text", content="x").status_code == 403
-    assert c.post("/web/task-text", content="x", headers={"X-PDC-CSRF": "falsch"}).status_code == 403
-    assert c.post("/web/task-text", content="x", headers={**h, "Sec-Fetch-Site": "same-site"}).status_code == 403
-    assert c.post("/web/task-text", content="x", headers={**h, "Origin": "https://testserver"}).status_code == 403
-    assert c.post("/web/logout").status_code == 403
-    assert c.post("/web/task-text", content="x", headers=h).status_code == 200
+    assert c.post("/concierge/api/task-text", content="x").status_code == 403
+    assert c.post("/concierge/api/task-text", content="x", headers={"X-PDC-CSRF": "falsch"}).status_code == 403
+    assert c.post("/concierge/api/task-text", content="x", headers={**h, "Sec-Fetch-Site": "same-site"}).status_code == 403
+    assert c.post("/concierge/api/task-text", content="x", headers={**h, "Origin": "https://testserver"}).status_code == 403
+    assert c.post("/auth/logout").status_code == 403
+    assert c.post("/concierge/api/task-text", content="x", headers=h).status_code == 200
 
 
 def test_security_headers(server):
     main, _ = server()
     c = public_client(main)
-    for r in (c.get("/"), c.get("/login.js"), login(c), c.get("/web/inbox")):
+    for r in (c.get("/login"), c.get("/auth/login.js"), login(c), c.get("/concierge/api/inbox")):
         assert r.headers["x-frame-options"] == "DENY"
         assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
         assert r.headers["cache-control"] == "no-store"
@@ -199,7 +205,7 @@ def test_spoofed_identity_on_public_unlocks_nothing(server):
     c = public_client(main)
     r = c.get("/", headers={"Tailscale-User-Login": LOGIN})
     assert 'id="login-form"' in r.text
-    assert c.get("/web/inbox", headers=SPOOF).status_code == 401
+    assert c.get("/concierge/api/inbox", headers=SPOOF).status_code == 401
     # auch ohne Funnel-Kopfzeile: der Socket-Port entscheidet
     del c.headers["Tailscale-Funnel-Request"]
     assert c.get("/inbox", headers=SPOOF).status_code == 404
@@ -221,7 +227,7 @@ def test_public_session_not_valid_in_tailnet(server):
     t = tailnet_client(main)
     t.cookies.set("__Host-pdc-ts", p.cookies["__Host-pdc-pub"])
     t.cookies.set("__Host-pdc-pub", p.cookies["__Host-pdc-pub"])
-    assert t.get("/web/session").status_code == 401
+    assert t.get("/auth/session").status_code == 401
 
 
 def test_device_api_in_tailnet_unchanged(server):
@@ -330,7 +336,7 @@ def test_global_brake_only_public_and_until_minute_end(server, clock_for):
         assert login(public_client(main, ip=f"198.51.100.{i + 1}"), "falsch-falsch-falsch-1").status_code == 401
     r = login(public_client(main, ip="203.0.113.99"))
     assert r.status_code == 429 and int(r.headers["retry-after"]) == 56
-    assert c.post("/web/task-text", content="x", headers=h).status_code == 200      # Sitzung unberührt
+    assert c.post("/concierge/api/task-text", content="x", headers=h).status_code == 200      # Sitzung unberührt
     assert login(tailnet_client(main)).status_code == 200                           # Tailnet unberührt
     assert local_client(main).get("/health").json()["web"]["brake_last_hour"] is True
     clock.tick(56)
@@ -382,12 +388,12 @@ def test_logout_ends_only_this_session(server):
     login(mac)
     login(phone)
     old = mac.cookies["__Host-pdc-pub"]
-    r = mac.post("/web/logout", headers=csrf(mac))
+    r = mac.post("/auth/logout", headers=csrf(mac))
     assert r.status_code == 200 and "max-age=0" in r.headers["set-cookie"].lower()
     stale = public_client(main)
     stale.cookies.set("__Host-pdc-pub", old)
-    assert stale.get("/web/session").status_code == 401
-    assert phone.get("/web/session").status_code == 200
+    assert stale.get("/auth/session").status_code == 401
+    assert phone.get("/auth/session").status_code == 200
 
 
 def test_logout_all_via_not_before(server):
@@ -398,7 +404,7 @@ def test_logout_all_via_not_before(server):
     main2, _ = server(PDC_WEB_SESSIONS_NOT_BEFORE=str(time.time() + 1))
     c2 = public_client(main2)
     c2.cookies.set("__Host-pdc-pub", secret)
-    assert c2.get("/web/session").status_code == 401
+    assert c2.get("/auth/session").status_code == 401
     assert local_client(main2).get("/health").json()["web"]["sessions"] == 0
 
 
@@ -410,7 +416,7 @@ def test_new_password_invalidates_sessions(server):
     main2, _ = server(PDC_WEB_PASSWORD_HASH=webauth.hash_password("ein-ganz-anderes-passwort-42", fast=True))
     c2 = public_client(main2)
     c2.cookies.set("__Host-pdc-pub", secret)
-    assert c2.get("/web/session").status_code == 401
+    assert c2.get("/auth/session").status_code == 401
     assert login(c2).status_code == 401
     assert login(c2, "ein-ganz-anderes-passwort-42").status_code == 200
 
@@ -421,7 +427,7 @@ def test_events_stream_ends_after_logout(server):
     login(c)
     secret = c.cookies["__Host-pdc-pub"]
     t0 = time.time()
-    with c.stream("GET", "/web/events") as r:
+    with c.stream("GET", "/concierge/api/events") as r:
         assert r.status_code == 200
         main.WEB.delete_session(secret)
         body = "".join(r.iter_text())
@@ -435,17 +441,17 @@ def test_tailnet_needs_allowlist_and_login(server):
     main, _ = server()
     t = tailnet_client(main)
     assert 'id="login-form"' in t.get("/").text
-    assert t.get("/web/inbox").status_code == 401
+    assert t.get("/concierge/api/inbox").status_code == 401
     r = login(t)
     assert r.status_code == 200 and "__Host-pdc-ts=" in r.headers["set-cookie"]
-    assert t.get("/web/inbox").status_code == 200
+    assert t.get("/concierge/api/inbox").status_code == 200
     stranger = tailnet_client(main, "fremd@example.org")
     stranger.cookies.set("__Host-pdc-ts", t.cookies["__Host-pdc-ts"])
-    assert stranger.get("/web/inbox").status_code == 403
+    assert stranger.get("/concierge/api/inbox").status_code == 403
     tagged = tailnet_client(main)
     del tagged.headers["Tailscale-User-Login"]
     tagged.cookies.set("__Host-pdc-ts", t.cookies["__Host-pdc-ts"])
-    assert tagged.get("/web/inbox").status_code == 403
+    assert tagged.get("/concierge/api/inbox").status_code == 403
 
 
 def test_health_web_stats(server):

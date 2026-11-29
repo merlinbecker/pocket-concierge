@@ -70,6 +70,8 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | `sudo pocket-web-password` | Passwort der Web-UI setzen (nötig, sonst ist sie gesperrt); `--logout-all` beendet alle Sitzungen |
 | Web-UI ohne Tailscale (z. B. am Rechner) | Funnel nur für die Web-UI einschalten: [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel) |
 | `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
+| `sudo pocket-site add <name> --static <ordner>` | Webseite einer Rolle hinter der Frontdoor anmelden (unter `/<name>/`, mit Login); `list`, `remove`, `check` ([Details](poc-setup.md#7-frontdoor-und-weitere-webseiten)) |
+| `journalctl -u pocket-frontdoor -f` | Frontdoor (nginx): Zugriffe ohne Query-String und Cookies, Fehler |
 
 ## Was damit schon geht
 

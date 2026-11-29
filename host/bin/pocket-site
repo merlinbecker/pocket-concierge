@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Webseiten hinter der Frontdoor anmelden (Spec 011). Nur als root.
+#
+#   sudo pocket-site add <name> --static <ordner> [--title <titel>] [--zone public|tailnet-only] [--no-spa] [--replace]
+#   sudo pocket-site add <name> --upstream http://127.0.0.1:<port> [--title …] [--zone …] [--strip] [--replace]
+#   sudo pocket-site list | remove <name> | check
+#
+# Die Seite liegt dann unter /<name>/ und ist nur mit dem gemeinsamen Login erreichbar.
+# Eine statische Seite wird ohne Präfix-Entfernen ausgeliefert: /<name>/x ist <ordner>/x. Web-Apps
+# deshalb für den Unterpfad bauen (bei Vite: base: "/<name>/").
+
+set -euo pipefail
+
+usage() {
+  sed -n '3,6s/^#   //p' "${BASH_SOURCE[0]}" >&2
+  exit 2
+}
+
+[[ $EUID -eq 0 || ${POCKET_SITE_ALLOW_NONROOT:-0} == 1 ]] || { echo "pocket-site: bitte als root ausführen (sudo pocket-site …)." >&2; exit 1; }
+
+log() { printf '[pocket-site] %s\n' "$*"; }
+warn() { printf '[pocket-site] WARNUNG: %s\n' "$*" >&2; }
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# Von host/lib/frontdoor.sh genutzt
+# shellcheck disable=SC2034
+CONF_DIR="$(dirname "$ENV_FILE")"
+user="${POCKET_CONCIERGE_USER:-}"
+USER_HOME="${POCKET_CONCIERGE_HOME:-}"
+if [[ -z $USER_HOME && -n $user ]]; then USER_HOME="$(getent passwd "$user" | cut -d: -f6 || true)"; fi
+[[ -n $USER_HOME ]] || { echo "pocket-site: Home des Pocket-Benutzers unbekannt (POCKET_CONCIERGE_USER in $ENV_FILE)." >&2; exit 1; }
+SERVER_PORT="${POCKET_CONCIERGE_SERVER_PORT:-8000}"
+# shellcheck disable=SC2034
+SERVER_PUBLIC_PORT="${POCKET_CONCIERGE_SERVER_PUBLIC_PORT:-$((SERVER_PORT + 1))}"
+
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# shellcheck source=/dev/null  # host/lib/frontdoor.sh
+source "$here/../lib/frontdoor.sh"
+frontdoor_settings
+
+valid_name() { [[ $1 =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; }
+
+# Übernehmen; bei Fehler die vorige Seitendatei wiederherstellen (Sicherung in $1, leer = neu).
+apply_or_restore() {
+  local backup="$1" file="$2"
+  if frontdoor_apply; then
+    if ! systemctl is-active --quiet "$FRONTDOOR_UNIT" 2>/dev/null; then
+      warn "Frontdoor läuft nicht; die Seite gilt nach: sudo pocket-update"
+    fi
+    return 0
+  fi
+  if [[ -n $backup ]]; then mv -f "$backup" "$file"; else rm -f "$file"; fi
+  warn "Änderung zurückgenommen, die bisherige Konfiguration bleibt aktiv."
+  return 4
+}
+
+cmd="${1:-}"
+[[ -n $cmd ]] || usage
+shift
+
+case $cmd in
+  add)
+    name="${1:-}"
+    [[ -n $name && $name != -* ]] || usage
+    shift
+    type="" target="" title="" zone=public spa=1 strip=0 replace=()
+    while (($#)); do
+      case $1 in
+        --static) type=static; target="${2:?--static braucht einen Ordner}"; shift 2 ;;
+        --upstream) type=upstream; target="${2:?--upstream braucht eine Adresse}"; shift 2 ;;
+        --title) title="${2:?--title braucht einen Text}"; shift 2 ;;
+        --zone) zone="${2:?--zone braucht public oder tailnet-only}"; shift 2 ;;
+        --no-spa) spa=0; shift ;;
+        --spa) spa=1; shift ;;
+        --strip) strip=1; shift ;;
+        --replace) replace=(--replace); shift ;;
+        *) usage ;;
+      esac
+    done
+    [[ -n $type ]] || { echo "pocket-site: --static <ordner> oder --upstream <adresse> fehlt." >&2; exit 2; }
+    valid_name "$name" || { echo "pocket-site: Name '$name' ungültig (a–z, 0–9, '-')." >&2; exit 2; }
+    file="$SITES_DIR/$name.conf"
+    mkdir -p "$SITES_DIR"
+    chmod 755 "$SITES_DIR"
+    backup=""
+    if [[ -e $file ]]; then
+      backup="$(mktemp "$SITES_DIR/.backup-XXXXXX")"
+      cp -p "$file" "$backup"
+    fi
+    rc=0
+    frontdoor_py write --name "$name" --type "$type" --target "$target" --title "$title" --zone "$zone" \
+      --spa "$spa" --strip "$strip" "${replace[@]}" || rc=$?
+    if ((rc)); then
+      [[ -n $backup ]] && rm -f "$backup"
+      exit "$rc"
+    fi
+    rc=0
+    apply_or_restore "$backup" "$file" || rc=$?
+    ((rc)) && exit "$rc"
+    [[ -n $backup ]] && rm -f "$backup"
+    log "Seite /$name/ angemeldet ($type, Zone $zone)."
+    ;;
+  remove)
+    name="${1:-}"
+    valid_name "$name" || { echo "pocket-site: Name '$name' ungültig." >&2; exit 2; }
+    file="$SITES_DIR/$name.conf"
+    [[ -f $file ]] || { echo "pocket-site: Seite '$name' gibt es nicht." >&2; exit 2; }
+    backup="$(mktemp "$SITES_DIR/.backup-XXXXXX")"
+    mv -f "$file" "$backup"
+    rc=0
+    apply_or_restore "$backup" "$file" || rc=$?
+    ((rc)) && exit "$rc"
+    rm -f "$backup"
+    log "Seite /$name/ entfernt."
+    ;;
+  list)
+    frontdoor_py list
+    ;;
+  check)
+    rc=0
+    frontdoor_py validate || rc=1
+    tmp="$(mktemp -d)"
+    if frontdoor_build "$tmp"; then
+      log "Konfiguration besteht nginx -t."
+    else
+      warn "Konfiguration besteht nginx -t nicht."
+      rc=1
+    fi
+    rm -rf "$tmp"
+    ((rc == 0)) && log "Alle Seiten gültig."
+    exit "$rc"
+    ;;
+  -h|--help|help) usage ;;
+  *) usage ;;
+esac

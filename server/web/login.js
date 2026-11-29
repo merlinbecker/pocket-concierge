@@ -1,4 +1,5 @@
-// Anmeldeseite der Web-UI (Spec 008): Passwort an /web/login, Sitzung als HttpOnly-Cookie.
+// Gemeinsame Anmeldeseite der Frontdoor (Spec 008, Spec 011): Passwort an /auth/login, Sitzung als
+// HttpOnly-Cookie für alle Seiten; danach zurück zu ?next=<pfad> (nur Pfade dieser Adresse).
 "use strict";
 
 (() => {
@@ -7,6 +8,16 @@
 
   if (!window.isSecureContext) {
     msg("Die Anmeldung braucht HTTPS. Bitte HTTPS-Zertifikate im Tailnet aktivieren oder die öffentliche Adresse nutzen.");
+  }
+
+  // Nur eigene Pfade: beginnt mit genau einem „/“, kein Backslash, kein Leerraum (kein offener Redirect).
+  function target() {
+    const q = location.search.startsWith("?next=") ? location.search.slice(6) : "";
+    let next = "";
+    try { next = decodeURIComponent(q); } catch (_) { next = ""; }
+    if (!/^\/(?![\/\\])[^\\\s]*$/.test(next) || next.startsWith("/login")
+        || !q.startsWith("/") || q.startsWith("//") || q.includes("\\")) return "/";
+    return q;
   }
 
   const answers = {
@@ -24,13 +35,13 @@
     $("login-submit").disabled = true;
     msg("prüfe …");
     try {
-      const r = await fetch("/web/login", {
+      const r = await fetch("/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-PDC-CSRF": "login" },
         body: JSON.stringify({ password }),
         credentials: "same-origin",
       });
-      if (r.ok) { location.replace("/"); return; }
+      if (r.ok) { location.replace(target()); return; }
       let text = answers[r.status] || `Fehler (HTTP ${r.status}).`;
       if (r.status === 429) {
         const wait = parseInt(r.headers.get("Retry-After") || "0", 10);

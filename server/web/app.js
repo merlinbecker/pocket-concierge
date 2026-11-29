@@ -114,7 +114,7 @@
 
   async function api(method, path, body, extra) {
     const headers = Object.assign({ "X-PDC-CSRF": state.csrf }, extra || {});
-    const r = await fetch(`/web${path}`, { method, headers, body, credentials: "same-origin" });
+    const r = await fetch(`api${path}`, { method, headers, body, credentials: "same-origin" });
     if (r.status === 401) { relogin(); throw new Error("401"); }
     if (r.status === 403) { setInfo("Kein Zugang (403)"); throw new Error("403"); }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -138,7 +138,7 @@
   async function stream() {
     if (!state.csrf) return;
     try {
-      const r = await fetch(`/web/events?since=${state.since}`, { credentials: "same-origin" });
+      const r = await fetch(`api/events?since=${state.since}`, { credentials: "same-origin" });
       if (r.status === 401) { relogin(); return; }
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
       state.link = "live"; streamFails = 0; draw();
@@ -317,17 +317,17 @@
 
   // ---------- Sitzung ----------
 
-  // Sitzung abgelaufen oder widerrufen: Entwurf sichern, Anmeldeseite zeigen (gleiche Adresse).
+  // Sitzung abgelaufen oder widerrufen: Entwurf sichern, gemeinsame Anmeldeseite der Frontdoor (Spec 011).
   function relogin() {
     if (state.relogin) return;
     state.relogin = true;
     session.set("pdc.draft", $("text").value);
-    location.replace("/");
+    location.replace(`/login?next=${encodeURI(location.pathname)}`);
   }
 
   async function startSession() {
     try {
-      const r = await fetch("/web/session", { credentials: "same-origin" });
+      const r = await fetch("/auth/session", { credentials: "same-origin" });
       if (r.status === 401) { relogin(); return; }
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       state.csrf = (await r.json()).csrf;
@@ -340,12 +340,12 @@
 
   $("logout").addEventListener("click", async () => {
     try {
-      await fetch("/web/logout", { method: "POST", headers: { "X-PDC-CSRF": state.csrf }, credentials: "same-origin" });
+      await fetch("/auth/logout", { method: "POST", headers: { "X-PDC-CSRF": state.csrf }, credentials: "same-origin" });
     } catch (_) { /* Cookie verfällt ohnehin */ }
     for (const k of ["pdc.cards", "pdc.since"]) store.del(k);   // geteilter Rechner: nichts liegen lassen
     session.set("pdc.draft", "");
     state.relogin = true;
-    location.replace("/");
+    location.replace("/login");
   });
 
   // ---------- Bedienung ----------

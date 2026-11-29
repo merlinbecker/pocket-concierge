@@ -1,0 +1,35 @@
+# Frontdoor von Pocket Concierge (Spec 011): eigene nginx-Instanz vor pocket-server und den Webseiten
+# der Rollen. Lauscht nur an 127.0.0.1 (Tailnet-Eingang für tailscale serve, öffentlicher Eingang für
+# Funnel) und prüft vor jeder Seite die Sitzung bei pocket-server (auth_request → /auth/check).
+# Konfiguration erzeugt setup-host.sh bzw. pocket-site nach /etc/pocket-concierge/frontdoor/.
+# Läuft als Pocket-Benutzer, ohne Schreibrechte außer im Laufzeitordner.
+
+[Unit]
+Description=Pocket Concierge Frontdoor (nginx)
+After=network-online.target pocket-server.service
+Wants=network-online.target pocket-server.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+RuntimeDirectory=pocket-frontdoor
+RuntimeDirectoryMode=0700
+UnsetEnvironment=NGINX
+ExecStartPre=/usr/sbin/nginx -e stderr -t -q -c /etc/pocket-concierge/frontdoor/nginx.conf
+ExecStart=/usr/sbin/nginx -e stderr -c /etc/pocket-concierge/frontdoor/nginx.conf -g "daemon off;"
+ExecReload=/usr/sbin/nginx -e stderr -t -q -c /etc/pocket-concierge/frontdoor/nginx.conf
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

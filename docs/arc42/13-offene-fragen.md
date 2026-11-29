@@ -15,3 +15,5 @@
 - Weitere Wiederholungsregeln (monatlich, Ausnahmen, Enddatum) für Erinnerungen, wenn der Bedarf entsteht.
 - Playdate-Client auf `assets/` umstellen (Tileset als `imagetable`, Schrift `pocket-8x16`): eigene Spec; vorher prüfen, ob der Playdate-Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz so übernimmt (Spec 010).
 - Braucht es weitere Schriftgrößen (z. B. 6×12 für dichte Listen, groß für Zahlen) und echte Proportionalschrift?
+- Eigene Subdomains je Seite statt Unterpfaden, damit Seiten getrennte Herkünfte haben (Spec 011, Risiko „gemeinsame Herkunft“)? Bräuchte eigene Zertifikate und Namen außerhalb von Tailscale.
+- Rechte je Seite oder weitere Nutzer (z. B. eine Seite für Gäste freigeben)? Bisher gilt ein Login für alle Seiten.

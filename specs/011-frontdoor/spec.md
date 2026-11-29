@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-29
 
-**Status**: Spec, Plan und Tasks fertig; Umsetzung folgt
+**Status**: Umgesetzt (2026-11-29); im Betrieb zu prüfen: Frontdoor im Tailnet und über Funnel, erste Seite einer Rolle
 
 **Input**: Wunsch des Nutzers: „Wir haben eine neue Rolle, und die hat auch eine Webseite. Das heißt, wir brauchen eine Art Frontdoor, über die wir mehrere Webseiten über Unterpfade erreichen können. Denk dir so ein Frontdoor-Konstrukt aus und stelle sicher, dass alle Webseiten über ein Passwort geschützt erreichbar sind, weil wir später vom ganzen Internet aus zugreifen wollen und nicht nur über Tailscale. Die Spec von damals musst du gegebenenfalls erweitern.“
 
@@ -36,6 +36,14 @@ Diese Spec führt eine **Frontdoor** ein: einen einzigen Eingang für Tailnet un
 - Welche Seiten sind öffentlich? → Je Seite einstellbar: `public` (Internet und Tailnet) oder `tailnet-only`. Die Web-UI ist wie bisher in beiden Zonen erreichbar.
 - Interne Endpunkte? → `/internal/*` und `/health` sind über die Frontdoor nie erreichbar; die Geräte-API höchstens im Tailnet, wie bisher.
 - Technik? → Entscheidet der Plan (nginx, Caddy oder eine Python-Lösung); Vorschlag der koordinierenden Rolle: nginx mit `auth_request`.
+
+### Session 2026-11-29, Nachtrag (Anforderungen der ersten statischen Seite, generisch)
+
+- Wie wird ein Build-Ordner abgebildet? → **Ohne Präfix-Entfernen**: Die App ist für den Unterpfad gebaut (bei Vite `base: "/<name>/"`), `/<name>/assets/x.js` ist `<ordner>/assets/x.js`.
+- SPA-Rückfall? → **Optional je Seite**; ohne Rückfall gibt es `index.html` nur für `/<name>/` selbst, sonst nur vorhandene Dateien (404).
+- Zwischenspeicher? → Inhalte sind privat: **alle** Antworten statischer Seiten tragen `Cache-Control: private, no-cache`, `index.html` (und `/<name>/`) `no-store`. Keine Ausnahme ohne Login, auch nicht für Assets.
+- Neu-Build? → Die Rolle ersetzt den Ordner jederzeit; die Frontdoor liefert ohne Reload den neuen Stand (kein Datei-Cache im Server).
+- WebSocket? → Für statische Seiten nicht nötig; für lokale Dienste weiter unterstützt.
 
 ### Annahmen dieser Spec (vom Plan zu bestätigen)
 
@@ -162,7 +170,8 @@ Die bestehende Web-UI liegt künftig unter `/concierge/`. Alte Lesezeichen (`/`,
 - **FR-003**: `/` MUSS nach dem Login eine Startseite mit den Seiten der Zone zeigen (Titel und Link). `/login` MUSS die gemeinsame Anmeldeseite sein.
 - **FR-004**: Die Web-UI MUSS unter `/concierge/` liegen; alle Pfade der UI sind relativ bzw. auf diesen Unterpfad bezogen. Alte Pfade (`/index.html`, `/login.html`, `/web/…` und die statischen Dateien der UI an der Wurzel) MÜSSEN auf die neuen weiterleiten.
 - **FR-005**: Weitere Seiten MÜSSEN unter `/<name>/` liegen; `/<name>` ohne Schrägstrich leitet auf `/<name>/` weiter.
-- **FR-006**: Eine statische Seite MUSS nur lesend sein (nur GET und HEAD), DARF keine Verzeichnislisten und keine Dotfiles ausliefern, DARF Symlinks innerhalb des Ordners nicht folgen und KANN unbekannte Pfade mit `index.html` beantworten (Single-Page-App, Standard an).
+- **FR-006**: Eine statische Seite MUSS nur lesend sein (nur GET und HEAD), DARF keine Verzeichnislisten und keine Dotfiles ausliefern, DARF Symlinks innerhalb des Ordners nicht folgen und KANN unbekannte Pfade mit `index.html` beantworten (Single-Page-App, je Seite abschaltbar, Standard an). Ohne Rückfall gibt es `index.html` nur für `/<name>/`. Der Pfad unter `/<name>/` entspricht dem Pfad im Ordner (kein Präfix-Entfernen).
+- **FR-006a**: Alle Antworten statischer Seiten MÜSSEN `Cache-Control: private, no-cache` tragen, `index.html` und `/<name>/` `no-store`; Antworten ohne Sitzung (Anmeldung, 401) `no-store`. Ein Neu-Build des Ordners MUSS ohne Neuladen der Frontdoor sichtbar sein.
 - **FR-007**: Ein lokaler Dienst MUSS als `http://127.0.0.1:PORT` (oder `http://[::1]:PORT`) angegeben werden; die Frontdoor leitet unter `/<name>/` dorthin weiter, ohne Puffern, mit Unterstützung für SSE und WebSocket und mit langen Zeitlimits. Optional entfernt sie das Präfix `/<name>`.
 - **FR-008**: Die Geräte-API MUSS im Tailnet unter den bisherigen Pfaden erreichbar bleiben (Geräte-Token, Allowlist); im öffentlichen Eingang DARF sie nicht erreichbar sein.
 - **FR-009**: `/internal/*`, `/health` und die interne Prüfstelle der Frontdoor DÜRFEN über keinen Eingang der Frontdoor erreichbar sein.

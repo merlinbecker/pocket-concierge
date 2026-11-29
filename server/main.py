@@ -1,5 +1,9 @@
 """POC-Server von Pocket Concierge: Ingest, Transkription, Agent-Anbindung, Karten, Web-UI.
 
+Pfade (Spec 011): Startseite `/`, Anmeldung `/login` und `/auth/*`, Web-UI unter `/concierge/`
+(API `/concierge/api/*`, Grafiken `/concierge/gfx/*`), Geräte-API an der Wurzel. Davor steht auf dem
+Host die Frontdoor (nginx), die vor jeder weiteren Seite `/auth/check` fragt.
+
 Start:  PDC_TOKEN=geheim PDC_AGENT=echo PDC_ALLOW_LOCAL=1 uvicorn main:app --host 127.0.0.1 --port 8000
         oder mit öffentlichem Eingang für Funnel: PDC_PORT=8000 PDC_PUBLIC_PORT=8001 python serve.py
 Konfiguration über Umgebungsvariablen, siehe .env.example. Zugang: siehe check_access(), Login: webauth.py.
@@ -10,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import html
 import os
 import re
 import shlex
@@ -25,8 +30,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.requests import cookie_parser
 
 import cards as cardlib
@@ -51,6 +55,8 @@ DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
 PUBLIC_PORT = int(os.environ.get("PDC_PUBLIC_PORT") or 0)
 WEB_DIR = Path(__file__).with_name("web")
+# Liste der Seiten der Frontdoor für die Startseite (Spec 011), erzeugt von host/lib/frontdoor.py
+SITES_FILE = Path(os.environ.get("PDC_SITES_FILE") or "/etc/pocket-concierge/frontdoor/sites.json")
 # Tiles und Schriften (Spec 010): Standard <repo>/assets, einstellbar
 ASSETS_DIR = Path(os.path.expanduser(os.environ.get("PDC_ASSETS_DIR") or
                                      str(Path(__file__).resolve().parent.parent / "assets"))).resolve()
@@ -101,11 +107,24 @@ WEB.startup()
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
 LOCAL_PATHS = {"/health", "/internal/cards"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
-FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded")
+FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
-WEB_STATIC = {"/", "/index.html", "/app.js", "/render.js", "/style.css", "/login.html", "/login.js"}
-WEB_OPEN = {"/login.html", "/login.js", "/style.css", "/web/login"}
-GFX_PREFIX = "/web/gfx/"
+UI = "/concierge/"
+API_PREFIX = "/concierge/api"
+GFX_PREFIX = "/concierge/gfx/"
+# Dateien der Web-UI, der Anmelde- und der Startseite (Pfad → Datei in server/web)
+WEB_FILES = {
+    UI: "index.html", UI + "index.html": "index.html", UI + "app.js": "app.js", UI + "render.js": "render.js",
+    UI + "style.css": "style.css", "/login": "login.html", "/auth/login.js": "login.js",
+    "/auth/style.css": "style.css", "/auth/home.js": "home.js",
+}
+WEB_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/login", "/auth/check"}
+WEB_PAGES = {"/", UI, UI + "index.html"}   # ohne Sitzung: Weiterleitung zur Anmeldung
+# Alte Pfade (Spec 007/008/010) → neue (Spec 011); /web/… nach Präfix, siehe legacy_target()
+LEGACY = {"/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", "/render.js": UI + "render.js",
+          "/style.css": UI + "style.css", "/login.js": "/auth/login.js", "/concierge": UI}
+LEGACY_AUTH = {"/web/login": "/auth/login", "/web/logout": "/auth/logout", "/web/session": "/auth/session"}
+SITE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
 COOKIE = {"public": "__Host-pdc-pub", "tailnet": "__Host-pdc-ts", "local": "__Host-pdc-local"}
 WEB_HEADERS = [
     (b"cache-control", b"no-store"),
@@ -118,14 +137,28 @@ WEB_HEADERS = [
 
 
 def zone_of(path: str) -> str:
-    """internal | web | device | other (contracts/http.md)."""
+    """internal | web | device | other (Spec 008 und 011, contracts/http.md)."""
     if path in LOCAL_PATHS or path.startswith("/internal/"):
         return "internal"
-    if path in WEB_STATIC or path.startswith("/web/"):
+    if (path == "/" or path in WEB_FILES or path in LEGACY
+            or path.startswith(("/auth/", UI, "/web/"))):
         return "web"
     if path in DEVICE_PATHS or path.startswith(("/rec/", "/assets/")):
         return "device"
     return "other"
+
+
+def legacy_target(path: str) -> str | None:
+    """Neuer Pfad für einen alten Pfad der Web-UI (Spec 011, FR-004), sonst None."""
+    if path in LEGACY:
+        return LEGACY[path]
+    if path in LEGACY_AUTH:
+        return LEGACY_AUTH[path]
+    if path.startswith("/web/gfx/"):
+        return GFX_PREFIX + path[len("/web/gfx/"):]
+    if path.startswith("/web/"):
+        return API_PREFIX + path[len("/web"):]
+    return None
 
 
 def entrance_of(scope, headers: dict[bytes, bytes]) -> str:
@@ -134,6 +167,8 @@ def entrance_of(scope, headers: dict[bytes, bytes]) -> str:
     if PUBLIC_PORT and port == PUBLIC_PORT:
         return "public"
     if b"tailscale-funnel-request" in headers:   # zweite Kennzeichnung; im Zweifel öffentlich
+        return "public"
+    if headers.get(b"x-pdc-zone", b"").strip().lower() == b"public":   # Frontdoor (Spec 011): im Zweifel öffentlich
         return "public"
     if b"tailscale-user-login" in headers:
         return "tailnet"
@@ -223,9 +258,14 @@ class AccessMiddleware:
                 message = dict(message, headers=kept + cache + extra)
             await send(message)
 
-        if not row and path in ("/", "/index.html"):
-            scope["path"], scope["raw_path"] = "/login.html", b"/login.html"   # ohne Sitzung nur die Anmeldeseite
-        elif not row and path in WEB_STATIC and path not in WEB_OPEN:
+        target = legacy_target(path)
+        if target:   # alte Pfade: 308 erhält Methode und Body
+            qs = scope.get("query_string", b"").decode("latin-1")
+            return await RedirectResponse(target + (f"?{qs}" if qs else ""), status_code=308)(scope, receive, send_web)
+        if not row and path in WEB_PAGES and scope.get("method") in ("GET", "HEAD"):
+            nxt = "" if path == "/" else f"?next={path}"   # ohne Sitzung: gemeinsame Anmeldeseite (Spec 011)
+            return await RedirectResponse(f"/login{nxt}", status_code=302)(scope, receive, send_web)
+        if not row and path in WEB_FILES and path not in WEB_OPEN:
             return await JSONResponse({"detail": "Anmeldung nötig"}, status_code=401)(scope, receive, send_web)
         return await self.app(scope, receive, send_web)
 
@@ -565,7 +605,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="pocket-concierge-poc", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(AccessMiddleware)
-api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/web, Sitzung); unten zweimal eingebunden
+api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/api, Sitzung); unten zweimal eingebunden
 
 
 # ---------- API ----------
@@ -764,9 +804,9 @@ def asset(name: str):
     return FileResponse(p)
 
 
-# ---------- Web-UI: Login und Sitzung (Spec 008) ----------
+# ---------- Web-UI: Login und Sitzung (Spec 008, gemeinsam für alle Seiten seit Spec 011) ----------
 
-@app.post("/web/login")
+@app.post("/auth/login")
 async def web_login(request: Request):
     entrance = request.scope.get("pdc_entrance", "")
     if request.headers.get("x-pdc-csrf") != "login" or not same_origin(request):
@@ -805,7 +845,7 @@ async def web_login(request: Request):
     return resp
 
 
-@app.post("/web/logout", dependencies=[Depends(require_session)])
+@app.post("/auth/logout", dependencies=[Depends(require_session)])
 def web_logout(request: Request):
     WEB.delete_session(request.scope["pdc_session"][0])
     entrance = request.scope.get("pdc_entrance", "")
@@ -814,10 +854,85 @@ def web_logout(request: Request):
     return resp
 
 
-@app.get("/web/session", dependencies=[Depends(require_session)])
+@app.get("/auth/session", dependencies=[Depends(require_session)])
 def web_session(request: Request):
     secret, row = request.scope["pdc_session"]
     return {"csrf": WEB.csrf_for(secret), "expires": int(row["expires"]), "entrance": row["entrance"]}
+
+
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+@app.get("/auth/check")
+def auth_check(request: Request):
+    """Prüfstelle für die Frontdoor (nginx auth_request, Spec 011): 204 mit Sitzung, sonst 401.
+
+    Eingang und Allowlist prüft schon die Middleware (Tailnet: fremder Login 403). Für verändernde
+    Anfragen an Seiten (X-Original-Method) muss die Herkunft stimmen (CSRF wie Spec 008), sonst 403.
+    """
+    if not request.scope.get("pdc_session"):
+        return Response(status_code=401)
+    method = (request.headers.get("x-original-method") or "GET").upper()
+    if method not in SAFE_METHODS and not same_origin(request):
+        return Response(status_code=403)
+    return Response(status_code=204)
+
+
+def load_sites(entrance: str) -> list[tuple[str, str, str]]:
+    """Seiten der Frontdoor aus PDC_SITES_FILE: (Name, Titel, Zone); öffentlich nur Zone public."""
+    try:
+        data = json.loads(SITES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    sites = data.get("sites") if isinstance(data, dict) else None
+    out = []
+    for s in sites if isinstance(sites, list) else []:
+        if not isinstance(s, dict) or not SITE_NAME.fullmatch(str(s.get("name", ""))):
+            continue
+        zone = "public" if s.get("zone") == "public" else "tailnet-only"
+        if entrance == "public" and zone != "public":
+            continue
+        out.append((s["name"], cardlib.clean(str(s.get("title") or s["name"]), 60), zone))
+    return out
+
+
+@app.get("/", dependencies=[Depends(require_session)])
+def home(request: Request):
+    """Startseite der Frontdoor: Web-UI und angemeldete Seiten (Spec 011, FR-003)."""
+    items = ['<li><a href="/concierge/">Concierge</a><span class="zone">Web-UI</span></li>']
+    for name, title, zone in load_sites(request.scope.get("pdc_entrance", "")):
+        label = "öffentlich" if zone == "public" else "nur Tailnet"
+        items.append(f'<li><a href="/{name}/">{html.escape(title)}</a><span class="zone">{label}</span></li>')
+    page = (
+        '<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        '  <meta name="robots" content="noindex, nofollow">\n  <title>Pocket Concierge</title>\n'
+        '  <link rel="stylesheet" href="/auth/style.css">\n</head>\n<body>\n'
+        '  <header>\n    <h1>Pocket Concierge</h1>\n'
+        '    <button id="logout" type="button" class="logout">Abmelden</button>\n  </header>\n'
+        '  <main class="home">\n    <h2>Seiten</h2>\n    <ul class="sites">\n      '
+        + "\n      ".join(items) +
+        '\n    </ul>\n  </main>\n  <script src="/auth/home.js"></script>\n</body>\n</html>\n')
+    return HTMLResponse(page)
+
+
+WEB_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+             ".css": "text/css; charset=utf-8"}
+
+
+def web_file(name: str):
+    def handler(request: Request):
+        if name == "login.html" and request.scope.get("pdc_session"):
+            return RedirectResponse("/", status_code=302)   # schon angemeldet
+        p = WEB_DIR / name
+        if not p.is_file():
+            raise HTTPException(404)
+        return FileResponse(p, media_type=WEB_TYPES[p.suffix])
+    return handler
+
+
+for _path, _name in WEB_FILES.items():
+    app.add_api_route(_path, web_file(_name), methods=["GET", "HEAD"], include_in_schema=False)
 
 
 # ---------- Web-UI: Tiles und Schriften (Spec 010) ----------
@@ -844,7 +959,4 @@ def web_gfx(folder: str, name: str, request: Request):
 
 
 app.include_router(api, dependencies=[Depends(require_token)])
-app.include_router(api, prefix="/web", dependencies=[Depends(require_session)])
-
-if WEB_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
+app.include_router(api, prefix=API_PREFIX, dependencies=[Depends(require_session)])

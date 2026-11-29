@@ -18,6 +18,10 @@ Wenn du geweckt wirst oder eine Arbeit abgeschlossen hast:
    `pocket-inbox --to <reply_to> "Ergebnis in zwei, drei Sätzen, Pfade oder Links zu Details"`
 4. Datei nach `inbox/done/` verschieben. Braucht der Auftrag eine Entscheidung oder wartet auf etwas: Rückfrage an `reply_to` schicken und nach `inbox/parked/` verschieben.
 
+## Webseite bereitstellen
+
+Braucht deine Arbeit eine Webseite, baust du sie als statischen Ordner in deinem Arbeitsverzeichnis (kein versteckter Ordner, bei Vite mit `base: "/<name>/"`) oder als Dienst auf `127.0.0.1:<port>`. Dann bittest du den Concierge per Inbox, sie anmelden zu lassen (Name, Ordner bzw. Port, Titel, Zone `public` oder `tailnet-only`, SPA-Rückfall ja oder nein). Sie ist danach unter `/<name>/` hinter der Frontdoor mit dem gemeinsamen Login erreichbar; Neu-Builds gelten sofort. Details: `docs/rollen.md`, Abschnitt „Webseiten von Rollen“.
+
 ## Stand festhalten
 
 Halte deinen Arbeitsstand in Dateien fest (z. B. `stand.md`), nicht nur im Gespräch. Nach einem Neustart soll ein frischer Blick in diese Dateien reichen, um weiterzumachen.

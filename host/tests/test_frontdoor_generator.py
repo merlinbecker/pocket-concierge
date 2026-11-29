@@ -1,0 +1,256 @@
+"""Generator der Frontdoor (host/lib/frontdoor.py, Spec 011): Seiten prüfen, Konfiguration erzeugen."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+LIB = Path(__file__).resolve().parent.parent / "lib"
+sys.path.insert(0, str(LIB))
+
+import frontdoor as fd  # noqa: E402
+
+PORTS = {8000, 8001, 8080, 8081}
+
+
+@pytest.fixture
+def home(tmp_path):
+    h = tmp_path / "home"
+    (h / "rolle" / "app" / "dist").mkdir(parents=True)
+    (h / "rolle" / "app" / "dist" / "index.html").write_text("<h1>x</h1>")
+    return h
+
+
+def site(tmp_path, name, body, fn=None):
+    d = tmp_path / "sites"
+    d.mkdir(exist_ok=True)
+    (d / f"{fn or name}.conf").write_text(body)
+    return d
+
+
+def static(name, target, extra=""):
+    return f"NAME={name}\nTITLE=Titel\nTYPE=static\nTARGET={target}\n{extra}"
+
+
+def render_args(tmp_path, home, sites_dir, *extra):
+    return ["render", "--sites-dir", str(sites_dir), "--root", str(home), "--out-dir", str(tmp_path / "out"),
+            "--runtime-dir", str(tmp_path / "rt"), "--access-log", "off", *extra]
+
+
+def conf_of(tmp_path):
+    return (tmp_path / "out" / "nginx.conf").read_text()
+
+
+def blocks(conf):
+    """(Tailnet-Block, öffentlicher Block)."""
+    i = conf.index("# Zone public")
+    return conf[conf.index("# Zone tailnet"):i], conf[i:]
+
+
+# ---------- Namen ----------
+
+@pytest.mark.parametrize("name", ["app", "a", "mein-projekt", "x1", "a" * 32])
+def test_valid_names(name):
+    assert fd.check_name(name) == name
+
+
+@pytest.mark.parametrize("name", ["", "App", "-app", "app-", "a.b", "a/b", "..", "a_b", "a b", "a" * 33,
+                                  "concierge", "login", "auth", "api", "web", "internal", "health", "inbox",
+                                  "events", "rec", "task-text", "assets"])
+def test_invalid_or_reserved_names(name):
+    with pytest.raises(fd.SiteError):
+        fd.check_name(name)
+
+
+# ---------- statische Ziele ----------
+
+def test_static_ok_and_resolved(home):
+    assert fd.check_static(str(home / "rolle/app/dist"), str(home)) == str((home / "rolle/app/dist").resolve())
+
+
+@pytest.mark.parametrize("target", ["relativ/pfad", "/etc", "/", "{home}", "{home}/../x", "{home}/fehlt",
+                                    "{home}/rolle/app/dist/index.html", "{home}/rolle/app/dist;evil",
+                                    "{home}/rolle/app/dist\n", "{home}/rolle/app dist"])
+def test_static_rejected(home, target):
+    with pytest.raises(fd.SiteError):
+        fd.check_static(target.format(home=home), str(home))
+
+
+def test_static_dot_folder_rejected(home):
+    hidden = home / ".claude" / "dist"
+    hidden.mkdir(parents=True)
+    with pytest.raises(fd.SiteError, match="versteckt"):
+        fd.check_static(str(hidden), str(home))
+    git = home / "rolle" / "app" / ".git"
+    git.mkdir()
+    with pytest.raises(fd.SiteError):
+        fd.check_static(str(git), str(home))
+
+
+def test_static_symlink_outside_rejected(home, tmp_path):
+    outside = tmp_path / "draussen"
+    outside.mkdir()
+    (home / "link").symlink_to(outside)
+    with pytest.raises(fd.SiteError, match="unterhalb"):
+        fd.check_static(str(home / "link"), str(home))
+    (home / "innen").symlink_to(home / "rolle" / "app" / "dist")   # Symlink nach innen: aufgelöst erlaubt
+    assert fd.check_static(str(home / "innen"), str(home)).endswith("rolle/app/dist")
+
+
+def test_root_prefix_is_not_enough(tmp_path):
+    root = tmp_path / "home"
+    root.mkdir()
+    sibling = tmp_path / "home2" / "dist"
+    sibling.mkdir(parents=True)
+    with pytest.raises(fd.SiteError):
+        fd.check_static(str(sibling), str(root))
+
+
+# ---------- Dienste ----------
+
+@pytest.mark.parametrize("target,out", [("http://127.0.0.1:5173", "127.0.0.1:5173"),
+                                        ("http://127.0.0.1:5173/", "127.0.0.1:5173"),
+                                        ("http://[::1]:9000", "[::1]:9000")])
+def test_upstream_ok(target, out):
+    assert fd.check_upstream(target, PORTS) == out
+
+
+@pytest.mark.parametrize("target", ["http://example.org:80", "http://10.0.0.1:5000", "https://127.0.0.1:5000",
+                                    "http://localhost:5000", "http://127.0.0.1:80", "http://127.0.0.1:99999",
+                                    "http://127.0.0.1:8000", "http://127.0.0.1:8081", "http://127.0.0.1:5000/pfad",
+                                    "http://127.0.0.1:5000;", "127.0.0.1:5000"])
+def test_upstream_rejected(target):
+    with pytest.raises(fd.SiteError):
+        fd.check_upstream(target, PORTS)
+
+
+# ---------- Dateien ----------
+
+def test_file_parsing_and_errors(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist", "ZONE='tailnet-only'\nSPA=0\n# Kommentar\n"))
+    site(tmp_path, "falsch", static("anders", home / "rolle/app/dist"))            # Name ≠ Dateiname
+    site(tmp_path, "zone", static("zone", home / "rolle/app/dist", "ZONE=intern\n"))
+    site(tmp_path, "unbekannt", static("unbekannt", home / "rolle/app/dist", "ROOT=/\n"))
+    site(tmp_path, "doppelt", static("doppelt", home / "rolle/app/dist", "TYPE=static\n"))
+    site(tmp_path, "typ", "NAME=typ\nTYPE=php\nTARGET=/x\n")
+    site(tmp_path, "concierge", static("concierge", home / "rolle/app/dist"))
+    (d / "notiz.txt").write_text("egal")
+    sites, errors = fd.load_sites(str(d), str(home), PORTS)
+    assert [s.name for s in sites] == ["app"]
+    assert sites[0].zone == "tailnet-only" and sites[0].spa is False
+    assert sorted(e[0] for e in errors) == ["concierge.conf", "doppelt.conf", "falsch.conf", "typ.conf",
+                                             "unbekannt.conf", "zone.conf"]
+
+
+def test_title_cleaned(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist").replace("TITLE=Titel", "TITLE=A\x07B" + "x" * 80))
+    sites, errors = fd.load_sites(str(d), str(home), PORTS)
+    assert errors   # Steuerzeichen in der Datei sind ein Fehler
+    assert fd.clean_title("A\x07B", "app") == "AB" and fd.clean_title("", "app") == "app"
+    assert len(fd.clean_title("x" * 80, "app")) == 60
+
+
+# ---------- Erzeugen ----------
+
+def test_render_zones_and_locations(tmp_path, home):
+    dist = home / "rolle/app/dist"
+    site(tmp_path, "app", static("app", dist))
+    site(tmp_path, "intern", "NAME=intern\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nZONE=tailnet-only\n")
+    d = site(tmp_path, "kaputt", "NAME=kaputt\nTYPE=static\nTARGET=/etc\n")
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    conf = conf_of(tmp_path)
+    tailnet, public = blocks(conf)
+    assert "listen 127.0.0.1:8080;" in tailnet and "listen 127.0.0.1:8081;" in public
+    assert "http://127.0.0.1:8000/auth/check" in tailnet and "http://127.0.0.1:8001/auth/check" in public
+    assert "127.0.0.1:8000" not in public and "127.0.0.1:8001" not in tailnet
+    assert "location /app/" in tailnet and "location /app/" in public
+    assert "location /intern/" in tailnet and "/intern/" not in public
+    assert "kaputt" not in conf and "/etc/" not in conf.replace("/etc/nginx/mime.types", "")
+    assert f"alias {dist.resolve()}/;" in conf
+    assert "add_header Strict-Transport-Security" in public and "add_header Strict-Transport-Security" not in tailnet
+    assert 'proxy_set_header Tailscale-User-Login "";' in public and "Tailscale-User-Login" not in tailnet
+    assert "proxy_set_header X-PDC-Zone public;" in public and "proxy_set_header X-PDC-Zone tailnet;" in tailnet
+    for path in ("location ^~ /internal/", "location = /health", "location = /auth/check", "location ~ /\\."):
+        assert path in tailnet and path in public
+    assert "task-text" in public and "task-text" not in tailnet     # Geräte-API nur im Tailnet
+    assert tailnet.count("auth_request /_pdc_auth;") == 3            # /concierge/, /app/, /intern/
+    data = json.loads((tmp_path / "out" / "sites.json").read_text())
+    assert data == {"sites": [{"name": "app", "title": "Titel", "type": "static", "zone": "public"},
+                              {"name": "intern", "title": "intern", "type": "upstream", "zone": "tailnet-only"}]}
+
+
+def test_render_static_options(tmp_path, home):
+    site(tmp_path, "spa", static("spa", home / "rolle/app/dist"))
+    d = site(tmp_path, "ohne", static("ohne", home / "rolle/app/dist", "SPA=0\n"))
+    fd.main(render_args(tmp_path, home, d))
+    tailnet, _ = blocks(conf_of(tmp_path))
+    assert "try_files $uri $uri/ /spa/index.html;" in tailnet
+    assert "location = /ohne/ {" in tailnet and "try_files $uri =404;" in tailnet
+    assert "disable_symlinks on from=$document_root;" in tailnet and "autoindex off;" in tailnet
+    assert "limit_except GET { deny all; }" in tailnet
+    assert "add_header Cache-Control $pdc_static_cache always;" in tailnet
+    assert "open_file_cache" not in tailnet   # Neu-Build gilt sofort
+
+
+def test_render_upstream_options(tmp_path, home):
+    site(tmp_path, "a", "NAME=a\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\n")
+    d = site(tmp_path, "b", "NAME=b\nTYPE=upstream\nTARGET=http://[::1]:5174\nSTRIP=1\n")
+    fd.main(render_args(tmp_path, home, d))
+    conf = conf_of(tmp_path)
+    assert "proxy_pass http://127.0.0.1:5173;" in conf and "proxy_pass http://[::1]:5174/;" in conf
+    assert "proxy_set_header Cookie $pdc_cookie;" in conf and "proxy_buffering off;" in conf
+    assert "proxy_set_header Upgrade $http_upgrade;" in conf
+    assert "__Host-pdc-[a-z]+=" in conf
+
+
+def test_render_without_sites_dir(tmp_path, home):
+    assert fd.main(render_args(tmp_path, home, tmp_path / "fehlt")) == 0
+    assert "location /concierge/" in conf_of(tmp_path)
+    assert json.loads((tmp_path / "out" / "sites.json").read_text()) == {"sites": []}
+
+
+def test_log_format_without_secrets(tmp_path, home):
+    fd.main(render_args(tmp_path, home, tmp_path / "fehlt"))
+    line = next(ln for ln in conf_of(tmp_path).splitlines() if "log_format" in ln)
+    for bad in ("$request_uri", "$http_cookie", "$args", "$remote_addr", "$http_"):
+        assert bad not in line
+
+
+def test_write_and_validate(tmp_path, home):
+    d = tmp_path / "sites"
+    base = ["--sites-dir", str(d), "--root", str(home)]
+    assert fd.main(["write", *base, "--name", "app", "--type", "static",
+                    "--target", str(home / "rolle/app/dist"), "--title", "Meine App", "--spa", "0"]) == 0
+    text = (d / "app.conf").read_text()
+    assert "NAME=app" in text and "SPA=0" in text and "STRIP" not in text
+    assert oct((d / "app.conf").stat().st_mode & 0o777) == "0o644"
+    assert fd.main(["write", *base, "--name", "app", "--type", "static",
+                    "--target", str(home / "rolle/app/dist")]) == 3
+    assert fd.main(["write", *base, "--name", "app", "--type", "static", "--replace",
+                    "--target", str(home / "rolle/app/dist")]) == 0
+    assert fd.main(["write", *base, "--name", "concierge", "--type", "static",
+                    "--target", str(home / "rolle/app/dist")]) == 2
+    assert fd.main(["write", *base, "--name", "x", "--type", "upstream", "--target", "http://10.0.0.1:80"]) == 2
+    assert not (d / "concierge.conf").exists() and not (d / "x.conf").exists()
+    assert fd.main(["validate", *base]) == 0
+    (d / "kaputt.conf").write_text("NAME=kaputt\n")
+    assert fd.main(["validate", *base]) == 1
+    assert fd.main(["validate", *base, "--name", "app"]) == 0
+
+
+@pytest.mark.skipif(not (os.environ.get("FRONTDOOR_NGINX") or shutil.which("nginx")), reason="nginx fehlt")
+def test_nginx_accepts_config(tmp_path, home):
+    nginx = os.environ.get("FRONTDOOR_NGINX") or shutil.which("nginx")
+    mime = os.environ.get("MIME_TYPES", "/etc/nginx/mime.types")
+    site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    site(tmp_path, "ohne", static("ohne", home / "rolle/app/dist", "SPA=0\n"))
+    d = site(tmp_path, "dienst", "NAME=dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nSTRIP=1\n")
+    (tmp_path / "rt").mkdir()
+    assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime)) == 0
+    env = {k: v for k, v in os.environ.items() if k != "NGINX"}
+    r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr

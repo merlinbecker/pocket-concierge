@@ -199,7 +199,7 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 
 **Zugang:**
 
-1. Der Server lauscht nur an `127.0.0.1`. Ins Tailnet kommt er über `tailscale serve` (HTTPS, solange HTTPS-Zertifikate im Tailnet fehlen per HTTP). Auf Wunsch zusätzlich öffentlich über `tailscale funnel`, aber nur die Web-UI und nur über einen eigenen Socket ([Spec 008](../specs/008-zugang-von-aussen/spec.md), Abschnitt „Zugang von außen“ in [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel)). Zeigt Funnel auf den privaten Port, hält `setup-host.sh` den Dienst an.
+1. Der Server lauscht nur an `127.0.0.1`. Davor steht seit [Spec 011](../specs/011-frontdoor/spec.md) die Frontdoor (siehe „Webseiten von Rollen“); sie ist das Ziel von `tailscale serve` und Funnel. Ins Tailnet kommt er über `tailscale serve` (HTTPS, solange HTTPS-Zertifikate im Tailnet fehlen per HTTP). Auf Wunsch zusätzlich öffentlich über `tailscale funnel`, aber nur die Web-UI und nur über einen eigenen Socket ([Spec 008](../specs/008-zugang-von-aussen/spec.md), Abschnitt „Zugang von außen“ in [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel)). Zeigt Funnel auf den privaten Port, hält `setup-host.sh` den Dienst an.
 2. `tailscale serve` setzt bei Anfragen aus dem Tailnet `Tailscale-User-Login` und entfernt gefälschte Werte. Der Server lässt im Tailnet nur Logins aus `PDC_ALLOWED_LOGINS` durch. Leere Liste heißt: im Tailnet alles gesperrt. Getaggte Geräte haben keinen Login und kommen nicht hinein.
 3. Die Web-UI verlangt in beiden Eingängen das Passwort (`sudo pocket-web-password`); ohne Passwort ist sie gesperrt. Die Geräte-API (Playdate) nutzt weiter das Geräte-Token `PDC_TOKEN`.
 
@@ -209,7 +209,7 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 | --- | --- | --- |
 | `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_SESSIONS_NOT_BEFORE`, `PDC_WEB_UNLOCK_AT` (pflegt `pocket-web-password`), optional `PDC_WEB_SESSION_DAYS` | Nutzer |
 | `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
-| `pocket-concierge.env` | optional `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443 oder 10000) | Nutzer |
+| `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443 oder 10000) | Nutzer |
 
 Spracherkennung mit Voxtral einschalten:
 
@@ -229,6 +229,25 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 | `pocket-card --check` | Server erreichbar? |
 | `pocket-remind list` | Erinnerungen; Antworten `remind:<id>:<n>:<aktion>` auf Erinnerungskarten führt der Server selbst aus (`PDC_REMIND_CMD`, Standard `pocket-remind`) |
 | `journalctl -u pocket-server -f` | Protokoll (Reparaturen von Karten, Zugriffsverweigerungen) |
+
+## Webseiten von Rollen
+
+Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner einer Web-App oder einen kleinen Dienst auf `127.0.0.1`. Alle Seiten liegen hinter der **Frontdoor** ([Spec 011](../specs/011-frontdoor/spec.md)) unter `/<name>/` derselben Adresse wie die Web-UI (`/concierge/`) und sind nur mit dem gemeinsamen Login erreichbar: einmal anmelden, alle Seiten nutzen; im Tailnet zusätzlich mit Allowlist, im Internet nur, wenn Funnel an ist und die Seite die Zone `public` hat.
+
+**So kommt eine Seite dazu:**
+
+1. Die Rolle baut ihre App für den Unterpfad, bei Vite mit `base: "/<name>/"`, und legt den Build in ihr Arbeitsverzeichnis (z. B. `<projekt>/dist`, kein versteckter Ordner).
+2. Sie bittet den Concierge per Inbox um die Anmeldung und nennt Name, Ordner bzw. Port, Titel, Zone und ob ein SPA-Rückfall auf `index.html` nötig ist.
+3. Der Nutzer (oder der Concierge auf seinen Wunsch) führt aus:
+
+   ```bash
+   sudo pocket-site add <name> --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "<Titel>" [--no-spa] [--zone tailnet-only]
+   sudo pocket-site add <name> --upstream http://127.0.0.1:<port> --title "<Titel>" [--strip]
+   ```
+
+4. Danach ist die Seite sofort unter `/<name>/` erreichbar und steht auf der Startseite `/`. Neu-Builds gelten ohne weiteren Schritt.
+
+**Regeln:** Namen nur `a–z`, `0–9`, `-`; reserviert sind u. a. `concierge`, `login`, `auth`, `api`, `web`, `internal`, `health` und die Pfade der Geräte-API. Statische Ziele nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; Symlinks innerhalb des Ordners, Dotfiles und Verzeichnislisten liefert die Frontdoor nicht aus, und sie schreibt nichts. Lokale Dienste nur auf `127.0.0.1`/`::1`, nicht auf den Ports von pocket-server oder Frontdoor; sie bekommen das Sitzungs-Cookie nicht und lesen die Zone aus `X-PDC-Zone` (`tailnet` oder `public`). Alle Seiten teilen sich eine Herkunft: nur Seiten eigener Rollen anmelden. Prüfen: `sudo pocket-site check`, Überblick: `pocket-status`.
 
 ## tmux oder Herdr?
 

@@ -64,3 +64,9 @@ body.app .rec { flex: 0 0 auto; }
 }
 /* Touch-Geräte brauchen die Tastaturhilfe nicht. */
 @media (pointer: coarse) { body.app .keys { display: none; } }
+/* Startseite der Frontdoor (Spec 011) */
+.home { display: block; max-width: 560px; margin: 0 auto; }
+.sites { list-style: none; padding: 0; }
+.sites li { margin: 0 0 10px; }
+.sites a { font-size: 18px; }
+.sites .zone { font-size: 12px; margin-left: 8px; opacity: .7; }

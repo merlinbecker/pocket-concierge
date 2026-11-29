@@ -116,5 +116,29 @@ reset "$serve_only" "$caps" ja
 setup_funnel >/dev/null 2>&1
 if [[ -z $(calls) ]]; then ok "aus: ohne Funnel nichts zu tun"; else fail "aus: ohne Funnel nichts zu tun"; fi
 
+# --- Frontdoor (Spec 011): Funnel auf den öffentlichen Eingang der Frontdoor -------------
+good_fd='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}},"'$H':8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8081"}}}},"AllowFunnel":{"'$H':8443":true}}'
+bad_fd='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"AllowFunnel":{"'$H':443":true}}'
+yes_ "Funnel auf privaten Frontdoor-Port: gefährlich" "$bad_fd" funnel_unsafe 8080
+no_  "Funnel auf öffentlichen Frontdoor-Port: nicht gefährlich" "$good_fd" funnel_unsafe 8080
+no_  "Funnel auf öffentlichen Frontdoor-Port: privater Server-Port sicher" "$good_fd" funnel_unsafe 8000
+yes_ "Frontdoor: eingerichtet 8443 → 8081" "$good_fd" funnel_configured 8443 8081
+printf '%s' "$good_fd" > "$W/good.json"
+FUNNEL_TARGET_PORT=8081
+SERVER_FUNNEL=1
+reset "$good" "$caps" ja   # alter Eintrag 8443 → 8001 (Spec 008)
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == "funnel --bg --yes --https=8443 http://127.0.0.1:8081" ]]; then ok "Frontdoor: alter Funnel umgestellt"; else fail "Frontdoor: alter Funnel umgestellt ($(calls))"; fi
+: > "$W/calls"
+out="$(setup_funnel 2>&1)"
+if [[ -z $(calls) && $out == *unverändert* ]]; then ok "Frontdoor: zweiter Lauf ändert nichts"; else fail "Frontdoor: zweiter Lauf ($(calls))"; fi
+SERVER_FUNNEL=0
+reset "$good_fd" "$caps" ja
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=8443 off" ]]; then ok "Frontdoor aus: Funnel entfernt"; else fail "Frontdoor aus: Funnel entfernt ($(calls))"; fi
+reset "$good" "$caps" ja
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=8443 off" ]]; then ok "aus: auch alter Eintrag auf pocket-server entfernt"; else fail "aus: alter Eintrag ($(calls))"; fi
+
 if ((fails)); then printf '\n%d Fehler\n' "$fails"; exit 1; fi
 printf '\nAlle Tests bestanden.\n'

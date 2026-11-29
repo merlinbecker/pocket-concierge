@@ -130,7 +130,7 @@ def test_web_ui_answer(server, fake_remind):
     main.emit("concierge", {"v": 1, "title": "Erinnerung", "key": "remind-r7", "elements": [],
                             "choices": [{"label": "Erledigt", "value": "remind:r7:1:done"}]})
     seq = main.q("SELECT max(seq) AS s FROM cards")[0]["s"]
-    r = t.post("/web/interaction", content=json.dumps({"id": "ir8", "card": seq, "value": "remind:r7:1:done"}),
+    r = t.post("/concierge/api/interaction", content=json.dumps({"id": "ir8", "card": seq, "value": "remind:r7:1:done"}),
                headers=csrf(t))
     assert r.json()["remind"] == "ok" and calls() == ["answer remind:r7:1:done"]
 

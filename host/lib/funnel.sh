@@ -3,7 +3,8 @@
 # Von setup-host.sh, pocket-status und host/tests/test-funnel.sh eingebunden.
 # funnel_unsafe, funnel_configured, funnel_urls, node_can_funnel lesen JSON von stdin.
 # setup_funnel braucht log, warn und SERVER_FUNNEL, SERVER_SERVE, SERVER_ENV, FUNNEL_PORT,
-# SERVER_PUBLIC_PORT (setzt setup-host.sh).
+# SERVER_PUBLIC_PORT und optional FUNNEL_TARGET_PORT (setzt setup-host.sh). Ziel ist seit Spec 011 der
+# öffentliche Eingang der Frontdoor (FUNNEL_TARGET_PORT), im Rückfall der öffentliche Port von pocket-server.
 
 # stdin: tailscale serve status --json. Exit 0, wenn ein Eintrag mit Funnel auf den privaten
 # Port <port> zeigt (HTTP-Proxy oder TCP-Weiterleitung). Dann wäre die Geräte-API öffentlich.
@@ -62,14 +63,23 @@ remove_funnel() {
   fi
 }
 
-# Öffentlicher Eingang nur für die Web-UI (Spec 008): Funnel <FUNNEL_PORT> → 127.0.0.1:<SERVER_PUBLIC_PORT>.
+# stdin: tailscale serve status --json. Exit 0, wenn Funnel auf <funnel-port> auf einen unserer
+# öffentlichen Eingänge zeigt (Frontdoor oder pocket-server).
+funnel_ours() {
+  local status
+  status="$(cat)"
+  printf '%s' "$status" | funnel_configured "$FUNNEL_PORT" "${FUNNEL_TARGET_PORT:-$SERVER_PUBLIC_PORT}" ||
+    printf '%s' "$status" | funnel_configured "$FUNNEL_PORT" "$SERVER_PUBLIC_PORT"
+}
+
+# Öffentlicher Eingang (Spec 008, 011): Funnel <FUNNEL_PORT> → 127.0.0.1:<FUNNEL_TARGET_PORT>.
 # Nur wenn eingeschaltet, Passwort-Hash gesetzt, HTTPS aktiv und Funnel für den Knoten erlaubt.
 setup_funnel() {
   command -v tailscale >/dev/null 2>&1 || return 0
-  local serve_status ts_status certs lacking=""
+  local serve_status ts_status certs lacking="" target="${FUNNEL_TARGET_PORT:-$SERVER_PUBLIC_PORT}"
   serve_status="$(serve_json)"
   if [[ $SERVER_FUNNEL != 1 ]]; then
-    if printf '%s' "$serve_status" | funnel_configured "$FUNNEL_PORT" "$SERVER_PUBLIC_PORT"; then
+    if printf '%s' "$serve_status" | funnel_ours; then
       remove_funnel
     fi
     return 0
@@ -91,18 +101,18 @@ setup_funnel() {
   fi
   if [[ -n $lacking ]]; then
     warn "pocket-server: kein öffentlicher Eingang (Funnel), es fehlt $lacking. Der Tailnet-Zugang bleibt wie bisher."
-    if printf '%s' "$serve_status" | funnel_configured "$FUNNEL_PORT" "$SERVER_PUBLIC_PORT"; then
+    if printf '%s' "$serve_status" | funnel_ours; then
       remove_funnel
     fi
     return 0
   fi
-  if printf '%s' "$serve_status" | funnel_configured "$FUNNEL_PORT" "$SERVER_PUBLIC_PORT"; then
-    log "pocket-server: öffentlicher Eingang (Funnel auf Port $FUNNEL_PORT) ist eingerichtet, unverändert"
+  if printf '%s' "$serve_status" | funnel_configured "$FUNNEL_PORT" "$target"; then
+    log "pocket-server: öffentlicher Eingang (Funnel auf Port $FUNNEL_PORT → $target) ist eingerichtet, unverändert"
     return 0
   fi
-  if timeout 30 tailscale funnel --bg --yes --https="$FUNNEL_PORT" "http://127.0.0.1:$SERVER_PUBLIC_PORT" >/dev/null 2>&1; then
-    log "pocket-server: öffentlich erreichbar per Funnel auf Port $FUNNEL_PORT, nur die Web-UI (Adresse: pocket-status)"
+  if timeout 30 tailscale funnel --bg --yes --https="$FUNNEL_PORT" "http://127.0.0.1:$target" >/dev/null 2>&1; then
+    log "pocket-server: öffentlich erreichbar per Funnel auf Port $FUNNEL_PORT → $target, nur öffentliche Seiten mit Login (Adresse: pocket-status)"
   else
-    warn "pocket-server: tailscale funnel fehlgeschlagen. Von Hand: tailscale funnel --bg --https=$FUNNEL_PORT http://127.0.0.1:$SERVER_PUBLIC_PORT"
+    warn "pocket-server: tailscale funnel fehlgeschlagen. Von Hand: tailscale funnel --bg --https=$FUNNEL_PORT http://127.0.0.1:$target"
   fi
 }

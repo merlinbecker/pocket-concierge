@@ -14,3 +14,4 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/008-zugang-von-aussen/`](../../specs/008-zugang-von-aussen/spec.md) | Zugang von außen: Funnel nur für die Web-UI, Passwort-Login | umgesetzt (Betrieb prüfen) |
 | [`specs/009-erinnerungen/`](../../specs/009-erinnerungen/spec.md) | Erinnerungen: Concierge erinnert rechtzeitig über Timer und Inbox | umgesetzt (Betrieb prüfen) |
 | [`specs/010-tilemap-und-schrift/`](../../specs/010-tilemap-und-schrift/spec.md) | Tilemap und Bitmapschrift als Dateien (Playdate-Format), Werkzeuge zum Zeichnen | umgesetzt (Betrieb prüfen) |
+| [`specs/011-frontdoor/`](../../specs/011-frontdoor/spec.md) | Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Login (nginx, `pocket-site`) | umgesetzt (Betrieb prüfen) |

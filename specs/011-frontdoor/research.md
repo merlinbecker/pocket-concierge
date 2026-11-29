@@ -49,7 +49,9 @@ Quellen: nginx-Doku (`ngx_http_auth_request_module`, `ngx_http_core_module`: `al
 - `autoindex off`, `limit_except GET { deny all; }` (GET schließt HEAD ein), `try_files $uri $uri/ /<name>/index.html` (SPA) bzw. `=404`.
 - Dotfiles: Regex-Location `~ /\.` → 404 auf Server-Ebene (Regex vor Präfix), damit `/.git`, `/.env` und `.well-known` nirgends ausgeliefert werden.
 - nginx normalisiert `..` und kodierte Punkte vor der Zuordnung; ein Ausbruch über `alias` ist mit den Schrägstrichen nicht möglich.
-- Zwischenspeicher: `Cache-Control: private, no-cache` (Browser prüft per ETag neu, gemeinsame Zwischenspeicher speichern nicht).
+- Ohne SPA-Rückfall: eigene Location `= /<name>/` mit `index index.html`; die Präfix-Location hat dann nur `try_files $uri =404`, sodass `index.html` nur für `/<name>/` gilt.
+- Zwischenspeicher: `Cache-Control` über `map $uri`: `private, no-cache` für alles (Browser prüft per ETag neu, gemeinsame Zwischenspeicher speichern nicht), `no-store` für `index.html` und Pfade mit `/` am Ende. Mit `always` auch für 404. Die Anmelde-Weiterleitung und 401 tragen `no-store`.
+- Neu-Build: kein `open_file_cache`; nginx öffnet jede Datei je Anfrage neu über den Pfad, ein ersetzter Ordner gilt sofort. Das Ziel wird beim Anmelden aufgelöst; ist es selbst ein Symlink, der später umgehängt wird, gilt der alte Ordner bis `pocket-site add … --replace` (**Annahme**: der Build-Ordner ist ein echtes Verzeichnis, wie bei Vite).
 
 ## 6. Lokale Dienste
 
@@ -86,7 +88,7 @@ Quellen: nginx-Doku (`ngx_http_auth_request_module`, `ngx_http_core_module`: `al
 ## 10. Tests
 
 - **pytest Server** (`server/tests/test_frontdoor.py`): `/auth/check` je Zone, ohne/mit Sitzung, fremder Login, CSRF bei verändernder Original-Methode, Zonen-Kopfzeile gefälscht; Startseite (Filter nach Zone, Maskierung); Weiterleitungen der alten Pfade; `/login`; `next`.
-- **pytest Generator** (`host/tests/test_frontdoor.py`): gültige Seiten, ungültige Namen, reservierte Namen, Dateiname ≠ Name, Traversal, Symlink nach draußen, Dotordner, Wurzel selbst, Upstream-Ziele, Ports, Zeichen für Konfig-Einschleusung, Zonen, erzeugte Konfiguration enthält bzw. enthält nicht die Seiten je Block. Wenn `nginx` vorhanden ist: `nginx -t` gegen die erzeugte Datei.
+- **pytest Generator** (`host/tests/test_frontdoor_generator.py`): gültige Seiten, ungültige Namen, reservierte Namen, Dateiname ≠ Name, Traversal, Symlink nach draußen, Dotordner, Wurzel selbst, Upstream-Ziele, Ports, Zeichen für Konfig-Einschleusung, Zonen, erzeugte Konfiguration enthält bzw. enthält nicht die Seiten je Block. Wenn `nginx` vorhanden ist: `nginx -t` gegen die erzeugte Datei.
 - **Shell** (`host/tests/test-pocket-site.sh`): Attrappen für `systemctl` und `nginx`, `POCKET_SITE_ALLOW_NONROOT=1` nur für Tests.
 - **Integration in CI** (`host/tests/frontdoor_integration.sh`): nginx aus dem Runner, pocket-server mit `PDC_AGENT=echo`, Test-Dienst (`python -m http.server`), Login über die Frontdoor, statische Seite, Dienst, Abmelden, öffentliche Zone ohne `/internal` und ohne `tailnet-only`.
 - Lokal ohne Root: nginx-Binärdatei per `apt-get download` + `dpkg -x` in einen Temp-Ordner (keine Installation).

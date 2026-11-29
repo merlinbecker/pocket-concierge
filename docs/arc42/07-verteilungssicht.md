@@ -60,7 +60,9 @@ flowchart LR
     subgraph Server[Bootstrap-Server]
         TS[tailscale serve<br/>HTTPS :443, sonst HTTP :80<br/>setzt Tailscale-User-Login]
         TF[tailscale funnel<br/>HTTPS :8443, nur auf Wunsch<br/>ohne Identität]
-        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Karten, Sitzungen, SQLite]
+        FD[Frontdoor nginx<br/>127.0.0.1:8080 Tailnet<br/>127.0.0.1:8081 öffentlich<br/>auth_request vor jeder Seite]
+        SD[(Build-Ordner und lokale Dienste<br/>der Rollen, sites.d)]
+        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Login, Sitzungen, Karten, SQLite]
         IN[(Inbox des Concierge)]
         W[pocket-watch]
         C[Concierge-Sitzung]
@@ -69,8 +71,9 @@ flowchart LR
         RS[(reminders/*.json<br/>Zustandsordner)]
     end
     MI[Mistral API<br/>nur bei PDC_STT=voxtral]
-    B -->|WireGuard| TS -->|:8000| PS
-    BX -->|HTTPS über Funnel-Relay| TF -->|:8001| PS
+    B -->|WireGuard| TS -->|:8080| FD -->|:8000, /auth/check| PS
+    BX -->|HTTPS über Funnel-Relay| TF -->|:8081| FD -->|:8001, /auth/check| PS
+    FD -->|nach Prüfung| SD
     PS -->|pocket-inbox| IN
     W -->|weckt| C
     IN -.-> C
@@ -83,5 +86,7 @@ flowchart LR
 ```
 
 Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Passwort-Hash der Web-UI, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, gesetztem Passwort, HTTPS und dem Knotenattribut `funnel`; er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.
+
+Frontdoor (Spec 011): eigene nginx-Instanz `pocket-frontdoor.service` (Ubuntu-Paket, Systemdienst `nginx.service` maskiert bzw. aus), Konfiguration erzeugt aus `/etc/pocket-concierge/sites.d/*.conf` nach `/etc/pocket-concierge/frontdoor/` (`nginx.conf`, `sites.json`). `tailscale serve` 443 → 8080 und Funnel 8443 → 8081 zeigen nur auf die Frontdoor; läuft sie nicht, zeigen sie wie zuvor direkt auf 8000 bzw. 8001. Ports über `POCKET_CONCIERGE_FRONTDOOR_PORT` (öffentlich = Port + 1), ausschalten mit `POCKET_CONCIERGE_FRONTDOOR=0`. Die Schutzprüfung hält pocket-server und Frontdoor an, wenn Funnel auf 8000 oder 8080 zeigt.
 
 Erinnerungen (Spec 009): `pocket-remind.timer` und `pocket-remind.service` laufen als Pocket-Benutzer im Minutentakt; Zustand unter `~/.local/state/pocket-concierge/reminders/`, Einstellungen optional in `/etc/pocket-concierge/remind.env` (Zeitzone, Frist, Takt).

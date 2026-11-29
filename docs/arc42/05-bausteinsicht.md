@@ -125,10 +125,11 @@ stateDiagram-v2
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `/web/gfx/…`, zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
-| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten; Endpunkte unter `/web/…` mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
-| Anmeldeseite (`server/web/login.html`, `login.js`) | Passwort an `POST /web/login`; Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008) |
-| Push-Empfang | `GET /web/events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/web/inbox` |
+| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `gfx/…` (relativ zu `/concierge/`), zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
+| Steuerleiste (`server/web/app.js`) | Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate, letzte Karten; Endpunkte unter `/concierge/api/…` (relativ) mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
+| Anmeldeseite (`server/web/login.html`, `login.js`) | Gemeinsame Anmeldung der Frontdoor unter `/login`: Passwort an `POST /auth/login`, danach zurück zu `?next=` (nur eigene Pfade); Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008, 011) |
+| Startseite (`/`, `server/web/home.js`) | Liste der Seiten der Zone (Web-UI und Seiten aus `sites.json`), Abmelden für alle Seiten (Spec 011) |
+| Push-Empfang | `GET /concierge/api/events` per `fetch`-Stream, Fortsetzen über den since-Cursor, Rückfall auf Abfrage von `/concierge/api/inbox` |
 
 ### Grafik-Assets und Werkzeuge (Spec 010)
 
@@ -145,7 +146,8 @@ stateDiagram-v2
 | Eingänge (`serve.py`) | Zwei Sockets an 127.0.0.1: privat (8000, hinter `tailscale serve`) und, wenn Funnel an ist, öffentlich (8001, hinter `tailscale funnel`) |
 | Zugang | ASGI-Middleware: Eingang am Socket-Port (öffentlich, auch bei `Tailscale-Funnel-Request`), Tailnet (`Tailscale-User-Login` gegen `PDC_ALLOWED_LOGINS`, fail-closed) oder lokal; Zonen Web-UI, Geräte-API, Intern; öffentlich nur Web-UI, sonst 404, Identitäts-Kopfzeilen entfernt; Sicherheits-Kopfzeilen der Web-UI |
 | Login (`webauth.py`) | argon2id-Hash aus `PDC_WEB_PASSWORD_HASH` (fail-closed), Sitzungen in SQLite (nur SHA-256 des Geheimnisses, 30 Tage fest, je Eingang), CSRF-Token aus der Sitzung, Bremse je Quelle und gesamt, Widerruf über `PDC_WEB_SESSIONS_NOT_BEFORE` |
-| Web-UI-Endpunkte | `POST /web/login`, `POST /web/logout`, `GET /web/session` und dieselben Handler wie die Geräte-API unter `/web/…` mit Sitzung statt Geräte-Token |
+| Web-UI-Endpunkte | `POST /auth/login`, `POST /auth/logout`, `GET /auth/session` und dieselben Handler wie die Geräte-API unter `/concierge/api/…` mit Sitzung statt Geräte-Token; Web-UI unter `/concierge/`; alte Pfade (`/web/…`, `/index.html`) leiten mit 308 weiter (Spec 011) |
+| Prüfstelle (`GET /auth/check`) | Für die Frontdoor (`auth_request`): 204 mit Sitzung der Zone, 401 ohne, 403 bei fremdem Login im Tailnet oder verändernder Anfrage fremder Herkunft (`X-Original-Method`) |
 | Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` (Formate `u8` vom Playdate, `s16le` vom Browser) |
 | Transkription (`stt.py`) | Provider wählbar: `none`, faster-whisper/whisper.cpp lokal oder `voxtral` (Mistral-API), Sprache `de` |
 | Queue | SQLite-Tabelle `jobs` mit den Zuständen oben, dazu `waiting` (beim Concierge) |
@@ -154,7 +156,7 @@ stateDiagram-v2
 | Karten-Endpunkt | `POST /internal/cards`: nimmt Karten von `pocket-card` an (nur localhost, eigenes Token) |
 | Push | `GET /events` (Server-Sent Events, Cursor = `seq`), `GET /inbox?since=` für Geräte ohne Push |
 | Asset-Service | `GET /assets/{hash}` |
-| Grafik-Assets (Spec 010) | `GET /web/gfx/{tilemap\|fonts}/{datei}`: Tiles und Schriften aus `PDC_ASSETS_DIR` (Standard `assets/` im Repo), nur mit Sitzung, festes Namensmuster, `ETag` mit `Cache-Control: private, no-cache` |
+| Grafik-Assets (Spec 010) | `GET /concierge/gfx/{tilemap\|fonts}/{datei}`: Tiles und Schriften aus `PDC_ASSETS_DIR` (Standard `assets/` im Repo), nur mit Sitzung, festes Namensmuster, `ETag` mit `Cache-Control: private, no-cache` |
 | Interaction-API | `POST /interaction` mit `action` (`choose`, `check`, `uncheck`) und `item` → neuer Job mit Kartenkontext |
 | Erinnerungs-Antworten (Spec 009) | Werte `remind:<id>:<n>:<done\|1h\|tomorrow>` führt der Server sofort ohne Modell aus (`pocket-remind answer`), ersetzt die Karte über den Schlüssel `remind-<id>` durch eine Bestätigung und gibt die Interaktion ohne Antwortpflicht an den Concierge; Karten des Concierge mit diesem Schlüssel quittieren die Erinnerung (`pocket-remind ack`) |
 
@@ -163,10 +165,13 @@ stateDiagram-v2
 | Baustein | Aufgabe |
 | --- | --- |
 | `pocket-server.service` | Startet den Server (`serve.py`) als Pocket-Benutzer an 127.0.0.1 |
+| Frontdoor (`pocket-frontdoor.service`, Spec 011) | Eigene nginx-Instanz als Pocket-Benutzer (nur lesend, `ProtectSystem=strict`), zwei Eingänge an 127.0.0.1: Tailnet 8080 → pocket-server 8000, öffentlich 8081 → 8001. Vor jeder Seite `auth_request` an `/auth/check`; statische Seiten direkt aus dem Build-Ordner, lokale Dienste per Proxy (SSE, WebSocket); `/internal/*`, `/health` nie, Geräte-API nur im Tailnet |
+| `host/lib/frontdoor.py`, `frontdoor.sh` | Generator: prüft `sites.d/*.conf` streng (Namen, Wurzel, Dotordner, Symlinks, Ports) und erzeugt `frontdoor/nginx.conf` und `sites.json`; Anwenden mit `nginx -t`, atomar, Reload, sonst alte Konfiguration behalten |
+| `pocket-site` | Seiten anmelden (`add --static` bzw. `--upstream`), `list`, `remove`, `check`; nur root |
 | `pocket-web-password` | Passwort der Web-UI erzeugen oder setzen (nur Hash in `server.env`), alle Sitzungen beenden, Sperren aufheben, Status |
 | `host/lib/funnel.sh` | Prüfungen und Einrichtung des öffentlichen Eingangs für `setup-host.sh` und `pocket-status` |
 | `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
 | `pocket-remind` | Erinnerungen anlegen, auflisten, verschieben, löschen, quittieren (Concierge, ohne sudo); `tick` stellt fällige zu: dringender Auftrag an den Concierge, Rückfallkarte per `pocket-card` bei Quota-Pause oder nach der Frist; Zustand als JSON-Dateien im Zustandsordner (Spec 009) |
 | `pocket-remind.timer` | Scheduler für Erinnerungen, Takt eine Minute |
-| `tailscale serve` | Einziger Weg ins Tailnet (443 → 8000), setzt die Identitäts-Kopfzeilen |
-| `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → 8001), nur Web-UI, ohne Identität |
+| `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), setzt die Identitäts-Kopfzeilen |
+| `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → Frontdoor 8081, im Rückfall 8001), nur öffentliche Seiten mit Login, ohne Identität |

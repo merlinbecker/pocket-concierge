@@ -25,3 +25,4 @@ summary: "Ein Satz, worum es heute ging."
 | Datum | Titel |
 | --- | --- |
 | [2026-11-28](2026-11-28.md) | Vom Playdate-Client zum Always-on-Agenten |
+| [2026-11-29](2026-11-29.md) | Eine Haustür für viele Webseiten |

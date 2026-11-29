@@ -1,14 +1,16 @@
 # Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, pocket-card,
-# pocket-web-password, Funnel) mit Attrappen.
+# pocket-web-password, Funnel, pocket-site) mit Attrappen; dazu die Frontdoor (Spec 011): Generator mit
+# pytest, die erzeugte Konfiguration mit dem echten nginx -t und ein Integrationstest mit nginx und
+# pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
 
 name: Host
 
 on:
   push:
-    paths: ["host/**", "server/webauth.py", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "server/webauth.py", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/**", ".github/workflows/host.yml"]
   workflow_dispatch:
 
 permissions:
@@ -36,3 +38,16 @@ jobs:
         run: |
           python -m pip install --quiet argon2-cffi
           POCKET_WEB_PYTHON="$(command -v python)" bash host/tests/test-web-password.sh
+      - name: Test pocket-site
+        run: bash host/tests/test-pocket-site.sh
+      - name: nginx für die Frontdoor
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nginx
+          nginx -V 2>&1 | grep -q http_auth_request_module
+      - name: Generator der Frontdoor (pytest, mit nginx -t)
+        run: |
+          python -m pip install --quiet pytest -r server/requirements.txt
+          FRONTDOOR_NGINX=/usr/sbin/nginx python -m pytest -q host/tests
+      - name: Integrationstest Frontdoor
+        run: FRONTDOOR_NGINX=/usr/sbin/nginx PYTHON="$(command -v python)" bash host/tests/frontdoor_integration.sh

@@ -49,6 +49,7 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
 - Grenzen: Titel 30 Zeichen, Texte kurz (eine Kernaussage pro Karte), Listen bis 6 Einträge, bis 4 Auswahlen, bis 5 Karten pro Antwort. Der Server kürzt und repariert, verlass dich aber nicht darauf.
 - Vollständige Beschreibung: `docs/karten-dsl.md` im Pocket-Concierge-Repo.
 - **Passwort der Web-UI**: `sudo pocket-web-password` (neu setzen), `--logout-all`, `--unlock`, `--status` nur auf ausdrücklichen Wunsch des Nutzers. Ein neues Passwort gibst du nur direkt an ihn weiter, nie in eine Inbox, Datei oder Karte.
+- **Webseiten von Rollen** (Frontdoor): Bittet eine Rolle um die Anmeldung ihrer Seite, prüfst du Name, Ordner bzw. Port und Zone und führst nach Freigabe des Nutzers aus: `sudo pocket-site add <name> --static <ordner> --title "<Titel>"` (Build mit `base: "/<name>/"`; `--no-spa` ohne Rückfall auf `index.html`, `--zone tailnet-only` nur im Tailnet) bzw. `--upstream http://127.0.0.1:<port>`. Danach `sudo pocket-site list` und der Rolle die Adresse `/<name>/` melden. Alle Seiten nutzen den gemeinsamen Login; Details in `docs/rollen.md`, Abschnitt „Webseiten von Rollen“.
 
 ## Gedächtnis
 

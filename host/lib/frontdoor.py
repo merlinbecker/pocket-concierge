@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""Frontdoor von Pocket Concierge (Spec 011): Seiten prüfen und die nginx-Konfiguration erzeugen.
+
+Nur Standardbibliothek; Aufruf mit `python3 -I`. Von host/lib/frontdoor.sh (setup-host.sh, pocket-site)
+und den Tests genutzt.
+
+    frontdoor.py render   --sites-dir D --out-dir O [Ports, Wurzel, Pfade]   # nginx.conf + sites.json
+    frontdoor.py validate --sites-dir D [--name N]                            # Exit 0 = alles gültig
+    frontdoor.py list     --sites-dir D
+    frontdoor.py write    --sites-dir D --name N --type static|upstream --target T [--title …] [--zone …]
+                          [--spa 0|1] [--strip 0|1] [--replace]               # Exit 2 ungültig, 3 vergeben
+
+Seitendateien (sites.d/<name>.conf) werden nie von einer Shell eingelesen, nur hier geparst.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from dataclasses import dataclass
+
+NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
+RESERVED = {"concierge", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
+            "interaction", "inbox", "events", "assets", "gfx", "static", "index"}
+SAFE_PATH = re.compile(r"/[A-Za-z0-9._/@+-]*")
+UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
+KEYS = {"NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"}
+DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets")
+TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
+
+
+class SiteError(ValueError):
+    pass
+
+
+@dataclass
+class Site:
+    name: str
+    title: str
+    type: str
+    target: str          # static: aufgelöster Pfad; upstream: host:port
+    zone: str = "public"
+    spa: bool = True
+    strip: bool = False
+
+
+# ---------- Prüfen ----------
+
+def check_name(name: str) -> str:
+    if not NAME.fullmatch(name or ""):
+        raise SiteError(f"Name '{name}' ungültig: nur a–z, 0–9 und '-', 1 bis 32 Zeichen, nicht mit '-' am Rand")
+    if name in RESERVED:
+        raise SiteError(f"Name '{name}' ist reserviert")
+    return name
+
+
+def check_static(target: str, root: str) -> str:
+    if not SAFE_PATH.fullmatch(target or ""):
+        raise SiteError("Ziel muss ein absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+- sein")
+    try:
+        real = os.path.realpath(target, strict=True)
+    except OSError:
+        raise SiteError(f"Ziel {target} existiert nicht") from None
+    if not os.path.isdir(real):
+        raise SiteError(f"Ziel {target} ist kein Verzeichnis")
+    base = os.path.realpath(root)
+    rel = os.path.relpath(real, base)
+    if rel == "." or rel == ".." or rel.startswith("../") or os.path.isabs(rel):
+        raise SiteError(f"Ziel muss unterhalb von {base} liegen (nach Auflösen von Symlinks: {real})")
+    if any(part.startswith(".") for part in rel.split("/")):
+        raise SiteError("Ziel darf in keinem versteckten Ordner liegen (Name mit Punkt)")
+    if not SAFE_PATH.fullmatch(real):
+        raise SiteError("aufgelöstes Ziel enthält nicht erlaubte Zeichen")
+    return real
+
+
+def check_upstream(target: str, reserved_ports: set[int]) -> str:
+    m = UPSTREAM.fullmatch(target or "")
+    if not m:
+        raise SiteError("Dienst muss http://127.0.0.1:PORT oder http://[::1]:PORT sein")
+    port = int(m.group(2))
+    if not 1024 <= port <= 65535:
+        raise SiteError("Port muss zwischen 1024 und 65535 liegen")
+    if port in reserved_ports:
+        raise SiteError(f"Port {port} gehört pocket-server oder der Frontdoor")
+    return f"{m.group(1)}:{port}"
+
+
+def clean_title(title: str, name: str) -> str:
+    t = "".join(ch for ch in (title or "") if ch.isprintable()).strip()[:60]
+    return t or name
+
+
+def flag(value: str, key: str) -> bool:
+    if value not in ("0", "1"):
+        raise SiteError(f"{key} muss 0 oder 1 sein")
+    return value == "1"
+
+
+def make_site(fields: dict, root: str, reserved_ports: set[int]) -> Site:
+    name = check_name(fields.get("NAME", ""))
+    kind = fields.get("TYPE", "")
+    zone = fields.get("ZONE", "public") or "public"
+    if zone not in ("public", "tailnet-only"):
+        raise SiteError("ZONE muss public oder tailnet-only sein")
+    if kind == "static":
+        target = check_static(fields.get("TARGET", ""), root)
+    elif kind == "upstream":
+        target = check_upstream(fields.get("TARGET", ""), reserved_ports)
+    else:
+        raise SiteError("TYPE muss static oder upstream sein")
+    return Site(name, clean_title(fields.get("TITLE", ""), name), kind, target, zone,
+                flag(fields.get("SPA", "1") or "1", "SPA"), flag(fields.get("STRIP", "0") or "0", "STRIP"))
+
+
+def parse_file(path: str) -> dict:
+    fields = {}
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            key, sep, value = line.partition("=")
+            key, value = key.strip(), value.strip()
+            if not sep or key not in KEYS:
+                raise SiteError(f"Zeile {n}: unbekannt oder ohne '=' ({key[:20]})")
+            if key in fields:
+                raise SiteError(f"Zeile {n}: {key} doppelt")
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            if any(not ch.isprintable() for ch in value):
+                raise SiteError(f"Zeile {n}: Steuerzeichen")
+            fields[key] = value
+    return fields
+
+
+def load_site(path: str, root: str, reserved_ports: set[int]) -> Site:
+    stem = os.path.basename(path)[: -len(".conf")]
+    fields = parse_file(path)
+    site = make_site(fields, root, reserved_ports)
+    if site.name != stem:
+        raise SiteError(f"NAME={site.name} passt nicht zum Dateinamen {stem}.conf")
+    return site
+
+
+def load_sites(sites_dir: str, root: str, reserved_ports: set[int]):
+    """(gültige Seiten, [(Datei, Fehler)]). Dateien ohne .conf werden ignoriert."""
+    sites, errors = [], []
+    try:
+        names = sorted(os.listdir(sites_dir))
+    except FileNotFoundError:
+        names = []
+    for fn in names:
+        if not fn.endswith(".conf") or fn.startswith("."):
+            continue
+        try:
+            sites.append(load_site(os.path.join(sites_dir, fn), root, reserved_ports))
+        except (SiteError, OSError, UnicodeDecodeError) as e:
+            errors.append((fn, str(e)))
+    return sites, errors
+
+
+# ---------- nginx-Konfiguration ----------
+
+def security(zone: str, site: bool) -> list[str]:
+    lines = ['add_header X-Content-Type-Options "nosniff" always;',
+             'add_header X-Frame-Options "DENY" always;']
+    if site:
+        lines += ['add_header Referrer-Policy "same-origin" always;',
+                  'add_header Content-Security-Policy "frame-ancestors \'none\'" always;']
+    if zone == "public":
+        lines.append('add_header Strict-Transport-Security "max-age=31536000" always;')
+    return lines
+
+
+def forward(zone: str) -> list[str]:
+    lines = ["proxy_set_header Host $http_host;",
+             f"proxy_set_header X-PDC-Zone {zone};",
+             "proxy_set_header X-Forwarded-For $http_x_forwarded_for;",
+             "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;"]
+    if zone == "public":
+        lines += [f'proxy_set_header {h} "";' for h in TS_HEADERS]
+    return lines
+
+
+HIDE = ["proxy_hide_header X-Content-Type-Options;", "proxy_hide_header X-Frame-Options;",
+        "proxy_hide_header Strict-Transport-Security;"]
+
+
+def block(head: str, lines: list[str], indent: str = "    ") -> list[str]:
+    return [f"{indent}{head} {{"] + [f"{indent}    {ln}" for ln in lines] + [f"{indent}}}"]
+
+
+def site_locations(s: Site, zone: str) -> list[str]:
+    out = [f"    # Seite {s.name} ({s.type}, {s.zone})"]
+    out += block(f"location = /{s.name}", [f"return 301 /{s.name}/;"] + security(zone, True))
+    common = ["auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"]
+    if s.type == "static":
+        # Kein Präfix-Entfernen nötig: alias bildet /<name>/x auf <ziel>/x ab (Build mit base "/<name>/").
+        # Jede Anfrage liest das Dateisystem neu (kein open_file_cache), ein Neu-Build gilt sofort.
+        static = common + [
+            f"alias {s.target}/;",
+            "disable_symlinks on from=$document_root;",
+            "autoindex off;",
+            "limit_except GET { deny all; }",
+            "add_header Cache-Control $pdc_static_cache always;",
+        ] + security(zone, True)
+        if s.spa:
+            lines = static[:4] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[4:]
+        else:
+            # ohne SPA-Rückfall: index.html nur für /<name>/ selbst, sonst nur vorhandene Dateien
+            out += block(f"location = /{s.name}/", static[:4] + ["index index.html;"] + static[4:])
+            lines = static[:4] + ["try_files $uri =404;"] + static[4:]
+    else:
+        lines = common + [
+            f"proxy_pass http://{s.target}{'/' if s.strip else ''};",
+            "proxy_http_version 1.1;",
+            "proxy_set_header Upgrade $http_upgrade;",
+            "proxy_set_header Connection $pdc_connection;",
+            "proxy_set_header Cookie $pdc_cookie;",
+            f"proxy_set_header X-Forwarded-Prefix /{s.name};",
+        ] + forward(zone) + [
+            "proxy_buffering off;",
+            "proxy_request_buffering off;",
+            "proxy_read_timeout 3600s;",
+            "proxy_send_timeout 3600s;",
+        ] + HIDE + ["proxy_hide_header Referrer-Policy;"] + security(zone, True)
+    out += block(f"location /{s.name}/", lines)
+    return out
+
+
+def server_block(zone: str, port: int, backend: int, sites: list[Site]) -> list[str]:
+    server = f"http://127.0.0.1:{backend}"
+    to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
+        + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
+    out = ["", f"  # Zone {zone}: Eingang 127.0.0.1:{port}, pocket-server {server}", "  server {",
+           f"    listen 127.0.0.1:{port};", "    server_name _;", f"    set $pdc_zone {zone};",
+           "    absolute_redirect off;", ""]
+    out += block("location = /_pdc_auth", [
+        "internal;", f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
+        'proxy_set_header Content-Length "";', "proxy_set_header X-Original-Method $request_method;",
+        "proxy_set_header X-Original-URI $request_uri;"] + forward(zone))
+    out += block("location @pdc_login", [
+        "default_type text/plain;", 'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
+        "if ($pdc_navigate) { return 302 /login?next=$request_uri; }", 'return 401 "Anmeldung noetig\\n";'])
+    out += ["    # nie über die Frontdoor"]
+    out += block("location ~ /\\.", ["return 404;"])
+    out += block("location ^~ /internal/", ["return 404;"])
+    out += block("location = /internal", ["return 404;"])
+    out += block("location = /health", ["return 404;"])
+    out += block("location = /auth/check", ["return 404;"])
+    if zone == "public":
+        out += ["    # Geräte-API nur im Tailnet"]
+        out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
+    out += ["    # Web-UI des Concierge"]
+    out += block("location /concierge/", ["auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"] + to_server)
+    for s in sites:
+        if zone == "tailnet" or s.zone == "public":
+            out += site_locations(s, zone)
+    out += ["    # Startseite, Anmeldung, alte Pfade" + (", Geräte-API" if zone == "tailnet" else "")]
+    out += block("location /", to_server)
+    out += ["  }"]
+    return out
+
+
+def render(sites: list[Site], a) -> str:
+    rt = a.runtime_dir.rstrip("/")
+    access = "off" if a.access_log == "off" else (
+        "syslog:server=unix:/dev/log,tag=pocket_frontdoor,nohostname pdc" if a.access_log == "syslog"
+        else f"{a.access_log} pdc")
+    lines = [
+        "# Von Pocket Concierge erzeugt (host/lib/frontdoor.py, Spec 011). Nicht von Hand ändern:",
+        "# Seiten mit pocket-site anmelden, dann erzeugt setup-host.sh bzw. pocket-site diese Datei neu.",
+        "worker_processes 1;",
+        f"pid {rt}/nginx.pid;",
+        "error_log stderr warn;",
+        "events { worker_connections 512; }",
+        "http {",
+        f"  include {a.mime_types};",
+        "  default_type application/octet-stream;",
+        "  server_tokens off;",
+        "  sendfile on;",
+        "  client_max_body_size 10m;",
+        f"  client_body_temp_path {rt}/client_body;",
+        f"  proxy_temp_path {rt}/proxy;",
+        f"  fastcgi_temp_path {rt}/fastcgi;",
+        f"  uwsgi_temp_path {rt}/uwsgi;",
+        f"  scgi_temp_path {rt}/scgi;",
+        "  # Protokoll ohne Query-String, Cookies, Kopfzeilen und Adressen",
+        "  log_format pdc '$time_iso8601 $pdc_zone \"$request_method $uri\" $status $body_bytes_sent';",
+        f"  access_log {access};",
+        "  map $http_upgrade $pdc_connection { default upgrade; '' close; }",
+        "  # Navigation (Seite im Browser) → Weiterleitung zur Anmeldung, sonst 401",
+        "  map \"$request_method:$http_accept\" $pdc_navigate { default 0; \"~^(GET|HEAD):.*text/html\" 1; }",
+        "  # Statische Seiten sind privat: nie in gemeinsame Zwischenspeicher, index.html gar nicht speichern",
+        "  map $uri $pdc_static_cache { default \"private, no-cache\"; \"~(^|/)index\\.html$\" \"no-store\"; \"~/$\" \"no-store\"; }",
+        "  # Sitzungs-Cookies der Frontdoor (__Host-pdc-*) nie an lokale Dienste",
+    ]
+    prev = "$http_cookie"
+    for i in (1, 2, 3):
+        var = "$pdc_cookie" if i == 3 else f"$pdc_cookie_{i}"
+        lines += [f"  map {prev} {var} {{", f"    default {prev};",
+                  f'    "~^(?<pdc_a{i}>.*?)(?:^|;\\s*)__Host-pdc-[a-z]+=[^;]*(?<pdc_b{i}>.*)$" "$pdc_a{i}$pdc_b{i}";',
+                  "  }"]
+        prev = var
+    lines += server_block("tailnet", a.port, a.server_port, sites)
+    lines += server_block("public", a.public_port, a.server_public_port, sites)
+    lines += ["}", ""]
+    return "\n".join(lines)
+
+
+def sites_json(sites: list[Site]) -> str:
+    return json.dumps({"sites": [{"name": s.name, "title": s.title, "type": s.type, "zone": s.zone}
+                                 for s in sites]}, ensure_ascii=False, indent=1) + "\n"
+
+
+def site_file(s: dict) -> str:
+    lines = ["# Von pocket-site verwaltet (Spec 011). Format: SCHLÜSSEL=wert"]
+    for key in ("NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"):
+        if s.get(key) not in (None, ""):
+            lines.append(f"{key}={s[key]}")
+    return "\n".join(lines) + "\n"
+
+
+def atomic_write(path: str, text: str, mode: int = 0o644):
+    d = os.path.dirname(path) or "."
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+# ---------- Kommandozeile ----------
+
+def reserved(a) -> set[int]:
+    return {a.port, a.public_port, a.server_port, a.server_public_port}
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="frontdoor.py")
+    p.add_argument("command", choices=["render", "validate", "list", "write"])
+    p.add_argument("--sites-dir", default="/etc/pocket-concierge/sites.d")
+    p.add_argument("--root", default=os.path.expanduser("~"), help="erlaubte Wurzel für statische Seiten")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--public-port", type=int, default=8081)
+    p.add_argument("--server-port", type=int, default=8000)
+    p.add_argument("--server-public-port", type=int, default=8001)
+    p.add_argument("--out-dir")
+    p.add_argument("--runtime-dir", default="/run/pocket-frontdoor")
+    p.add_argument("--mime-types", default="/etc/nginx/mime.types")
+    p.add_argument("--access-log", default="syslog", help="syslog, off oder ein Dateipfad")
+    p.add_argument("--name", default="")
+    p.add_argument("--type", default="")
+    p.add_argument("--target", default="")
+    p.add_argument("--title", default="")
+    p.add_argument("--zone", default="public")
+    p.add_argument("--spa", default="1")
+    p.add_argument("--strip", default="0")
+    p.add_argument("--replace", action="store_true")
+    a = p.parse_args(argv)
+
+    if a.command == "write":
+        fields = {"NAME": a.name, "TITLE": clean_title(a.title, a.name), "TYPE": a.type, "TARGET": a.target,
+                  "ZONE": a.zone, "SPA": a.spa if a.type == "static" else "", "STRIP": a.strip if a.type == "upstream" else ""}
+        try:
+            make_site(fields, a.root, reserved(a))
+        except SiteError as e:
+            print(f"pocket-site: {e}", file=sys.stderr)
+            return 2
+        path = os.path.join(a.sites_dir, f"{a.name}.conf")
+        if os.path.exists(path) and not a.replace:
+            print(f"pocket-site: Seite '{a.name}' gibt es schon (ersetzen mit --replace)", file=sys.stderr)
+            return 3
+        os.makedirs(a.sites_dir, exist_ok=True)
+        atomic_write(path, site_file(fields))
+        return 0
+
+    sites, errors = load_sites(a.sites_dir, a.root, reserved(a))
+    if a.command == "validate":
+        if a.name:
+            errors = [e for e in errors if e[0] == f"{a.name}.conf"]
+        for fn, err in errors:
+            print(f"ungültig: {fn}: {err}", file=sys.stderr)
+        return 1 if errors else 0
+    if a.command == "list":
+        print(f"{'NAME':<16} {'TYP':<9} {'ZONE':<13} {'TITEL':<24} ZIEL")
+        for s in sites:
+            target = s.target if s.type == "static" else f"http://{s.target}"
+            print(f"{s.name:<16} {s.type:<9} {s.zone:<13} {s.title[:24]:<24} {target}")
+        for fn, err in errors:
+            print(f"{fn:<16} UNGÜLTIG: {err}")
+        return 0
+    # render
+    if not a.out_dir:
+        print("--out-dir fehlt", file=sys.stderr)
+        return 1
+    for fn, err in errors:
+        print(f"Frontdoor: Seite übersprungen: {fn}: {err}", file=sys.stderr)
+    os.makedirs(a.out_dir, exist_ok=True)
+    atomic_write(os.path.join(a.out_dir, "nginx.conf"), render(sites, a))
+    atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

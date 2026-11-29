@@ -1,0 +1,143 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # FRONTDOOR_* lesen die einbindenden Skripte
+# Frontdoor (Spec 011): Einstellungen, Konfiguration erzeugen, prüfen und übernehmen.
+# Von setup-host.sh, pocket-site, pocket-status und den Tests eingebunden.
+# Braucht log und warn sowie CONF_DIR, USER_HOME, SERVER_PORT und SERVER_PUBLIC_PORT.
+
+FRONTDOOR_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FRONTDOOR_UNIT=pocket-frontdoor.service
+FRONTDOOR_RUNTIME=/run/pocket-frontdoor
+
+# Werte aus pocket-concierge.env (schon eingelesen) und Pfade; Umgebung POCKET_FRONTDOOR_* nur für Tests.
+frontdoor_settings() {
+  FRONTDOOR_ENABLED="${POCKET_CONCIERGE_FRONTDOOR:-1}"
+  FRONTDOOR_PORT="${POCKET_CONCIERGE_FRONTDOOR_PORT:-8080}"
+  if ! [[ $FRONTDOOR_PORT =~ ^[0-9]{4,5}$ ]] || ((FRONTDOOR_PORT < 1024 || FRONTDOOR_PORT > 65534)); then
+    warn "POCKET_CONCIERGE_FRONTDOOR_PORT='$FRONTDOOR_PORT' ungültig, nehme 8080"
+    FRONTDOOR_PORT=8080
+  fi
+  FRONTDOOR_PUBLIC_PORT=$((FRONTDOOR_PORT + 1))
+  local p
+  for p in "$SERVER_PORT" "$SERVER_PUBLIC_PORT"; do
+    if [[ $p == "$FRONTDOOR_PORT" || $p == "$FRONTDOOR_PUBLIC_PORT" ]]; then
+      warn "Frontdoor-Port $FRONTDOOR_PORT/$FRONTDOOR_PUBLIC_PORT überschneidet sich mit pocket-server, Frontdoor aus"
+      FRONTDOOR_ENABLED=0
+    fi
+  done
+  SITES_ROOT="${POCKET_CONCIERGE_SITES_ROOT:-$USER_HOME}"
+  SITES_DIR="${POCKET_SITES_DIR:-$CONF_DIR/sites.d}"
+  FRONTDOOR_DIR="${POCKET_FRONTDOOR_DIR:-$CONF_DIR/frontdoor}"
+  FRONTDOOR_NGINX="${POCKET_FRONTDOOR_NGINX:-/usr/sbin/nginx}"
+  FRONTDOOR_PYTHON="${POCKET_FRONTDOOR_PYTHON:-python3}"
+  FRONTDOOR_MIME="${POCKET_FRONTDOOR_MIME:-/etc/nginx/mime.types}"
+  FRONTDOOR_ACCESS_LOG="${POCKET_FRONTDOOR_ACCESS_LOG:-syslog}"
+}
+
+# Generator mit den Einstellungen aufrufen: frontdoor_py <befehl> [optionen]
+frontdoor_py() {
+  local cmd="$1"
+  shift
+  "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
+    --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
+    --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" "$@"
+}
+
+# nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).
+frontdoor_nginx_test() {
+  env -u NGINX "$FRONTDOOR_NGINX" -e stderr -t -q -c "$1"
+}
+
+# Erzeugt die Konfiguration in <dir>/new (für den Betrieb) und prüft eine Kopie mit eigenem Laufzeitordner
+# (<dir>/test, <dir>/rt), weil nginx -t den Ordner für pid und Temp-Dateien braucht.
+frontdoor_build() {
+  local dir="$1"
+  mkdir -p "$dir/rt"
+  frontdoor_py render --out-dir "$dir/new" --runtime-dir "$FRONTDOOR_RUNTIME" \
+    --mime-types "$FRONTDOOR_MIME" --access-log "$FRONTDOOR_ACCESS_LOG" || return 1
+  frontdoor_py render --out-dir "$dir/test" --runtime-dir "$dir/rt" \
+    --mime-types "$FRONTDOOR_MIME" --access-log off 2>/dev/null || return 1
+  frontdoor_nginx_test "$dir/test/nginx.conf"
+}
+
+# Neu erzeugen, prüfen, bei Erfolg übernehmen und die laufende Frontdoor neu laden.
+# Exit 0 = übernommen (oder unverändert), 1 = Fehler, alte Konfiguration bleibt.
+# FRONTDOOR_CHANGED=1, wenn sich etwas geändert hat.
+frontdoor_apply() {
+  local tmp f
+  FRONTDOOR_CHANGED=0
+  if [[ ! -x $FRONTDOOR_NGINX ]]; then
+    warn "Frontdoor: nginx fehlt ($FRONTDOOR_NGINX)"
+    return 1
+  fi
+  tmp="$(mktemp -d)"
+  if ! frontdoor_build "$tmp"; then
+    warn "Frontdoor: neue Konfiguration besteht die Prüfung nicht (nginx -t), die alte bleibt aktiv."
+    rm -rf "$tmp"
+    return 1
+  fi
+  mkdir -p "$FRONTDOOR_DIR"
+  chmod 755 "$FRONTDOOR_DIR"
+  for f in nginx.conf sites.json; do
+    if ! cmp -s "$tmp/new/$f" "$FRONTDOOR_DIR/$f"; then
+      install -m 0644 "$tmp/new/$f" "$FRONTDOOR_DIR/.$f.tmp"
+      mv -f "$FRONTDOOR_DIR/.$f.tmp" "$FRONTDOOR_DIR/$f"
+      FRONTDOOR_CHANGED=1
+    fi
+  done
+  rm -rf "$tmp"
+  if ((FRONTDOOR_CHANGED)) && systemctl is-active --quiet "$FRONTDOOR_UNIT" 2>/dev/null; then
+    if systemctl reload "$FRONTDOOR_UNIT"; then
+      log "Frontdoor: Konfiguration neu geladen"
+    else
+      warn "Frontdoor: Neuladen fehlgeschlagen (journalctl -u $FRONTDOOR_UNIT)"
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# Paket nginx (mit auth_request) ohne die Standardseite des Systemdienstes.
+frontdoor_install() {
+  local others=""
+  if ! dpkg -s nginx >/dev/null 2>&1; then
+    # Vor der Installation maskieren, damit nginx.service nie mit der Standardseite auf Port 80 startet.
+    systemctl mask nginx.service >/dev/null 2>&1 || true
+    log "Frontdoor: nginx installieren"
+    apt-get update -qq || true
+    if ! apt-get install -y -qq nginx; then
+      # Falls das Paket mit maskiertem Dienst nicht fertig wird: ohne Maske, danach sofort wieder aus
+      systemctl unmask nginx.service >/dev/null 2>&1 || true
+      apt-get install -y -qq nginx || return 1
+      systemctl disable --now nginx.service >/dev/null 2>&1 || true
+      systemctl mask nginx.service >/dev/null 2>&1 || true
+    fi
+  elif systemctl is-enabled --quiet nginx.service 2>/dev/null || systemctl is-active --quiet nginx.service 2>/dev/null; then
+    if [[ -d /etc/nginx/sites-enabled ]]; then
+      others="$(find /etc/nginx/sites-enabled /etc/nginx/conf.d -mindepth 1 -maxdepth 1 ! -name default -print -quit 2>/dev/null || true)"
+    fi
+    if [[ -z $others ]]; then
+      log "Frontdoor: System-Dienst nginx.service (nur Standardseite) abgeschaltet; die Frontdoor ist eine eigene Instanz"
+      systemctl disable --now nginx.service >/dev/null 2>&1 || true
+    else
+      warn "Frontdoor: nginx.service läuft mit eigener Konfiguration und bleibt; die Ports $FRONTDOOR_PORT/$FRONTDOOR_PUBLIC_PORT müssen frei sein."
+    fi
+  fi
+  if [[ $(env -u NGINX "$FRONTDOOR_NGINX" -V 2>&1) != *http_auth_request_module* ]]; then
+    warn "Frontdoor: nginx ohne auth_request-Modul, Frontdoor aus"
+    return 1
+  fi
+}
+
+# Für pocket-status: Zustand und Seiten (ohne Ziele).
+frontdoor_status() {
+  local state json="${FRONTDOOR_DIR}/sites.json"
+  state="$(systemctl is-active "$FRONTDOOR_UNIT" 2>/dev/null || true)"
+  printf 'Frontdoor: %s (Tailnet 127.0.0.1:%s, öffentlich 127.0.0.1:%s)\n' "${state:-unbekannt}" \
+    "$FRONTDOOR_PORT" "$FRONTDOOR_PUBLIC_PORT"
+  local name type zone
+  printf '  %-18s %-9s %s\n' "/concierge/" "web-ui" "public"
+  [[ -r $json ]] || return 0
+  while IFS=$'\t' read -r name type zone; do
+    printf '  %-18s %-9s %s\n' "/$name/" "$type" "$zone"
+  done < <(jq -r '.sites[]? | [.name, .type, .zone] | @tsv' "$json" 2>/dev/null || true)
+}

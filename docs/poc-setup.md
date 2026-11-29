@@ -18,7 +18,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 # oder mit öffentlichem Eingang wie hinter Funnel: PDC_PORT=8000 PDC_PUBLIC_PORT=8001 python serve.py
 ```
 
-Web-UI: `http://localhost:8000` (localhost gilt dem Browser als sicher, das Mikrofon und das Secure-Cookie gehen). Ohne Sitzung zeigt sie die Anmeldeseite. Auf `localhost:8001` verhält sie sich wie über Funnel: nur Web-UI, alles andere 404. Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral.
+Web-UI: `http://localhost:8000/concierge/` (localhost gilt dem Browser als sicher, das Mikrofon und das Secure-Cookie gehen). Ohne Sitzung leitet sie auf `/login`; nach dem Login zeigt `/` die Liste der Seiten. Auf `localhost:8001` verhält sie sich wie über Funnel: nur Web-UI, alles andere 404. Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral.
 
 Tests ohne echte Dienste:
 
@@ -85,7 +85,7 @@ Für einen Rechner ohne Tailscale: Nur die Web-UI wird öffentlich per HTTPS err
 2. **Passwort setzen:** `sudo pocket-web-password`. Das Passwort erscheint genau einmal; in den Passwort-Manager übernehmen. Eigenes Passwort (mindestens 20 Zeichen): `sudo pocket-web-password --own`.
 3. **Funnel einschalten:** in `/etc/pocket-concierge/pocket-concierge.env` die Zeile `POCKET_CONCIERGE_SERVER_FUNNEL=1` ergänzen (optional `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=10000` statt 8443).
 4. **Einspielen:** `sudo pocket-update`. Fehlt etwas (Passwort, HTTPS, Policy), richtet es nichts Öffentliches ein und sagt, was fehlt.
-5. **Prüfen:** `pocket-status` (als root, damit `tailscale serve status` lesbar ist) zeigt „Funnel: an, nur die Web-UI: https://…:8443/“, „Passwort gesetzt“, Sitzungen und Sperren. Die Adresse vom Rechner aus öffnen und anmelden. `…:8443/health` und `…:8443/inbox` müssen 404 liefern.
+5. **Prüfen:** `pocket-status` (als root, damit `tailscale serve status` lesbar ist) zeigt „Funnel: an, über die Frontdoor …: https://…:8443/“, „Passwort gesetzt“, Sitzungen, Sperren und die Seiten der Frontdoor mit Zone. Die Adresse vom Rechner aus öffnen und anmelden. `…:8443/health`, `…:8443/inbox` und `…:8443/internal/cards` müssen 404 liefern.
 
 Im Alltag:
 
@@ -98,3 +98,29 @@ Im Alltag:
 | `POCKET_CONCIERGE_SERVER_FUNNEL=0` und `sudo pocket-update` | Öffentlichen Eingang wieder entfernen |
 
 Im Tailnet (Handy) gilt dasselbe Passwort, dazu wie bisher die Allowlist. Öffentliche und Tailnet-Adresse haben getrennte Sitzungen.
+
+## 7. Frontdoor und weitere Webseiten
+
+Seit [Spec 011](../specs/011-frontdoor/spec.md) steht vor pocket-server eine **Frontdoor** (eigene nginx-Instanz, `pocket-frontdoor.service`). Sie ist der einzige Eingang: `tailscale serve` (443 → 127.0.0.1:8080) und Funnel (8443 → 127.0.0.1:8081) zeigen auf sie. Dahinter liegen alle Webseiten unter Unterpfaden, geschützt durch denselben Login:
+
+| Pfad | Was |
+| --- | --- |
+| `/` | Startseite mit allen Seiten (nach dem Login) |
+| `/login` | gemeinsame Anmeldung, Abmelden gilt für alle Seiten |
+| `/concierge/` | Web-UI des Concierge (früher `/`; alte Pfade leiten weiter) |
+| `/<name>/` | Seiten von Rollen bzw. Projekten |
+
+`sudo pocket-update` installiert nginx (der Systemdienst `nginx.service` bleibt aus) und erzeugt die Konfiguration aus `/etc/pocket-concierge/sites.d/`. Eine Seite anmelden (Build-Ordner im Home des Pocket-Benutzers):
+
+```bash
+sudo pocket-site add app --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "App"
+sudo pocket-site add app --static …/dist --no-spa --replace    # ohne Rückfall auf index.html
+sudo pocket-site add dienst --upstream http://127.0.0.1:5173 --zone tailnet-only   # lokaler Dienst
+sudo pocket-site list
+sudo pocket-site check     # alles gültig? besteht die Konfiguration nginx -t?
+sudo pocket-site remove app
+```
+
+Wichtig für statische Apps: Die Frontdoor entfernt den Präfix nicht, `/<name>/assets/x.js` ist `<ordner>/assets/x.js`. Die App muss deshalb für den Unterpfad gebaut sein; bei **Vite** in `vite.config.ts` `base: "/app/"` setzen (bzw. `vite build --base /app/`). Ein Neu-Build gilt sofort, ohne Neuladen der Frontdoor. Alle Antworten sind privat (`Cache-Control: private, no-cache`, `index.html` `no-store`).
+
+Zonen: `public` (Standard; im Internet nur, wenn Funnel an ist) oder `tailnet-only`. Ohne Login liefert keine Seite etwas; im Tailnet gilt zusätzlich die Allowlist. Abschalten: `POCKET_CONCIERGE_FRONTDOOR=0` in `pocket-concierge.env`, dann zeigen Serve und Funnel wie früher direkt auf pocket-server.

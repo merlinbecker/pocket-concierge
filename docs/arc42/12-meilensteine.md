@@ -16,6 +16,8 @@
    - [x] Betrieb als `pocket-server` hinter `tailscale serve`, Zugang nur für freigegebene Logins
    - [x] Zugang von außen: Funnel nur für die Web-UI, Passwort-Login mit Sitzung und Bremse ([Spec 008](../../specs/008-zugang-von-aussen/spec.md))
    - [x] Tileset und Bitmapschrift als Dateien im Playdate-Format, Werkzeuge zum Zeichnen und Prüfen ([Spec 010](../../specs/010-tilemap-und-schrift/spec.md))
+   - [x] Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Login, Web-UI unter `/concierge/`, Seiten der Rollen per `pocket-site` ([Spec 011](../../specs/011-frontdoor/spec.md))
+   - [ ] Im Betrieb prüfen: Frontdoor im Tailnet und über Funnel, erste Seite einer Rolle
    - [ ] Im Betrieb prüfen: HTTPS im Tailnet, Funnel vom Rechner ohne Tailscale, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge
    - [ ] Schritt für Schritt iterieren, bis Karten und Ablauf überzeugen (siehe Szenario F und H)
    - [ ] Später: Beispielkatalog mit Referenzbildern, weitere Adapter (G1-Kurztext, E-Ink, Web-HTML), Android-App für die G1

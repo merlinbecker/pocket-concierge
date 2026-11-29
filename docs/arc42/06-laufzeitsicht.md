@@ -112,7 +112,7 @@ sequenceDiagram
 
 ## Szenario H: Web-POC – Sprache → Voxtral → Concierge → Karte
 
-Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI die Pfade unter `/web/…` mit Sitzungs-Cookie statt `X-Token`; die Geräte-API bleibt wie gezeigt.
+Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI eigene Pfade mit Sitzungs-Cookie statt `X-Token` (seit [Spec 011](../../specs/011-frontdoor/spec.md) unter `/concierge/api/…`); die Geräte-API bleibt wie gezeigt.
 
 ```mermaid
 sequenceDiagram
@@ -151,7 +151,7 @@ sequenceDiagram
 
 ## Szenario I: Login über den öffentlichen Eingang mit Sperre und Gesamtbremse
 
-[Spec 008](../../specs/008-zugang-von-aussen/spec.md): Der Rechner hat kein Tailscale. Nur die Web-UI ist öffentlich.
+[Spec 008](../../specs/008-zugang-von-aussen/spec.md): Der Rechner hat kein Tailscale. Nur die Web-UI ist öffentlich. Seit [Spec 011](../../specs/011-frontdoor/spec.md) steht davor die Frontdoor (Szenario K), Pfade `/auth/*` und `/concierge/*`.
 
 ```mermaid
 sequenceDiagram
@@ -165,12 +165,12 @@ sequenceDiagram
     T->>S: + X-Forwarded-For, Tailscale-Funnel-Request, ohne Identität
     S->>S: Socket-Port = öffentlich → nur Web-UI-Zone
     S-->>N: Anmeldeseite
-    N->>S: POST /web/login (X-PDC-CSRF: login, Passwort)
+    N->>S: POST /auth/login (X-PDC-CSRF: login, Passwort)
     S->>S: Quelle gesperrt? Gesamtbremse? argon2id prüfen (nacheinander)
     S-->>N: Set-Cookie __Host-pdc-pub (HttpOnly, Secure, SameSite=Strict)
-    N->>S: GET /web/session, dann /web/events, POST /web/task-text (Cookie, CSRF-Token)
+    N->>S: GET /auth/session, dann /concierge/api/events, POST /concierge/api/task-text (Cookie, CSRF-Token)
     loop Durchprobieren
-        A->>S: POST /web/login (falsch)
+        A->>S: POST /auth/login (falsch)
         S-->>A: 401; nach 5 in einer Minute 429, Sperre 1 min, dann 2, 4 … bis 24 h
     end
     Note over S: über alle Quellen ≥ 30 Fehlversuche in der Minute: Gesamtbremse bis Minutenende
@@ -178,6 +178,40 @@ sequenceDiagram
     S-->>A: 404
     Note over N,S: bestehende Sitzungen und der Login im Tailnet bleiben unberührt
 ```
+
+## Szenario K: Seite über die Frontdoor
+
+[Spec 011](../../specs/011-frontdoor/spec.md): Eine Rolle hat ihre Web-App mit `base: "/app/"` gebaut und per `pocket-site add app --static …/dist` angemeldet. Der Nutzer öffnet sie aus dem Internet.
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser)
+    participant T as tailscaled (Funnel :8443)
+    participant F as Frontdoor (nginx, öffentlich :8081)
+    participant S as pocket-server (öffentlich :8001)
+    participant D as Build-Ordner der Rolle
+    N->>T: GET /app/
+    T->>F: + X-Forwarded-For, ohne Identität
+    F->>S: Unterauftrag GET /auth/check (Cookie, X-Original-Method, X-PDC-Zone: public)
+    S-->>F: 401 (keine Sitzung)
+    F-->>N: 302 /login?next=/app/
+    N->>F: POST /auth/login (Passwort)
+    F->>S: weiter an :8001
+    S-->>N: Set-Cookie __Host-pdc-pub (Path=/, gilt für alle Seiten)
+    N->>F: GET /app/ (Cookie)
+    F->>S: GET /auth/check
+    S-->>F: 204
+    F->>D: index.html lesen (alias, keine Symlinks, keine Dotfiles)
+    F-->>N: 200, Cache-Control: no-store, HSTS, nosniff, frame-ancestors 'none'
+    N->>F: GET /app/assets/x.js (Cookie)
+    F->>S: GET /auth/check → 204
+    F-->>N: 200, Cache-Control: private, no-cache
+    N->>F: GET /internal/cards, /health, /inbox, /<tailnet-only>/
+    F-->>N: 404
+    Note over N,S: Abmelden (POST /auth/logout) löscht die Sitzung: jede weitere Prüfung ergibt 401, für alle Seiten
+```
+
+Lokale Dienste (`--upstream http://127.0.0.1:PORT`) laufen gleich, nur leitet die Frontdoor nach der Prüfung an den Dienst weiter, ohne die Sitzungs-Cookies, ungepuffert (SSE) und mit WebSocket-Upgrade; verändernde Anfragen nur aus derselben Herkunft.
 
 ## Szenario E: Tool-Aufruf mit Bestätigung
 

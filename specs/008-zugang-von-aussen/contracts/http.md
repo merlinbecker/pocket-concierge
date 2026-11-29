@@ -1,5 +1,7 @@
 # Contract: Eingänge, Zonen und Endpunkte der Web-UI
 
+> **Nachtrag (Spec 011, 2026-11-29):** Pfade geändert: `/web/login|logout|session` → `/auth/…`, übrige `/web/*` → `/concierge/api/*`, `/web/gfx/*` → `/concierge/gfx/*`, Web-UI unter `/concierge/`, Anmeldeseite `/login`, Startseite `/`. Alte Pfade leiten mit 308 weiter. Davor steht die Frontdoor; siehe [`specs/011-frontdoor/contracts/http.md`](../../011-frontdoor/contracts/http.md). Die Regeln unten (Eingänge, Zonen, CSRF) gelten unverändert.
+
 ## Eingang bestimmen (Middleware, vor jedem Endpunkt)
 
 1. Lokaler Port des Sockets = `PDC_PUBLIC_PORT` **oder** Kopfzeile `Tailscale-Funnel-Request` vorhanden → **öffentlich**. `Tailscale-User-*` werden aus der Anfrage entfernt.

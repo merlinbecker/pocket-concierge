@@ -13,6 +13,8 @@
 #   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster und für Erinnerungen
 #   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve,
 #      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
+#   6b. Frontdoor (Spec 011): eigene nginx-Instanz vor pocket-server und den Webseiten der Rollen
+#      (sites.d, pocket-site); tailscale serve und Funnel zeigen auf sie, im Rückfall auf pocket-server
 
 set -euo pipefail
 
@@ -22,6 +24,8 @@ TS_KEY_FILE="${POCKET_CONCIERGE_TS_KEY_FILE:-/etc/pocket-concierge/tailscale-aut
 HOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=/dev/null  # host/lib/funnel.sh (Prüfungen für Funnel)
 source "$HOST_DIR/lib/funnel.sh"
+# shellcheck source=/dev/null  # host/lib/frontdoor.sh (Frontdoor, Spec 011)
+source "$HOST_DIR/lib/frontdoor.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -222,6 +226,7 @@ case $FUNNEL_PORT in
 esac
 UNIT_PUBLIC_PORT=""
 [[ $SERVER_FUNNEL == 1 ]] && UNIT_PUBLIC_PORT="$SERVER_PUBLIC_PORT"
+frontdoor_settings   # Ports und Pfade der Frontdoor (host/lib/frontdoor.sh)
 
 for unit in "$HOST_DIR"/systemd/*; do
   sed -e "s/@USER@/$POCKET_CONCIERGE_USER/g" \
@@ -272,12 +277,50 @@ CARD_ENV="$CONF_DIR/card.env"
 SERVER_URL="http://127.0.0.1:$SERVER_PORT"
 random_token() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n'; }
 
-# Zeigt ein Funnel-Eintrag auf den privaten Port? Dann wäre die Geräte-API öffentlich (host/lib/funnel.sh).
+# Zeigt ein Funnel-Eintrag auf einen privaten Port (pocket-server oder Tailnet-Eingang der Frontdoor)?
+# Dann wäre die Geräte-API öffentlich bzw. ohne Zonentrennung (host/lib/funnel.sh).
 funnel_active() {
   local status
   status="$(serve_json)"
   [[ -n $status ]] || return 1
-  printf '%s' "$status" | funnel_unsafe "$SERVER_PORT"
+  printf '%s' "$status" | funnel_unsafe "$SERVER_PORT" || printf '%s' "$status" | funnel_unsafe "$FRONTDOOR_PORT"
+}
+
+# Frontdoor (Spec 011): nginx installieren, Konfiguration aus sites.d erzeugen und prüfen, Dienst starten.
+# Setzt FRONTDOOR_ACTIVE=1, wenn sie läuft; sonst bleibt alles wie vor Spec 011 (direkt auf pocket-server).
+FRONTDOOR_ACTIVE=0
+setup_frontdoor() {
+  if [[ $FRONTDOOR_ENABLED != 1 ]]; then
+    log "Frontdoor: abgeschaltet (POCKET_CONCIERGE_FRONTDOOR=0), tailscale serve zeigt direkt auf pocket-server"
+    systemctl disable --now "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
+    return 0
+  fi
+  mkdir -p "$SITES_DIR"
+  chmod 755 "$SITES_DIR"
+  if ! frontdoor_install; then
+    warn "Frontdoor: nginx nicht nutzbar, tailscale serve zeigt direkt auf pocket-server (nur die Web-UI)."
+    return 0
+  fi
+  if ! frontdoor_apply; then
+    if [[ ! -r $FRONTDOOR_DIR/nginx.conf ]]; then
+      warn "Frontdoor: keine gültige Konfiguration, tailscale serve zeigt direkt auf pocket-server."
+      return 0
+    fi
+    warn "Frontdoor: läuft mit der bisherigen Konfiguration weiter (Prüfen: sudo pocket-site check)."
+  fi
+  if ! frontdoor_py validate >/dev/null 2>&1; then
+    warn "Frontdoor: ungültige Seiten übersprungen (Details: sudo pocket-site check)"
+  fi
+  systemctl enable "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
+  if ! systemctl is-active --quiet "$FRONTDOOR_UNIT"; then
+    systemctl start "$FRONTDOOR_UNIT" || true
+  fi
+  if systemctl is-active --quiet "$FRONTDOOR_UNIT"; then
+    FRONTDOOR_ACTIVE=1
+    log "Frontdoor: läuft (Tailnet 127.0.0.1:$FRONTDOOR_PORT, öffentlich 127.0.0.1:$FRONTDOOR_PUBLIC_PORT)"
+  else
+    warn "Frontdoor: Dienst startet nicht (journalctl -u $FRONTDOOR_UNIT), tailscale serve zeigt direkt auf pocket-server."
+  fi
 }
 
 write_server_env() {
@@ -318,6 +361,8 @@ server_venv() {
 }
 
 serve_tailnet() {
+  local target="$SERVER_URL"
+  ((FRONTDOOR_ACTIVE)) && target="http://127.0.0.1:$FRONTDOOR_PORT"
   if [[ $SERVER_SERVE != tailscale ]]; then
     log "pocket-server: kein tailscale serve (POCKET_CONCIERGE_SERVER_SERVE=$SERVER_SERVE)"
     return 0
@@ -330,15 +375,15 @@ serve_tailnet() {
   certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null || true)"
   if [[ ${certs:-0} =~ ^[1-9] ]]; then
     timeout 10 tailscale serve --yes --http=80 off >/dev/null 2>&1 || true
-    if timeout 30 tailscale serve --bg --yes --https=443 "$SERVER_URL" >/dev/null 2>&1; then
-      log "pocket-server: im Tailnet per HTTPS erreichbar (Adresse: tailscale serve status)"
+    if timeout 30 tailscale serve --bg --yes --https=443 "$target" >/dev/null 2>&1; then
+      log "pocket-server: im Tailnet per HTTPS erreichbar über $target (Adresse: tailscale serve status)"
     else
-      warn "pocket-server: tailscale serve (HTTPS) fehlgeschlagen. Von Hand: tailscale serve --bg --https=443 $SERVER_URL"
+      warn "pocket-server: tailscale serve (HTTPS) fehlgeschlagen. Von Hand: tailscale serve --bg --https=443 $target"
     fi
   else
     warn "pocket-server: HTTPS-Zertifikate sind im Tailnet nicht aktiviert (Tailscale-Admin-Konsole → DNS → HTTPS Certificates)."
     warn "Ohne HTTPS erlaubt der Browser kein Mikrofon; die Texteingabe geht per HTTP im Tailnet. Nach dem Aktivieren: sudo pocket-update"
-    if timeout 30 tailscale serve --bg --yes --http=80 "$SERVER_URL" >/dev/null 2>&1; then
+    if timeout 30 tailscale serve --bg --yes --http=80 "$target" >/dev/null 2>&1; then
       log "pocket-server: im Tailnet per HTTP erreichbar (Adresse: tailscale serve status)"
     else
       warn "pocket-server: tailscale serve (HTTP) fehlgeschlagen; die Web-UI ist nur auf dem Server selbst erreichbar."
@@ -348,12 +393,12 @@ serve_tailnet() {
 
 if [[ $SERVER_ENABLED == 0 ]]; then
   log "pocket-server: abgeschaltet (POCKET_CONCIERGE_SERVER=0)"
-  systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
+  systemctl disable --now pocket-server.service "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
 elif funnel_active; then
-  warn "pocket-server: tailscale funnel zeigt auf den privaten Port $SERVER_PORT, die Geräte-API wäre öffentlich!"
+  warn "pocket-server: tailscale funnel zeigt auf einen privaten Port ($SERVER_PORT bzw. $FRONTDOOR_PORT), die Geräte-API wäre öffentlich!"
   warn "Dienst angehalten, nichts eingerichtet. Funnel abschalten (tailscale funnel reset) und erneut ausführen."
   warn "Für den öffentlichen Zugang nur zur Web-UI: POCKET_CONCIERGE_SERVER_FUNNEL=1 (docs/poc-setup.md)."
-  systemctl disable --now pocket-server.service >/dev/null 2>&1 || true
+  systemctl disable --now pocket-server.service "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
 else
   # server.env nur einmal anlegen; danach pflegt sie der Nutzer (Token, Allowlist, Provider, Key).
   if [[ ! -e $SERVER_ENV ]]; then
@@ -387,6 +432,9 @@ else
     warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, im Tailnet ist alles gesperrt (403)."
   has_web_password ||
     warn "pocket-server: kein Passwort für die Web-UI gesetzt, sie ist gesperrt. Setzen: sudo pocket-web-password"
+  setup_frontdoor
+  # Ziel für Funnel (liest setup_funnel aus host/lib/funnel.sh)
+  if ((FRONTDOOR_ACTIVE)); then export FUNNEL_TARGET_PORT="$FRONTDOOR_PUBLIC_PORT"; else export FUNNEL_TARGET_PORT="$SERVER_PUBLIC_PORT"; fi
   serve_tailnet
   setup_funnel
 fi
@@ -405,6 +453,8 @@ Nächste Schritte (einmalig):
   3. Web-UI: Passwort setzen: sudo pocket-web-password. Für das Tailnet zusätzlich deinen
      Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS) eintragen, dann:
      sudo systemctl restart pocket-server. Adresse: tailscale serve status
-     Öffentlich ohne Tailscale (nur die Web-UI): docs/poc-setup.md, Abschnitt „Zugang von außen“
+     Öffentlich ohne Tailscale (nur mit Passwort): docs/poc-setup.md, Abschnitt „Zugang von außen“
+  4. Webseiten von Rollen hinter der Frontdoor: sudo pocket-site add <name> --static <ordner>
+     (docs/rollen.md, Abschnitt „Webseiten von Rollen“)
   Status:  pocket-status
 EOF

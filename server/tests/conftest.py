@@ -102,10 +102,10 @@ def tailnet_client(main, login=LOGIN):
 
 
 def login(c, password=PASSWORD, **headers):
-    return c.post("/web/login", json={"password": password}, headers={"X-PDC-CSRF": "login", **headers})
+    return c.post("/auth/login", json={"password": password}, headers={"X-PDC-CSRF": "login", **headers})
 
 
 def csrf(c):
-    r = c.get("/web/session")
+    r = c.get("/auth/session")
     assert r.status_code == 200, r.text
     return {"X-PDC-CSRF": r.json()["csrf"]}
