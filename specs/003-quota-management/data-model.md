@@ -12,10 +12,11 @@ Eine Zeile, Unix-Sekunden. Wird von `pocket-quota` zusammen mit `state.json` ges
 {
   "pause": {"until": 1795939320, "kind": "five_hour", "role": "concierge",
             "source": "transcript", "reset": 1795939200, "since": 1795920843, "resumed": false},
-  "interrupted": {"concierge": {"at": 1795920843, "source": "transcript"}},
+  "continued": {"concierge": 1795939400},
+  "wakes": {"concierge": 1795939400},
   "warned": {"1796112000": ["warn"]},
   "nightly": {"file": "2026-11-29-030000-concierge-123.md", "start": 1795916400, "start_pct": 41.0, "stop_sent": false},
-  "wakes": {"concierge": 1795939400},
+  "silent": {"concierge": 1795940000},
   "acked": ["j-abc123"]
 }
 ```
@@ -25,14 +26,16 @@ Eine Zeile, Unix-Sekunden. Wird von `pocket-quota` zusammen mit `state.json` ges
 | `pause.kind` | `five_hour`, `seven_day`, `unknown`, `manual` |
 | `pause.source` | `transcript` (resetsAt), `text` (Meldung gelesen), `fallback` (pauschal), `manual` |
 | `pause.resumed` | Reihe nach der Pause schon gelaufen (übersteht Neustarts) |
-| `interrupted` | Rolle → Zeitpunkt und Quelle der Unterbrechung |
+| `continued` | Rolle → Zeitpunkt des letzten Anstoßes zum Weitermachen |
+| `wakes` | Rolle → letzte Weckzeit (für den Verdacht „geweckt, aber keine Reaktion“) |
+| `silent` | Rolle → wann der Concierge zuletzt über eine Rolle ohne Reaktion informiert wurde |
 | `warned` | Wochen-Reset → verschickte Stufen (`warn`, `save`) |
 | `nightly` | laufende Nachtwartung fürs Budget |
 | `acked` | Job-IDs, die während der Pause schon quittiert wurden (höchstens 200) |
 
 ## `quota/scan.json`
 
-Lesestand je Verlaufsdatei: `{"<pfad>": {"size": 123, "pos": 120, "role": "concierge", "last_limit": 1795920843, "last_reply": 1795920000}}`. Nur Positionen und Zeiten.
+Lesestand je Verlaufsdatei und je Rolle die Zeit des letzten Limits und der letzten Antwort: `{"files": {"<pfad>": {"pos": 120}}, "roles": {"concierge": {"last_limit": 1795920843, "limit_source": "transcript", "last_reply": 1795920000}}}`. Nur Positionen und Zeiten. **Unterbrochen** ist eine Rolle, wenn `last_limit` jünger ist als `last_reply` und als `continued`.
 
 ## `quota/rate-<rolle>.json`
 

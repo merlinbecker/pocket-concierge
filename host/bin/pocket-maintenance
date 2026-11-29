@@ -224,10 +224,22 @@ run_reboot() {
   done
 }
 
+# Nachtwartung (Spec 001); entfällt bei Quota-Pause oder Sparbetrieb, Budget prüft pocket-quota tick (Spec 003).
 run_nightly() {
   [[ -d $USER_HOME/roles/concierge/inbox ]] || { log "Keine Concierge-Inbox, übersprungen"; return 0; }
-  as_user pocket-inbox --to concierge --from concierge \
-    "Nachtwartung: Tagesrückblick schreiben, Gedächtnis und To-dos pflegen, Erinnerungen mit todos.md abgleichen (pocket-remind list), Gedächtnis-Repo committen und pushen. Kurz halten."
+  local quota=0 reason file
+  command -v pocket-quota >/dev/null 2>&1 && quota=1
+  if ((quota)) && ! reason="$(as_user pocket-quota nightly-allowed 2>&1)"; then
+    log "${reason:-Quota: Nachtwartung entfällt heute}"
+    return 0
+  fi
+  file="$(as_user pocket-inbox --to concierge --from concierge --kind nightly \
+    "Nachtwartung: Tagesrückblick schreiben, Gedächtnis und To-dos pflegen, Erinnerungen mit todos.md abgleichen (pocket-remind list), Gedächtnis-Repo committen und pushen. Kurz halten.")" || return 1
+  [[ -n $file ]] && printf '%s\n' "$file"
+  if ((quota)) && [[ -n $file ]]; then
+    as_user pocket-quota nightly-start "$file" >/dev/null 2>&1 || true
+  fi
+  return 0
 }
 
 case "${1:-}" in

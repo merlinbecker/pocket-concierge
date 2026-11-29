@@ -54,6 +54,16 @@ cat > "$fake/pocket-inbox" <<EOF
 #!/usr/bin/env bash
 echo "pocket-inbox \$*" >> "$calls"
 EOF
+# pocket-quota: Nachtwartung erlaubt, außer quota-blocked existiert (Pause oder Sparbetrieb, Spec 003)
+cat > "$fake/pocket-quota" <<EOF
+#!/usr/bin/env bash
+echo "pocket-quota \$*" >> "$calls"
+if [[ \$1 == nightly-allowed && -f "$WORK/quota-blocked" ]]; then
+  echo "Quota-Pause: Nachtwartung entfällt heute"
+  exit 1
+fi
+exit 0
+EOF
 chmod +x "$home/.local/bin/claude" "$fake"/*
 ln -s "$BIN/pocket-maintenance" "$fake/pocket-maintenance"
 
@@ -130,9 +140,12 @@ pm reboot; check "verschoben: kein Reboot" "! grep -q 'systemctl reboot' '$calls
 
 echo "## Nachtwartung"
 reset
-pm nightly; check "Auftrag an den Concierge" "grep -q 'pocket-inbox --to concierge --from concierge Nachtwartung' '$calls'"
+pm nightly; check "Auftrag an den Concierge" "grep -q 'pocket-inbox --to concierge --from concierge --kind nightly Nachtwartung' '$calls'"
 pm --postpone "+1 day"
 pm nightly; check "Nachtwartung läuft auch bei Verschiebung" "[[ \$(grep -c 'pocket-inbox' '$calls') -eq 2 ]]"
+touch "$WORK/quota-blocked"
+pm nightly; check "Quota-Pause oder Sparbetrieb: keine Nachtwartung, nur Protokoll" "[[ \$(grep -c 'pocket-inbox' '$calls') -eq 2 ]] && grep -q 'entfällt heute' '$WORK/out'"
+rm -f "$WORK/quota-blocked"
 
 echo "## Status"
 reset

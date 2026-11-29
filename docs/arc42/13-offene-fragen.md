@@ -17,3 +17,6 @@
 - Braucht es weitere Schriftgrößen (z. B. 6×12 für dichte Listen, groß für Zahlen) und echte Proportionalschrift?
 - Eigene Subdomains je Seite statt Unterpfaden, damit Seiten getrennte Herkünfte haben (Spec 011, Risiko „gemeinsame Herkunft“)? Bräuchte eigene Zertifikate und Namen außerhalb von Tailscale.
 - Rechte je Seite oder weitere Nutzer (z. B. eine Seite für Gäste freigeben)? Bisher gilt ein Login für alle Seiten.
+- Verlässliche Verbrauchsquelle: Bleibt der Limit-Eintrag im Verlauf (`quotaLimits.resetsAt`) stabil, und kommt eine dokumentierte Schnittstelle? Bis dahin Statuszeile plus Rückfälle (Spec 003). Wie sieht die Wochen-Meldung im Terminal genau aus (mit Datum)?
+- Budgets je Rolle: geklärt, keine (Spec 003, FR-015); nur das Budget der Nachtwartung. Bei Bedarf aus der Statistik ableiten.
+- Taugt die Gewichtung der Token (an Preisverhältnisse angelehnt) als Schätzung für die Abo-Quota, oder lässt sie sich mit den Statuszeilen-Werten kalibrieren?

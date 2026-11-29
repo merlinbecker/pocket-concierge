@@ -5,7 +5,10 @@
 | Risiko | Auswirkung | Gegenmaßnahme |
 | --- | --- | --- |
 | Abo-Bedingungen ändern sich | Headless-Betrieb wird anders abgerechnet | Bedingungen beobachten; Agent-Anbindung austauschbar halten |
-| Quota reicht nicht | Lange Wartezeiten | Batches, Leerlauf, Wartung mit Budget |
+| Quota reicht nicht | Lange Wartezeiten, Wochenlimit legt alle Rollen für Tage still | Pause bis zum echten Reset statt Fehlversuchen, geordnetes Wecken, Warnung ab 80 %, Sparbetrieb ab 95 %, Budget der Nachtwartung, Statistik zum Optimieren (Spec 003) |
+| Format des Limit-Eintrags im Verlauf oder Wortlaut der Meldung ändert sich (nicht dokumentiert) | Limit unerkannt, wiederholte Weckversuche | Drei Stufen (Verlauf, Terminal, pauschal); Muster einstellbar; Verdacht „geweckt, aber keine Reaktion“ geht an den Concierge; Tests mit mehreren Wortlauten |
+| Keine Statuszeilen-Daten (eigene Statuszeile, kein Abo-Konto, Format geändert) | Keine Stufen, keine Warnung vor dem Wochenlimit | „nicht verfügbar“ statt geschätzter Prozente; Pause und Weitermachen funktionieren allein mit der Limit-Meldung |
+| Schätzung aus Token-Zahlen weicht von der Abo-Rechnung ab | Falsche Schlüsse beim Optimieren | Nur Anteile, überall als Schätzung gekennzeichnet; Gewichte einstellbar |
 | Agent mit Shell-Zugriff | Schaden im Container | Keine Tokens im Container, Netzwerkregeln, `settings.json` |
 | MentraOS-SDK ist Beta | Brillen-Anbindung bricht | Miniapp dünn halten, nur Text und Auswahl |
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme | Schrittweise pro Frame oder in C |

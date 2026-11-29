@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Legt einen Auftrag in die Inbox einer Rolle (atomar: erst temporär, dann umbenennen).
 #
-#   pocket-inbox --to wissen [--from concierge] [--priority dringend] [--reply-to concierge] "Text"
+#   pocket-inbox --to wissen [--from concierge] [--priority dringend] [--reply-to concierge] [--kind art] "Text"
 #   echo "Text" | pocket-inbox --to bauen -
 #
+# --kind: inbox (Standard), web (Standard bei --from web), nightly, remind, quota; für die Statistik (Spec 003).
 # Gibt den Pfad der neuen Auftragsdatei aus.
 
 set -euo pipefail
 
-to="" from="${POCKET_CONCIERGE_ROLE:-$(basename "$PWD")}" priority="normal" reply_to=""
-usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+to="" from="${POCKET_CONCIERGE_ROLE:-$(basename "$PWD")}" priority="normal" reply_to="" kind=""
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while (($#)); do
   case $1 in
@@ -17,6 +18,7 @@ while (($#)); do
     --from) from="$2"; shift 2 ;;
     --priority) priority="$2"; shift 2 ;;
     --reply-to) reply_to="$2"; shift 2 ;;
+    --kind) kind="$2"; shift 2 ;;
     -h|--help) usage ;;
     --) shift; break ;;
     -*) [[ $1 == - ]] && break; echo "Unbekannte Option: $1" >&2; usage ;;
@@ -29,6 +31,10 @@ name_ok='^[a-z][a-z0-9-]{0,30}$'
 [[ $from =~ $name_ok ]] || { echo "--from ist ungültig: $from" >&2; exit 2; }
 [[ $priority == normal || $priority == dringend ]] || { echo "--priority: normal oder dringend" >&2; exit 2; }
 reply_to="${reply_to:-$from}"
+if [[ -z $kind ]]; then
+  if [[ $from == web ]]; then kind=web; else kind=inbox; fi
+fi
+case $kind in inbox|web|nightly|remind|quota) ;; *) echo "--kind: inbox, web, nightly, remind oder quota" >&2; exit 2 ;; esac
 
 if [[ ${1:-} == - || $# -eq 0 ]]; then
   body="$(cat)"
@@ -51,6 +57,7 @@ tmp="$inbox/.$id.tmp"
   printf 'created: %s\n' "$(date --iso-8601=seconds)"
   printf 'priority: %s\n' "$priority"
   printf 'reply_to: %s\n' "$reply_to"
+  printf 'kind: %s\n' "$kind"
   printf -- '---\n\n%s\n' "$body"
 } > "$tmp"
 mv "$tmp" "$inbox/$id.md"

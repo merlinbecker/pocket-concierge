@@ -11,7 +11,8 @@
 #   2b. Optional Node.js (POCKET_CONCIERGE_NODE_MAJOR), z. B. zum Bauen von Webseiten der Rollen
 #   3. Ein Arbeitsverzeichnis pro Rolle mit inbox/, ggf. aus einem eigenen Repo
 #   4. Hilfsprogramme nach /usr/local/bin
-#   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster und für Erinnerungen
+#   5. systemd-Units: eine Sitzung pro Rolle, Inbox-Watcher, Timer fürs Wartungsfenster, für Erinnerungen und
+#      fürs Quota-Management; Statuszeile von Claude Code für den Quota-Stand (Spec 003)
 #   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve,
 #      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
 #   6b. Frontdoor (Spec 011): eigene nginx-Instanz vor pocket-server und den Webseiten der Rollen
@@ -306,8 +307,41 @@ done < <(systemctl list-units --all --plain --no-legend 'pocket-role@*' 2>/dev/n
 
 systemctl enable --now "${wanted[@]}" pocket-watch.service
 systemctl restart pocket-watch.service
-systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer >/dev/null
-systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer
+systemctl enable --now pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer pocket-quota.timer >/dev/null
+systemctl restart pocket-nightly.timer pocket-maintenance.timer pocket-reboot.timer pocket-remind.timer pocket-quota.timer
+
+# Statuszeile von Claude Code (Spec 003): liefert passiv den echten Stand von Fünf-Stunden-Fenster und Woche
+# (rate_limits). Nur eintragen, wenn keine eigene Statuszeile gesetzt ist; POCKET_CONCIERGE_QUOTA_STATUSLINE=0
+# schaltet das ab. Kaputtes JSON in settings.json wird nicht angefasst.
+setup_statusline() {
+  local settings="$USER_HOME/.claude/settings.json" current tmp
+  if [[ ${POCKET_CONCIERGE_QUOTA_STATUSLINE:-1} != 1 ]]; then
+    log "Quota: Statuszeile abgeschaltet (POCKET_CONCIERGE_QUOTA_STATUSLINE=0), Stufen und Warnung ohne Daten"
+    return 0
+  fi
+  as_user mkdir -p "$USER_HOME/.claude"
+  if [[ ! -s $settings ]]; then
+    printf '{}\n' | as_user tee "$settings" >/dev/null
+  fi
+  if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+    warn "Quota: $settings ist kein gültiges JSON, Statuszeile nicht eingetragen"
+    return 0
+  fi
+  current="$(jq -r '.statusLine.command // ""' "$settings" 2>/dev/null || true)"
+  if [[ -z $current ]]; then
+    tmp="$(mktemp)"
+    if jq '.statusLine = {"type": "command", "command": "/usr/local/bin/pocket-quota statusline"}' "$settings" > "$tmp"; then
+      as_user tee "$settings" < "$tmp" >/dev/null
+      log "Quota: Statuszeile pocket-quota statusline eingetragen (wirkt ab der nächsten Antwort jeder Rolle)"
+    fi
+    rm -f "$tmp"
+  elif [[ $current == *pocket-quota* ]]; then
+    log "Quota: Statuszeile ist eingerichtet"
+  else
+    warn "Quota: eigene Statuszeile in $settings, nicht verändert. Für echte Prozentwerte dort pocket-quota statusline aufrufen (docs/rollen.md, Quota)"
+  fi
+}
+setup_statusline
 
 # --- 6. POC-Server -------------------------------------------------------------
 # Web-UI und Geräte-Endpunkte. Lauscht nur an 127.0.0.1, ins Tailnet per tailscale serve (443 → privater
@@ -483,6 +517,7 @@ fi
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
 log "Erinnerungen: Takt ${REMIND_TICK}s, Zeitzone $REMIND_TZ"
+log "Quota: Stand mit pocket-quota status, Statistik mit pocket-quota stats"
 cat <<EOF
 
 Nächste Schritte (einmalig):

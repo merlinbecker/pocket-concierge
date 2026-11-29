@@ -366,7 +366,7 @@ cmd_tick() {
       printf '\nZeigt `pocket-remind list` schon „Rückfall“, hat der Server erinnert: keine Karte mehr, nur todos.md nachziehen.\n'
       printf 'Ohne eigene Karte übernehmen: pocket-remind ack <id>.\n'
     )"
-    if printf '%s\n' "$body" | pocket-inbox --to concierge --from concierge --priority dringend - >/dev/null 2>&1; then
+    if printf '%s\n' "$body" | pocket-inbox --to concierge --from concierge --priority dringend --kind remind - >/dev/null 2>&1; then
       for i in "${!fired[@]}"; do
         id="${fired[$i]}"; repeat="$(field "$id" repeat)"; next=null
         if [[ $repeat != none ]]; then

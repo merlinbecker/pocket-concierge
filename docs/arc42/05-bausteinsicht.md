@@ -101,8 +101,8 @@ stateDiagram-v2
     prepared --> queued
     queued --> in_progress: Main-Agent holt Batch
     in_progress --> done
-    in_progress --> parked: Rückfrage, Bestätigung oder Quota leer
-    parked --> queued: Antwort da oder Quota-Reset
+    in_progress --> parked: Rückfrage, Bestätigung oder Quota leer (park_reason: quota)
+    parked --> queued: Antwort da oder Quota-Reset (nur park_reason: quota, Spec 003)
     in_progress --> error
     error --> queued: erneuter Versuch
     done --> [*]
@@ -173,5 +173,8 @@ stateDiagram-v2
 | `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
 | `pocket-remind` | Erinnerungen anlegen, auflisten, verschieben, löschen, quittieren (Concierge, ohne sudo); `tick` stellt fällige zu: dringender Auftrag an den Concierge, Rückfallkarte per `pocket-card` bei Quota-Pause oder nach der Frist; Zustand als JSON-Dateien im Zustandsordner (Spec 009) |
 | `pocket-remind.timer` | Scheduler für Erinnerungen, Takt eine Minute |
+| `pocket-watch` | Watcher: weckt Rollen bei Aufträgen per tmux (einzige Stelle, die in Sitzungen tippt); fragt `pocket-quota` nach Pause, Stufe und Weck-Reihenfolge; nach dem Reset nacheinander mit Abbruch bei neuem Limit, Anstoß für unterbrochene Rollen; quittiert Geräte-Aufträge während der Pause (Spec 003) |
+| `pocket-quota` (`host/lib/quota.py`) | Quota-Zustand und Auswertung (Spec 003): liest Verläufe inkrementell (Limit-Einträge, Token je Antwort), Terminaltext vom Watcher und die Statuszeile (`pocket-quota statusline`); Pause, unterbrochene Rollen, Stufen, Warnungen, Budget der Nachtwartung; `status`, `stats`, `card`, `pause`, `resume` für den Concierge ohne sudo; Zustand unter `~/.local/state/pocket-concierge/quota/` |
+| `pocket-quota.timer` | Quota-Takt alle 5 Minuten: Limits nachlesen, Warnstufen, Budget der Nachtwartung, feste Quota-Karte (nur bei Änderung) |
 | `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), setzt die Identitäts-Kopfzeilen |
 | `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → Frontdoor 8081, im Rückfall 8001), nur öffentliche Seiten mit Login, ohne Identität |

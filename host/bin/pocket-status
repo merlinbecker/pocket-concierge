@@ -89,7 +89,14 @@ if [[ -r $here/../lib/frontdoor.sh ]] && [[ -n $(systemctl list-unit-files pocke
   frontdoor_status
 fi
 
-if [[ -f $pause_file ]]; then
+# Quota (Spec 003): Pause, Stufe, Wochen-Stand aus der Statuszeile, unterbrochene Rollen, Anteile (Schätzung)
+quota_lines=""
+if command -v pocket-quota >/dev/null 2>&1; then
+  quota_lines="$(POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" timeout 60 pocket-quota status --short 2>/dev/null)"
+fi
+if [[ -n $quota_lines ]]; then
+  printf '%s\n' "$quota_lines"
+elif [[ -f $pause_file ]]; then
   until="$(cat "$pause_file")"
   if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then
     printf 'Quota-Pause bis %s\n' "$(date -d "@$until" '+%F %T')"

@@ -94,3 +94,14 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 - Externe Tokens nur im Broker (Key Vault). Der Agent-Container enthält keine Zugangsdaten.
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.
+
+## Quota
+
+Alle Rollen teilen sich eine Abo-Quota (Spec 003). Grundsätze:
+
+- **Nur passiv lesen.** Quellen sind der Limit-Eintrag im Gesprächsverlauf (Reset-Zeit, Art), die Limit-Meldung im Terminal nach dem Wecken und die Statuszeile von Claude Code (`rate_limits`). Es wird nie etwas in Sitzungen getippt, um Verbrauch abzufragen; der Watcher tippt nur, um zu wecken.
+- **Pause** bis zur echten Reset-Zeit plus Sicherheitsabstand, sonst pauschal; nur verlängern, von Hand aufheben (`pocket-quota resume`). Übersteht Neustarts.
+- **Weitermachen:** Nach dem Reset nacheinander wecken, dringend zuerst; unterbrochene Rollen (Limit als letzter Verlaufseintrag) bekommen einen Anstoß. Aufträge bleiben Dateien; nur `park_reason: quota` kommt von selbst aus `parked/` zurück.
+- **Stufen:** Warnung ab 80 %, Sparbetrieb ab 95 % der Woche, nur mit echten Werten aus der Statuszeile; ohne Daten keine Stufe.
+- **Schätzungen kennzeichnen:** Anteile je Rolle, Auftragsart (`kind` im Auftragskopf) und Tag aus Token-Zahlen sind immer als Schätzung markiert; echte Werte nennen ihre Quelle. Fehlen Daten, steht „nicht verfügbar“.
+- **Keine Inhalte:** Statistik, Journal, Warnungen und Karten enthalten nur Zahlen, Rollen, Auftragsarten und Zeiten.

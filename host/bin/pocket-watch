@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# Inbox-Watcher: weckt eine Rollen-Sitzung, wenn in ihrer Inbox ein Auftrag liegt.
+# Inbox-Watcher: weckt eine Rollen-Sitzung, wenn in ihrer Inbox ein Auftrag liegt. Einzige Stelle, die in
+# Sitzungen tippt (nur zum Wecken, nie zum Abfragen von Verbrauchsdaten).
 #
-# - Reagiert auf neue Dateien (inotify) und schickt der Sitzung per tmux eine
-#   kurze Nachricht.
-# - Liegen Aufträge länger herum, weckt er höchstens alle NUDGE_INTERVAL Sekunden
-#   erneut (z. B. nach einem Quota-Reset).
-# - Erkennt nach dem Wecken eine Limit-Meldung von Claude Code und pausiert dann
-#   für alle Rollen LIMIT_BACKOFF Sekunden, weil sich alle Rollen die Quota teilen.
+# - Reagiert auf neue Dateien (inotify) und schickt der Sitzung per tmux eine kurze Nachricht.
+# - Liegen Aufträge länger herum oder ist eine Rolle im Limit unterbrochen worden, weckt er höchstens alle
+#   NUDGE_INTERVAL Sekunden erneut.
+# - Quota (Spec 003, über pocket-quota): Limits erkennt pocket-quota passiv aus den Gesprächsverläufen
+#   (Reset-Zeit) und aus dem Terminal nach dem Wecken. Während einer Pause weckt er niemanden und quittiert
+#   Aufträge vom Gerät mit einer Karte. Ist die Pause vorbei, weckt er nacheinander: dringende Aufträge
+#   zuerst, dann unterbrochene und normale Rollen nach Alter; unterbrochene bekommen einen Anstoß zum
+#   Weitermachen. Ein neues Limit bricht die Reihe ab. Im Sparbetrieb nur dringende Aufträge.
 #
-# Einstellungen per Umgebung (oder /etc/pocket-concierge/watch.env über die systemd-Unit).
+# Einstellungen per Umgebung (/etc/pocket-concierge/watch.env und quota.env über die systemd-Unit).
+# Für Tests: POCKET_WATCH_LIB=1 bindet nur die Funktionen ein.
 
 set -uo pipefail
 
@@ -17,10 +21,13 @@ DEBOUNCE="${NUDGE_DEBOUNCE:-20}"          # Sekunden sammeln, bevor geweckt wird
 INTERVAL="${NUDGE_INTERVAL:-1800}"        # erneut wecken, wenn Aufträge liegen bleiben
 MIN_GAP="${NUDGE_MIN_GAP:-120}"           # nie öfter als alle MIN_GAP Sekunden pro Rolle
 TICK="${WATCH_TICK:-300}"                 # Takt für die Prüfung liegengebliebener Aufträge
-LIMIT_PATTERN="${LIMIT_PATTERN:-usage limit|limit reached|rate limit}"
-LIMIT_BACKOFF="${LIMIT_BACKOFF:-3600}"
-CHECK_DELAY="${LIMIT_CHECK_DELAY:-45}"    # so lange nach dem Wecken auf Limit-Meldung prüfen
+CHECK_DELAY="${LIMIT_CHECK_DELAY:-45}"    # so lange nach dem Wecken auf eine Limit-Meldung warten
+WAKE_GAP="${POCKET_QUOTA_WAKE_GAP:-15}"   # nach der Prüfung zusätzlich warten, bevor die nächste Rolle anläuft
+QUOTA="${POCKET_QUOTA_CMD:-pocket-quota}"
 MESSAGE="${NUDGE_MESSAGE:-Neue oder offene Aufträge in deiner Inbox (inbox/). Bitte nach Priorität abarbeiten und Rückmeldungen per pocket-inbox schicken.}"
+CONTINUE_MESSAGE="${CONTINUE_MESSAGE:-Das Limit ist zurückgesetzt. Bitte mach mit der unterbrochenen Aufgabe weiter und arbeite danach offene Aufträge in deiner Inbox (inbox/) nach Priorität ab.}"
+# Eigenes Erkennungsmuster für die Limit-Meldung (früher LIMIT_PATTERN) an pocket-quota weitergeben
+[[ -n ${LIMIT_PATTERN:-} ]] && export POCKET_QUOTA_LIMIT_PATTERN="$LIMIT_PATTERN"
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/pocket-concierge"
 PAUSE_FILE="$STATE/paused-until"
@@ -32,11 +39,21 @@ now() { date +%s; }
 declare -A last_nudge=()
 
 inbox_of() { printf '%s/roles/%s/inbox' "$HOME" "$1"; }
+is_role() { [[ " $ROLES " == *" $1 "* ]]; }
 
 pending() {
   compgen -G "$(inbox_of "$1")/*.md" >/dev/null
 }
 
+urgent() {
+  local f
+  for f in "$(inbox_of "$1")"/*.md; do
+    [[ -f $f ]] && grep -q '^priority: dringend' "$f" && return 0
+  done
+  return 1
+}
+
+# Pause gilt? Liest dieselbe Datei wie pocket-remind; pocket-quota schreibt sie.
 paused() {
   [[ -f $PAUSE_FILE ]] || return 1
   local until; until="$(cat "$PAUSE_FILE" 2>/dev/null || echo 0)"
@@ -44,17 +61,41 @@ paused() {
   (( $(now) < until ))
 }
 
+pane() { tmux -L "pocket-$1" capture-pane -p -t "$1" -S -40 2>/dev/null; }
+
+limit_lines() {
+  local n; n="$(pane "$1" | "$QUOTA" count-limit-lines 2>/dev/null)"
+  [[ $n =~ ^[0-9]+$ ]] || n=0
+  printf '%s\n' "$n"
+}
+
+# Nach dem Wecken: Verläufe und Terminal auf ein neues Limit prüfen (zählt nur eine neue Meldung).
 check_limit() {
-  local role="$1"
+  local role="$1" before="$2"
   sleep "$CHECK_DELAY"
-  if tmux -L "pocket-$role" capture-pane -p -t "$role" -S -15 2>/dev/null | grep -Eiq "$LIMIT_PATTERN"; then
-    echo $(( $(now) + LIMIT_BACKOFF )) > "$PAUSE_FILE"
-    log "Limit-Meldung bei $role erkannt: Pause für alle Rollen bis $(date -d "@$(cat "$PAUSE_FILE")" '+%F %T')"
+  pane "$role" | "$QUOTA" scan --role "$role" --pane --before "$before" >/dev/null
+  if paused; then
+    log "Limit bei $role erkannt: Pause für alle Rollen bis $(date -d "@$(cat "$PAUSE_FILE")" '+%F %T')"
   fi
 }
 
+# Nachricht in die Sitzung tippen. Gibt die Zahl der Limit-Zeilen davor in WAKE_BEFORE zurück.
+send_wake() {
+  local role="$1" msg="$2"
+  if ! tmux -L "pocket-$role" has-session -t "$role" 2>/dev/null; then
+    log "$role: keine laufende Sitzung"
+    return 1
+  fi
+  WAKE_BEFORE="$(limit_lines "$role")"
+  tmux -L "pocket-$role" send-keys -t "$role" -l "$msg"
+  tmux -L "pocket-$role" send-keys -t "$role" Enter
+  last_nudge[$role]="$(now)"
+  return 0
+}
+
+# Wecken im normalen Betrieb (neue Datei, Takt).
 nudge() {
-  local role="$1" t; t="$(now)"
+  local role="$1" t msg="$MESSAGE" cont=() note=""; t="$(now)"
   if paused; then
     log "$role: Pause wegen Quota, nicht geweckt"
     return
@@ -62,42 +103,125 @@ nudge() {
   if (( t - ${last_nudge[$role]:-0} < MIN_GAP )); then
     return
   fi
-  if ! tmux -L "pocket-$role" has-session -t "$role" 2>/dev/null; then
-    log "$role: keine laufende Sitzung"
+  if [[ $("$QUOTA" mode 2>/dev/null) == save ]] && ! urgent "$role"; then
+    log "$role: Sparbetrieb, nur dringende Aufträge werden geweckt"
     return
   fi
-  tmux -L "pocket-$role" send-keys -t "$role" -l "$MESSAGE"
-  tmux -L "pocket-$role" send-keys -t "$role" Enter
-  last_nudge[$role]="$t"
-  log "$role: geweckt"
-  check_limit "$role" &
+  if "$QUOTA" is-interrupted "$role" 2>/dev/null; then
+    msg="$CONTINUE_MESSAGE" cont=(--continued) note=" (Anstoß zum Weitermachen)"
+  fi
+  send_wake "$role" "$msg" || return
+  "$QUOTA" woke "$role" "${cont[@]}" >/dev/null 2>&1
+  log "$role: geweckt$note"
+  check_limit "$role" "$WAKE_BEFORE" &
 }
 
-dirs=()
-for role in $ROLES; do
-  inbox="$(inbox_of "$role")"
-  if [[ -d $inbox ]]; then dirs+=("$inbox"); else log "Inbox fehlt, übersprungen: $inbox"; fi
-done
-((${#dirs[@]})) || { log "Keine Inboxen gefunden"; exit 1; }
-
-log "Beobachte: ${dirs[*]}"
-for role in $ROLES; do pending "$role" && nudge "$role"; done
-
-while true; do
-  event_dir="$(inotifywait -q -t "$TICK" -e close_write,moved_to --format '%w' "${dirs[@]}")"
-  rc=$?
-  if (( rc == 0 )); then
-    role="$(basename "$(dirname "$event_dir")")"
-    sleep "$DEBOUNCE"
-    pending "$role" && nudge "$role"
-  elif (( rc == 2 )); then
-    for role in $ROLES; do
-      if pending "$role" && (( $(now) - ${last_nudge[$role]:-0} >= INTERVAL )); then
-        nudge "$role"
-      fi
-    done
-  else
-    log "inotifywait beendet mit Code $rc, neuer Versuch in 10 s"
-    sleep 10
+# Nach dem Ende einer Pause: nacheinander wecken, bei neuem Limit abbrechen.
+resume_after_pause() {
+  local plan role reason intr first=1 msg cont
+  plan="$("$QUOTA" wake-plan --after-pause 2>/dev/null)"
+  if [[ -z $plan ]]; then
+    log "Quota-Pause vorbei: keine offenen oder unterbrochenen Aufträge, niemand geweckt"
+    return
   fi
-done
+  log "Quota-Pause vorbei: wecke nacheinander ($(printf '%s\n' "$plan" | awk '{printf "%s%s:%s", (NR>1?" ":""), $1, $2}'))"
+  while read -r role reason intr; do
+    is_role "$role" || continue
+    if ((first == 0)); then sleep "$WAKE_GAP"; fi
+    first=0
+    if paused; then
+      log "Neue Quota-Pause: Reihe abgebrochen vor $role"
+      return
+    fi
+    msg="$MESSAGE" cont=()
+    if [[ $intr == 1 ]]; then msg="$CONTINUE_MESSAGE" cont=(--continued); fi
+    send_wake "$role" "$msg" || continue
+    "$QUOTA" woke "$role" "${cont[@]}" >/dev/null 2>&1
+    log "$role: geweckt nach der Pause ($reason)"
+    check_limit "$role" "$WAKE_BEFORE"
+    if paused; then
+      log "Reihe nach $role abgebrochen: erneut im Limit"
+      return
+    fi
+  done <<< "$plan"
+}
+
+# Takt: Rollen mit offenen Aufträgen oder Unterbrechung, die länger als INTERVAL nicht geweckt wurden.
+periodic() {
+  local role reason intr
+  while read -r role reason intr; do
+    is_role "$role" || continue
+    if (( $(now) - ${last_nudge[$role]:-0} >= INTERVAL )); then
+      nudge "$role"
+    fi
+  done < <("$QUOTA" wake-plan 2>/dev/null)
+}
+
+# Während einer Pause: Aufträge vom Gerät quittieren (pocket-quota merkt sich, was schon quittiert ist).
+ack_paused() {
+  local role files=()
+  for role in $ROLES; do
+    for f in "$(inbox_of "$role")"/*.md; do [[ -f $f ]] && files+=("$f"); done
+  done
+  ((${#files[@]})) && "$QUOTA" ack-paused "${files[@]}" >/dev/null 2>&1
+  return 0
+}
+
+# Wie lange inotifywait höchstens warten soll: bis zum Takt oder bis kurz nach dem Ende der Pause.
+wait_time() {
+  local t="$TICK" until left
+  until="$(cat "$PAUSE_FILE" 2>/dev/null || echo 0)"
+  if [[ $until =~ ^[0-9]+$ ]]; then
+    left=$(( until - $(now) + 1 ))
+    (( left > 0 && left < t )) && t="$left"
+  fi
+  printf '%s\n' "$t"
+}
+
+# Ein Durchlauf nach einem Ereignis (rc 0, Rolle) oder dem Takt (rc 2).
+step() {
+  local rc="$1" role="${2:-}"
+  "$QUOTA" scan >/dev/null
+  if "$QUOTA" pending-resume 2>/dev/null; then
+    resume_after_pause
+    return
+  fi
+  if paused; then
+    ack_paused
+    return
+  fi
+  if (( rc == 0 )) && [[ -n $role ]]; then
+    pending "$role" && nudge "$role"
+  else
+    periodic
+  fi
+}
+
+main() {
+  local dirs=() role inbox event rc
+  for role in $ROLES; do
+    inbox="$(inbox_of "$role")"
+    if [[ -d $inbox ]]; then dirs+=("$inbox"); else log "Inbox fehlt, übersprungen: $inbox"; fi
+  done
+  ((${#dirs[@]})) || { log "Keine Inboxen gefunden"; exit 1; }
+
+  log "Beobachte: ${dirs[*]}"
+  step 2
+
+  while true; do
+    event="$(inotifywait -q -t "$(wait_time)" -e close_write,moved_to --format '%w' "${dirs[@]}")"
+    rc=$?
+    if (( rc == 0 )); then
+      role="$(basename "$(dirname "$event")")"
+      sleep "$DEBOUNCE"
+      step 0 "$role"
+    elif (( rc == 2 )); then
+      step 2
+    else
+      log "inotifywait beendet mit Code $rc, neuer Versuch in 10 s"
+      sleep 10
+    fi
+  done
+}
+
+[[ ${POCKET_WATCH_LIB:-0} == 1 ]] || main

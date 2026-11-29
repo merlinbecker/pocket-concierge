@@ -29,7 +29,7 @@ Stand 2026-11-29. Geprüft auf einem laufenden Server (Claude Code 2.1.x) und ge
 
 ## 5. Weck-Reihenfolge
 
-- **Entscheidung**: (1) Rollen mit dringendem Auftrag, ältester zuerst; (2) unterbrochene und Rollen mit normalen Aufträgen gemeinsam nach Alter (Unterbrechung bzw. ältester Auftrag). Zwischen zwei Rollen `POCKET_QUOTA_WAKE_GAP` (60 s) nach der Limit-Prüfung (`LIMIT_CHECK_DELAY`, 45 s). Neue Pause → Abbruch. Im Sparbetrieb nur (1).
+- **Entscheidung**: (1) Rollen mit dringendem Auftrag, ältester zuerst; (2) unterbrochene und Rollen mit normalen Aufträgen gemeinsam nach Alter (Unterbrechung bzw. ältester Auftrag). Zwischen zwei Rollen `POCKET_QUOTA_WAKE_GAP` (15 s) nach der Limit-Prüfung (`LIMIT_CHECK_DELAY`, 45 s). Neue Pause → Abbruch. Im Sparbetrieb nur (1).
 - **Fortsetzung übersteht Neustarts**: `state.json` hält `pause.resumed`; der Watcher startet die Reihe, wenn die Pause vorbei und noch nicht fortgesetzt ist.
 
 ## 6. Verbrauchsschätzung aus den Verläufen
@@ -63,4 +63,4 @@ Stand 2026-11-29. Geprüft auf einem laufenden Server (Claude Code 2.1.x) und ge
 
 ## 12. Konfiguration
 
-`/etc/pocket-concierge/quota.env` (optional, gelesen von `pocket-watch.service`, `pocket-quota.service` und `pocket-quota`): `POCKET_QUOTA_SAFETY` (120 s), `LIMIT_BACKOFF` (3600 s), `POCKET_QUOTA_WARN` (80), `POCKET_QUOTA_SAVE` (95), `POCKET_QUOTA_WAKE_GAP` (60 s), `POCKET_QUOTA_NIGHTLY_BUDGET` (3), `POCKET_QUOTA_NIGHTLY_MAX_MINUTES` (45), `POCKET_QUOTA_CARD` (1), `POCKET_QUOTA_WEIGHTS`, `POCKET_QUOTA_MODEL_FACTORS`, `CONTINUE_MESSAGE`; im Setup `POCKET_CONCIERGE_QUOTA_STATUSLINE` (1).
+`/etc/pocket-concierge/quota.env` (optional, gelesen von `pocket-watch.service`, `pocket-quota.service` und `pocket-quota`): `POCKET_QUOTA_SAFETY` (120 s), `LIMIT_BACKOFF` (3600 s), `POCKET_QUOTA_WARN` (80), `POCKET_QUOTA_SAVE` (95), `POCKET_QUOTA_WAKE_GAP` (15 s), `POCKET_QUOTA_NIGHTLY_BUDGET` (3), `POCKET_QUOTA_NIGHTLY_MAX_MINUTES` (45), `POCKET_QUOTA_CARD` (1), `POCKET_QUOTA_WEIGHTS`, `POCKET_QUOTA_MODEL_FACTORS`, `CONTINUE_MESSAGE`; im Setup `POCKET_CONCIERGE_QUOTA_STATUSLINE` (1).

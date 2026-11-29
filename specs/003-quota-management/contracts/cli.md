@@ -9,14 +9,14 @@ Ohne sudo nutzbar. Als root wechselt `pocket-quota` für schreibende Befehle zum
 | `pocket-quota card [--send]` | Concierge, Timer | Quota-Karte als JSON; `--send` per `pocket-card` |
 | `pocket-quota pause <bis>` | Concierge | Pause von Hand bis `<bis>` (`date -d`, reine Uhrzeit = nächstes Vorkommen); Vergangenheit/unlesbar → Exit 2; verlängert nur |
 | `pocket-quota resume` | Concierge | Pause aufheben; der Watcher weckt danach geordnet |
-| `pocket-quota scan [--role R --pane - --before N]` | Watcher, Timer | Verläufe inkrementell lesen, Limits erkennen; mit `--pane` Terminaltext von stdin (nur neue Meldung zählt, wenn mehr Limit-Zeilen als `N`) |
+| `pocket-quota scan [--role R --pane --before N]` | Watcher, Timer | Verläufe inkrementell lesen, Limits erkennen; mit `--pane` Terminaltext von stdin (nur neue Meldung zählt, wenn mehr Limit-Zeilen als `N`) |
 | `pocket-quota count-limit-lines` | Watcher | Zahl der Limit-Zeilen im Text auf stdin |
 | `pocket-quota mode` | Watcher | `paused`, `save` oder `normal` |
 | `pocket-quota pending-resume` | Watcher | Exit 0, wenn eine Pause vorbei und noch nicht fortgesetzt ist |
 | `pocket-quota wake-plan [--after-pause]` | Watcher | Reihe `rolle grund` (dringend, unterbrochen, normal); mit `--after-pause` quota-geparkte zurück und Pause als fortgesetzt vermerken |
 | `pocket-quota is-interrupted <rolle>` | Watcher | Exit 0, wenn unterbrochen |
-| `pocket-quota woke <rolle>` | Watcher | Weckzeit vermerken, Markierung „unterbrochen“ löschen |
-| `pocket-quota ack-paused <datei>` | Watcher | Während der Pause: Quittungskarte an den Web-Job (einmal) |
+| `pocket-quota woke <rolle> [--continued]` | Watcher | Weckzeit vermerken; mit `--continued` (Anstoß geschickt) entfällt die Markierung „unterbrochen“ |
+| `pocket-quota ack-paused <datei>…` | Watcher | Während der Pause: Quittungskarte an den Web-Job (einmal) |
 | `pocket-quota statusline` | Claude Code | stdin: JSON der Statuszeile; speichert `rate_limits`; gibt eine Zeile aus |
 | `pocket-quota tick` | Timer | scan, Stufen und Warnungen, Budget der Nachtwartung, feste Karte |
 | `pocket-quota nightly-allowed` | `pocket-maintenance` | Exit 0, wenn Nachtwartung laufen darf |

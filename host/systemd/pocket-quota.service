@@ -1,0 +1,18 @@
+# Pocket Concierge: Quota-Takt (Spec 003). Liest Limits aus den Gesprächsverläufen, prüft Warnstufen und das
+# Budget der Nachtwartung, aktualisiert die feste Quota-Karte. Ohne Modell, ohne Quota.
+# Ausgelöst von pocket-quota.timer; von Hand: sudo systemctl start pocket-quota.service
+# Im Journal stehen nur Rollen, Zahlen und Zeiten, keine Inhalte.
+
+[Unit]
+Description=Pocket Concierge: Quota-Takt (Limits, Warnungen, Quota-Karte)
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=~
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+EnvironmentFile=-/etc/pocket-concierge/quota.env
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/local/bin/pocket-quota tick
+TimeoutStartSec=5min

@@ -1,7 +1,7 @@
-# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, pocket-card,
-# pocket-web-password, Funnel, pocket-site) mit Attrappen; dazu die Frontdoor (Spec 011): Generator mit
-# pytest, die erzeugte Konfiguration mit dem echten nginx -t und ein Integrationstest mit nginx und
-# pocket-server.
+# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
+# pocket-web-password, Funnel, pocket-site) mit Attrappen; dazu mit pytest den Generator der Frontdoor
+# (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
+# Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
 
 name: Host
@@ -30,6 +30,8 @@ jobs:
         run: bash host/tests/test-maintenance.sh
       - name: Test Erinnerungen
         run: bash host/tests/test-remind.sh
+      - name: Test Quota (Watcher, pocket-quota)
+        run: bash host/tests/test-quota.sh
       - name: Test pocket-card
         run: bash host/tests/test-pocket-card.sh
       - name: Test Funnel
@@ -45,7 +47,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq nginx
           nginx -V 2>&1 | grep -q http_auth_request_module
-      - name: Generator der Frontdoor (pytest, mit nginx -t)
+      - name: Generator der Frontdoor und Quota (pytest, mit nginx -t)
         run: |
           python -m pip install --quiet pytest -r server/requirements.txt
           FRONTDOOR_NGINX=/usr/sbin/nginx python -m pytest -q host/tests

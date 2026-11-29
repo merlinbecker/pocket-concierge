@@ -100,6 +100,7 @@ to: wissen
 created: 2026-11-28T14:32:00+01:00
 priority: normal        # normal | dringend
 reply_to: concierge
+kind: inbox             # inbox | web | nightly | remind | quota (Statistik, Spec 003)
 ---
 
 Kurze, klare Anweisung. Bezug, Kontext und gewünschtes Ergebnis.
@@ -108,7 +109,7 @@ Kurze, klare Anweisung. Bezug, Kontext und gewünschtes Ergebnis.
 Regeln:
 
 - Wer schreibt, legt die Datei erst unter einem temporären Namen an und benennt sie dann um. So sieht der Empfänger nie halbe Dateien.
-- Der Empfänger verschiebt erledigte Aufträge nach `inbox/done/`, wartende nach `inbox/parked/`.
+- Der Empfänger verschiebt erledigte Aufträge nach `inbox/done/`, wartende nach `inbox/parked/`. Wer bis zum Quota-Reset warten soll, bekommt im Kopf `park_reason: quota` und kommt danach von selbst zurück.
 - Ergebnisse und Rückfragen gehen als neuer Auftrag an `reply_to`.
 - Die Inboxen sind privat und liegen nicht in einem öffentlichen Repo.
 
@@ -118,7 +119,7 @@ Später ersetzt die Eingangs-Queue die Dateien. Das Protokoll bleibt gleich: Abs
 
 Eine Claude-Code-Sitzung wartet auf Eingaben und schaut nicht von selbst in ihre Inbox. Ein kleiner **Watcher** übernimmt das: Er bemerkt neue Dateien (z. B. per systemd-Path-Unit oder `inotifywait`) und schickt der zuständigen Sitzung eine kurze Nachricht wie „Neue Aufträge in deiner Inbox, bitte abarbeiten.“ Im Bootstrap geht das mit `tmux send-keys` in das Fenster der Sitzung. Kommt die Nachricht, während die Sitzung noch arbeitet, wird sie danach verarbeitet.
 
-Der Watcher hält sich an die Quota-Regeln: Er weckt nur bei neuen Aufträgen, nie in einer Schleife.
+Der Watcher hält sich an die Quota-Regeln: Er weckt nur bei neuen Aufträgen, nie in einer Schleife. Er ist die einzige Stelle, die in Sitzungen tippt, und nur zum Wecken (Abschnitt „Quota“).
 
 ## Dauerbetrieb und Wiederanlauf
 
@@ -144,7 +145,7 @@ Claude Code lädt Updates selbst, sie wirken aber erst nach einem Neustart der S
 
 | Zeit (Standard) | Timer | Was |
 | --- | --- | --- |
-| 03:00 | `pocket-nightly.timer` | Auftrag „Nachtwartung“ in die Inbox des Concierge (Tagesrückblick, Gedächtnis pflegen und pushen). Der Watcher weckt ihn nach den üblichen Regeln, also auch erst nach einer Quota-Pause. |
+| 03:00 | `pocket-nightly.timer` | Auftrag „Nachtwartung“ in die Inbox des Concierge (Tagesrückblick, Gedächtnis pflegen und pushen). Entfällt bei Quota-Pause oder Sparbetrieb; hat ein Budget (Abschnitt „Quota“). |
 | 04:30 | `pocket-maintenance.timer` | `claude update`, dann nur die Rollen neu starten, deren laufende Version von der installierten abweicht. Alte und neue Version stehen im Journal. |
 | 05:00 | `pocket-reboot.timer` | Reboot, wenn `/var/run/reboot-required` existiert. `unattended-upgrades` startet nie selbst neu. |
 
@@ -261,13 +262,57 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 
 ## Quota
 
-Alle Rollen teilen sich dieselbe Abo-Quota. Das System ist darauf ausgelegt, mit einem Pro-Abo auszukommen: Es arbeitet die Inboxen ab, solange Quota da ist, und wartet sonst.
+Alle Rollen teilen sich dieselbe Abo-Quota: ein Fünf-Stunden-Fenster und ein Wochenlimit. Das System ist darauf ausgelegt, mit einem Pro-Abo auszukommen: Es arbeitet die Inboxen ab, solange Quota da ist, und wartet sonst bis zum echten Reset ([Spec 003](../specs/003-quota-management/spec.md)). Alles läuft über `pocket-quota`; Erkennen und Anzeigen kosten keine Quota.
+
+**Woher die Zahlen kommen** (alles passiv, nichts wird in Sitzungen getippt):
+
+| Quelle | Liefert | Verlässlich? |
+| --- | --- | --- |
+| Limit-Eintrag im Gesprächsverlauf (`~/.claude/projects/…/*.jsonl`) | Limit erreicht, Art (`five_hour`, `seven_day`), Reset-Zeit (`resetsAt`) | genau, aber internes Format von Claude Code |
+| Meldung im Terminal, z. B. `You've hit your 5-hour limit · resets 8am (UTC)` | Limit und Uhrzeit | Rückfall, Wortlaut kann sich ändern |
+| Statuszeile von Claude Code (`rate_limits`) | echte Prozent für 5 Stunden und Woche, Reset-Zeiten | dokumentiert; so frisch wie die letzte Antwort einer Rolle |
+| Token-Zahlen in den Verläufen | Anteile je Rolle, Auftragsart, Tag | **Schätzung** (relativ, kein Bezug zum Limit) |
+
+Das Setup trägt `pocket-quota statusline` als Statuszeile in `~/.claude/settings.json` ein, wenn dort noch keine steht. Eine eigene Statuszeile bleibt unverändert; dann fehlen echte Prozentwerte, Stufen und Warnung (`POCKET_CONCIERGE_QUOTA_STATUSLINE=0` schaltet das Eintragen ab).
 
 **Wenn die Quota leer ist:**
 
-1. Eingaben werden weiter angenommen und landen in den Inboxen. Der Concierge bestätigt „abgelegt, wird nach dem Reset bearbeitet“, sobald er selbst wieder arbeiten kann; bis dahin quittiert später das Gateway.
-2. Der Watcher erkennt das Limit an der Meldung von Claude Code im Terminal der Sitzung (`tmux capture-pane`) und merkt sich die angezeigte Reset-Zeit.
-3. Bis dahin weckt er keine Sitzung mehr. Es entstehen keine Fehlversuche, die nur Zeit kosten.
-4. Nach dem Reset weckt er die Rollen nacheinander, dringende Aufträge zuerst.
+1. Eingaben werden weiter angenommen und landen in den Inboxen. Aufträge vom Gerät bekommen sofort eine Karte „Quota-Pause bis …, dein Auftrag ist abgelegt“; Erinnerungen schickt der Timer als Rückfallkarte.
+2. Der Watcher erkennt das Limit im Verlauf (auch wenn der Nutzer selbst in einer Sitzung arbeitet) oder an einer neuen Meldung im Terminal nach dem Wecken. Alle Rollen pausieren bis zur Reset-Zeit plus 2 Minuten; ohne lesbare Zeit pauschal 60 Minuten. Eine Pause wird nur verlängert, nie verkürzt.
+3. Bis dahin weckt er keine Sitzung. Es entstehen keine Fehlversuche.
+4. Nach dem Reset weckt er nacheinander: zuerst Rollen mit **dringenden** Aufträgen, dann **unterbrochene** Rollen und Rollen mit normalen Aufträgen nach Alter. Zwischen zwei Rollen prüft er 45 Sekunden auf ein neues Limit und wartet 15 Sekunden; ein neues Limit bricht die Reihe ab.
+5. **Unterbrochen** ist eine Rolle, deren letzter Verlaufseintrag ein Limit ist (auch in einem Unteragenten). Sie bekommt statt der üblichen Nachricht den Anstoß „Das Limit ist zurückgesetzt. Bitte mach mit der unterbrochenen Aufgabe weiter …“, auch ohne offene Inbox-Datei. Antwortet sie danach oder hat der Nutzer schon weitergemacht, entfällt die Markierung.
+6. Aufträge mit `park_reason: quota` in `inbox/parked/` kommen nach dem Reset von selbst in die Inbox zurück; andere geparkte Aufträge bleiben liegen. Sonst verschiebt das System keine Aufträge, es geht also nichts verloren.
 
-Weil alles in Inbox-Dateien steht, geht beim Warten nichts verloren. Rollen ohne Aufträge verbrauchen nichts. Teuer wird es nur, wenn Rollen sich gegenseitig ohne Not beschäftigen. Deshalb verteilt der Concierge sparsam und bündelt Aufträge.
+**Stufen der Woche** (nur mit Statuszeilen-Daten): ab 80 % einmal je Woche ein Auftrag „Quota-Warnung“ an den Concierge, ab 95 % dringend und **Sparbetrieb** bis zum Wochen-Reset: nur Rollen mit dringenden Aufträgen werden geweckt, die Nachtwartung entfällt, Erinnerungen (dringend) kommen durch. Ohne Daten gibt es keine Stufe und keine Warnung.
+
+**Nachtwartung:** Budget 3 Prozentpunkte der Woche, ersatzweise 45 Minuten. Ist es erreicht, bekommt der Concierge einen dringenden Auftrag, sie geordnet abzuschließen.
+
+**Befehle** (ohne sudo):
+
+```bash
+pocket-quota status [--json]          # Pause (Art, Ende, Auslöser), Stufe, Wochen-/5-h-Stand, unterbrochene Rollen
+pocket-quota stats [--json] [--days N]  # Anteile je Rolle, Auftragsart, Tag, Woche (Schätzung)
+pocket-quota card [--send]            # Quota-Karte (Karten-DSL, Schlüssel quota)
+pocket-quota pause "+2 hours"         # Pause von Hand; pocket-quota resume hebt jede Pause auf
+```
+
+Die **Statistik** ordnet Antworten über Zeitfenster Aufträgen zu: vom Anlegen der Auftragsdatei bis zum Verschieben nach `done/` oder `parked/`. Die Auftragsart steht im Kopf (`kind:` von `pocket-inbox --kind`: `inbox`, `web`, `nightly`, `remind`, `quota`); was in kein Fenster fällt, zählt als „ohne Auftrag“ (z. B. der Nutzer direkt in einer Sitzung). Gewicht je Antwort: Eingabe + 1,25 × Cache-Schreiben + 0,1 × Cache-Lesen + 5 × Ausgabe, mal Modellfaktor (Opus 1, Sonnet 0,6, Haiku 0,2). Das ist eine Schätzung; gezeigt werden nur Anteile. In Statistik, Journal, Warnung und Karte stehen nie Inhalte, nur Zahlen, Rollen, Auftragsarten und Zeiten.
+
+`pocket-quota.timer` läuft alle 5 Minuten (Limits nachlesen, Stufen, Budget, feste Quota-Karte nur bei Änderung). `pocket-status` zeigt Pause, Stand, unterbrochene Rollen und Anteile der letzten 24 Stunden. Einstellungen optional in `/etc/pocket-concierge/quota.env`, danach `sudo pocket-update`:
+
+```bash
+POCKET_QUOTA_SAFETY=120                # Sekunden nach dem Reset
+LIMIT_BACKOFF=3600                     # pauschale Pause ohne lesbare Zeit
+POCKET_QUOTA_WARN=80                   # Warnung ab … % der Woche
+POCKET_QUOTA_SAVE=95                   # Sparbetrieb ab … %
+POCKET_QUOTA_WAKE_GAP=15               # Sekunden zusätzlich zwischen zwei Rollen nach dem Reset
+POCKET_QUOTA_NIGHTLY_BUDGET=3          # Prozentpunkte für die Nachtwartung
+POCKET_QUOTA_NIGHTLY_MAX_MINUTES=45    # ersatzweise Höchstdauer
+POCKET_QUOTA_CARD=1                    # feste Quota-Karte aktuell halten
+POCKET_QUOTA_WEIGHTS="input=1 cache_write=1.25 cache_read=0.1 output=5"
+POCKET_QUOTA_MODEL_FACTORS="opus=1 sonnet=0.6 haiku=0.2"
+#CONTINUE_MESSAGE="…"                  # Anstoß für unterbrochene Rollen
+```
+
+Teuer wird es, wenn Rollen sich gegenseitig ohne Not beschäftigen. Deshalb verteilt der Concierge sparsam und bündelt Aufträge; `pocket-quota stats` zeigt, wo die Quota bleibt.

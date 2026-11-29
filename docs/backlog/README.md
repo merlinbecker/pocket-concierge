@@ -6,7 +6,7 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | --- | --- | --- |
 | [`erledigt/wartungsfenster.md`](erledigt/wartungsfenster.md) | Nächtliches Wartungsfenster: Claude-Code-Updates und Neustarts | erledigt |
 | [`specs/002-eingangs-queue/`](../../specs/002-eingangs-queue/spec.md) | Eingangs-Queue: dauerhaftes Ablegen, Zustände, Batches | Spec geklärt |
-| [`specs/003-quota-management/`](../../specs/003-quota-management/spec.md) | Quota-Management: Reset-Zeit, Vorrang, Budgets, Sichtbarkeit | Spec geklärt |
+| [`specs/003-quota-management/`](../../specs/003-quota-management/spec.md) | Quota-Management: Reset-Zeit, Vorrang, Weitermachen nach dem Limit, Statistik, Quota-Karte | umgesetzt (Betrieb prüfen) |
 | [`specs/004-device-gateway-push/`](../../specs/004-device-gateway-push/spec.md) | Device-Gateway: Registry, Push/Pub-Sub und Pull für Geräte | Spec geklärt |
 | [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte- und Tool-Broker: Tokens, Rechte, Bestätigung, Protokoll | Spec geklärt |
 | [`specs/006-kartenlogik/`](../../specs/006-kartenlogik/spec.md) | Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter | Spec geklärt |

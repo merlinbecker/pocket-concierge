@@ -70,7 +70,7 @@ Einmal pro Nacht bekommt der Concierge einen Auftrag „Nachtwartung“ in seine
 
 **Acceptance Scenarios**:
 
-1. **Given** die Nachtwartungs-Zeit kommt, **When** der Auslöser läuft, **Then** liegt ein Auftrag in der Inbox des Concierge, und der Watcher weckt ihn nach den üblichen Regeln.
+1. **Given** die Nachtwartungs-Zeit kommt, **When** der Auslöser läuft, **Then** liegt ein Auftrag in der Inbox des Concierge, und der Watcher weckt ihn nach den üblichen Regeln. Nachtrag 2026-11-29 (Spec 003, FR-014): Bei Quota-Pause oder Sparbetrieb entfällt die Nachtwartung mit einem Protokolleintrag; sie hat ein Budget.
 
 ---
 

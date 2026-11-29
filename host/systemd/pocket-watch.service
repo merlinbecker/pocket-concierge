@@ -1,5 +1,6 @@
 # Weckt Rollen-Sitzungen bei neuen Aufträgen in ihrer Inbox und pausiert bei leerer Quota.
-# Eigene Einstellungen (NUDGE_INTERVAL, LIMIT_BACKOFF, ...) optional in /etc/pocket-concierge/watch.env
+# Eigene Einstellungen (NUDGE_INTERVAL, ...) optional in /etc/pocket-concierge/watch.env, Quota-Einstellungen
+# (POCKET_QUOTA_*, LIMIT_BACKOFF, CONTINUE_MESSAGE) in /etc/pocket-concierge/quota.env (Spec 003).
 
 [Unit]
 Description=Pocket Concierge Inbox-Watcher
@@ -12,6 +13,8 @@ User=@USER@
 WorkingDirectory=~
 EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
 EnvironmentFile=-/etc/pocket-concierge/watch.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+EnvironmentFile=-/etc/pocket-concierge/quota.env
 ExecStart=/usr/local/bin/pocket-watch
 Restart=always
 RestartSec=15

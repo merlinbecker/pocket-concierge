@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Quota-Management (Spec 003): Pause, Weck-Reihenfolge, Statistik, Karte. Logik in host/lib/quota.py.
+#
+#   pocket-quota status [--json|--short]      Pause, Stufe, Wochen-Stand, unterbrochene Rollen
+#   pocket-quota stats [--json] [--days N]    Verbrauch je Rolle, Auftragsart, Tag (Schätzung)
+#   pocket-quota card [--send]                Quota-Karte als JSON bzw. per pocket-card schicken
+#   pocket-quota pause <bis> | resume         Pause von Hand setzen bzw. aufheben
+#   pocket-quota tick                         Timer: Limits, Warnungen, Nachtwartungs-Budget, feste Karte
+#   pocket-quota statusline                   Statuszeilen-Befehl für Claude Code (liest JSON von stdin)
+#
+# Weitere Befehle für Watcher und Wartung: specs/003-quota-management/contracts/cli.md
+
+set -uo pipefail
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+QUOTA_ENV="${POCKET_CONCIERGE_QUOTA_ENV:-$(dirname "$ENV_FILE")/quota.env}"
+REMIND_ENV="${POCKET_CONCIERGE_REMIND_ENV:-$(dirname "$ENV_FILE")/remind.env}"   # Zeitzone (POCKET_CONCIERGE_TZ)
+set -a
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck source=/dev/null
+[[ -r $REMIND_ENV ]] && source "$REMIND_ENV"
+# shellcheck source=/dev/null
+[[ -r $QUOTA_ENV ]] && source "$QUOTA_ENV"
+set +a
+
+USER_NAME="${POCKET_CONCIERGE_USER:-$(id -un)}"
+USER_HOME="${POCKET_CONCIERGE_HOME:-$(getent passwd "$USER_NAME" | cut -d: -f6)}"
+export POCKET_CONCIERGE_HOME="$USER_HOME"
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+lib="$here/../lib/quota.py"
+python="${POCKET_QUOTA_PYTHON:-python3}"
+
+case "${1:-}" in
+  ""|-h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
+
+# Als root: lesende Befehle direkt, alles andere als Pocket-Benutzer, damit der Zustand ihm gehört.
+if [[ $(id -u) == 0 && $USER_NAME != root ]]; then
+  case $1 in
+    status|stats|card|mode|count-limit-lines) ;;
+    *)
+      cd "$USER_HOME" || exit 1
+      exec runuser -u "$USER_NAME" -- env HOME="$USER_HOME" USER="$USER_NAME" LOGNAME="$USER_NAME" \
+        PATH="$USER_HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$(readlink -f "$0")" "$@"
+      ;;
+  esac
+fi
+
+exec "$python" -I "$lib" "$@"

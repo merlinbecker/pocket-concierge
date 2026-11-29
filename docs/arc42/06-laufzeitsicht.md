@@ -86,6 +86,40 @@ sequenceDiagram
     A->>A: Zusammenfassen, Gedächtnis pflegen, nächsten Tag planen
 ```
 
+### Szenario D2: Limit, Pause bis zum Reset, geordnet weitermachen (Spec 003, umgesetzt)
+
+```mermaid
+sequenceDiagram
+    participant R1 as Rolle A (arbeitet)
+    participant V as Verlauf (jsonl)
+    participant Q as pocket-quota
+    participant W as pocket-watch
+    participant R2 as Rolle B (dringender Auftrag)
+    R1->>V: Limit-Eintrag (usage_limit_reached, resetsAt, five_hour)
+    W->>Q: scan (jeder Durchlauf)
+    Q->>Q: Pause bis resetsAt + 2 min, Rolle A unterbrochen
+    Note over W: keine Weckversuche bis zum Reset
+    W->>Q: ack-paused (Auftrag vom Gerät)
+    Q-->>W: Karte „abgelegt, nach dem Reset“
+    Note over W: Reset erreicht (wartet gezielt bis zum Pausenende)
+    W->>Q: wake-plan --after-pause
+    Q-->>W: B dringend, A unterbrochen
+    W->>R2: Nachricht „Aufträge in deiner Inbox“
+    W->>Q: scan --pane (neue Limit-Meldung?)
+    alt neues Limit
+        Q->>Q: Pause verlängern
+        Note over W: Reihe abgebrochen
+    else weiter
+        W->>R1: Anstoß „Das Limit ist zurückgesetzt, bitte mach weiter“
+    end
+```
+
+Ohne Reset-Zeit im Verlauf liest `pocket-quota` die Meldung im Terminal (`resets 8am (UTC)`), sonst gilt eine pauschale Pause. Im Sparbetrieb (Woche ≥ 95 % laut Statuszeile) weckt der Watcher nur Rollen mit dringenden Aufträgen.
+
+### Szenario D3: Warnung vor dem Wochenlimit (Spec 003)
+
+`pocket-quota statusline` speichert bei jeder Antwort einer Rolle die Prozentwerte aus der Statuszeile. `pocket-quota.timer` sieht alle 5 Minuten nach: Ab 80 % der Woche legt er einmal je Woche einen Auftrag „Quota-Warnung“ beim Concierge ab (Stand, Reset der Woche, größte Verbraucher als Schätzung), ab 95 % dringend mit Sparbetrieb. Der Concierge informiert den Nutzer und schickt auf Wunsch die Quota-Karte. Dieselbe Karte hält der Timer mit Schlüssel `quota` aktuell.
+
 ## Szenario F: To-do per Sprache, Karte für den Tag
 
 Der Nutzer spricht „Ich muss noch die Spülmaschine ausräumen“. Der Concierge erkennt das Thema To-dos, trägt den Punkt ein und zeigt die Tageskarte mit allen offenen To-dos zum Abhaken. Auf Nachfrage gibt es stattdessen die Tagesübersicht mit Datum, Terminen und To-dos.

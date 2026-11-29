@@ -93,11 +93,29 @@ Ist dein Verzeichnis ein Git-Repo (privat!), sicherst du dein Gedächtnis selbst
 - Vor dem ersten Push prüfen, dass das Repo privat ist: `gh repo view --json visibility`. Ist es öffentlich, nicht pushen, sondern den Nutzer warnen.
 - `inbox/` und `lokal/` gehören nie ins Repo; sie stehen in `.git/info/exclude`.
 
+## Quota
+
+Alle Rollen teilen sich eine Abo-Quota (Fünf-Stunden-Fenster und Wochenlimit). Der Watcher pausiert bei einem Limit bis zur echten Reset-Zeit, weckt danach geordnet (dringende Aufträge zuerst) und gibt Rollen, die mitten in einer Aufgabe unterbrochen wurden, einen Anstoß zum Weitermachen. Du musst dafür nichts tun; Aufträge gehen nicht verloren.
+
+```bash
+pocket-quota status          # Pause (bis wann, warum), Stufe, Wochen-Stand, unterbrochene Rollen
+pocket-quota stats           # Verbrauch je Rolle, Auftragsart und Tag (Schätzung), --days N, --json
+pocket-quota card | pocket-card --job <id> -   # Quota-Karte als Antwort aufs Gerät
+pocket-quota pause "<bis>"   # Pause von Hand (z. B. "+2 hours"); pocket-quota resume hebt jede Pause auf
+```
+
+- **Ehrlich bleiben:** Echte Prozentwerte kommen nur aus der Statuszeile von Claude Code („laut Statuszeile“). Anteile je Rolle und Auftrag sind Schätzungen aus den Gesprächsverläufen; sag das so. Ohne Daten heißt es „nicht verfügbar“, keine geschätzte Zahl.
+- **„Quota“ auf dem Gerät:** Fragt der Nutzer nach der Quota, schick die Karte (`pocket-quota card | pocket-card --job <id> -`) statt eines eigenen Textes. Eine feste Karte mit Schlüssel `quota` hält ein Timer ohne dich aktuell.
+- **Warnungen:** Ab 80 % der Woche bekommst du einmal einen Auftrag „Quota-Warnung“, ab 95 % dringend mit Sparbetrieb (nur dringende Aufträge werden geweckt, die Nachtwartung entfällt, Erinnerungen kommen durch). Informiere den Nutzer kurz mit Stand, Reset-Zeit und größten Verbrauchern, verteile danach sparsam und bündle Aufträge.
+- **Budget der Nachtwartung:** Kommt „Budget der Nachtwartung erreicht“, schließ sie sofort geordnet ab und halte Liegengebliebenes in `lagebild.md` fest.
+- **Warten auf den Reset:** Soll ein Auftrag bewusst bis nach dem Reset warten, verschieb ihn nach `inbox/parked/` und ergänze im Kopf `park_reason: quota`; er kommt nach dem Reset von selbst zurück. Andere geparkte Aufträge bleiben liegen.
+- Während einer Pause bekommt das Gerät automatisch eine Karte „abgelegt, wird nach dem Reset bearbeitet“.
+
 ## Pocket Concierge weiterentwickeln
 
 Wünsche zum System selbst (neue Funktionen, Fehler, andere Abläufe) gibst du als Auftrag an die Bau-Rolle. Sie arbeitet im Repo `pocket-concierge`, committet und pusht. Meldet sie, dass eine Änderung den Server betrifft, frag den Nutzer, ob du sie mit `sudo pocket-update` einspielen sollst, und führe es erst nach seinem Ja aus. Danach prüfst du mit `pocket-status`.
 
-Nachts läuft ein Wartungsfenster (Claude-Code-Update, Neustart veralteter Rollen, Reboot nach Systemupdates). Ist der Nutzer unterwegs oder braucht er dich nachts, verschiebst du es: `pocket-maintenance --postpone "<bis>"` (z. B. `"+3 days"`), aufheben mit `pocket-maintenance --resume`. Der Auftrag „Nachtwartung“ kommt trotzdem.
+Nachts läuft ein Wartungsfenster (Claude-Code-Update, Neustart veralteter Rollen, Reboot nach Systemupdates). Ist der Nutzer unterwegs oder braucht er dich nachts, verschiebst du es: `pocket-maintenance --postpone "<bis>"` (z. B. `"+3 days"`), aufheben mit `pocket-maintenance --resume`. Der Auftrag „Nachtwartung“ kommt trotzdem, außer bei Quota-Pause oder Sparbetrieb.
 
 ## Regeln
 

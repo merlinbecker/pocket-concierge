@@ -95,6 +95,29 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 
 Eine Erinnerung trägt den Schlüssel `remind-<id>` (z. B. `remind-r3`) und das Thema `erinnerung`. Die Vorlagen „Erledigt“, „In 1 Stunde“, „Morgen“ haben die Werte `remind:<id>:<n>:done`, `remind:<id>:<n>:1h`, `remind:<id>:<n>:tomorrow` (`n` = Vorkommen). Der Server führt diese Werte selbst aus, ohne Modell, und ersetzt die Karte über den Schlüssel durch eine kurze Bestätigung. Die Rückfallkarte des Servers und die Karte des Concierge haben denselben Schlüssel, sichtbar ist immer nur die neueste.
 
+## Quota-Karte (Spec 003)
+
+`pocket-quota card` erzeugt sie ohne Modell; der Concierge schickt sie, wenn der Nutzer „Quota“ eingibt, und `pocket-quota.timer` hält eine feste Karte mit demselben Schlüssel aktuell (nur bei geändertem Inhalt). Prozent der Woche und der fünf Stunden stammen aus der Statuszeile von Claude Code, die Balken je Rolle sind geschätzte Anteile der letzten sieben Tage.
+
+```json
+{"v": 1, "title": "Quota", "kind": "status", "key": "quota", "topic": "quota",
+ "elements": [
+   {"t": "icon", "tile": 4},
+   {"t": "kv", "k": "Pause bis", "val": "Do 03.12. 09:02"},
+   {"t": "kv", "k": "Grund", "val": "Wochenlimit"},
+   {"t": "bar", "value": 0.82, "label": "Woche 82 %"},
+   {"t": "kv", "k": "Reset Woche", "val": "Do 03.12. 09:00"},
+   {"t": "kv", "k": "5 Stunden", "val": "40 %, Reset 14:00"},
+   {"t": "text", "s": "_Warnung: Woche über 80 %_"},
+   {"t": "sep"},
+   {"t": "bar", "value": 0.61, "label": "concierge 61 %"},
+   {"t": "bar", "value": 0.39, "label": "bauen 39 %"},
+   {"t": "text", "s": "Am meisten: concierge, Web-Job"},
+   {"t": "text", "s": "_Anteile 7 Tage, geschätzt_"}]}
+```
+
+Ohne Daten steht dort „Stand: nicht verfügbar“ bzw. „Verbrauch: nicht verfügbar“ statt eines Balkens. Die Karte enthält nur Zahlen, Rollen, Auftragsarten und Zeiten.
+
 ## Standard-Tileset `std`
 
 | Tile | Bedeutung |
@@ -132,3 +155,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.0 | 2026-11-28 | Erste Fassung (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `choices`) |
 | 1.1 | 2026-11-28 | Abwärtskompatibel: Element `checklist`, Felder `key` und `topic`, Prüfregeln des Servers, Interaktionen mit `action` und `item` (Spec 007). Der Playdate-Client überspringt `checklist` noch |
 | 1.1 | 2026-11-28 | Ohne Formatänderung: Tileset `std` und Schrift `pocket-8x16` als Dateien unter `assets/`, Zeilenmaße, `_kursiv_` als Unterstreichung (Spec 010) |
+| 1.1 | 2026-11-29 | Ohne Formatänderung: Beispiel Quota-Karte mit `bar` und `kv`, Schlüssel `quota` (Spec 003) |
