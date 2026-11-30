@@ -1,248 +1,361 @@
-# Feature Specification: Rechte- und Tool-Broker
+# Feature Specification: Rechte-Broker (Geheimnisse, Freigaben, stellvertretende Nutzung)
 
-**Feature Branch**: noch keiner (Phase „specify“)
+**Feature Branch**: `005-broker-design`
 
-**Created**: 2026-11-28
+**Created**: 2026-11-28 · **Neufassung**: 2026-11-30
 
-**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
+**Status**: Neufassung mit Architektur-Optionen, **wartet auf Entscheidung des Nutzers** (Abschnitt „Offene Entscheidungen“). Danach `/speckit-clarify` bzw. `/speckit-plan`.
 
-**Input**: `docs/vision.md` (3.7 Rechte- und Tool-Broker, Ausbaustufe 6, offene Frage „selbst bauen oder bestehendes MCP-Gateway“), ADR 9 und ADR 22. Auftrag: „Der Broker hält alle Tokens externer Dienste, der Agent sieht nie ein Token. Genau ein MCP-Server für die Agenten mit den jeweils erlaubten Tools. Rechte je Rolle und je Tool (lesen, schreiben, nur mit Bestätigung). Bestätigung durch den Nutzer über eine Ansicht bzw. ein Gerät. Protokoll aller Aufrufe. Anmeldung bei Diensten im Broker. Widerruf. Trennung vom Agenten. Ausdrücklich nicht die Claude-Anmeldung verwalten. Übergang vom heutigen Stand (Bau-Rolle mit fine-grained PAT direkt).“
+**Input**: `docs/vision.md` (3.7), ADR 9 und 22, Fassung dieser Spec vom 2026-11-28 und Wunsch des Nutzers vom 2026-11-30: „Der Broker wird der sichere Ort für Geheimnisse und Rechte. Anmeldung auf einer Frontdoor-Seite `/broker/` mit dem gemeinsamen Login. Dort hinterlege ich Tokens und Passwörter, später auch das GitHub-PAT und Zugangsdaten für MCP-Server Dritter. Rollen melden an, welche Geheimnisse oder Rechte sie brauchen, mit Zweck. Ich gebe frei oder lehne ab: welche Rolle, welches Geheimnis, lesen oder nur benutzen, wie lange. Jederzeit entziehbar. Geheimnisse erscheinen nie in Chats, Logs oder Inboxen; am besten nutzt die Rolle sie nur indirekt. Audit-Log für alles. Verschlüsselung im Ruhezustand, Verhalten nach Reboot durchdacht. Bedrohungsmodell ehrlich. Erster Anwendungsfall: Bilder an einen externen Bilderrahmen-Dienst hochladen, ohne das Token zu sehen.“
+
+Architektur-Optionen, Bedrohungsmodell, Schlüsselverwaltung und Empfehlung: [research.md](research.md).
 
 ## Überblick
 
-Heute hängen externe Zugänge direkt an den Rollen: Die Bau-Rolle ist mit einem fine-grained PAT bei `git` und `gh` angemeldet (ADR 22), das Token liegt also in Reichweite einer Sitzung mit Shell-Zugriff. Der Broker ändert das: Er ist die einzige Stelle, die Zugangsdaten externer Dienste (GitHub, Kalender, Mail, To-do) kennt. Jede Rolle sieht genau einen MCP-Server, den des Brokers, und darin nur die Tools, die ihr erlaubt sind. Schreibende oder heikle Aufrufe kann der Nutzer einzeln bestätigen, auf dem Gerät, das er gerade in der Hand hat. Jeder Aufruf steht im Protokoll.
+Heute liegen Zugangsdaten dort, wo sie gebraucht werden: Das GitHub-Token der Bau-Rolle steht in der Anmeldung von `gh` im Home der Rollen-Kennung, ein neues Token für einen externen Dienst landete bisher in einer Umgebungsdatei oder im Chat. Jeder Agent und jede eingeschleuste Anweisung (Prompt-Injection) kann es dort lesen, und was einmal in einer Ausgabe steht, steht im Verlauf der Sitzung, der über Remote Control auch außerhalb des Servers sichtbar ist.
 
-Grenze: Die eingebauten Werkzeuge von Claude Code (Shell, Dateien, Websuche) laufen nicht über den Broker. Sie werden über die Claude-Code-Einstellungen und Netzwerkregeln eingeschränkt. Die Claude-Anmeldung selbst (Abo) verwaltet der Broker nie.
+Der Broker ändert das. Er ist die einzige Stelle, an der Geheimnisse liegen, verschlüsselt. Der Nutzer gibt sie auf einer eigenen, geschützten Seite der Frontdoor ein; sie gehen nie durch eine Rolle. Rollen bitten um Zugang, mit Zweck, und der Nutzer entscheidet fein abgestuft. Am liebsten führt der Broker die Arbeit selbst aus, etwa einen HTTP-Request mit eingesetztem Token, sodass die Rolle das Geheimnis nie in die Hand bekommt. Alles steht im Protokoll.
+
+```mermaid
+flowchart LR
+    U[Nutzer<br/>Browser] -->|"/broker/ (Login, GitHub-OAuth,<br/>Passkey-Step-up)"| FD[Frontdoor]
+    FD --> BW
+    subgraph B[Broker, eigener Dienst und eigene Kennung]
+        BW[Webseite:<br/>Geheimnisse, Anfragen,<br/>Freigaben, Protokoll]
+        BR[Rollen-Schnittstelle]
+        DB[(verschlüsselte Ablage<br/>+ Audit-Protokoll)]
+        BW --- DB
+        BR --- DB
+    end
+    R[Rolle<br/>pocket-secret] -->|"Anfrage mit Zweck,<br/>Request ohne Token"| BR
+    BR -->|"Request mit Token"| X[Externer Dienst<br/>z. B. Bilderrahmen]
+    R -.->|Hinweis ohne Geheimnis| C[Inbox des Concierge]
+```
+
+**Abgrenzung zur Fassung vom 2026-11-28:** Dort stand der MCP-Server mit Regeln je Tool und Bestätigung je Aufruf im Mittelpunkt. Die Neufassung stellt das Fundament davor: sichere Ablage, Anfragen und Freigaben, stellvertretende Nutzung, Protokoll. MCP-Server Dritter, das GitHub-PAT und die Bestätigung einzelner Aufrufe über Geräte bauen darauf auf und sind als spätere Ausbaustufen beschrieben (User Stories 7 und 8).
 
 ## Clarifications
 
-### Session 2026-11-28
+### Session 2026-11-28 (Fassung 1)
 
-- Wie kommt `git push` zu GitHub? → Übergangsweise eigenes, auf die Repos beschränktes Token für git; API über den Broker.
-- Wie viel Inhalt ins Protokoll? → Metadaten und gekürzte Argumente (FR-018).
-- Dienste in Version 1? → GitHub und Plaud (MCP, für die Wissens-Rolle). To-dos stehen vorerst nur im Gedächtnis des Concierge und laufen nicht über den Broker.
+- Wie kommt `git push` zu GitHub? → Übergangsweise eigenes, auf die Repos beschränktes Token für git; API über den Broker. *Gilt weiter für Ausbaustufe GitHub (User Story 7).*
+- Wie viel Inhalt ins Protokoll? → Metadaten und gekürzte Argumente. *Gilt weiter (FR-030).*
+- Dienste in Version 1? → GitHub und Plaud. *Abgelöst am 2026-11-30: Erster Anwendungsfall ist der Bilderrahmen-Upload; GitHub und MCP-Server Dritter folgen.*
+
+### Session 2026-11-30 (Vorgaben des Nutzers, nicht neu zu fragen)
+
+- Ort und Anmeldung? → Eigene Seite der Frontdoor unter `/broker/`, gemeinsamer Login (Spec 008, 011).
+- Was wird abgelegt? → Tokens und Passwörter; später GitHub-PAT und Zugangsdaten für MCP-Server Dritter.
+- Wie bekommen Rollen Zugang? → Anfrage mit Zweck; Freigabe durch den Nutzer je Rolle, je Geheimnis, je Nutzungsart, mit Dauer; jederzeit entziehbar.
+- Wie nutzen Rollen ein Geheimnis? → Bevorzugt indirekt: Der Broker führt aus (Proxy). Alternativ Übergabe nur für einen einzelnen Befehl.
+- Klartext? → Nie in Chats, Logs, Inboxen.
+- Audit? → Protokoll für alles.
+- Ruhezustand? → Verschlüsselt; Schlüsselverwaltung und Reboot sind zu bewerten (research.md, Abschnitt 6).
+- Eingabe aus dem Internet? → Nur mit zweitem Faktor bzw. nur aus dem Tailnet.
+- MVP? → Upload eines Bildes an einen externen Bilderrahmen-Dienst mit Bearer-Token je Rahmen, ohne dass die Rolle das Token sieht.
+- Abhängigkeiten? → Sparsam, vorhandene bevorzugen (FastAPI, SQLite, argon2, nginx-Frontdoor, Bash). Pillow auf dem Server ist erlaubt.
+
+### Session 2026-11-30, Nachtrag (weitere Vorgaben des Nutzers über die koordinierende Rolle)
+
+- Login zur Broker-Seite? → **GitHub-OAuth mit genau einem erlaubten Konto** (konfigurierbar, im Repo nur Platzhalter). Recherche: Die 2FA-Angabe von `GET /user` gibt es schon mit der Scope `read:user`, die breite Scope `user` ist nicht nötig (research.md, Abschnitt 7).
+- Zweiter Schritt für Eintragen und Freigeben? → **Passkey (WebAuthn) als Step-up**; Bibliothek py_webauthn bewertet (research.md, Abschnitt 7).
+- Speicherort ohne KMS beim Anbieter? → Bewertet: lokal mit systemd-creds, lokal versiegelt mit Entsperren per Passphrase oder Passkey-PRF, externer Secret Manager. Empfehlung **gestuft**: normale Geheimnisse automatisch nach dem Reboot, kritische versiegelt bis zum Entsperren (research.md, Abschnitt 6).
+- MVP? → Der Bilderrahmen wird per Push-Upload mit einem Token je Rahmen bespielt (Token mit festem Präfix).
+
+## Architektur-Optionen (Kurzfassung)
+
+Ausführlich mit Bewertung in [research.md](research.md), Abschnitt 3.
+
+| | Option 1: Modul in pocket-server | **Option 2: eigener Dienst unter eigener Kennung (empfohlen)** | Option 3: systemd-creds, age/sops oder pass mit dünner UI |
+| --- | --- | --- | --- |
+| Kern | Tabellen und Webseite in pocket-server, Socket für Rollen | Dienst `pocket-broker` mit eigenem Systemnutzer, Rollen-Socket und Web-Socket hinter der Frontdoor, führt Requests stellvertretend aus | verschlüsselte Credentials je Dienst, Spool-Dienste, root-Helfer für Eingabe |
+| Schutz heute (Rollen mit sudo) | vor Versehen, Prompt-Injection, Internet, Datenträger-Abzug (begrenzt) | gleich | gleich |
+| Schutz nach Härtung H1 (Rollen ohne allgemeines sudo) | **keiner** gegen eine kompromittierte Rolle | **ja** (außer Rolle-gegen-Rolle) | für feste Dienste ja, für Rollen-Freigaben kaum |
+| Aufwand MVP | gering | mittel | gering für einen Fall, danach hoch |
+| Bedienung | Webseite | Webseite, Login über GitHub, Freigabe per Passkey | Terminal und Neustarts |
+| Nach Reboot | automatisch | gestuft: normal automatisch, kritisch versiegelt bis zum Entsperren | automatisch |
+| Freigaben, Widerruf, Audit, Wachstum zu MCP | ja | ja | nur mit Zusatzbau |
+| MVP Bilderrahmen | ja | ja | ja |
+
+**Empfehlung:** Option 2; Broker-Login per GitHub-OAuth (`read:user`, genau ein Konto, 2FA-Prüfung) hinter dem Frontdoor-Login; Passkey-Step-up für Eingabe und Freigabe; gestufte Schlüssel (normal per systemd-creds automatisch, versiegelt per Passkey-PRF oder Passphrase; im MVP nur „normal“); im MVP nur die Nutzungsart „benutzen“ (Proxy). Begründung und MVP-Umfang: research.md, Abschnitt 9.
+
+## Bedrohungsmodell (Kurzfassung)
+
+Ausführlich in research.md, Abschnitt 2.
+
+- **Alle Rollen laufen unter derselben Unix-Kennung, und diese hat heute sudo ohne Passwort.** Gegen eine kompromittierte Rolle mit Shell schützt deshalb heute keine Variante; das ist so festgehalten und kein verdeckter Mangel.
+- **Was der Broker heute leistet:** Geheimnisse liegen nicht mehr im Klartext in Reichweite der Agenten, erscheinen nicht in Verläufen und werden nur an ihr freigegebenes Ziel geschickt. Das schützt vor Versehen, vor Prompt-Injection, vor Angreifern aus dem Internet und (begrenzt) vor dem Abzug von Platte oder Sicherung.
+- **Härtung H1** (Rollen ohne allgemeines sudo, `main` geschützt oder Update mit Bestätigung, eigene Admin-Kennung für den Menschen) macht den eigenen Broker-Nutzer zur echten Grenze. **H2** (eigener Unix-Nutzer je Rolle) trennt auch Rollen voneinander, kostet aber viel; nicht jetzt.
+- **„Übergeben für einen Befehl“ ist für eine kompromittierte Rolle gleichbedeutend mit „lesen“.** Nur „benutzen“ (Broker führt aus) hält das Geheimnis auch dann fern.
+- **root auf dem laufenden Host** ist außerhalb des Schutzes.
+
+## Offene Entscheidungen für den Nutzer
+
+Diese Fragen bestimmen Architektur und Umfang und lassen sich nicht aus dem Repo ableiten. Empfehlung jeweils zuerst.
+
+- **E1 Architektur und Härtung:** Option 2 umsetzen und Härtung H1 als eigenes, nachfolgendes Vorhaben einplanen (empfohlen)? Oder Option 2 mit H1 zusammen? Oder Option 1 als schneller Einstieg mit späterem Umzug?
+- **E2 Anmeldung:** GitHub-OAuth als Broker-Login zusätzlich zum Frontdoor-Login, mit `read:user` und Ablehnung ohne eingerichtete 2FA, plus Passkey-Step-up (empfohlen)? Oder nur Frontdoor-Login plus Passkey (eine Abhängigkeit von GitHub weniger, keine zwei OAuth-Apps für die zwei Eingänge)?
+- **E3 Schlüssel nach Reboot:** Gestuft (empfohlen): normale Geheimnisse automatisch, kritische versiegelt bis zum Entsperren per Passkey-PRF oder Passphrase; „versiegelt“ erst mit dem GitHub-PAT bauen oder schon im MVP? Oder alles automatisch bzw. alles versiegelt (nach jedem nächtlichen Reboot ein Handgriff)?
+- **E4 Nutzungsart „lesen“:** Gar nicht anbieten (empfohlen; nur „benutzen“ im MVP, „übergeben“ mit dem GitHub-PAT später) oder als ausdrücklich gekennzeichnete Ausnahme zulassen?
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Rollen nutzen externe Dienste, ohne ein Token zu sehen (Priority: P1)
+### User Story 1 - Geheimnis auf der Broker-Seite hinterlegen (Priority: P1)
 
-Eine Rolle braucht etwas von einem externen Dienst, etwa die offenen Issues eines Repos. Sie ruft das passende Tool im MCP-Server des Brokers auf. Der Broker prüft, ob diese Rolle das Tool nutzen darf, führt den Aufruf mit dem gespeicherten Zugang aus und gibt nur das Ergebnis zurück. Weder in den Einstellungen der Rolle noch in ihrer Umgebung, ihren Dateien oder ihrem Gesprächsverlauf taucht je ein Token auf.
+Der Nutzer öffnet `/broker/`, angemeldet mit dem gemeinsamen Login und am Broker über GitHub, und bestätigt sich per Passkey (Step-up). Er legt ein Geheimnis an: Name (z. B. `bilderrahmen-wohnzimmer`), Typ „HTTP-Zugang“, Wert (das Token), Ziel (Basis-URL, erlaubte Methoden und Pfade), die Art, wie es eingesetzt wird (Kopfzeile `Authorization: Bearer …`), und nicht geheime Attribute (Rahmen-ID). Nach dem Speichern zeigt die Seite den Wert nie wieder, nur Name, Ziel, Attribute und die letzten vier Zeichen. Er kann den Wert ersetzen oder das Geheimnis löschen.
 
-**Why this priority**: Das ist der Kern von ADR 9 und Prinzip VI. Ohne ihn hat der Broker keinen Zweck.
+**Why this priority**: Ohne hinterlegtes Geheimnis gibt es nichts freizugeben. Der Weg über die Seite ist der einzige vorgesehene; damit geht kein Token mehr durch Chat oder Inbox.
 
-**Independent Test**: Mit einem Attrappen-Dienst, der nur ein bestimmtes Test-Token akzeptiert: Die Rolle ruft ein Lese-Tool auf und bekommt das Ergebnis. Anschließend wird alles, was die Rolle erreichen kann (Arbeitsverzeichnis, Umgebung, Einstellungen, Verlauf, Prozessliste), nach dem Test-Token durchsucht: kein Treffer.
+**Independent Test**: Geheimnis mit einem Test-Token anlegen. Danach enthalten weder die Antworten der Seite noch die Datenbank im Klartext, noch Protokoll, Journal, Inboxen oder das Home der Rollen-Kennung das Test-Token.
 
 **Acceptance Scenarios**:
 
-1. **Given** im Broker ist ein Dienst angemeldet und die Rolle darf dessen Lese-Tool nutzen, **When** die Rolle das Tool aufruft, **Then** bekommt sie das Ergebnis, und der Aufruf steht im Protokoll.
-2. **Given** eine Rolle mit Shell-Zugriff, **When** sie versucht, die Zugangsdaten des Brokers zu lesen (Dateien, Umgebung, Prozesse des Brokers), **Then** scheitert das an fehlenden Rechten.
-3. **Given** eine Rolle ist mit dem Broker verbunden, **When** sie die Liste ihrer Tools abfragt, **Then** sieht sie nur die Tools, die ihr erlaubt oder mit Bestätigung erlaubt sind, keine verbotenen.
-4. **Given** der Broker läuft nicht, **When** eine Rolle ein Tool aufruft, **Then** bekommt sie eine verständliche Fehlermeldung („Broker nicht erreichbar“), und die Rolle selbst läuft weiter.
+1. **Given** angemeldet mit gültigem Step-up, **When** der Nutzer ein Geheimnis anlegt, **Then** ist es verschlüsselt abgelegt, das Protokoll vermerkt „angelegt“ ohne Wert, und die Seite zeigt nur die letzten vier Zeichen.
+2. **Given** angemeldet ohne Step-up, **When** der Nutzer ein Geheimnis anlegen oder ersetzen will, **Then** verlangt die Seite den Passkey und speichert vorher nichts.
+3. **Given** ein vorhandenes Geheimnis, **When** der Nutzer den Wert ersetzt, **Then** nutzen alle bestehenden Freigaben ab dem nächsten Aufruf den neuen Wert.
+4. **Given** ein Geheimnis mit Freigaben, **When** der Nutzer es löscht, **Then** verfallen alle Freigaben darauf, und Aufrufe bekommen „Geheimnis gelöscht“.
+5. **Given** ein Ziel mit `http://` (außer lokal in Tests) oder ohne Host, **When** der Nutzer speichert, **Then** lehnt die Seite ab.
 
 ---
 
-### User Story 2 - Rechte je Rolle und je Tool festlegen (Priority: P1)
+### User Story 2 - Rolle bittet um Zugang, Nutzer gibt fein abgestuft frei (Priority: P1)
 
-Der Nutzer legt fest, welche Rolle welches Tool wie nutzen darf: erlaubt, nur mit Bestätigung oder verboten. Tools sind als lesend oder schreibend gekennzeichnet, damit sich sinnvolle Voreinstellungen ergeben: Lesen ist für die zuständige Rolle erlaubt, Schreiben braucht eine Bestätigung, alles andere ist verboten. Der Broker setzt die Regel bei jedem Aufruf durch, unabhängig davon, was die Rolle behauptet.
+Eine Rolle braucht Zugang, etwa um Bilder hochzuladen. Sie stellt eine Anfrage: welches Geheimnis (oder: „bitte ein Geheimnis für Dienst X anlegen“), welche Nutzungsart, wie lange, wozu. Der Broker erkennt die Rolle selbst an der Verbindung. Der Concierge bekommt einen Hinweis in seine Inbox, ohne Geheimnis. Auf `/broker/` sieht der Nutzer die Anfrage mit Rolle, Zweck und Wunsch und entscheidet: freigeben, mit oder ohne Änderung von Nutzungsart und Dauer, oder ablehnen. Bestehende Freigaben kann er jederzeit entziehen; „Alles sperren“ stoppt sofort jede Nutzung.
 
-**Why this priority**: Ohne Rechte wäre der Broker nur ein Token-Versteck. Erst die Regeln machen Zugriffe kontrollierbar.
+**Why this priority**: Das ist die Kontrolle, die der Nutzer will. Ohne sie wäre der Broker nur ein Versteck.
 
-**Independent Test**: Für zwei Rollen unterschiedliche Regeln auf dasselbe Tool setzen. Rolle A darf, Rolle B bekommt eine Ablehnung, ohne dass der Attrappen-Dienst aufgerufen wird.
+**Independent Test**: Zwei Rollen fragen dasselbe Geheimnis an. Eine wird für eine Stunde freigegeben, die andere abgelehnt. Die erste kann es nutzen, die zweite nicht; nach dem Entziehen auch die erste nicht mehr. Alle Schritte stehen im Protokoll.
 
 **Acceptance Scenarios**:
 
-1. **Given** ein Tool ist für Rolle A erlaubt und für Rolle B verboten, **When** beide es aufrufen, **Then** wird nur der Aufruf von A ausgeführt; B bekommt eine Ablehnung mit Begründung, und beide Aufrufe stehen im Protokoll.
-2. **Given** ein neu angemeldeter Dienst ohne eigene Regeln, **When** eine Rolle eines seiner Tools aufruft, **Then** gilt die Voreinstellung: Lese-Tools für Rollen, denen der Dienst zugeordnet ist, erlaubt; Schreib-Tools nur mit Bestätigung; für alle anderen Rollen verboten.
-3. **Given** der Nutzer ändert eine Regel, **When** die Rolle das Tool danach aufruft, **Then** gilt sofort die neue Regel, ohne Neustart des Brokers.
-4. **Given** eine Rolle gibt sich in einem Aufruf als eine andere Rolle aus, **When** der Broker den Aufruf prüft, **Then** zählt nur die Identität, mit der die Verbindung hergestellt wurde, nicht eine Angabe im Aufruf.
-5. **Given** ein Subagent einer Rolle ruft ein Tool auf, **When** der Broker prüft, **Then** gelten die Rechte der Rolle, zu der der Subagent gehört.
+1. **Given** eine Rolle, **When** sie `pocket-secret request bilderrahmen-wohnzimmer --use --for 30d --purpose "Tagesbild hochladen"` aufruft, **Then** entsteht eine offene Anfrage mit der vom Broker erkannten Rolle, und der Concierge erhält einen Hinweis ohne Geheimnis.
+2. **Given** eine offene Anfrage, **When** der Nutzer sie mit Step-up freigibt und die Dauer auf 7 Tage kürzt, **Then** gilt die Freigabe genau für diese Rolle, dieses Geheimnis, diese Nutzungsart und 7 Tage.
+3. **Given** eine offene Anfrage, **When** der Nutzer ablehnt, **Then** bekommt die Rolle bei der nächsten Abfrage „abgelehnt“, mit optionaler Begründung.
+4. **Given** eine Freigabe, **When** der Nutzer sie entzieht oder sie abläuft, **Then** scheitert der nächste Aufruf mit „keine Freigabe“; Entziehen braucht keinen Step-up.
+5. **Given** „Alles sperren“ ist aktiv, **When** eine Rolle ein Geheimnis nutzen will, **Then** wird abgelehnt, bis der Nutzer die Sperre mit Step-up aufhebt.
+6. **Given** eine Rolle gibt in der Anfrage eine andere Rolle als Absender an, **When** der Broker sie annimmt, **Then** zählt nur die erkannte Rolle.
+7. **Given** eine Rolle stellt viele Anfragen, **When** sie mehr als 10 offene hat, **Then** werden weitere sofort abgelehnt.
 
 ---
 
-### User Story 3 - Heikle Aufrufe auf dem Gerät bestätigen (Priority: P1)
+### User Story 3 - Bild hochladen, ohne das Token zu sehen (MVP, Priority: P1)
 
-Will eine Rolle etwas tun, das nur mit Bestätigung erlaubt ist (eine Mail senden, einen Termin anlegen, einen Pull Request mergen), hält der Broker den Aufruf an und legt dem Nutzer eine Bestätigungsansicht vor: welche Rolle, welches Tool, was genau, mit den Optionen „Ausführen“ und „Ablehnen“. Die Ansicht erscheint dort, wo der Nutzer gerade ist (Web-Dashboard, Handy, Playdate, Brille), über das Gateway und die Geräte-Ansichten aus Spec 004 und als Auswahl-Karte nach Spec 006. Erst nach „Ausführen“ geht der Aufruf an den Dienst (arc42, Laufzeitsicht, Szenario E).
+Eine Rolle oder ein Dienst des Servers will ein Bild an den Bilderrahmen schicken. Der Dienst erwartet `PUT {basis}/api/push/v1/frames/{frame_id}/image` mit `Authorization: Bearer <token>` je Rahmen. Die Rolle ruft `pocket-secret http bilderrahmen-wohnzimmer PUT '/api/push/v1/frames/{frame_id}/image' --body @bild.png --type image/png` auf. Der Broker prüft die Freigabe, setzt Basis-URL, Rahmen-ID und Token ein, führt den Request aus und gibt Status und gekürzte Antwort zurück.
 
-**Why this priority**: Ausdrücklich gefordert und Grundlage für Schreibrechte bei Mail und Kalender (Qualitätsszenario „Agent will eine Mail senden: ohne Bestätigung passiert nichts“).
+**Why this priority**: Erster echter Anwendungsfall und Nachweis, dass „benutzen ohne sehen“ funktioniert.
 
-**Independent Test**: Mit einem Attrappen-Gerät, das die Bestätigungsansicht empfängt und eine Auswahl zurückschickt: Bei „Ausführen“ wird der Attrappen-Dienst genau einmal aufgerufen, bei „Ablehnen“ oder Ablauf gar nicht.
+**Independent Test**: Attrappen-Dienst, der nur ein Test-Token annimmt und Bilder speichert. Die Rolle lädt hoch und bekommt 2xx. Anschließend wird alles, was die Rolle erreicht (Arbeitsverzeichnis, Umgebung, Verlauf, Prozessliste, Inboxen, Journal), nach dem Test-Token durchsucht: kein Treffer.
 
 **Acceptance Scenarios**:
 
-1. **Given** ein Tool mit der Regel „nur mit Bestätigung“, **When** eine Rolle es aufruft, **Then** erhält der Nutzer eine Bestätigungsansicht mit Rolle, Tool und einer verständlichen Zusammenfassung der Argumente, und der Dienst wird noch nicht aufgerufen.
-2. **Given** eine offene Bestätigung, **When** der Nutzer „Ausführen“ wählt, **Then** wird der Aufruf genau einmal ausgeführt, und die Rolle bekommt das Ergebnis.
-3. **Given** eine offene Bestätigung, **When** der Nutzer „Ablehnen“ wählt, **Then** bekommt die Rolle die Antwort „vom Nutzer abgelehnt“, und der Dienst wird nicht aufgerufen.
-4. **Given** eine offene Bestätigung, **When** der Nutzer innerhalb der Frist nicht antwortet, **Then** verfällt sie; die Rolle bekommt „nicht bestätigt, abgelaufen“ und kann den Auftrag parken.
-5. **Given** dieselbe Bestätigung erreicht mehrere Geräte, **When** der Nutzer auf einem davon antwortet, **Then** gilt die erste Antwort; auf den anderen Geräten verschwindet die Ansicht bzw. zeigt „bereits entschieden“.
-6. **Given** die Quota ist leer und die Rolle pausiert, **When** der Nutzer eine offene Bestätigung beantwortet, **Then** geht die Entscheidung nicht verloren; die Rolle erfährt sie, sobald sie weiterarbeitet.
+1. **Given** eine gültige Freigabe „benutzen“, **When** die Rolle den Upload aufruft, **Then** kommt das Bild beim Dienst an, die Rolle bekommt den Status, und das Protokoll enthält Zeit, Rolle, Geheimnis, Methode, Pfad, Status und Größe, nicht das Token.
+2. **Given** dieselbe Freigabe, **When** die Rolle einen Pfad außerhalb des Musters oder einen anderen Host angibt, **Then** lehnt der Broker ab, ohne etwas zu senden.
+3. **Given** die Rolle setzt selbst `Authorization` oder `Host`, **When** sie den Request schickt, **Then** lehnt der Broker ab.
+4. **Given** der Dienst antwortet mit einer Weiterleitung, **When** der Broker die Antwort bekommt, **Then** folgt er ihr nicht und meldet sie der Rolle.
+5. **Given** der Dienst spiegelt das Token in seiner Antwort, **When** der Broker die Antwort weitergibt, **Then** ist der Wert entfernt.
+6. **Given** der Broker läuft nicht oder ist gesperrt, **When** die Rolle hochladen will, **Then** bekommt sie eine verständliche Meldung, und die Rolle läuft weiter.
 
 ---
 
-### User Story 4 - Dienste im Broker anmelden und widerrufen (Priority: P2)
+### User Story 4 - Protokoll für alles (Priority: P1)
 
-Der Nutzer meldet einen externen Dienst im Broker an, über eine Ansicht im Web-Dashboard: entweder über den Anmeldeweg des Dienstes (Weiterleitung und Zustimmung) oder durch Eingabe eines Tokens, etwa des fine-grained PAT für GitHub. Das Token geht dabei nie durch eine Rolle, eine Inbox oder einen Gesprächsverlauf. Genauso kann er einen Dienst jederzeit abmelden oder einer Rolle ein Recht entziehen. Für den Notfall gibt es „Alles sperren“: Danach führt der Broker keinen Aufruf mehr aus, bis der Nutzer ihn wieder freigibt.
+Jedes Ereignis steht im Protokoll: Geheimnis angelegt, ersetzt, gelöscht; Anfrage gestellt, freigegeben, abgelehnt; Freigabe entzogen oder abgelaufen; Nutzung (erlaubt oder abgelehnt, mit Ziel und Ergebnis); Anmeldung an der Broker-Seite und abgelehnte Anmeldeversuche, Step-up und Fehlversuche; Entsperren versiegelter Geheimnisse; Sperren und Entsperren; Start des Brokers. Der Nutzer sieht es auf `/broker/` und filtert nach Rolle, Geheimnis und Ereignis.
 
-**Why this priority**: Nötig, damit der Broker überhaupt Zugänge hat. P2, weil sich der erste Dienst für die P1-Stories auch einmalig von Hand einrichten lässt.
+**Why this priority**: Ausdrücklich gefordert; ohne Protokoll keine Nachvollziehbarkeit.
 
-**Independent Test**: Attrappen-Dienst anmelden, Tool aufrufen (geht), abmelden, erneut aufrufen (Ablehnung „Dienst nicht angemeldet“). „Alles sperren“ setzen: kein Aufruf geht durch, auch keine Bestätigungen.
+**Independent Test**: Je ein Anlegen, eine Freigabe, eine erlaubte und eine abgelehnte Nutzung, ein Entziehen: fünf Einträge mit richtigem Inhalt, keiner enthält das Test-Token; die Prüfung der Verkettung meldet „unverändert“.
 
 **Acceptance Scenarios**:
 
-1. **Given** ein Dienst ist nicht angemeldet, **When** der Nutzer ihn in der Broker-Ansicht anmeldet, **Then** stehen dessen Tools nach den Voreinstellungen zur Verfügung, und die Anmeldung steht im Protokoll (ohne Token).
-2. **Given** ein angemeldeter Dienst, **When** der Nutzer ihn abmeldet, **Then** löscht der Broker den Zugang, lehnt alle weiteren Aufrufe ab und nennt dem Nutzer, wo er das Token beim Dienst selbst zurückziehen kann, falls der Dienst das nicht automatisch erlaubt.
-3. **Given** ein Zugang läuft ab oder wird vom Dienst abgelehnt, **When** eine Rolle ein Tool aufruft, **Then** bekommt sie „Anmeldung abgelaufen“, und der Nutzer erhält einen Hinweis zur erneuten Anmeldung, nur einmal je Dienst und nicht bei jedem Aufruf.
-4. **Given** „Alles sperren“ ist aktiv, **When** eine Rolle ein Tool aufruft, **Then** wird der Aufruf abgelehnt, offene Bestätigungen verfallen, und der Status zeigt die Sperre.
-5. **Given** eine Rolle schreibt ein Token in den Chat oder in eine Inbox, **When** der Nutzer es dort sieht, **Then** gilt es als kompromittiert; die Broker-Ansicht ist der einzige vorgesehene Weg zur Anmeldung.
+1. **Given** beliebige Ereignisse, **When** der Nutzer das Protokoll öffnet, **Then** steht jedes genau einmal darin.
+2. **Given** ein Eintrag, **When** man ihn liest, **Then** enthält er nie einen Geheimniswert.
+3. **Given** jemand ändert oder löscht einen Eintrag außerhalb des Brokers, **When** die Prüfung der Verkettung läuft, **Then** meldet sie die Lücke bzw. Änderung (in `pocket-status` und auf der Seite).
 
 ---
 
-### User Story 5 - Protokoll aller Aufrufe einsehen (Priority: P2)
+### User Story 5 - Schutz im Ruhezustand und Neustart (Priority: P2)
 
-Jeder Tool-Aufruf steht im Protokoll: Zeit, Rolle, Tool, Kurzfassung der Argumente, Regel, Bestätigung (wer, wann, auf welchem Gerät), Ergebnis (ausgeführt, abgelehnt, abgelaufen, Fehler). Der Nutzer sieht das Protokoll im Web-Dashboard und kann nach Rolle, Dienst und Ergebnis filtern. Rollen können das Protokoll weder ändern noch löschen.
+Die Ablage ist verschlüsselt. Jedes Geheimnis hat eine Schutzklasse: „normal“ ist nach einem Neustart (auch dem nächtlichen) sofort wieder nutzbar, „versiegelt“ wartet, bis der Nutzer auf `/broker/` per Passkey (PRF) oder Passphrase entsperrt (Entscheidung E3).
 
-**Why this priority**: Nachvollziehbarkeit ist Teil von ADR 9, aber der Broker schützt auch ohne Ansicht.
+**Why this priority**: Gefordert, aber das MVP funktioniert schon mit der einfachsten sicheren Variante.
 
-**Independent Test**: Je einen erlaubten, abgelehnten, bestätigten und abgelaufenen Aufruf auslösen: Vier Einträge mit dem richtigen Ergebnis, keiner enthält ein Token.
+**Independent Test**: Kopie der Datenbank ohne Schlüssel: kein Geheimnis lesbar. Neustart des Dienstes: Freigaben und Geheimnisse sind wieder nutzbar (bzw. „gesperrt“ bis zum Entsperren).
 
 **Acceptance Scenarios**:
 
-1. **Given** beliebige Aufrufe, **When** der Nutzer das Protokoll öffnet, **Then** steht jeder Aufruf genau einmal darin, auch abgelehnte und fehlgeschlagene.
-2. **Given** ein Eintrag, **When** man ihn liest, **Then** enthält er nie ein Token oder sonstige Zugangsdaten.
-3. **Given** eine Rolle mit Shell-Zugriff, **When** sie versucht, das Protokoll zu ändern, **Then** scheitert das.
+1. **Given** eine Kopie der Broker-Datenbank, **When** man sie ohne den Schlüssel liest, **Then** findet man keinen Geheimniswert.
+2. **Given** ein Neustart, **When** der Broker startet, **Then** sind Geheimnisse und Freigaben unverändert, abgelaufene Freigaben verfallen, normale Geheimnisse sind sofort nutzbar.
+4. **Given** ein versiegeltes Geheimnis nach einem Neustart, **When** eine Rolle es nutzen will, **Then** bekommt sie „versiegelt, wartet auf Entsperren“, der Concierge erhält einmal je Start einen Hinweis, und nach dem Entsperren geht der nächste Aufruf durch. (Ausbaustufe nach dem MVP.)
+3. **Given** der Schlüssel fehlt oder passt nicht, **When** der Broker startet, **Then** bleibt er gesperrt, meldet das in `pocket-status`, und keine Nutzung geht durch (fail-closed).
 
 ---
 
-### User Story 6 - Übergang der Bau-Rolle vom PAT zum Broker (Priority: P3)
+### User Story 6 - Eigene Anmeldung am Broker und Step-up per Passkey (Priority: P2)
 
-Heute arbeitet die Bau-Rolle mit einem fine-grained PAT direkt in `git` und `gh` (ADR 22). Mit dem Broker wandert das Token in den Broker; Issues, Pull Requests und andere GitHub-Aufrufe laufen über dessen Tools. Danach liegt auf dem Server in Reichweite der Rolle kein GitHub-Token mehr. Der Übergang geschieht schrittweise und ohne Unterbrechung: Bis der Broker für GitHub bereit ist, bleibt der heutige Weg bestehen. Bestehende `CLAUDE.md`-Dateien werden nur nach Rückfrage angepasst; die Vorlage für den Rollentyp Bauen wird aktualisiert.
+Hinter dem gemeinsamen Login meldet sich der Nutzer am Broker über GitHub an; zugelassen ist genau ein Konto, und es muss 2FA eingerichtet haben. Für alles, was Geheimnisse oder Rechte erweitert (Eingabe, Ersetzen, Freigabe, Verlängerung, Aufheben von „Alles sperren“), verlangt der Broker zusätzlich einen Passkey; danach gilt die Bestätigung 15 Minuten. Den ersten Passkey registriert der Nutzer über einen Einmal-Link, den er am Terminal mit `sudo` erzeugt.
 
-**Why this priority**: Wichtig für das Ziel „kein Token in Reichweite des Agenten“, aber erst sinnvoll, wenn P1 und P2 stehen. Bis dahin ist das PAT bereits auf wenige Repos beschränkt.
+**Why this priority**: Schützt den empfindlichsten Teil gegen ein abgegriffenes Passwort aus dem Internet und, ab Härtung H1, gegen eine Rolle, die eine Sitzung des gemeinsamen Logins fälscht. P2, weil das MVP in der ersten Iteration auch mit Login und Passkey allein testbar ist.
 
-**Independent Test**: In einer Testumgebung mit Attrappen für `git`, `gh` und GitHub: Nach dem Übergang erledigt die Bau-Rolle Issue lesen, Branch pushen und Pull Request anlegen, und die Suche nach dem Test-Token in ihrer Reichweite findet nichts.
+**Independent Test**: Mit Attrappe für GitHub (OAuth und `GET /user`): erlaubtes Konto mit 2FA kommt hinein, fremdes Konto und Konto ohne 2FA nicht. Mit gültiger Broker-Sitzung, ohne Passkey: Anlegen und Freigeben scheitern, Ansehen und Entziehen gehen. Mit Passkey (virtueller Authenticator im Test): beides geht.
 
 **Acceptance Scenarios**:
 
-1. **Given** der Broker hält das GitHub-Token, **When** die Bau-Rolle einen Pull Request anlegt, **Then** geschieht das über den Broker und steht im Protokoll.
-2. **Given** der Übergang ist abgeschlossen, **When** man in der Umgebung der Bau-Rolle nach dem GitHub-Token sucht (Anmeldung von `gh`, Git-Zugangsdaten, Umgebung), **Then** findet man keins.
-3. **Given** die Bau-Rolle braucht ein neues Repo, **When** es im Token nicht freigegeben ist, **Then** meldet sie das wie heute an den Concierge; die Freigabe erfolgt beim Dienst bzw. in der Broker-Ansicht, nicht in der Rolle.
-4. **Given** die Bau-Rolle muss Commits in einen lokalen Klon pushen, **When** sie pusht, **Then** geschieht das ohne Token in ihrer Reichweite. Geklärt am 2026-11-28: Übergangsweise bleibt für `git` ein auf die freigegebenen Repos beschränktes Token auf dem Server; die GitHub-API (Issues, PRs usw.) läuft über den Broker. Diese Lücke ist bewusst und wird in einer späteren Ausbaustufe geschlossen (Broker vermittelt den Git-Transport).
+1. **Given** ein GitHub-Konto, das nicht das erlaubte ist, **When** es sich anmeldet, **Then** lehnt der Broker ab, ohne Hinweis auf das erlaubte Konto, und protokolliert den Versuch.
+2. **Given** das erlaubte Konto ohne eingerichtete 2FA, **When** es sich anmeldet, **Then** lehnt der Broker mit Hinweis auf 2FA ab.
+3. **Given** eine Broker-Sitzung ohne Step-up, **When** der Nutzer freigeben will, **Then** verlangt die Seite den Passkey.
+4. **Given** kein registrierter Passkey, **When** der Nutzer einen über die Webseite anlegen will, **Then** geht das nur mit einem gültigen Einmal-Link vom Terminal.
+5. **Given** GitHub ist nicht erreichbar, **When** der Nutzer sich anmelden will, **Then** scheitert die Anmeldung verständlich; Rollen nutzen freigegebene Geheimnisse weiter, und „Alles sperren“ geht am Terminal.
+
+---
+
+### User Story 7 - Später: Übergabe für einen Befehl, GitHub-PAT, MCP-Server Dritter (Priority: P3)
+
+Für Werkzeuge, die ein Token selbst brauchen (`gh`, `git`), übergibt der Broker es nur für einen einzelnen Befehl (`pocket-secret run --secret github -- gh pr create …`). Das GitHub-PAT zieht aus `~/.config/gh/` in den Broker. MCP-Server Dritter laufen im Broker mit ihren Zugangsdaten; Rollen sehen nur deren freigegebene Tools.
+
+**Why this priority**: Gewünscht, aber erst nach dem MVP. Die Nutzungsart „übergeben“ wird auf der Seite als „Rolle kann den Wert technisch sehen“ gekennzeichnet.
+
+**Acceptance Scenarios** (für die spätere Ausbaustufe zu präzisieren):
+
+1. **Given** eine Freigabe „übergeben“, **When** die Rolle `pocket-secret run` aufruft, **Then** bekommt nur der eine Befehl den Wert, er steht nicht in Verlauf, Datei oder Protokoll, und eine Datei mit dem Wert ist nach dem Befehl gelöscht.
+2. **Given** das GitHub-PAT im Broker, **When** die Bau-Rolle einen Pull Request anlegt, **Then** liegt danach kein GitHub-Token dauerhaft in ihrer Reichweite.
+
+---
+
+### User Story 8 - Später: Bestätigung einzelner Aufrufe über Geräte (Priority: P3)
+
+Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel „nur mit Bestätigung“ hält der Broker an und legt dem Nutzer eine Auswahl-Karte über das Gateway vor (Spec 004, 006). Bleibt als Ausbaustufe erhalten; Einzelheiten werden mit dieser Ausbaustufe neu geklärt.
 
 ### Edge Cases
 
-- Der Broker startet neu, während eine Bestätigung offen ist: Die Bestätigung bleibt erhalten oder verfällt mit klarer Antwort an die Rolle; ein Aufruf wird nie doppelt ausgeführt.
-- Ein Dienst antwortet nicht oder langsam: Zeitlimit je Aufruf, Antwort „Dienst nicht erreichbar“; der Broker wiederholt schreibende Aufrufe nie von selbst.
-- Der Nutzer bestätigt, aber der Dienst lehnt ab: Die Rolle bekommt die Fehlermeldung des Dienstes, ohne Zugangsdaten.
-- Die Rolle ruft dasselbe bestätigungspflichtige Tool mit denselben Argumenten mehrfach auf: Der Nutzer sieht eine offene Bestätigung, nicht mehrere gleiche.
-- Viele Bestätigungen in kurzer Zeit: Sie werden gesammelt angezeigt; eine Rolle kann den Nutzer nicht mit Anfragen überfluten (Obergrenze offener Bestätigungen je Rolle).
-- Argumente sind zu lang für ein kleines Display (Mailtext auf dem Playdate): Die Ansicht zeigt eine Kurzfassung und verweist auf das Dashboard für den vollen Text; auf dem Playdate bestätigt man nur, was die Kurzfassung eindeutig beschreibt.
-- In den Argumenten oder im Ergebnis steht Text, der wie eine Anweisung aussieht (eingeschleuste Befehle in Mails oder Issues): Der Broker gibt Ergebnisse als Daten zurück, und seine Regeln lassen sich durch Inhalte nicht ändern.
-- Eine Rolle hat zusätzlich eigene MCP-Server oder Konnektoren aus dem Claude-Konto: Diese sind in den Rollen abgeschaltet; der Status meldet Abweichungen.
-- Eine neue Rolle wird angelegt: Sie bekommt ihre Broker-Identität und hat bis zur ersten Regel nur die Voreinstellungen ihres Rollentyps.
-- Eine Rolle wird entfernt: Ihre Broker-Identität wird ungültig, offene Bestätigungen verfallen.
+- **Geheimnis existiert noch nicht:** Die Anfrage nennt den Dienst und den Zweck; der Nutzer legt das Geheimnis an und gibt im selben Schritt frei.
+- **Doppelte Anfrage:** Dieselbe Rolle fragt dasselbe Geheimnis mit gleicher Nutzungsart erneut an, während eine offen ist: keine zweite Anfrage, die vorhandene wird aktualisiert.
+- **Freigabe läuft während eines Requests ab:** Ein bereits begonnener Request wird zu Ende geführt; der nächste scheitert.
+- **Rolle wird entfernt:** Ihre Freigaben und offenen Anfragen verfallen.
+- **Aufrufer ist keine Rolle** (Shell des Nutzers, unbekannte Unit): Er gilt als eigene Identität ohne Freigaben; Dienste des Servers (`dienst:<unit>`) können wie Rollen Freigaben bekommen.
+- **Großer Upload oder langsamer Dienst:** Größen- und Zeitlimit; schreibende Requests wiederholt der Broker nie von selbst.
+- **Text, der wie eine Anweisung aussieht,** in Zweck oder Antwort: Der Broker zeigt ihn als Daten an; seine Regeln lassen sich durch Inhalte nicht ändern.
+- **Token im Chat gesehen:** Gilt als kompromittiert; der Nutzer ersetzt es beim Dienst und im Broker.
+- **Uhrzeit springt** (nach Reboot): Ablaufzeiten beruhen auf der Systemzeit.
+- **Passkey verloren:** Ein weiterer Passkey oder ein neuer Einmal-Link vom Terminal; versiegelte Geheimnisse lassen sich dann nur mit einem anderen Schlüsselplatz (weiterer Passkey mit PRF oder Passphrase) entsperren.
+- **Passkey ohne PRF** (manche Passwortmanager, ältere Windows-Versionen): Er taugt für Step-up, nicht zum Entsperren; die Seite sagt das beim Registrieren.
+- **Schlüssel verloren** (Neuaufbau des Servers ohne TPM-Bindung): Geheimnisse sind unlesbar und müssen neu eingegeben werden; Freigaben und Protokoll bleiben lesbar.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-**Zugangsdaten und Trennung**
+**Ablage und Trennung**
 
-- **FR-001**: Der Broker MUSS die einzige Stelle sein, an der Zugangsdaten externer Dienste (Tokens, Schlüssel, Refresh-Tokens) gespeichert sind. Sie MÜSSEN verschlüsselt bzw. als Geheimnis abgelegt sein.
-- **FR-002**: Keine Rolle DARF ein Token externer Dienste sehen: nicht in Umgebung, Einstellungen, Arbeitsverzeichnis, Inbox, Gesprächsverlauf, Tool-Ergebnissen oder Fehlermeldungen.
-- **FR-003**: Der Broker MUSS getrennt von den Rollen laufen (eigener Prozess unter eigener Systemkennung, später eigener Container), sodass eine Rolle mit Shell-Zugriff weder seine Daten noch seinen Speicher lesen oder ihn beenden kann.
+- **FR-001**: Der Broker MUSS die einzige Stelle sein, an der Geheimnisse externer Dienste gespeichert sind. Jeder Wert MUSS einzeln verschlüsselt abgelegt sein; der Schlüssel DARF nicht unverschlüsselt in der Datenbank oder im Repo liegen.
+- **FR-002**: Kein Geheimniswert DARF in Chats, Verläufen, Inboxen, Protokollen, Journal, Fehlermeldungen, Repos oder Antworten an Rollen erscheinen, außer bei der Nutzungsart „übergeben“ an genau einen Befehl.
+- **FR-003**: Der Broker MUSS als eigener Prozess laufen. Bei Option 2 unter eigener Systemkennung, deren Daten die Rollen-Kennung nicht lesen kann (Entscheidung E1).
 - **FR-004**: Der Broker DARF die Claude-Anmeldung (Abo, Anmeldedaten von Claude Code, API-Schlüssel von Anthropic) weder speichern noch verwalten noch weiterreichen.
+- **FR-005**: Fehlt der Schlüssel oder passt er nicht, MUSS der Broker gesperrt bleiben (fail-closed) und das melden.
 
-**MCP-Server für die Rollen**
+**Webseite `/broker/`**
 
-- **FR-005**: Der Broker MUSS jeder Rolle genau einen MCP-Server bereitstellen. Andere MCP-Server und Konnektoren des Claude-Kontos MÜSSEN in den Rollen abgeschaltet sein.
-- **FR-006**: Jede Rolle MUSS sich beim Broker mit einer eigenen Identität verbinden, die keine andere Rolle nutzen kann. Diese Identität ist kein Zugang zu einem externen Dienst.
-- **FR-007**: Die Tool-Liste einer Rolle MUSS nur die Tools enthalten, die für sie erlaubt oder mit Bestätigung erlaubt sind.
+- **FR-006**: Die Seite MUSS unter `/broker/` hinter der Frontdoor liegen und den gemeinsamen Login verlangen (Spec 011).
+- **FR-007**: Anlegen und Ersetzen von Geheimnissen, Freigaben, Verlängerungen, Wechsel der Schutzklasse und das Aufheben von „Alles sperren“ MÜSSEN zusätzlich einen vom Broker selbst geprüften Step-up per Passkey (WebAuthn mit Nutzerprüfung) verlangen; er gilt 15 Minuten. Ablehnen, Entziehen und „Alles sperren“ MÜSSEN ohne Step-up möglich sein.
+- **FR-007a**: Der Broker MUSS eine eigene Anmeldung haben, unabhängig von der Sitzung von pocket-server: nach Entscheidung E2 per GitHub-OAuth mit genau einem erlaubten Konto (Vergleich über die Konto-ID, Scope höchstens `read:user`, Ablehnung ohne eingerichtete 2FA, OAuth-Token sofort verworfen). Das erlaubte Konto DARF nur in der Konfiguration des Servers stehen.
+- **FR-007b**: Der erste Passkey DARF nur über einen am Terminal mit root-Rechten erzeugten Einmal-Link registriert werden; weitere nur mit Step-up.
+- **FR-008**: Geheimniswerte MÜSSEN auf der Seite nur eingegeben, nie angezeigt werden; angezeigt werden Name, Typ, Ziel, Attribute, die letzten vier Zeichen und Zeitpunkte.
+- **FR-009**: Die Seite MUSS offene Anfragen, Geheimnisse, aktive Freigaben (mit Ablauf) und das Protokoll zeigen und „Alles sperren“ anbieten.
+- **FR-010**: Veränderende Aktionen MÜSSEN gegen CSRF geschützt sein wie in Spec 008.
 
-**Rechte**
+**Geheimnisse und Ziele**
 
-- **FR-008**: Der Nutzer MUSS je Rolle und je Tool eine Regel setzen können: erlaubt, nur mit Bestätigung, verboten.
-- **FR-009**: Jedes Tool MUSS als lesend oder schreibend gekennzeichnet sein. Ohne eigene Regel gilt: lesend erlaubt für Rollen, denen der Dienst zugeordnet ist, schreibend nur mit Bestätigung, sonst verboten. Unbekannte oder nicht gekennzeichnete Tools gelten als schreibend.
-- **FR-010**: Der Broker MUSS die Regel bei jedem Aufruf prüfen, bevor er den Dienst anspricht. Regeländerungen MÜSSEN ab dem nächsten Aufruf gelten.
-- **FR-011**: Subagenten einer Rolle MÜSSEN die Rechte ihrer Rolle haben, nicht mehr.
-- **FR-012**: Regeln DÜRFEN nur vom Nutzer geändert werden, nicht von einer Rolle. Eine Rolle darf eine Änderung vorschlagen; sie wird erst nach Bestätigung des Nutzers wirksam.
+- **FR-011**: Ein Geheimnis vom Typ „HTTP-Zugang“ MUSS Wert, Ziel (Schema, Host, optional Port), erlaubte Methoden, erlaubte Pfadmuster mit Platzhaltern, Einsetzweise (Kopfzeile mit Vorlage) und nicht geheime Attribute haben.
+- **FR-012**: Der Broker DARF ein Geheimnis nur an sein Ziel senden: nur HTTPS (in Tests `http://127.0.0.1`), kein Folgen von Weiterleitungen, kein anderer Host.
 
-**Bestätigung**
+**Anfragen und Freigaben**
 
-- **FR-013**: Bei einem Aufruf mit der Regel „nur mit Bestätigung“ MUSS der Broker den Aufruf anhalten und über das Gateway eine Bestätigungsansicht an die Geräte des Nutzers senden (Spec 004; Darstellung als Auswahl-Karte nach Spec 006 bzw. Karten-DSL). Die Ansicht MUSS Rolle, Dienst, Tool und eine verständliche Zusammenfassung der Argumente zeigen.
-- **FR-014**: Der Aufruf MUSS nach „Ausführen“ genau einmal ausgeführt werden; nach „Ablehnen“ oder Ablauf der Frist nie.
-- **FR-015**: Eine Bestätigung MUSS an genau einen Aufruf mit genau diesen Argumenten gebunden sein; sie gilt nicht für spätere oder geänderte Aufrufe.
-- **FR-016**: Unbeantwortete Bestätigungen MÜSSEN nach einer einstellbaren Frist verfallen; die Rolle bekommt dann eine eindeutige Antwort.
-- **FR-017**: Bestätigungen MÜSSEN nur vom Nutzer über ein registriertes Gerät kommen können, nie von einer Rolle.
+- **FR-013**: Rollen MÜSSEN Anfragen stellen können mit Geheimnis (oder gewünschtem Dienst), Nutzungsart, gewünschter Dauer und Zweck (Freitext, bis 500 Zeichen).
+- **FR-014**: Der Broker MUSS die anfragende bzw. nutzende Rolle selbst an der Verbindung erkennen; Angaben im Aufruf zählen nicht. Dienste des Servers werden als eigene Identität erkannt.
+- **FR-015**: Eine Freigabe MUSS genau eine Identität, ein Geheimnis, eine Nutzungsart und ein Ende (Zeitpunkt oder „bis Widerruf“) haben. Wählbare Dauern mindestens: 1 Stunde, 1 Tag, 7 Tage, 30 Tage, bis Widerruf.
+- **FR-016**: Nutzungsarten: „benutzen“ (Broker führt aus), „übergeben“ (für einen Befehl, später) und „lesen“ (Entscheidung E4). Im MVP MUSS „benutzen“ umgesetzt sein.
+- **FR-017**: Der Nutzer MUSS Freigaben jederzeit entziehen können; Entzug, Ablauf, Löschen und „Alles sperren“ MÜSSEN ab dem nächsten Aufruf wirken.
+- **FR-018**: Je Identität DÜRFEN höchstens 10 Anfragen offen sein; offene Anfragen verfallen nach 7 Tagen.
+- **FR-019**: Nach Annahme einer Anfrage MUSS der Concierge einen Hinweis ohne Geheimnis in seine Inbox bekommen.
+- **FR-020**: Rollen DÜRFEN Freigaben weder anlegen noch ändern; sie dürfen nur anfragen und ihre eigenen Freigaben und Anfragen sehen.
+
+**Stellvertretende Nutzung**
+
+- **FR-021**: Für „benutzen“ MUSS der Broker HTTP-Requests im Auftrag der Rolle ausführen: Methode und Pfad aus der Freigabe, Body aus Datei oder Eingabe, Inhaltstyp; Platzhalter aus den Attributen.
+- **FR-022**: Die Rolle DARF die Kopfzeilen `Authorization`, `Cookie`, `Proxy-Authorization` und `Host` nicht setzen.
+- **FR-023**: Der Broker MUSS Zeitlimit (Standard 60 s), Größenlimit (Standard 20 MB) und ein Rate-Limit je Freigabe (Standard 60 je Minute) durchsetzen und schreibende Requests nie selbst wiederholen.
+- **FR-024**: Der Broker MUSS Geheimniswerte aus Antworten und Fehlermeldungen entfernen und große Antworten kürzen.
+- **FR-025**: Die Rollen-Schnittstelle MUSS nur für die Rollen- und Dienst-Kennung des Servers erreichbar sein, nicht über das Netz.
 
 **Protokoll**
 
-- **FR-018**: Der Broker MUSS jeden Aufruf protokollieren: Zeit, Rolle, Dienst, Tool, Kurzfassung der Argumente, angewandte Regel, Bestätigung (Gerät, Zeit), Ergebnis. Das Protokoll DARF keine Zugangsdaten enthalten. Ins Protokoll kommen nur Metadaten und gekürzte Argumente (z. B. Empfänger und Betreff, nicht der Mailtext); geklärt am 2026-11-28.
-- **FR-019**: Rollen DÜRFEN das Protokoll weder ändern noch löschen.
-- **FR-020**: Der Nutzer MUSS das Protokoll im Web-Dashboard ansehen und nach Rolle, Dienst und Ergebnis filtern können.
+- **FR-026**: Der Broker MUSS jedes Ereignis protokollieren (Liste in User Story 4) mit Zeit, Identität, Geheimnis (Name), Ereignis, Ziel (Methode, Host, Pfad), Ergebnis und Größe.
+- **FR-027**: Einträge MÜSSEN verkettet sein (Prüfsumme des Vorgängers), damit Änderungen und Lücken erkennbar sind.
+- **FR-028**: Rollen DÜRFEN das Protokoll weder ändern noch löschen; bei Option 2 liegt es unter der Kennung des Brokers.
+- **FR-029**: Der Nutzer MUSS das Protokoll auf `/broker/` ansehen und nach Identität, Geheimnis und Ereignis filtern können. Aufbewahrung 90 Tage, Einträge zu Geheimnissen bis zu deren Löschung plus 90 Tage.
+- **FR-030**: Ins Protokoll kommen nur Metadaten und gekürzte Angaben (Zweck bis 200 Zeichen, Pfad ohne Query-String), nie Bodies.
 
-**Anmeldung und Widerruf**
+**Ruhezustand und Neustart**
 
-- **FR-021**: Der Nutzer MUSS Dienste über eine Ansicht des Brokers anmelden können, über den Anmeldeweg des Dienstes oder durch Eingabe eines Tokens. Diese Ansicht MUSS nur für den Nutzer erreichbar sein, nicht für Rollen.
-- **FR-022**: Der Broker MUSS kurzlebige Zugänge selbst erneuern, soweit der Dienst das vorsieht, und bei endgültig abgelaufenem Zugang den Nutzer einmal je Dienst benachrichtigen.
-- **FR-023**: Der Nutzer MUSS einen Dienst abmelden, einer Rolle ein Recht entziehen und „Alles sperren“ setzen und aufheben können. Alles wirkt ab dem nächsten Aufruf; offene Bestätigungen des betroffenen Bereichs verfallen.
-- **FR-024**: Beim Abmelden MUSS der Broker den Zugang löschen und ihn beim Dienst zurückziehen, wo der Dienst das erlaubt; sonst nennt er dem Nutzer den Weg dazu.
+- **FR-031**: Jedes Geheimnis MUSS eine Schutzklasse haben. „Normal“: Schlüssel automatisch beim Start (systemd-creds, an TPM gebunden, wenn vorhanden). „Versiegelt“ (nach dem MVP): Schlüssel nur nach Entsperren auf `/broker/` per Passkey mit PRF oder Passphrase, nur im Speicher, mit mindestens zwei Schlüsselplätzen.
+- **FR-032**: Nach einem Neustart MÜSSEN Geheimnisse, Freigaben und Protokoll unverändert sein; abgelaufene Freigaben verfallen.
 
-**Betrieb und Übergang**
+**Betrieb**
 
-- **FR-025**: `pocket-status` MUSS zeigen, ob der Broker läuft, welche Dienste angemeldet sind (ohne Tokens), wie viele Bestätigungen offen sind und ob „Alles sperren“ aktiv ist.
-- **FR-026**: Die Einrichtung MUSS idempotent über das Host-Setup erfolgen (`sudo pocket-update`) und lokal mit Attrappen-Diensten und Attrappen-Geräten testbar sein, ohne echte Zugänge.
-- **FR-027**: Der Übergang der Bau-Rolle MUSS ohne Unterbrechung möglich sein: Der heutige Weg (PAT direkt, ADR 22) bleibt nutzbar, bis GitHub im Broker eingerichtet ist, und wird danach entfernt.
-- **FR-028**: Instanzspezifisches (Dienste, Repos, Rollennamen, Regeln) DARF nicht ins Repo; es liegt auf dem Server bzw. im Broker.
-- **FR-029**: Die Entscheidung „selbst bauen oder bestehendes MCP-Gateway nutzen“ MUSS im Plan anhand dieser Anforderungen begründet und als ADR festgehalten werden.
+- **FR-033**: `pocket-status` MUSS zeigen, ob der Broker läuft, ob er gesperrt ist, wie viele Anfragen offen sind und ob die Verkettung des Protokolls stimmt, ohne Namen von Geheimnissen.
+- **FR-034**: Einrichtung idempotent über `setup-host.sh` bzw. `sudo pocket-update`; lokal testbar mit Attrappen-Dienst und ohne echte Geheimnisse (Prinzip V).
+- **FR-035**: Instanzspezifisches (Geheimnisse, Namen, Ziele, Freigaben) DARF nicht ins Repo.
+- **FR-036**: Neue Abhängigkeiten nur: `webauthn` (py_webauthn) mit seinen Abhängigkeiten, darunter `cryptography`, die auch die Verschlüsselung übernimmt. Alles andere aus dem vorhandenen Stack (FastAPI, `httpx`, `argon2-cffi`, Pillow) und der Standardbibliothek.
 
 ### Key Entities
 
-- **Dienst**: Externer Anbieter (GitHub, Kalender, Mail, To-do) mit seinem Anmeldeweg und seinen Tools.
-- **Zugang**: Die im Broker gespeicherten Zugangsdaten für einen Dienst, mit Ablauf und Zustand (gültig, abgelaufen, widerrufen). Verlässt den Broker nie.
-- **Tool**: Eine Aktion eines Dienstes, gekennzeichnet als lesend oder schreibend.
-- **Rollen-Identität**: Die Kennung, mit der sich eine Rolle beim Broker verbindet. Kein Zugang zu einem Dienst.
-- **Regel**: Rolle × Tool → erlaubt, nur mit Bestätigung, verboten. Dazu die Voreinstellungen je Rollentyp und die Zuordnung von Diensten zu Rollen.
-- **Bestätigung**: Ein angehaltener Aufruf mit Zusammenfassung, Frist und Zustand (offen, ausgeführt, abgelehnt, abgelaufen), gebunden an genau diese Argumente.
-- **Protokolleintrag**: Ein Aufruf mit Zeit, Rolle, Tool, Kurzfassung, Regel, Bestätigung und Ergebnis.
-- **Sperre**: Globaler Zustand „Alles sperren“.
+- **Geheimnis**: Name, Typ (im MVP „HTTP-Zugang“), Schutzklasse (normal, versiegelt), verschlüsselter Wert, Ziel, Methoden, Pfadmuster, Einsetzweise, Attribute, letzte vier Zeichen, Zeitpunkte. Verlässt den Broker nie (außer „übergeben“).
+- **Identität**: Rolle (`rolle:<name>`) oder Dienst des Servers (`dienst:<unit>`), erkannt an der Verbindung.
+- **Anfrage**: Identität, Geheimnis oder gewünschter Dienst, Nutzungsart, gewünschte Dauer, Zweck, Zustand (offen, freigegeben, abgelehnt, verfallen).
+- **Freigabe**: Identität × Geheimnis × Nutzungsart mit Beginn, Ende, Zustand (aktiv, entzogen, abgelaufen), Bezug zur Anfrage.
+- **Protokolleintrag**: Zeit, Identität, Ereignis, Geheimnis, Ziel, Ergebnis, Größe, Prüfsumme des Vorgängers.
+- **Sperre**: globaler Zustand „Alles sperren“; dazu der Zustand „gesperrt, Schlüssel fehlt“.
+- **Broker-Konto**: das eine erlaubte GitHub-Konto (ID), Broker-Sitzungen, Zeitpunkt des letzten Step-up.
+- **Passkey**: öffentlicher Schlüssel, Zähler, Name, ob PRF verfügbar; dazu Schlüsselplätze (Passkey-PRF, Passphrase) für die Klasse „versiegelt“.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Nach dem Übergang findet eine Suche nach Zugangsdaten externer Dienste in allem, was eine Rolle erreichen kann, 0 Treffer.
-- **SC-002**: 100 % der Tool-Aufrufe stehen im Protokoll, auch abgelehnte, abgelaufene und fehlgeschlagene; 0 Einträge enthalten Zugangsdaten.
-- **SC-003**: 0 Aufrufe mit der Regel „nur mit Bestätigung“ werden ohne „Ausführen“ des Nutzers ausgeführt; jeder bestätigte Aufruf wird genau einmal ausgeführt. In Tests für jede Kombination aus Ausführen, Ablehnen, Ablauf und Broker-Neustart nachgewiesen.
-- **SC-004**: Eine Bestätigungsansicht erscheint auf einem verbundenen Gerät innerhalb von 10 Sekunden nach dem Aufruf; der Nutzer entscheidet mit einer einzigen Auswahl.
-- **SC-005**: Widerruf, Rechte-Entzug und „Alles sperren“ wirken ab dem nächsten Aufruf, spätestens nach 1 Minute.
-- **SC-006**: Der Nutzer meldet einen neuen Dienst an und gibt ihn einer Rolle frei in unter 5 Minuten, ohne eine Datei auf dem Server zu bearbeiten.
-- **SC-007**: Fällt der Broker aus, laufen alle Rollen weiter; nur die Tool-Aufrufe scheitern mit einer verständlichen Meldung.
+- **SC-001**: Nach dem MVP findet eine Suche nach dem Test-Token in allem, was eine Rolle erreicht (Arbeitsverzeichnis, Umgebung, Verlauf, Inboxen, Journal, Prozessliste), 0 Treffer, auch nach einem erfolgreichen Upload.
+- **SC-002**: 100 % der Ereignisse stehen im Protokoll; 0 Einträge enthalten einen Geheimniswert; die Prüfung der Verkettung erkennt jede nachträgliche Änderung im Test.
+- **SC-003**: Der Nutzer legt ein Geheimnis an und gibt eine Anfrage frei in unter 3 Minuten, ohne eine Datei auf dem Server zu bearbeiten.
+- **SC-004**: Entziehen und „Alles sperren“ wirken ab dem nächsten Aufruf, spätestens nach 5 Sekunden.
+- **SC-005**: 0 Requests gehen an ein anderes Ziel als das freigegebene; im Test für fremden Host, fremden Pfad, Weiterleitung und gesetzte `Authorization` nachgewiesen.
+- **SC-006**: Eine Kopie der Datenbank ohne Schlüssel enthält keinen lesbaren Geheimniswert.
+- **SC-007**: Fällt der Broker aus, laufen alle Rollen weiter; nur die Nutzung scheitert mit einer verständlichen Meldung.
 
 ## Assumptions
 
-- Erste Ausbaustufe (geklärt am 2026-11-28): **GitHub** (Übergang der Bau-Rolle) und **Plaud** (Aufnahmen und Transkripte, angebunden als MCP-Server, gebraucht von der Wissens-Rolle). To-dos sind kein externer Dienst: Sie stehen vorerst nur im Gedächtnis des Concierge (ohne eigene To-do-Funktionen, siehe Spec 006) und laufen daher nicht über den Broker. Kalender und Mail folgen später.
-- Bis Container eingeführt sind (Vision, Betrieb), reicht ein eigener Prozess unter einer eigenen Systemkennung, auf deren Daten die Rollen keinen Zugriff haben. Die Rollen laufen heute unter einer gemeinsamen Kennung; deshalb darf der Broker nicht unter ihr laufen.
-- Die Bestätigungsansicht kommt über das Gateway und die Geräte-Ansichten aus Spec 004 und wird als Auswahl-Karte nach Spec 006 dargestellt. Solange diese fehlen, genügt eine Bestätigungsseite im Web-Dashboard; der Broker hängt nicht an einem bestimmten Gerät.
-- Standardfrist für Bestätigungen: 24 Stunden, einstellbar. Höchstens 10 offene Bestätigungen je Rolle; weitere werden sofort abgelehnt.
-- Eine Bestätigung gilt für genau einen Aufruf. „Für eine Stunde erlauben“ oder ähnliche Sammel-Freigaben sind nicht Teil dieser Version.
-- Rechte gelten je Rolle und je Tool. Feinere Regeln nach Argument (nur bestimmte Repos, nur bekannte Empfänger) kommen später; bis dahin begrenzt der Zugang selbst den Umfang, z. B. das fine-grained PAT auf ausgewählte Repos.
-- Rollen behalten ihre eingebauten Werkzeuge (Shell, Dateien). Deren Einschränkung (Claude-Code-Einstellungen, Netzwerkregeln „nur Broker und Anthropic“) ist ein eigenes Vorhaben und nicht Teil dieser Spec; der Broker setzt sie aber voraus, damit Rollen Dienste nicht am Broker vorbei erreichen.
-- Das Protokoll wird 90 Tage aufbewahrt.
-- Der Concierge hat weiterhin keine externen Zugänge, solange der Nutzer ihm keine Regeln gibt.
-- „Selbst bauen oder bestehendes MCP-Gateway“ entscheidet der Plan; diese Spec ist davon unabhängig.
+- Erster Anwendungsfall ist ein externer Bilderrahmen-Dienst mit Push-Endpunkt `PUT /api/push/v1/frames/{id}/image` und einem Bearer-Token je Rahmen. Basis-URL und Rahmen-ID sind nicht geheim, liegen aber als Attribute im Broker, damit sie nicht in Rollen-Dateien stehen. Je Rahmen ein Geheimnis.
+- Bis zu den Entscheidungen gilt die Empfehlung aus research.md: Option 2, GitHub-OAuth plus Passkey-Step-up, Schutzklasse „normal“ per systemd-creds, nur „benutzen“ im MVP.
+- Die Härtung H1 (Rollen ohne allgemeines sudo) ist nicht Teil dieser Spec; ohne sie schützt der Broker nicht gegen eine kompromittierte Rolle (Bedrohungsmodell).
+- Ein Nutzer, eine Instanz. Mehrere menschliche Nutzer mit eigenen Rechten sind nicht vorgesehen.
+- Den ersten Passkey registriert der Nutzer über einen Einmal-Link vom Terminal (`sudo`), damit ein abgegriffenes Passwort oder GitHub-Konto keinen eigenen Faktor anlegen kann.
+- Für GitHub-OAuth gibt es je Eingang (Tailnet, Funnel) eine OAuth-App, weil die Rückruf-URL an Host und Port gebunden ist; Client-Geheimnisse liegen als systemd-Credentials auf dem Server.
+- Ein externer Secret Manager wird nicht genutzt: Ohne KMS beim Anbieter läge sein Zugangsschlüssel wieder auf dem Server (research.md, Abschnitt 6).
+- Bildvorbereitung (Größe, Format) für den Bilderrahmen geschieht außerhalb des Brokers, z. B. mit Pillow; der Broker transportiert nur Bytes.
+- Die Eingabe auf der Webseite läuft über HTTPS bis Tailscale; der Weg von Tailscale über die Frontdoor zum Broker bleibt auf dem Host.
+- Die Bestätigung einzelner Aufrufe über Geräte (User Story 8) und der MCP-Endpunkt für Rollen kommen in späteren Ausbaustufen; die Fassung vom 2026-11-28 bleibt dafür die Vorlage (Git-Historie).
+- „Selbst bauen oder bestehendes MCP-Gateway“ entscheidet der Plan der MCP-Ausbaustufe.
 
 ## Betroffene arc42-Kapitel
 
-| Kapitel | Änderung |
+| Kapitel | Änderung (bei Umsetzung) |
 | --- | --- |
-| 03 Kontextabgrenzung | Prüfen: Kalender, Mail, To-do und GitHub nur über den Broker; die heutige direkte GitHub-Anbindung der Bau-Rolle entfällt nach dem Übergang |
-| 05 Bausteinsicht | Broker genauer beschreiben (Zugänge, Regeln, Bestätigungen, Protokoll, Anmelde-Ansicht); Beziehung Broker → Gateway für Bestätigungen ergänzen |
-| 06 Laufzeitsicht | Szenario E um Ablehnen, Ablauf und mehrere Geräte erweitern; neue Szenarien „Dienst anmelden“ und „Widerruf bzw. Alles sperren“ |
-| 07 Verteilungssicht | Broker als eigener Prozess unter eigener Kennung, später Container; Ablage der Geheimnisse; Netzwerkregeln |
-| 08 Querschnittliche Konzepte | Sicherheit (Rollen-Identität, keine Konnektoren des Claude-Kontos, keine Claude-Anmeldung im Broker); Tabelle der Rollentypen: Zugang der Bau-Rolle über den Broker |
-| 09 Architekturentscheidungen | Neues ADR „Broker selbst bauen oder MCP-Gateway“; ADR 22 durch den Broker ablösen; ADR 9 bleibt |
-| 10 Qualitätsszenarien | Szenarien zu Bestätigung, Widerruf und Broker-Ausfall |
-| 11 Risiken | Broker als Single Point of Failure; Kompromittierung des Zugangsspeichers; Ermüdung durch viele Bestätigungen; eingeschleuste Anweisungen in Tool-Ergebnissen |
-| 12 Meilensteine | Ausbaustufe 6 (Broker) mit dieser Spec verknüpfen |
-| 13 Offene Fragen | Frage „selbst bauen oder MCP-Gateway“ nach dem Plan schließen |
+| 03 Kontextabgrenzung | Externe Dienste mit Geheimnis nur über den Broker; erster Dienst Bilderrahmen |
+| 05 Bausteinsicht | Broker als eigener Baustein: Webseite, Rollen-Schnittstelle, Ablage, Protokoll; `pocket-secret` |
+| 06 Laufzeitsicht | Szenarien „Geheimnis anlegen“, „Anfrage und Freigabe“, „stellvertretender Request“, „Neustart“ |
+| 07 Verteilungssicht | Dienst `pocket-broker` mit eigener Kennung, Sockets, `/broker/` in der Frontdoor, Schlüssel per systemd-creds |
+| 08 Querschnittliche Konzepte | Sicherheit: Bedrohungsmodell, Härtungsstufen H0 bis H2, Nutzungsarten, Broker-Login, Passkey-Step-up, Schutzklassen |
+| 09 Architekturentscheidungen | Neues ADR zur gewählten Option und Schlüsselverwaltung; ADR 9 präzisieren; ADR 22 bleibt bis zur GitHub-Ausbaustufe |
+| 10 Qualitätsszenarien | Token nie sichtbar, Entzug wirkt sofort, Broker-Ausfall |
+| 11 Risiken | Rollen mit sudo ohne Passwort; Rolle-gegen-Rolle; Verlust des Schlüssels; Broker als Single Point of Failure |
+| 12 Meilensteine | Ausbaustufe 6 in MVP, GitHub, MCP und Bestätigung je Aufruf teilen |
+| 13 Offene Fragen | Entscheidungen E1 bis E4; Härtung H1 |
 
-Außerhalb von arc42 betroffen: `docs/rollen.md` (Zugang der Bau-Rolle zu GitHub), `docs/vision.md` (offene Frage), die Vorlage `host/templates/bauen/CLAUDE.md` (Abschnitt „Zugang zu GitHub“) und `docs/bootstrap.md`, falls dort die PAT-Einrichtung steht.
+Außerhalb von arc42 betroffen: `docs/rollen.md` (Zugänge der Rollen), `docs/bootstrap.md` (OAuth-Apps, Passkey-Einrichtung, Broker), die Vorlagen unter `host/templates/` (Hinweis auf `pocket-secret`, keine Tokens im Chat).

@@ -31,13 +31,6 @@
 
 ## Notes
 
-- Validierung: 1 Durchlauf. Alle Punkte bestanden außer den offenen Rückfragen.
-- Offene Rückfragen (3, vor `/speckit-plan` zu klären, z. B. mit `/speckit-clarify`):
-  1. Git-Transport der Bau-Rolle (User Story 6, Szenario 4): Token für `git` übergangsweise auf dem Server / Broker vermittelt auch Git / Pushen nur über ein Broker-Tool.
-  2. Inhalt des Protokolls (FR-018): nur Metadaten und Kurzfassung / alles / volle Inhalte nur für kurze Frist.
-  3. Dienste der ersten Version (Assumptions): nur GitHub / GitHub und To-do / GitHub, To-do, Kalender und Mail.
-- Begriffe wie MCP-Server, `git`, `gh`, `pocket-status` und `sudo pocket-update` sind keine Umsetzungsdetails, sondern Teil des Auftrags bzw. bestehende Schnittstellen des Projekts (wie in Spec 001).
-- „Selbst bauen oder bestehendes MCP-Gateway“ ist bewusst nicht entschieden (FR-029); das gehört in den Plan.
-- Spec 004 (Geräte-Ansichten über das Gateway) und Spec 006 (Karten) sind Abhängigkeiten für die Bestätigung; Rückfallebene ist eine Bestätigungsseite im Web-Dashboard.
-- Die Einschränkung der eingebauten Werkzeuge von Claude Code (Einstellungen, Netzwerkregeln) ist Voraussetzung, aber eigenes Vorhaben.
-- 2026-11-28: Alle Rückfragen mit dem Nutzer geklärt, siehe Abschnitt „Clarifications“ in der Spec.
+- Neufassung 2026-11-30: Validierung 1 Durchlauf. Inhaltlich vollständig; **bewusst offen** sind die vier Entscheidungen E1 bis E4 (Abschnitt „Offene Entscheidungen“ der Spec). Sie bestimmen Architektur und Umfang und gehören dem Nutzer; danach `/speckit-clarify` bzw. `/speckit-plan`.
+- Die Spec nennt anders als üblich Techniken (systemd-creds, WebAuthn, GitHub-OAuth, cgroups), weil der Auftrag ausdrücklich Architektur-Optionen zur Entscheidung verlangt. Details und Bewertung stehen in `research.md`; die Anforderungen (FR) bleiben prüfbar.
+- Fassung vom 2026-11-28 (MCP-Server, Regeln je Tool, Bestätigung je Aufruf) ist in der Git-Historie erhalten und als spätere Ausbaustufe (User Stories 7 und 8) eingeordnet.
