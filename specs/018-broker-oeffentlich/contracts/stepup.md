@@ -29,13 +29,15 @@ Alle Pfade unter `/broker/api/`. Öffentlich (`X-PDC-Zone: public`):
 | `POST web-accounts/resolve` | nein | wie Spec 017 |
 | `POST stepup/github` | nein (CSRF ja) | `{"ok": true, "url": "https://github.com/login/oauth/authorize?…"}`, setzt `__Host-pkb-flow` (Lax, 10 min) |
 | `GET stepup/callback?code&state` | nein (Ablauf-Cookie, state, PKCE, Konto, 2FA) | 200 HTML mit `meta refresh` zu `/broker/?bestaetigt=1`; Fehler 403 HTML |
-| jede andere Änderung (`POST`) | ja | ohne gültigen Step-up 403 `{"error": "stepup"}` |
+| jede andere Änderung (`POST`) | ja | ohne gültigen Step-up 403 `{"error": "stepup", "message": "…", "stepup": {"required": true, "ready": bool, "problem": "…", "start": "/broker/api/stepup/github", "seconds": 300}}` |
 
 Im Tailnet: keine Änderung; `stepup/*` antwortet 404.
 
 ## Rückruf über die Frontdoor
 
-`GET /auth/github/callback/broker?code=…&state=…` (nur öffentlicher Zonen-Block, ohne `auth_request`) → Broker `GET /broker/api/stepup/callback?…`.
+Nachtrag 2026-11-30: eine Callback-URL für Login und Step-up. `redirect_uri = <PDC_WEB_ORIGIN>/auth/github/callback`, `state = brk.<token_urlsafe>`.
+
+`GET /auth/github/callback?code=…&state=brk.…` (nur öffentlicher Zonen-Block) → intern `/_pdc_broker_stepup` (ohne `auth_request`, nur GET) → Broker `GET /broker/api/stepup/callback?…`. Ohne Präfix `brk.` → pocket-server (Login, Spec 015). `/auth/github/callback/broker` öffentlich 404.
 
 ## Credential `pocket-broker.github-oauth`
 

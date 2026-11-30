@@ -13,6 +13,7 @@
     <a href="/" class="home">Startseite</a>
   </header>
 
+  <div id="top">
   <section id="statusbar" class="bar">
     <span id="vault">Tresor: …</span>
     <span id="lockstate"></span>
@@ -22,7 +23,12 @@
     <button id="btn-lock" type="button" class="danger">Alles sperren</button>
     <button id="btn-unlock" type="button" hidden>Sperre aufheben</button>
   </section>
+  <section id="stepup-need" class="bar need" hidden>
+    <span id="stepup-need-text"></span>
+    <button id="btn-stepup-need" type="button">Mit GitHub bestätigen</button>
+  </section>
   <p id="msg" role="status" aria-live="polite"></p>
+  </div>
 
   <section id="setup" hidden>
     <h2>Einrichtung</h2>
@@ -44,7 +50,7 @@
     <h2>Tresor entsperren</h2>
     <p>Nach einem Neustart ist der Tresor versiegelt. Unseal-Schlüssel aus dem Passwortmanager einfügen.
       Er geht unverändert an OpenBao und wird weder gespeichert noch protokolliert.</p>
-    <form id="form-unseal" autocomplete="off">
+    <form id="form-unseal" data-change autocomplete="off">
       <input id="unseal-key" type="password" autocomplete="off" spellcheck="false" aria-label="Unseal-Schlüssel">
       <button type="submit">Entsperren</button>
     </form>
@@ -73,7 +79,7 @@
     <table id="grants"><thead><tr><th>#</th><th>Für</th><th>Geheimnis</th><th>Art</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
     <details>
       <summary>Freigabe direkt anlegen</summary>
-      <form id="form-grant">
+      <form id="form-grant" data-change>
         <label>Für <input id="grant-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
         <datalist id="identities"></datalist>
         <label>Geheimnis <select id="grant-secret"></select></label>
@@ -89,7 +95,7 @@
     <table id="secrets"><thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th>Stand</th><th></th></tr></thead><tbody></tbody></table>
     <details id="details-http">
       <summary>HTTP-Zugang anlegen oder ersetzen</summary>
-      <form id="form-http" autocomplete="off">
+      <form id="form-http" data-change autocomplete="off">
         <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
         <label>Basis-URL <input id="http-base" placeholder="https://dienst.example" required></label>
         <label>Methoden <input id="http-methods" value="PUT" placeholder="GET, PUT"></label>
@@ -104,7 +110,7 @@
     </details>
     <details id="details-service">
       <summary>Dienst-Zugang anlegen (z. B. GitHub-Anmeldung für pocket-server)</summary>
-      <form id="form-service" autocomplete="off">
+      <form id="form-service" data-change autocomplete="off">
         <label>Vorlage <select id="svc-preset"><option value="github">GitHub-Anmeldung (pocket-server, github-oauth)</option><option value="">frei</option></select></label>
         <label>Name <input id="svc-name" value="github-oauth" required></label>
         <label>Dienst <select id="svc-service"></select></label>
@@ -126,7 +132,7 @@
     <p id="wa-legacy" class="hint" hidden>Die Liste ersetzt <code>PDC_GITHUB_ALLOWED_ID</code> im Dienst-Zugang
       <code>github-oauth</code>; das Feld wird nicht mehr ausgewertet, sobald hier Konten stehen.</p>
     <table id="wa-table"><thead><tr><th>Konto</th><th>ID</th><th>Seiten</th><th></th></tr></thead><tbody></tbody></table>
-    <form id="form-wa" autocomplete="off">
+    <form id="form-wa" data-change autocomplete="off">
       <label>GitHub-Login oder ID <input id="wa-query" placeholder="login" spellcheck="false"></label>
       <button id="wa-resolve" type="button" class="secondary">Auflösen</button>
       <span id="wa-found" class="hint"></span>
@@ -148,6 +154,7 @@
     <table id="audit"><thead><tr><th>Zeit</th><th>Wer</th><th>Ereignis</th><th>Geheimnis</th><th>Ziel</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
   </section>
 
+  <script src="/broker/static/draft.js"></script>
   <script src="/broker/static/app.js"></script>
 </body>
 </html>

@@ -32,3 +32,14 @@
 
 - [x] T013 `docs/anleitung-broker.md`, `docs/anleitung-github-login.md`, `docs/rollen.md`, `CLAUDE.md`
 - [x] T014 arc42 5, 6, 7, 8, 9 (ADR 52), 11, 12, 13; Devlog 2026-11-30; Backlog
+
+## Phase 6: Nachtrag 2026-11-30 (Bugfix: Speichern von außen scheiterte still)
+
+- [x] T015 [US3] `broker/pocket_broker/web.py`: 403 ohne Step-up maschinenlesbar (`stepup.required/ready/problem/start/seconds`), `draft.js` ausliefern
+- [x] T016 [US3] `broker/pocket_broker/static/draft.js`: Entwurf ohne `password`/`hidden`/`file`/`data-secret`, 15 Minuten, einmal lesbar
+- [x] T017 [US3] `broker/pocket_broker/static/app.js`, `index.html`, `style.css`: Hinweis mit Knopf vor dem Absenden (Leiste oben mitlaufend, je Formular), Fehler sichtbar am Formular, Wiederherstellen nach der Rückkehr
+- [x] T018 [US3] `broker/pocket_broker/stepup.py`: `redirect_uri` = `<origin>/auth/github/callback`, `state` = `brk.<Zufall>`
+- [x] T019 [US3] `host/lib/frontdoor.py`: Weiche `state=brk.…` → `/_pdc_broker_stepup` (internal) → Broker; alter Unterpfad 404
+- [x] T020 [P] Tests: `broker/tests/test_stepup.py`, `broker/tests/js/draft.test.js` (CI `broker.yml`), `host/tests/test_frontdoor_generator.py`, `host/tests/frontdoor_integration.sh`
+- [x] T021 Doku: `docs/anleitung-broker.md` (Von außen ändern), `docs/anleitung-github-login.md` (genau eine Callback-URL), `CLAUDE.md`, arc42 6 und 8, Vertrag `contracts/stepup.md`, Devlog
+

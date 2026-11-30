@@ -77,7 +77,7 @@ Im Tailnet gelten weiter volle Rechte über die Tailscale-Identität aus der All
 - **FR-008**: Im Protokoll steht für öffentliche Änderungen der Akteur `github:<login>` aus dem Step-up; Step-up-Versuche stehen als Ereignis `step-up`.
 - **FR-009**: Im Tailnet unverändert: volle Rechte ohne Step-up, Akteur `tailnet:<login>`.
 - **FR-010**: Öffentlich bleiben Geräte-API, `/internal`, `/health`, `/inbox`, `/auth/check`, `/auth/emergency` und `tailnet-only`-Seiten 404. Gefälschte `Tailscale-*`- und `X-PDC-*`-Kopfzeilen von außen ändern weder Zone noch Seite noch Seitenzone.
-- **FR-011**: Der Rückruf `/auth/github/callback/broker` geht nur im öffentlichen Zonen-Block an den Broker, ohne `auth_request` (die Strict-Cookies kommen beim Rücksprung von GitHub nicht mit); der Broker prüft selbst (Ablauf-Cookie, `state`, PKCE, Konto, 2FA).
+- **FR-011** (geändert im Nachtrag 2026-11-30): Der Rückruf kommt über dieselbe Callback-URL wie der Login (`/auth/github/callback`); `state` des Brokers beginnt mit `brk.`, und nur solche Rückrufe gehen im öffentlichen Zonen-Block an den Broker, ohne `auth_request` (die Strict-Cookies kommen beim Rücksprung von GitHub nicht mit); der Broker prüft selbst (Ablauf-Cookie, `state`, PKCE, Konto, 2FA).
 - **FR-012**: Öffentliches Repo: nur Platzhalter.
 
 ### Key Entities
@@ -99,7 +99,7 @@ Im Tailnet gelten weiter volle Rechte über die Tailscale-Identität aus der All
 - **Standard der Zone bleibt `public`**: bestehende Seitendateien ohne `ZONE=` ändern ihr Verhalten nicht.
 - **Alle Änderungen öffentlich mit Step-up**, auch rechte-mindernde (Ablehnen, Entziehen, Sperren): einfacher und ohne zweite Quelle für den Akteur. Im Notfall dauert Sperren öffentlich einen GitHub-Rücksprung länger; im Tailnet und am Terminal (`pocket-broker`) geht es sofort.
 - **Frische**: GitHub zeigt bei bereits autorisierter App und bestehender GitHub-Sitzung keine Anmeldemaske. Der Step-up belegt also „das Eigentümerkonto mit 2FA hat in diesem Browser gerade eben bei GitHub zugestimmt“, nicht eine neue Passworteingabe. `prompt=select_account` wird gesetzt, damit GitHub das Konto zeigt.
-- **Rückruf-Pfad**: GitHub erlaubt als `redirect_uri` Unterpfade der eingetragenen Callback-URL (Doku „Authorizing OAuth apps“, Abschnitt Redirect URLs: Host und Port gleich, Pfad ein Unterverzeichnis). `/auth/github/callback/broker` liegt unter `/auth/github/callback`; an der OAuth-App ändert sich nichts.
+- **Rückruf-Pfad** (ersetzt im Nachtrag 2026-11-30): Ursprünglich `/auth/github/callback/broker` als Unterpfad. Laut GitHub-Doku („Authorizing OAuth apps“, Abschnitt Redirect URLs) gilt ein Unterpfad nur, wenn für die Callback-URL das *wildcard matching* an ist (Standard nur für Apps mit einer Callback-URL vor dem 3. August 2026); sonst muss die `redirect_uri` genau passen. Deshalb jetzt dieselbe URL wie der Login, Weiche über `state`.
 - **Bestehende Instanzen**: Der Broker hat nach dem Update noch keine eigene Kopie. Beim ersten Bedarf liest er die Werte bei entsperrtem Tresor aus OpenBao und legt die Kopie ab; ebenso beim nächsten Speichern des Dienst-Zugangs.
 - **H1**: Der Step-up hängt nicht an pocket-server (dessen Kennung die Rollen mit H1 teilen). Ein lokaler Prozess, der das Client-Secret kennt, kann ohne Zustimmung des Eigentümers bei GitHub keinen Code für dessen Konto erzeugen, und ein abgefangener Code passt nicht zum PKCE-Verifier des Brokers. Die bekannte Vorbedingung für H1 (nicht fälschbare Tailnet-Zone, `tailscale serve` auf Unix-Socket) bleibt für den Tailnet-Weg bestehen.
 
@@ -117,3 +117,16 @@ Im Tailnet gelten weiter volle Rechte über die Tailscale-Identität aus der All
 ## Betroffene arc42-Kapitel
 
 5, 6 (Sequenz öffentlicher Step-up), 7 (Credential), 8 (Zugang und Rechte, Zonen), 9 (ADR 52), 11 (Risiken: Broker öffentlich, Angriffsfläche, GitHub-Konto als einziger Faktor plus 2FA), 12, 13.
+
+## Nachtrag 2026-11-30: Step-up in der Seite sichtbar, eine Callback-URL
+
+**Anlass**: Der Eigentümer legte von außen einen HTTP-Zugang an; gespeichert wurde nichts. Im Log der Frontdoor stand zweimal `POST /broker/api/secrets` 403 (108 Byte = genau die Antwort `{"error":"stepup",…}`), ein Step-up wurde nie gestartet. Die Seite zeigte die Meldung nur oben in der Leiste, weit weg vom Formular am Seitenende; der Knopf stand ebenfalls nur oben. Danach scheiterte der Step-up bei GitHub mit „redirect_uri is not associated“: In der OAuth-App stand noch die alte Callback-URL mit Port, und der Unterpfad hängt zusätzlich am *wildcard matching* der App.
+
+- **FR-013**: Ohne gültigen Step-up sendet die Seite von außen keine Änderung ab. Sie zeigt vorher sichtbar „Für diese Änderung bitte mit GitHub bestätigen“ mit Knopf: in einer mitlaufenden Leiste oben und als Hinweis über jedem ändernden Formular. Grundlage ist `stepup` (Sekunden) aus `/broker/api/state`.
+- **FR-014**: Die 403-Antwort ohne Step-up ist maschinenlesbar: `{"error": "stepup", "message": …, "stepup": {"required": true, "ready": bool, "problem": str, "start": "/broker/api/stepup/github", "seconds": 300}}`. Die Seite bietet damit denselben Weg an (läuft der Step-up zwischendurch ab).
+- **FR-015**: Jede Fehlerantwort erscheint sichtbar in der mitlaufenden Leiste und am Formular, auch 401/403 ohne JSON. Nichts schlägt still fehl.
+- **FR-016**: Vor dem Sprung zu GitHub merkt sich die Seite die Formularfelder in `sessionStorage` (nur dieser Tab, höchstens 15 Minuten, einmal lesbar) und füllt sie nach der Rückkehr wieder ein. Felder vom Typ `password`, `hidden`, `file` und mit `data-secret` werden nie gespeichert und nie eingesetzt; der Nutzer gibt den Wert neu ein.
+- **FR-017**: Eine einzige Callback-URL in der OAuth-App: `<PDC_WEB_ORIGIN>/auth/github/callback`. Der Broker sendet diese `redirect_uri` mit `state = "brk." + Zufall`; pocket-server erzeugt `state` mit `token_urlsafe` (nie ein Punkt). Die Frontdoor leitet im öffentlichen Block nur `state=brk.…` intern (`/_pdc_broker_stepup`, `internal`, nur GET, ohne `auth_request`) an `/broker/api/stepup/callback`, alles andere wie bisher an pocket-server. Code-Tausch und PKCE-Verifier bleiben im Broker; pocket-server sieht den Rückruf nicht. Der alte Unterpfad antwortet öffentlich 404.
+
+**Annahmen**: Im Tailnet-Block gibt es keine Weiche (ein `brk.`-Rückruf dort scheitert bei pocket-server an `state`, wie jeder fremde Rückruf). Ist der öffentliche Broker abgeschaltet, gibt es die Weiche ebenfalls nicht.
+

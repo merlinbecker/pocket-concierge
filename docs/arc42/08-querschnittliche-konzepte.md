@@ -221,9 +221,9 @@ Die internen Namen bleiben in Dateien und Kopfzeilen; Startseite, `pocket-site l
 | Schritt | Umsetzung |
 | --- | --- |
 | Ansehen | GitHub-Sitzung des Eigentümers bei pocket-server (Frontdoor, `owner-only`); Gäste 403, Startseite zeigt den Broker nicht |
-| Ändern | jede verändernde Anfrage außer „Login auflösen“ und „Step-up starten“ braucht einen gültigen Step-up der Broker-Sitzung, sonst 403 `stepup` |
-| Step-up starten | Broker erzeugt `state` und PKCE-Verifier (S256), bindet sie an die Broker-Sitzung und ein Cookie `__Host-pkb-flow` (SameSite=Lax, 10 min, einmal); `redirect_uri = <PDC_WEB_ORIGIN>/auth/github/callback/broker`, `prompt=select_account` |
-| Rückruf | Frontdoor (nur öffentlicher Block, nur GET, ohne `auth_request`) → Broker `/broker/api/stepup/callback`. Broker tauscht den Code selbst (Client-Secret, Verifier), liest `GET /user`, widerruft das Token |
+| Ändern | jede verändernde Anfrage außer „Login auflösen“ und „Step-up starten“ braucht einen gültigen Step-up der Broker-Sitzung, sonst 403 `stepup` (maschinenlesbar mit `stepup.ready`, `stepup.start`); die Seite bietet die Bestätigung schon vor dem Absenden an und hält Formulare ohne geheime Werte über den Rücksprung (`sessionStorage`) |
+| Step-up starten | Broker erzeugt `state` und PKCE-Verifier (S256), bindet sie an die Broker-Sitzung und ein Cookie `__Host-pkb-flow` (SameSite=Lax, 10 min, einmal); `redirect_uri = <PDC_WEB_ORIGIN>/auth/github/callback` (dieselbe einzige Callback-URL wie der Login), `state = brk.<Zufall>`, `prompt=select_account` |
+| Rückruf | Frontdoor erkennt `state=brk.…` (nur öffentlicher Block, nur GET, ohne `auth_request`) → Broker `/broker/api/stepup/callback`. Broker tauscht den Code selbst (Client-Secret, Verifier), liest `GET /user`, widerruft das Token |
 | Prüfung | Konto-ID = Eigentümer der eigenen Kontenliste (Rückfall `PDC_GITHUB_ALLOWED_ID`), `two_factor_authentication: true`; gilt 5 Minuten für diese Broker-Sitzung; Akteur `github:<login>`; jeder Versuch steht als `step-up` im Protokoll |
 | Zugangsdaten | Kopie der OAuth-Werte als eigenes Credential `pocket-broker.github-oauth` (Spool, `systemd-creds`, `ImportCredential=`); entsteht beim Ausliefern von `pocket-server/github-oauth` oder beim ersten Bedarf aus OpenBao |
 | Tailnet | unverändert: volle Rechte ohne Step-up, Akteur `tailnet:<login>` |

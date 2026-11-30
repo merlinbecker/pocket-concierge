@@ -43,8 +43,13 @@ OWNER_ONLY = "owner-only"
 # Etiketten für Menschen (Spec 018): keine Seite ist je ohne Anmeldung erreichbar, „von außen“ heißt GitHub-Login
 ZONE_LABEL = {"public": "auch von außen (GitHub-Login)", "owner-only": "auch von außen (nur Eigentümer)",
               "tailnet-only": "nur im Tailnet"}
-# Rückruf von GitHub für den Step-up des Brokers (Unterpfad der Callback-URL der OAuth-App, Spec 018)
-BROKER_CALLBACK = "/auth/github/callback/broker"
+# Rückruf von GitHub (Spec 015) und Step-up des Brokers (Spec 018, Nachtrag 2026-11-30): eine einzige Callback-URL
+# für beide; die Frontdoor erkennt den Broker am state-Präfix ``brk.`` (pocket-server erzeugt nie einen Punkt).
+GITHUB_CALLBACK = "/auth/github/callback"
+BROKER_STATE_PREFIX = "brk."
+BROKER_STEPUP_INTERNAL = "/_pdc_broker_stepup"
+# früherer Unterpfad (vor dem Nachtrag); öffentlich ausdrücklich 404
+BROKER_CALLBACK_OLD = "/auth/github/callback/broker"
 
 
 class SiteError(ValueError):
@@ -252,13 +257,15 @@ def site_locations(s: Site, zone: str) -> list[str]:
     return out
 
 
-def broker_locations(socket_path: str, zone: str = "tailnet") -> list[str]:
+def broker_locations(socket_path: str, zone: str = "tailnet", server_lines: list[str] | None = None) -> list[str]:
     """Rechte-Broker (Spec 005) unter /broker/: Unix-Socket, Body nur im Speicher.
 
     Tailnet wie bisher. Öffentlich (Spec 018) nur für den Eigentümer (X-PDC-Site-Zone owner-only an
     /auth/check), Ändern prüft der Broker selbst per GitHub-Step-up; dazu der Rückruf von GitHub an den
     Broker ohne auth_request (die Strict-Cookies kommen beim Rücksprung nicht mit, der Broker prüft
-    Ablauf-Cookie, state, PKCE, Konto und 2FA selbst)."""
+    Ablauf-Cookie, state, PKCE, Konto und 2FA selbst). Der Rückruf läuft über dieselbe Callback-URL wie der
+    Login (``/auth/github/callback``); nur ``state=brk.…`` geht an den Broker, ``server_lines`` sonst an
+    pocket-server."""
     note = "nur Tailnet" if zone == "tailnet" else "öffentlich nur Eigentümer, Ändern mit GitHub-Step-up"
     out = [f"    # Rechte-Broker (Spec 005, 018): {note}; Eingaben (Token, Unseal-Schlüssel) bleiben im Speicher"]
     out += block("location = /broker", ["return 301 /broker/;"] + security(zone, True))
@@ -272,7 +279,13 @@ def broker_locations(socket_path: str, zone: str = "tailnet") -> list[str]:
         "proxy_buffering off;", "proxy_read_timeout 120s;"] + HIDE + ["proxy_hide_header Referrer-Policy;"]
         + security(zone, True))
     if zone == "public":
-        out += block(f"location = {BROKER_CALLBACK}", [
+        # Rückruf mit state brk.… an den Broker, alles andere an pocket-server (Login, Spec 015). rewrite … last
+        # in if ist die sichere Form; die Query (code, state) hängt nginx unverändert an.
+        out += block(f"location = {GITHUB_CALLBACK}", [
+            f'if ($arg_state ~ "^{re.escape(BROKER_STATE_PREFIX)}") {{ rewrite ^ {BROKER_STEPUP_INTERNAL} last; }}']
+            + server_lines)
+        out += block(f"location = {BROKER_STEPUP_INTERNAL}", [
+            "internal;",
             "limit_except GET { deny all; }",
             f"proxy_pass http://unix:{socket_path}:/broker/api/stepup/callback;", "proxy_http_version 1.1;",
             'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
@@ -310,10 +323,10 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         out += ["    # Geräte-API nur im Tailnet"]
         out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
         if broker_socket and broker_public:
-            out += broker_locations(broker_socket, "public")
+            out += broker_locations(broker_socket, "public", to_server)
         else:
             out += block("location ~ ^/broker(/|$)", ["return 404;"])
-            out += block(f"location = {BROKER_CALLBACK}", ["return 404;"])
+        out += block(f"location = {BROKER_CALLBACK_OLD}", ["return 404;"])
         out += ["    # Notzugang (Spec 015) nur im Tailnet oder lokal"]
         out += block("location = /auth/emergency", ["return 404;"])
     elif broker_socket:

@@ -43,6 +43,7 @@ STEPUP_START = PREFIX + "/api/stepup/github"
 STEPUP_CALLBACK = PREFIX + "/api/stepup/callback"
 # Öffentlich ohne Step-up erlaubte POSTs: Step-up starten, Login auflösen (ändert nichts)
 PUBLIC_FREE = {STEPUP_START, PREFIX + "/api/web-accounts/resolve"}
+STEPUP_MESSAGE = "Für diese Änderung bitte mit GitHub bestätigen (gilt danach 5 Minuten)."
 SESSION_TTL = 12 * 3600
 MAX_SESSIONS = 200
 STATIC = Path(__file__).resolve().parent / "static"
@@ -146,8 +147,12 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             left = stepup_left(sess)
             request.state.actor = sess["stepup_actor"] if left else "github:?"
             if request.method not in ("GET", "HEAD") and path not in PUBLIC_FREE and not left:
-                return error("stepup", "Öffentlich nur mit frischer Bestätigung über GitHub (höchstens 5 Minuten)",
-                             403)
+                # Maschinenlesbar (Nachtrag 2026-11-30): die Seite bietet damit gleich den Bestätigungsweg an
+                ready, why = broker.stepup.ready()
+                return JSONResponse({"error": "stepup", "message": STEPUP_MESSAGE,
+                                     "stepup": {"required": True, "ready": ready, "problem": why,
+                                                "start": STEPUP_START, "seconds": cfg.stepup_seconds}},
+                                    status_code=403, headers=HEADERS)
         response = await call_next(request)
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)
@@ -185,7 +190,8 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     @app.get(PREFIX + "/static/{name}")
     def static(name: str):
-        files = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+        files = {"app.js": "text/javascript; charset=utf-8", "draft.js": "text/javascript; charset=utf-8",
+                 "style.css": "text/css; charset=utf-8"}
         if name not in files:
             return error("not_found", "unbekannt", 404)
         return FileResponse(STATIC / name, media_type=files[name])

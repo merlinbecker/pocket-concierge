@@ -6,8 +6,11 @@ pocket-server glaubt:
 
 1. ``start``: ``state`` und PKCE-Verifier (S256) entstehen hier, gebunden an die Broker-Sitzung und an ein eigenes
    Ablauf-Cookie (SameSite=Lax, weil die Strict-Cookies beim Rücksprung von GitHub nicht mitkommen).
-2. GitHub ruft ``<origin>/auth/github/callback/broker`` auf (Unterpfad der Callback-URL der OAuth-App); die
-   Frontdoor reicht das ohne ``auth_request`` an ``/broker/api/stepup/callback`` weiter.
+2. GitHub ruft ``<origin>/auth/github/callback?code=…&state=brk.…`` auf, dieselbe und einzige Callback-URL der
+   OAuth-App wie beim Login von pocket-server (Nachtrag 2026-11-30: kein Unterpfad, keine Wildcard-Abhängigkeit).
+   Die Frontdoor erkennt den Broker am Präfix ``brk.`` im ``state`` (pocket-server erzeugt nie einen Punkt) und
+   reicht nur diese Rückrufe ohne ``auth_request`` an ``/broker/api/stepup/callback`` weiter. Den Code tauscht
+   weiter der Broker selbst (PKCE-Verifier nur im Broker); pocket-server sieht den Rückruf gar nicht.
 3. ``finish``: Ablauf-Cookie und ``state`` passen (einmalig, 10 Minuten), der Broker tauscht den Code mit Client-
    Secret und Verifier gegen ein Token, liest ``GET /user``, widerruft das Token und akzeptiert nur die Konto-ID
    des Eigentümers aus der eigenen Kontenliste (Spec 017) mit ``two_factor_authentication: true``.
@@ -34,7 +37,8 @@ AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 API = "https://api.github.com"
 SCOPE = "read:user"
-CALLBACK_PATH = "/auth/github/callback/broker"
+CALLBACK_PATH = "/auth/github/callback"       # dieselbe Callback-URL wie der Login von pocket-server
+STATE_PREFIX = "brk."                         # Weiche in der Frontdoor; token_urlsafe enthält keinen Punkt
 CREDENTIAL = "pocket-broker.github-oauth"     # systemd-Credential des Brokers (Spool: pocket-broker--github-oauth)
 SERVER_SERVICE, SERVER_CREDENTIAL = "pocket-server", "github-oauth"
 KEYS = ("PDC_GITHUB_CLIENT_ID", "PDC_GITHUB_CLIENT_SECRET", "PDC_GITHUB_ALLOWED_ID", "PDC_WEB_ORIGIN")
@@ -187,7 +191,8 @@ class StepUp:
         if len(self.flows) >= MAX_FLOWS:
             oldest = min(self.flows, key=lambda k: self.flows[k]["expires"])
             del self.flows[oldest]
-        flow, state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        flow, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        state = STATE_PREFIX + secrets.token_urlsafe(32)
         self.flows[_hash(flow)] = {"session": session_key, "state": state, "verifier": verifier,
                                    "expires": now + FLOW_TTL}
         url = AUTHORIZE_URL + "?" + urlencode({

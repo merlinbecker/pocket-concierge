@@ -30,8 +30,12 @@ Die Seite des Brokers: **`https://<maschine>.<tailnet>.ts.net/broker/`**. Im Tai
 ### Von außen ändern: Mit GitHub bestätigen
 
 1. `https://<maschine>.<tailnet>.ts.net/` öffnen, mit GitHub anmelden, auf der Startseite **Rechte-Broker** („auch von außen (nur Eigentümer)“) wählen. Oben steht „Von außen, GitHub-Login (Eigentümer)“ und „Nur ansehen“.
-2. **Mit GitHub bestätigen** klicken. GitHub zeigt dein Konto (gegebenenfalls Anmeldung und zweiter Faktor) und schickt dich zurück. Oben steht „Bestätigt als <dein-login> (noch 5 min)“.
+2. **Mit GitHub bestätigen** klicken (oben in der mitlaufenden Leiste oder im Hinweis über jedem Formular). GitHub zeigt dein Konto (gegebenenfalls Anmeldung und zweiter Faktor) und schickt dich zurück. Oben steht „Bestätigt als <dein-login> (noch 5 min)“.
 3. Innerhalb von 5 Minuten ändern. Danach wieder bestätigen.
+
+Füllst du zuerst ein Formular aus (z. B. **HTTP-Zugang anlegen**) und klickst **Speichern** ohne gültige Bestätigung, schickt die Seite nichts ab. Stattdessen erscheint rot „Für diese Änderung bitte mit GitHub bestätigen“ mit Knopf, oben und am Formular. Die Seite merkt sich die sichtbaren Felder (Name, Basis-URL, Pfade, Kopfzeile, Attribute) nur in diesem Browser-Tab (sessionStorage, höchstens 15 Minuten). **Geheime Werte merkt sie sich nie**: Nach der Rückkehr von GitHub ist das Formular wieder ausgefüllt, nur das Feld **Wert (Token)** ist leer. Wert neu einfügen und **Speichern**. Läuft die Bestätigung zwischendurch ab, kommt derselbe Hinweis. Jeder andere Fehler steht ebenfalls oben in der Leiste und am Formular; nichts schlägt still fehl.
+
+Die Bestätigung läuft über dieselbe Rückruf-URL wie die Anmeldung, `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. In der OAuth-App steht also genau diese eine URL (siehe [anleitung-github-login.md](anleitung-github-login.md)). Die Frontdoor erkennt den Rückruf des Brokers am Präfix `brk.` im Parameter `state` und reicht nur ihn an den Broker weiter; den Code tauscht der Broker selbst.
 
 Fehlt der Knopf und steht dort „Nur ansehen: GitHub-Zugangsdaten fehlen dem Broker“, hat der Broker noch keine eigene Kopie der GitHub-Werte. Das löst sich, sobald der Tresor einmal entsperrt ist (der Broker liest die Werte dann selbst) oder du den Dienst-Zugang `github-oauth` neu speicherst. Ist der Tresor versiegelt und die Kopie fehlt, entsperrst du einmal im Tailnet.
 

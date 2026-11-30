@@ -31,7 +31,9 @@ class FakeGitHub:
     def authorize(self, url: str, uid=None) -> tuple[str, str]:
         """Wie GitHub nach Zustimmung: Code an die Challenge binden, (code, state) zurück."""
         q = parse_qs(urlsplit(url).query)
-        assert q["redirect_uri"] == [ORIGIN + "/auth/github/callback/broker"]
+        # Nachtrag 2026-11-30: dieselbe Callback-URL wie der Login, Weiche über den state-Präfix brk.
+        assert q["redirect_uri"] == [ORIGIN + "/auth/github/callback"]
+        assert q["state"][0].startswith("brk.") and "." not in q["state"][0][4:]
         assert q["code_challenge_method"] == ["S256"] and q["scope"] == ["read:user"]
         code = f"code-{len(self.challenges)}"
         self.challenges[code] = q["code_challenge"][0]
@@ -111,6 +113,16 @@ def test_public_change_without_stepup_forbidden(pub, setup):
         r = post(pub, path, body)
         assert r.status_code == 403 and r.json()["error"] == "stepup", path
     assert not setup.secret("bilderrahmen") and len(setup.web_accounts.accounts()) == 2
+
+
+def test_stepup_403_is_machine_readable(pub, setup):
+    """Nachtrag 2026-11-30: die Seite erkennt den fehlenden Step-up und bietet den Weg dorthin an."""
+    r = post(pub, "secrets", SECRET)
+    data = r.json()
+    assert r.status_code == 403 and data["error"] == "stepup" and "GitHub" in data["message"]
+    assert data["stepup"] == {"required": True, "ready": True, "problem": "", "start": "/broker/api/stepup/github",
+                              "seconds": 300}
+    assert SECRET["value"] not in r.text
 
 
 def test_stepup_then_change_ok_and_actor(pub, setup, github):
@@ -240,6 +252,9 @@ def test_not_ready_without_credentials(broker, cfg, clock):
     assert st["stepup_ready"] is False and "Zugangsdaten" in st["stepup_problem"]
     r = post(c, "stepup/github")
     assert r.status_code == 409 and r.json()["error"] == "stepup_unavailable"
+    r = post(c, "lock")
+    assert r.status_code == 403 and r.json()["stepup"]["ready"] is False
+    assert "Zugangsdaten" in r.json()["stepup"]["problem"]
 
 
 def test_credentials_from_vault_when_no_copy(setup, broker, cfg):
@@ -248,3 +263,12 @@ def test_credentials_from_vault_when_no_copy(setup, broker, cfg):
     broker.stepup.values = None
     assert broker.stepup.ready()[0] is True
     assert (cfg.outbox / "pocket-broker--github-oauth").exists()
+
+
+def test_page_scripts_served(pub):
+    """Nachtrag 2026-11-30: draft.js (Formularentwurf ohne geheime Werte) wird wie app.js ausgeliefert."""
+    for name in ("app.js", "draft.js"):
+        r = pub.get(f"/broker/static/{name}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript"), name
+    assert 'src="/broker/static/draft.js"' in pub.get("/broker/").text
+    assert pub.get("/broker/static/andere.js").status_code == 404

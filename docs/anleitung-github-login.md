@@ -40,7 +40,7 @@ Funnel macht eine Adresse aus dem Internet erreichbar, aber nur auf den Ports **
 | **Application name** | `Pocket Concierge <maschine>` (frei wählbar, sehen nur du und GitHub) |
 | **Homepage URL** | `https://<maschine>.<tailnet>.ts.net/` |
 | **Application description** | leer lassen oder „Anmeldung an meinem Pocket Concierge“ |
-| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende. Der Broker nutzt für seine Bestätigung den Unterpfad `…/auth/github/callback/broker`; GitHub erlaubt Unterpfade der eingetragenen Rückruf-URL, du trägst dafür nichts zusätzlich ein. |
+| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende, genau **eine** URL. Auch die Bestätigung im Rechte-Broker kommt über diese URL zurück (erkennbar am `state` mit `brk.`); einen Unterpfad oder eine zweite URL brauchst du nicht. |
 | **Enable Device Flow** | **aus** (kein Häkchen) |
 | **Expire user access tokens** (falls angezeigt) | **an** lassen |
 
@@ -173,7 +173,7 @@ Er gilt 10 Minuten, nur einmal und nur **lokal** über einen SSH-Tunnel (der Bef
 
 | Meldung bzw. Lage | Was tun |
 | --- | --- |
-| GitHub meldet „redirect_uri is not associated with this application“ | Die Rückruf-URL in Schritt 2 stimmt nicht genau (Port, Schreibweise, Schrägstrich am Ende). Tritt es nur bei **Mit GitHub bestätigen** im Broker auf: GitHub lässt den Unterpfad `/auth/github/callback/broker` in dieser App nicht zu; Rückruf-URL genau prüfen (Host und Port müssen gleich sein) und das melden. |
+| GitHub meldet „redirect_uri is not associated with this application“ | Die Rückruf-URL in Schritt 2 stimmt nicht genau (Port, Schreibweise, Schrägstrich am Ende). Häufigster Fall: In der App steht noch `…:8443/auth/github/callback`, der Eingang läuft aber schon auf 443 (oder umgekehrt). Welche Adresse der Server nutzt, zeigt `sudo pocket-web-login status`. Login und Broker-Bestätigung nutzen dieselbe URL. |
 | Broker: „Nur ansehen: GitHub-Zugangsdaten fehlen dem Broker“ | Tresor einmal entsperren oder den Dienst-Zugang `github-oauth` neu speichern; der Broker legt sich dann eine eigene Kopie an ([anleitung-broker.md](anleitung-broker.md)). |
 | Broker: Bestätigung „ist nicht der Eigentümer“ | Im Browser ist bei GitHub ein anderes Konto angemeldet; GitHub zeigt die Kontoauswahl, dort das Eigentümerkonto wählen. |
 | „Dieses Konto ist nicht freigegeben“ | Falsche Konto-ID in Schritt 5 oder im Browser ist ein anderes GitHub-Konto angemeldet. |

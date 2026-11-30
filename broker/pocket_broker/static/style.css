@@ -1,5 +1,6 @@
 :root { --fg: #111; --bg: #fafafa; --muted: #666; --line: #ddd; --accent: #234; --warn: #a40; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { font: 15px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0 auto; max-width: 1000px; padding: 0 1rem 3rem; }
 header { display: flex; justify-content: space-between; align-items: baseline; }
 h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 2rem; border-bottom: 1px solid var(--line); }
@@ -18,7 +19,13 @@ label.inline input { width: auto; }
 .hint { color: var(--muted); }
 .warn { color: var(--warn); font-weight: 600; }
 .key { display: block; padding: .6rem; background: #fff; border: 2px dashed var(--warn); font-size: 1.05rem; word-break: break-all; user-select: all; }
-#msg { min-height: 1.4em; font-weight: 600; }
+/* Leiste mit Zustand, Step-up und Meldungen läuft mit: Fehler sind auch unten am Formular sichtbar */
+#top { position: sticky; top: 0; z-index: 10; background: var(--bg); padding-top: .3rem; }
+.bar.need { margin-top: .3rem; border: 2px solid var(--warn); font-weight: 600; }
+.stepup-hint { border-left: 4px solid var(--warn); padding: .3rem .6rem; background: #fff; }
+.form-msg { font-weight: 600; }
+.form-msg.err { color: var(--warn); }
+#msg { min-height: 1.4em; font-weight: 600; margin: .3rem 0; }
 #msg.err { color: var(--warn); }
 .state-sealed, .state-locked { color: var(--warn); font-weight: 600; }
 .state-ready { color: #170; font-weight: 600; }

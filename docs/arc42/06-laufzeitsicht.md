@@ -514,14 +514,14 @@ sequenceDiagram
     F->>B: X-PDC-Zone: public, Tailscale-Kopfzeilen leer
     B-->>E: Zustand, CSRF, stepup 0 („Nur ansehen“)
     E->>B: POST requests/7/approve
-    B-->>E: 403 stepup
+    B-->>E: 403 stepup (ready, start); die Seite schickt das gar nicht erst ab, sondern bietet den Knopf an und merkt sich das Formular ohne geheime Werte
     E->>B: POST stepup/github (CSRF)
     B->>B: state, PKCE-Verifier, Ablauf an Broker-Sitzung gebunden
     B-->>E: Adresse bei GitHub, Cookie __Host-pkb-flow (Lax, 10 min)
-    E->>G: authorize (client_id, redirect_uri …/auth/github/callback/broker, state, code_challenge, prompt=select_account)
+    E->>G: authorize (client_id, redirect_uri …/auth/github/callback, state brk.…, code_challenge, prompt=select_account)
     G-->>E: Zustimmung bzw. Anmeldung mit 2FA, Rücksprung mit code, state
-    E->>F: GET /auth/github/callback/broker?code&state (Cookie __Host-pkb-flow)
-    F->>B: /broker/api/stepup/callback (ohne auth_request)
+    E->>F: GET /auth/github/callback?code&state=brk.… (Cookie __Host-pkb-flow)
+    F->>B: state beginnt mit brk.: intern /broker/api/stepup/callback (ohne auth_request); sonst an pocket-server
     B->>B: Ablauf-Cookie und state passen? einmalig, ≤ 10 min
     B->>G: Code tauschen (Client-Secret aus eigener Kopie, code_verifier)
     G-->>B: Token

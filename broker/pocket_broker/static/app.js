@@ -11,17 +11,31 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString("de-DE") : "–";
 
+// Meldungen stehen in der mitlaufenden Leiste oben und zusätzlich am Formular: nichts schlägt still fehl.
 function say(text, err) { const m = $("msg"); m.textContent = text || ""; m.className = err ? "err" : ""; }
+
+function formSay(form, text, err) {
+  say(text, err);
+  if (!form) return;
+  let m = form.querySelector(".form-msg");
+  if (!m) { m = el("p", "", "form-msg"); m.setAttribute("role", "status"); form.appendChild(m); }
+  m.textContent = text || ""; m.className = "form-msg" + (err ? " err" : "");
+}
 
 async function call(path, body, method) {
   const opts = { method: method || (body === undefined ? "GET" : "POST"), headers: {}, credentials: "same-origin" };
   if (opts.method !== "GET") { opts.headers["Content-Type"] = "application/json"; opts.headers["X-PKB-CSRF"] = csrf; opts.body = JSON.stringify(body || {}); }
   const r = await fetch(API + path, opts);
   let data = {};
-  try { data = await r.json(); } catch (e) { data = { message: "HTTP " + r.status }; }
+  try { data = await r.json(); } catch (e) { data = {}; }
   if (!r.ok) {
-    if (data.error === "stepup") data.message = "Von außen braucht jede Änderung eine frische Bestätigung über GitHub (Knopf oben), dann noch einmal.";
-    const err = new Error(data.message || ("HTTP " + r.status)); err.code = data.error; throw err;
+    if (!data.message) {
+      data.message = r.status === 401 ? "Anmeldung abgelaufen, bitte die Seite neu laden."
+        : r.status === 403 ? "Abgelehnt (HTTP 403), bitte die Seite neu laden."
+        : "Fehler HTTP " + r.status + ".";
+    }
+    if (data.error === "stepup") stepupUntil = 0;
+    const err = new Error(data.message); err.code = data.error; err.status = r.status; err.data = data; throw err;
   }
   return data;
 }
@@ -36,7 +50,107 @@ function durationSelect(sel, value) {
 function button(text, cls, fn) { const b = el("button", text, cls || "small"); b.type = "button"; b.onclick = fn; return b; }
 
 function action(fn, done) {
-  return async () => { try { await fn(); say(done || "Erledigt."); await load(); } catch (e) { say(e.message, true); } };
+  return async () => {
+    if (stepupNeeded()) { askStepup(null); return; }
+    try { await fn(); say(done || "Erledigt."); await load(); }
+    catch (e) { if (e.code === "stepup") askStepup(null, null, e.data); else say(e.message, true); }
+  };
+}
+
+// ---------- Step-up über GitHub (Spec 018, Nachtrag 2026-11-30) ----------
+// Von außen braucht jede Änderung eine frische Bestätigung. Die Seite bietet sie vor dem Absenden an und merkt
+// sich das Formular ohne geheime Werte (draft.js), damit nach der Rückkehr von GitHub nur der Wert fehlt.
+let stepupUntil = 0;   // ms, aus state.stepup
+
+function draftStore() { try { return window.sessionStorage; } catch (e) { return null; } }
+
+function stepupNeeded() { return !!state && state.zone === "public" && Date.now() >= stepupUntil; }
+
+async function startStepup() {
+  try { const r = await call("stepup/github", {}); location.assign(r.url); }
+  catch (e) { say("Bestätigung über GitHub nicht gestartet: " + e.message, true); }
+}
+
+function askStepup(form, extra, info) {
+  const ready = info && info.stepup ? info.stepup.ready : state.stepup_ready;
+  const problem = info && info.stepup ? info.stepup.problem : state.stepup_problem;
+  if (form) { const st = draftStore(); if (st) window.PkbDraft.save(st, window.PkbDraft.collect(form, extra)); }
+  stepupUntil = 0;
+  renderStepup();
+  const text = ready
+    ? "Für diese Änderung bitte mit GitHub bestätigen. Danach füllt die Seite das Formular wieder aus, nur geheime Werte gibst du neu ein."
+    : "Für diese Änderung ist eine Bestätigung mit GitHub nötig, sie ist gerade nicht möglich: " + (problem || "unbekannt") + ". Im Tailnet geht es ohne.";
+  formSay(form, text, true);
+  if (ready) $("btn-stepup-need").focus();
+}
+
+function renderStepup() {
+  if (!state) return;
+  const pub = state.zone === "public";
+  const left = Math.max(0, Math.round((stepupUntil - Date.now()) / 1000));
+  const need = pub && left <= 0;
+  $("stepup").textContent = !pub ? "" : left > 0
+    ? "Bestätigt als " + state.actor.replace(/^github:/, "") + " (noch " + Math.ceil(left / 60) + " min)"
+    : (state.stepup_ready ? "Nur ansehen" : "Nur ansehen: " + (state.stepup_problem || "Bestätigung nicht möglich"));
+  $("btn-stepup").hidden = !pub || !state.stepup_ready || left > 0;
+  $("stepup-need").hidden = !need;
+  $("stepup-need-text").textContent = state.stepup_ready
+    ? "Von außen: Ändern und Speichern nur nach Bestätigung mit GitHub (gilt 5 Minuten)."
+    : "Von außen: Ändern ist gerade nicht möglich: " + (state.stepup_problem || "Bestätigung nicht möglich") + ".";
+  $("btn-stepup-need").hidden = !state.stepup_ready;
+  document.querySelectorAll("form[data-change]").forEach((f) => {
+    let h = f.querySelector(".stepup-hint");
+    if (!h) {
+      h = el("p", undefined, "stepup-hint");
+      h.appendChild(el("span", "Speichern braucht von außen erst eine Bestätigung mit GitHub. "));
+      const b = button("Mit GitHub bestätigen", "small", () => { const st = draftStore(); if (st) window.PkbDraft.save(st, window.PkbDraft.collect(f, draftExtra(f))); startStepup(); });
+      b.className = "small stepup-btn"; h.appendChild(b);
+      f.insertBefore(h, f.firstChild);
+    }
+    h.hidden = !need;
+    h.querySelector(".stepup-btn").hidden = !state.stepup_ready;
+  });
+}
+
+// Zusatz zum Entwurf je Formular (nur nicht geheime Angaben)
+function draftExtra(form) {
+  if (form.id === "form-service") return { svcKeys: Array.from(document.querySelectorAll("#svc-fields .svc-key")).map((k) => k.value) };
+  if (form.id === "form-wa") return { waFound };
+  return {};
+}
+
+// Vor dem Absenden: ohne gültigen Step-up gar nicht erst senden, sondern den Weg anbieten.
+function guard(form) {
+  if (!stepupNeeded()) return false;
+  askStepup(form, draftExtra(form));
+  return true;
+}
+
+function failed(form, e) {
+  if (e.code === "stepup") askStepup(form, draftExtra(form), e.data);
+  else formSay(form, e.message, true);
+}
+
+function restoreDraft() {
+  const st = draftStore();
+  const d = st ? window.PkbDraft.take(st) : null;
+  if (!d) return;
+  const form = document.getElementById(d.form);
+  if (!form || form.tagName !== "FORM") return;
+  if (d.form === "form-service" && d.extra && Array.isArray(d.extra.svcKeys)) {
+    $("svc-fields").textContent = ""; d.extra.svcKeys.forEach((k) => svcField(String(k)));
+  }
+  if (d.form === "form-wa" && d.extra && d.extra.waFound && typeof d.extra.waFound.id === "number") {
+    waFound = d.extra.waFound; $("wa-found").textContent = (waFound.login || "?") + " → ID " + waFound.id;
+  }
+  window.PkbDraft.apply(form, d);
+  if (form.id === "form-wa") $("wa-sites").hidden = $("wa-all").checked;
+  const det = form.closest("details"); if (det) det.open = true;
+  const secret = form.querySelector('input[type="password"]');
+  formSay(form, secret ? "Formular wiederhergestellt. Bitte den geheimen Wert neu eingeben und noch einmal speichern."
+    : "Formular wiederhergestellt. Bitte prüfen und noch einmal absenden.");
+  (secret || form.querySelector("button[type=submit]") || form).focus();
+  form.scrollIntoView({ block: "center" });
 }
 
 function render() {
@@ -48,10 +162,8 @@ function render() {
   const pub = state.zone === "public";
   $("who").textContent = pub ? "Von außen, GitHub-Login (Eigentümer)" : "Angemeldet über Tailscale: " + (state.actor || "").replace(/^tailnet:/, "");
   // Spec 018: von außen ändern nur mit frischem Step-up über GitHub (5 Minuten)
-  $("stepup").textContent = !pub ? "" : state.stepup > 0
-    ? "Bestätigt als " + state.actor.replace(/^github:/, "") + " (noch " + Math.ceil(state.stepup / 60) + " min)"
-    : (state.stepup_ready ? "Nur ansehen" : "Nur ansehen: " + (state.stepup_problem || "Bestätigung nicht möglich"));
-  $("btn-stepup").hidden = !pub || !state.stepup_ready;
+  stepupUntil = pub && state.stepup > 0 ? Date.now() + state.stepup * 1000 : 0;
+  renderStepup();
 
   $("setup").hidden = st.vault !== "uninitialized" && $("init-key").hidden;
   $("setup-init").hidden = st.vault !== "uninitialized";
@@ -238,21 +350,20 @@ function svcPreset() {
 }
 
 $("btn-lock").onclick = action(() => call("lock", {}), "Alles gesperrt.");
-$("btn-stepup").onclick = async () => {
-  try { const r = await call("stepup/github", {}); location.assign(r.url); }
-  catch (e) { say("Bestätigung nicht gestartet: " + e.message, true); }
-};
+$("btn-stepup").onclick = startStepup;
+$("btn-stepup-need").onclick = startStepup;
 $("btn-unlock").onclick = action(() => call("unlock", {}), "Sperre aufgehoben.");
 $("svc-preset").onchange = svcPreset;
 $("svc-add").onclick = () => svcField("");
 
 $("btn-init").onclick = async () => {
+  if (stepupNeeded()) { askStepup(null); return; }
   if (!confirm("OpenBao jetzt initialisieren? Der Unseal-Schlüssel erscheint genau einmal.")) return;
   try {
     const r = await call("init", {});
     $("init-key-value").textContent = r.unseal_key; $("init-key").hidden = false; $("setup").hidden = false; $("setup-init").hidden = true;
     say("OpenBao eingerichtet. Schlüssel jetzt sichern.");
-  } catch (e) { say(e.message, true); }
+  } catch (e) { if (e.code === "stepup") askStepup(null, null, e.data); else say(e.message, true); }
 };
 
 $("btn-init-done").onclick = () => {
@@ -263,33 +374,41 @@ $("btn-init-done").onclick = () => {
 
 $("form-unseal").onsubmit = async (ev) => {
   ev.preventDefault();
+  const form = ev.target;
+  if (guard(form)) { $("unseal-key").value = ""; return; }
   const f = $("unseal-key"); const key = f.value; f.value = "";
-  try { const r = await call("unseal", { key }); say(r.sealed ? "Fortschritt " + r.progress + "/" + r.t : "Tresor entsperrt."); await load(); }
-  catch (e) { say(e.message, true); }
+  try { const r = await call("unseal", { key }); formSay(form, r.sealed ? "Fortschritt " + r.progress + "/" + r.t : "Tresor entsperrt."); await load(); }
+  catch (e) { failed(form, e); }
 };
 
 $("form-http").onsubmit = async (ev) => {
   ev.preventDefault();
+  const form = ev.target;
+  if (guard(form)) { $("http-value").value = ""; return; }
   const attrs = {}; lines($("http-attrs").value).forEach((l) => { const i = l.indexOf("="); if (i > 0) attrs[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
   const body = { kind: "http", name: $("http-name").value.trim(), base_url: $("http-base").value.trim(), methods: $("http-methods").value.split(/[ ,]+/).filter(Boolean),
     paths: lines($("http-paths").value), header: $("http-header").value, attributes: attrs, redact_prefix: $("http-prefix").value.trim(), value: $("http-value").value, replace: $("http-replace").checked };
   $("http-value").value = "";
-  try { await call("secrets", body); say("Gespeichert."); await load(); } catch (e) { say(e.message, true); }
+  try { await call("secrets", body); formSay(form, "Gespeichert."); await load(); } catch (e) { failed(form, e); }
 };
 
 $("form-service").onsubmit = async (ev) => {
   ev.preventDefault();
+  const form = ev.target;
+  if (guard(form)) { document.querySelectorAll("#svc-fields .svc-val").forEach((i) => { i.value = ""; }); return; }
   const fields = {};
   document.querySelectorAll("#svc-fields .field").forEach((d) => { const k = d.querySelector(".svc-key").value.trim(); const v = d.querySelector(".svc-val").value; if (k && v) fields[k] = v; });
   const body = { kind: "service", name: $("svc-name").value.trim(), service: $("svc-service").value, credential: $("svc-credential").value.trim(), fields, replace: $("svc-replace").checked };
   document.querySelectorAll("#svc-fields .svc-val").forEach((i) => { i.value = ""; });
-  try { await call("secrets", body); say("Gespeichert und ausgeliefert."); await load(); } catch (e) { say(e.message, true); }
+  try { await call("secrets", body); formSay(form, "Gespeichert und ausgeliefert."); await load(); } catch (e) { failed(form, e); }
 };
 
 $("form-grant").onsubmit = async (ev) => {
   ev.preventDefault();
-  try { await call("grants", { identity: $("grant-identity").value.trim(), secret: $("grant-secret").value, duration: $("grant-duration").value }); say("Freigegeben."); await load(); }
-  catch (e) { say(e.message, true); }
+  const form = ev.target;
+  if (guard(form)) return;
+  try { await call("grants", { identity: $("grant-identity").value.trim(), secret: $("grant-secret").value, duration: $("grant-duration").value }); formSay(form, "Freigegeben."); await load(); }
+  catch (e) { failed(form, e); }
 };
 
 $("wa-all").onchange = () => { $("wa-sites").hidden = $("wa-all").checked; };
@@ -299,12 +418,14 @@ $("wa-resolve").onclick = async () => {
 };
 $("form-wa").onsubmit = async (ev) => {
   ev.preventDefault();
+  const form = ev.target;
   const q = $("wa-query").value.trim();
   const id = waFound ? waFound.id : (/^[0-9]+$/.test(q) ? Number(q) : null);
-  if (!id) { say("Erst „Auflösen“ oder eine Konto-ID eingeben.", true); return; }
+  if (!id) { formSay(form, "Erst „Auflösen“ oder eine Konto-ID eingeben.", true); return; }
+  if (guard(form)) return;
   const sites = $("wa-all").checked ? "*" : chosenSites($("wa-sites"));
-  try { await call("web-accounts", { id, login: waFound ? waFound.login : "", sites }); $("wa-query").value = ""; $("wa-found").textContent = ""; waFound = null; say("Konto hinzugefügt."); await load(); }
-  catch (e) { say(e.message, true); }
+  try { await call("web-accounts", { id, login: waFound ? waFound.login : "", sites }); $("wa-query").value = ""; $("wa-found").textContent = ""; waFound = null; formSay(form, "Konto hinzugefügt."); await load(); }
+  catch (e) { failed(form, e); }
 };
 
 $("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) => say(e.message, true)); };
@@ -313,5 +434,8 @@ durationSelect($("grant-duration"));
 svcPreset();
 load().then(() => {
   if (/[?&]bestaetigt=1/.test(location.search)) { say("Über GitHub bestätigt (5 Minuten)."); history.replaceState(null, "", location.pathname); }
+  restoreDraft();
 });
 setInterval(() => { if (document.visibilityState === "visible" && $("init-key").hidden) load(); }, 30000);
+setInterval(renderStepup, 10000);
+window.addEventListener("unhandledrejection", (ev) => { say("Fehler: " + ((ev.reason && ev.reason.message) || ev.reason), true); });

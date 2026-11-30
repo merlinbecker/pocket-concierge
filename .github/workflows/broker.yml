@@ -50,4 +50,6 @@ jobs:
       - name: Host-Test Broker (mit echtem Release)
         run: bash host/tests/test-broker.sh
       - name: JavaScript-Syntax der Seite
-        run: node --check broker/pocket_broker/static/app.js
+        run: for f in broker/pocket_broker/static/*.js; do node --check "$f"; done
+      - name: Formularentwurf ohne geheime Werte (node, ohne Browser)
+        run: node --test broker/tests/js/draft.test.js

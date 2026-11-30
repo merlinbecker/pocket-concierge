@@ -273,12 +273,16 @@ PBC="$(printf '%s\n' "$resp" | sed -n 's/^set-cookie: \(__Host-pkb=[^;]*\).*/\1/
 pcsrf="$(printf '%s\n' "$resp" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 has "Broker öffentlich: Ändern ohne Step-up → stepup" "$(pub /broker/api/lock -X POST -H "Cookie: $PC; $PBC" -H "X-PKB-CSRF: $pcsrf" -H "Origin: http://127.0.0.1:$FPP" -H 'Content-Type: application/json' -H "Tailscale-User-Login: $LOGIN" --data '{}')" '"error":"stepup"'
 expect "Broker öffentlich: Ändern fremde Herkunft → 403" "$(pub /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC; $PBC" -H "X-PKB-CSRF: $pcsrf" -H 'Origin: https://evil.example' --data '{}')" 403
-cb="$(pub '/auth/github/callback/broker?code=x&state=y' -w '\n%{http_code}')"
-has "Rückruf /auth/github/callback/broker erreicht den Broker ohne Sitzung" "$cb" "Bestätigung über GitHub abgelehnt"
+# Nachtrag 2026-11-30: Rückruf über die eine Callback-URL; state brk.… → Broker, sonst pocket-server
+cb="$(pub '/auth/github/callback?code=x&state=brk.y' -w '\n%{http_code}')"
+has "Rückruf state=brk.… erreicht den Broker ohne Sitzung" "$cb" "Bestätigung über GitHub abgelehnt"
 has "Rückruf ohne Ablauf-Cookie → 403" "$cb" "403"
-has "Rückruf: Query-String kommt beim Broker an" "$(pub '/auth/github/callback/broker?code=x&state=y' -H 'Cookie: __Host-pkb-flow=unbekannt')" "Bestätigung unbekannt"
-expect "Rückruf nur GET" "$(pub '/auth/github/callback/broker?code=x&state=y' -o /dev/null -w '%{http_code}' -X POST)" 403
-expect "Rückruf im Tailnet nicht beim Broker" "$(tsn '/auth/github/callback/broker?code=x&state=y' -o /dev/null -w '%{http_code}')" 404
+has "Rückruf: Query-String kommt beim Broker an" "$(pub '/auth/github/callback?code=x&state=brk.y' -H 'Cookie: __Host-pkb-flow=unbekannt')" "Bestätigung unbekannt"
+expect "Rückruf an den Broker nur GET" "$(pub '/auth/github/callback?code=x&state=brk.y' -o /dev/null -w '%{http_code}' -X POST)" 403
+expect "Rückruf ohne brk. geht an pocket-server (Login)" "$(pub '/auth/github/callback?code=x&state=y' -o /dev/null -w '%{http_code}::%{redirect_url}')" "302::http://127.0.0.1:$FPP/login?fehler=abgelaufen"
+expect "interne Broker-Weiche nicht direkt erreichbar" "$(pub '/_pdc_broker_stepup?code=x&state=brk.y' -o /dev/null -w '%{http_code}')" 404
+expect "alter Unterpfad öffentlich 404" "$(pub '/auth/github/callback/broker?code=x&state=brk.y' -o /dev/null -w '%{http_code}')" 404
+expect "Rückruf im Tailnet nicht beim Broker" "$(tsn '/auth/github/callback?code=x&state=brk.y' -o /dev/null -w '%{http_code}::%{redirect_url}')" "302::http://127.0.0.1:$FP/login?fehler=abgelaufen"
 has "Protokoll des Brokers: abgelehnter Step-up" "$(tsn /broker/api/audit -H "Cookie: $TC")" '"event":"step-up"'
 expect "Broker Tailnet ohne Web-Sitzung: Ansehen erlaubt" "$(tsn /broker/api/state -o /dev/null -w '%{http_code}')" 200
 expect "Broker fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: fremd@example.org' -H "Cookie: $TC" "http://127.0.0.1:$FP/broker/")" 403
