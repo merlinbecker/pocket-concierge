@@ -25,7 +25,9 @@ jobs:
           python-version: "3.11"
       - name: Pakete
         run: pip install -r server/requirements.txt -r server/requirements-dev.txt
-      - name: pytest
+      - name: pytest (Dienst)
         run: python -m pytest -q eingang/tests
+      - name: pytest (Weiche in pocket-server)
+        run: python -m pytest -q server/tests/test_eingang_weiche.py
       - name: JavaScript-Syntax
         run: for f in eingang/pocket_eingang/static/*.js; do node --check "$f"; done

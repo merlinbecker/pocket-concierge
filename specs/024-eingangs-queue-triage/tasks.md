@@ -28,8 +28,8 @@ Format: `[ID] [P?] [Story] Beschreibung`
 
 ## Phase 3: Weiche in pocket-server (US1, US6)
 
-- [ ] T015 `server/eingang_client.py` und `submit_input` in `main.py`: `/task-text`, `/rec/*/done`, `/interaction`, Erinnerungs-Nachtrag, Rückfall, Wiederaufnahme der Transkription
-- [ ] T016 [P] Tests `server/tests/test_eingang_weiche.py`
+- [x] T015 `server/eingang_client.py` und `submit_input` in `main.py`: `/task-text`, `/rec/*/done`, `/interaction`, Erinnerungs-Nachtrag, Rückfall, Wiederaufnahme der Transkription
+- [x] T016 [P] Tests `server/tests/test_eingang_weiche.py`
 
 ## Phase 4: UI und Host (US4, US6)
 

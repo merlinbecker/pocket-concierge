@@ -35,6 +35,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.requests import cookie_parser
 
 import cards as cardlib
+import eingang_client
 import ghauth
 import stt
 import webauth
@@ -522,7 +523,7 @@ def raw_to_wav(raw: Path, wav: Path, rate: int, fmt: str = "u8", signed: bool = 
         w.writeframes(frames)
 
 
-def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = False):
+def assemble(rec_id: str, rate: int, fmt: str = "u8", signed: bool = False) -> Path:
     rdir = DATA / "rec" / rec_id
     chunks = sorted(rdir.glob("*.chunk"), key=lambda p: int(p.stem))
     raw = rdir / "audio.raw"
@@ -531,6 +532,11 @@ def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = Fal
             f.write(c.read_bytes())
     wav = rdir / "audio.wav"
     raw_to_wav(raw, wav, rate, fmt, signed)
+    return wav
+
+
+def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = False):
+    wav = assemble(rec_id, rate, fmt, signed)
     try:
         text = stt.transcribe(wav)
     except stt.SttNotConfigured as e:
@@ -552,6 +558,116 @@ def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = Fal
         return
     emit(rec_id, status_card("Verstanden", text))
     enqueue(rec_id, "voice", text)
+
+
+# ---------- Eingangs-Queue (Spec 024) ----------
+
+EINGANG_ART = {"text": "text", "voice": "sprache", "interaction": "interaktion"}
+_TRANSCRIBING: set[str] = set()
+_TRANSCRIBING_LOCK = threading.Lock()
+
+
+def device_of(request: Request) -> str:
+    """Herkunftsgerät für die Queue: vom Kartenverteiler gesetzt (Spec 023, W3), sonst Web-UI oder Gerät."""
+    return str(request.scope.get("pdc_geraet") or ("web" if request.url.path.startswith(API_PREFIX) else "geraet"))
+
+
+def submit_input(job_id: str, kind: str, text: str, meta: dict | None = None, geraet: str = "",
+                 nachtrag: bool = False, audio: str = "") -> dict | None:
+    """Einzige Stelle, an der pocket-server Eingaben anlegt (Spec 024, Wunsch W2 an Spec 023).
+
+    Modus queue: ablegen in der Eingangs-Queue, Quittung zurück; der Job in pdc.db bekommt nur den Zustand
+    „eingang“ (Idempotenz, /rec-Status). Sonst und als Rückfall, wenn die Queue nicht erreichbar ist: Job und
+    pocket-inbox wie bisher (None)."""
+    if eingang_client.mode() == "queue":
+        entry = {"id": job_id, "art": "nachtrag" if nachtrag else EINGANG_ART[kind], "geraet": geraet,
+                 "meta": {k: v for k, v in (meta or {}).items() if v is not None}}
+        if text:
+            entry["text"] = text
+        if audio:
+            entry["audio"] = audio
+        try:
+            out = eingang_client.submit(entry)
+        except eingang_client.Unreachable as e:
+            log.warning("eingang: nicht erreichbar (%s), heutiger Weg für %s", e, job_id)
+        else:
+            q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
+              (job_id, kind, text, "eingang", time.time(), json.dumps(meta or {}, ensure_ascii=False)))
+            q("UPDATE jobs SET status='eingang' WHERE id=?", (job_id,))
+            return out
+    if kind == "voice" and not text:
+        return None
+    enqueue(job_id, kind, text, meta)
+    return None
+
+
+def receipt(out: dict) -> dict:
+    return {k: out[k] for k in ("id", "zustand", "warnung") if k in out}
+
+
+def ack_card(job_id: str, text: str, out: dict, line: str = "wird eingeordnet …") -> dict:
+    """Sofortige Quittung „Abgelegt“; die Triage ersetzt sie (gleicher Schlüssel)."""
+    first = ("Geheimnis erkannt und maskiert: bitte über den Broker hinterlegen." if out.get("warnung")
+             else (text or "Aufnahme")[:80])
+    return {"v": 1, "title": "Abgelegt", "kind": "status", "key": f"eingang-{job_id}", "topic": "eingang",
+            "elements": [{"t": "text", "s": cardlib.clean(first, 120) or "…"}, {"t": "text", "s": line}]}
+
+
+def transcribe_for_queue(rec_id: str) -> None:
+    """Sprache im Modus queue: transkribieren und das Ergebnis an die Queue melden (auch nach Neustart)."""
+    with _TRANSCRIBING_LOCK:
+        if rec_id in _TRANSCRIBING:
+            return
+        _TRANSCRIBING.add(rec_id)
+    try:
+        rdir = DATA / "rec" / rec_id
+        try:
+            meta = json.loads((rdir / "meta.json").read_text())
+            wav = assemble(rec_id, int(meta.get("rate", 8820)), meta.get("format", "u8"), bool(meta.get("signed")))
+        except (OSError, ValueError) as e:
+            log.error("Aufnahme %s nicht lesbar: %s", rec_id, type(e).__name__)
+            eingang_client.transcript(rec_id, error="Aufnahme nicht lesbar", final=True)
+            emit(rec_id, error_card("Aufnahme", "Aufnahme nicht lesbar"))
+            return
+        try:
+            text = stt.transcribe(wav)
+        except stt.SttNotConfigured as e:
+            eingang_client.transcript(rec_id, error=str(e), final=True)
+            emit(rec_id, error_card("Keine Spracherkennung", f"{e}. Bitte Texteingabe nutzen."))
+            return
+        except Exception as e:  # noqa: BLE001  nie Details eines fremden Dienstes auf die Karte
+            reason = str(e) if isinstance(e, stt.SttError) else "Transkription fehlgeschlagen"
+            log.error("Transkription %s fehlgeschlagen: %s", rec_id, type(e).__name__)
+            out = eingang_client.transcript(rec_id, error=reason)
+            if out.get("zustand") == "error":
+                emit(rec_id, error_card("Transkription", reason))
+            return
+        if not text:
+            eingang_client.transcript(rec_id, error="nichts verstanden", final=True)
+            emit(rec_id, error_card("Nichts verstanden", "Bitte nochmal sprechen."))
+            return
+        eingang_client.transcript(rec_id, text=text)
+        emit(rec_id, {**status_card("Verstanden", text), "key": f"eingang-{rec_id}", "topic": "eingang"})
+    except eingang_client.Unreachable as e:
+        log.warning("eingang: Transkript %s nicht gemeldet (%s), später erneut", rec_id, e)
+    finally:
+        with _TRANSCRIBING_LOCK:
+            _TRANSCRIBING.discard(rec_id)
+
+
+def resume_transcriptions() -> int:
+    """Wiederaufnahme (Modus queue): Aufnahmen, die länger als 2 Minuten in „received“ stehen, erneut."""
+    try:
+        todo = eingang_client.open_audio(120)
+    except eingang_client.Unreachable:
+        return 0
+    n = 0
+    for e in todo:
+        rec_id = str(e.get("id") or "")
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", rec_id) and (DATA / "rec" / rec_id / "meta.json").exists():
+            threading.Thread(target=transcribe_for_queue, args=(rec_id,), daemon=True).start()
+            n += 1
+    return n
 
 
 # ---------- Agent ----------
@@ -728,8 +844,12 @@ def process_next() -> bool:
 
 def worker():
     q("UPDATE jobs SET status='queued' WHERE status='running'")  # nach Neustart fortsetzen
+    last_resume = 0.0
     while True:
         try:
+            if eingang_client.mode() == "queue" and time.time() - last_resume > 60:
+                last_resume = time.time()
+                resume_transcriptions()
             if process_next():
                 continue
         except Exception:  # noqa: BLE001
@@ -820,6 +940,16 @@ async def rec_done(rec_id: str, req: Request):
         raise HTTPException(404, "unknown recording")
     if row[0]["status"] != "uploading":
         return {"ok": True, "already": row[0]["status"]}  # doppeltes done ignorieren
+    if eingang_client.mode() == "queue":
+        # Spec 024: erst ablegen und quittieren, dann transkribieren (Ergebnis geht an die Queue)
+        rdir = DATA / "rec" / rec_id
+        (rdir / "meta.json").write_text(json.dumps({"rate": rate, "format": fmt, "signed": bool(meta.get("signed"))}))
+        out = await run_in_threadpool(submit_input, rec_id, "voice", "", None, device_of(req), False,
+                                      str(rdir / "audio.wav"))
+        if out is not None:
+            emit(rec_id, ack_card(rec_id, "", out, "wird transkribiert …"))
+            threading.Thread(target=transcribe_for_queue, args=(rec_id,), daemon=True).start()
+            return {"ok": True, "eingang": receipt(out)}
     set_status(rec_id, "transcribing")
     threading.Thread(target=finish_recording, args=(rec_id, rate, fmt, bool(meta.get("signed"))), daemon=True).start()
     return {"ok": True}
@@ -831,8 +961,11 @@ async def task_text(req: Request):
     if not text:
         raise HTTPException(400, "empty")
     job = uuid.uuid4().hex[:12]
-    enqueue(job, "text", text)
-    return {"job": job}
+    out = await run_in_threadpool(submit_input, job, "text", text, None, device_of(req))
+    if out is None:
+        return {"job": job}
+    emit(job, ack_card(job, text, out))
+    return {"job": job, "eingang": receipt(out)}
 
 
 def interaction_text(data: dict, card: dict | None) -> str:
@@ -877,6 +1010,7 @@ async def interaction(req: Request):
     except (ValueError, AssertionError):
         raise HTTPException(400, "bad json") from None
     card = get_card(data.get("card")) if data.get("card") is not None else None
+    data["geraet"] = device_of(req)
     return await handle_interaction(data, card)
 
 
@@ -909,6 +1043,9 @@ async def handle_interaction(data: dict, card: dict | None):
         raise HTTPException(400, "bad action")
     ref = card.get("id") if isinstance(data.get("card"), dict) and card else data.get("card")
     meta = {"card": ref, "action": action, "item": data.get("item"), "value": data.get("value")}
+    if card and card.get("topic"):
+        meta["thema"] = cardlib.clean(card["topic"], 40)   # Spec 024: Einordnung ohne Modell
+    geraet = cardlib.clean(data.get("geraet") or "", 40)
     value = data.get("value")
     if action == "choose" and isinstance(value, str) and REMIND_VALUE.fullmatch(value):
         result = await run_in_threadpool(answer_reminder, job, value)
@@ -920,9 +1057,9 @@ async def handle_interaction(data: dict, card: dict | None):
         rid, _n, action_name = REMIND_VALUE.fullmatch(value).groups()
         text += (f"\nVom Server schon ausgeführt: Erinnerung {rid} „{REMIND_LABEL[action_name]}“ "
                  "(pocket-remind list zeigt den Stand). Bitte nur todos.md nachziehen, keine Karte nötig.")
-        enqueue(job, "interaction", text, {**meta, "remind": rid})
+        await run_in_threadpool(submit_input, job, "interaction", text, {**meta, "remind": rid}, geraet, True)
         return {"job": job, "remind": result}
-    enqueue(job, "interaction", interaction_text(data, card), meta)
+    await run_in_threadpool(submit_input, job, "interaction", interaction_text(data, card), meta, geraet)
     return {"job": job}
 
 
