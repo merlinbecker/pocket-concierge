@@ -41,6 +41,9 @@ input { font: inherit; padding: 8px; border: 1px solid var(--line); border-radiu
 .panel { padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
 .panel h2 { margin-top: 0; }
 .panel button { margin-top: 12px; }
+a.button { display: inline-block; font-weight: bold; padding: 8px 12px; border: 1px solid var(--accent); background: var(--panel); color: var(--fg); border-radius: 6px; text-decoration: none; }
+.login [hidden] { display: none !important; }
+.login .panel + .panel { margin-top: 16px; }
 .recent { list-style: none; padding: 0; margin: 0; }
 .recent button { width: 100%; text-align: left; border-color: var(--line); margin-bottom: 4px; padding: 6px 10px; }
 .recent button[aria-current] { border-color: var(--accent); font-weight: 600; }

@@ -34,10 +34,12 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.requests import cookie_parser
 
 import cards as cardlib
+import ghauth
 import stt
 import webauth
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)   # keine URLs der GitHub-Aufrufe im Journal
 log = logging.getLogger("pdc")
 
 TOKEN = os.environ.get("PDC_TOKEN", "change-me")
@@ -97,8 +99,22 @@ def env_number(name: str, default: float) -> float:
         return default
 
 
+LOGIN_MODE, LOGIN_MODE_VALID = webauth.normalize_mode(os.environ.get("PDC_WEB_LOGIN_MODE"))
+# Zugangsdaten der GitHub-Anmeldung (Spec 015): austauschbare Quelle, heute eine Credential-Datei
+GITHUB = ghauth.source_from_env()
 WEB = webauth.WebAuth(q, os.environ.get("PDC_WEB_PASSWORD_HASH", ""), env_number("PDC_WEB_SESSION_DAYS", 30),
-                      env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0), env_number("PDC_WEB_UNLOCK_AT", 0))
+                      env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0), env_number("PDC_WEB_UNLOCK_AT", 0),
+                      mode=LOGIN_MODE, github_days=env_number("PDC_WEB_GITHUB_SESSION_DAYS", 7))
+
+
+def github_config() -> ghauth.GitHubConfig | None:
+    """Aktuelle GitHub-Konfiguration, nur in den Modi both und github; hält WEB.github_tag aktuell."""
+    cfg = GITHUB.load() if LOGIN_MODE in ("both", "github") else None
+    WEB.github_tag = cfg.tag if cfg else ""
+    return cfg
+
+
+github_config()
 WEB.startup()
 
 
@@ -126,6 +142,7 @@ LEGACY = {"/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", 
 LEGACY_AUTH = {"/web/login": "/auth/login", "/web/logout": "/auth/logout", "/web/session": "/auth/session"}
 SITE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
 COOKIE = {"public": "__Host-pdc-pub", "tailnet": "__Host-pdc-ts", "local": "__Host-pdc-local"}
+OAUTH_COOKIE = "__Host-pdc-oauth"   # Anmeldeversuch über GitHub (SameSite=Lax, 10 Minuten)
 WEB_HEADERS = [
     (b"cache-control", b"no-store"),
     (b"x-frame-options", b"DENY"),
@@ -243,6 +260,8 @@ class AccessMiddleware:
             return await self.app(scope, receive, send)
 
         secret = cookie_parser(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE.get(entrance, ""))
+        if secret and LOGIN_MODE != "password":
+            github_config()
         row = WEB.session(secret, entrance) if secret else None
         scope["pdc_session"] = (secret, row) if row else None
 
@@ -598,7 +617,11 @@ async def lifespan(_app):
         log.warning("Zugang gesperrt: PDC_ALLOWED_LOGINS ist leer. Über tailscale serve gibt es nur 403.")
     if TOKEN in ("change-me", "bitte-aendern"):
         log.warning("PDC_TOKEN ist ein Beispielwert. Bitte ein eigenes Token setzen.")
-    if not WEB.configured:
+    if not LOGIN_MODE_VALID:
+        log.warning("PDC_WEB_LOGIN_MODE unbekannt (password, both, github), nehme password")
+    if LOGIN_MODE != "password" and not github_config():
+        log.warning("Anmeldemodus %s, aber GitHub-Anmeldung nicht eingerichtet: %s", LOGIN_MODE, GITHUB.problem)
+    if LOGIN_MODE != "github" and not WEB.configured:
         log.warning("Web-UI gesperrt: PDC_WEB_PASSWORD_HASH fehlt oder ist ungültig. Passwort setzen: sudo pocket-web-password")
     if AGENT == "concierge" and not CARD_TOKEN:
         log.warning("PDC_CARD_TOKEN fehlt: pocket-card kann keine Karten liefern.")
@@ -617,7 +640,8 @@ api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/ap
 @app.get("/health")
 def health():
     return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed",
-            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT)}}
+            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "mode": LOGIN_MODE,
+                    "github": {"active": bool(github_config()), "logins": WEB.github_logins()}}}
 
 
 @api.put("/rec/{rec_id}/chunk/{n}")
@@ -844,6 +868,8 @@ async def web_login(request: Request):
     entrance = request.scope.get("pdc_entrance", "")
     if request.headers.get("x-pdc-csrf") != "login" or not same_origin(request):
         raise HTTPException(403, "Herkunft abgelehnt")
+    if LOGIN_MODE == "github":
+        raise HTTPException(410, "Passwort-Anmeldung abgeschaltet")
     if not WEB.configured:
         raise HTTPException(503, "Zugang nicht eingerichtet")
     if entrance == "tailnet" and request.headers.get("x-forwarded-proto") != "https":
@@ -891,6 +917,135 @@ def web_logout(request: Request):
 def web_session(request: Request):
     secret, row = request.scope["pdc_session"]
     return {"csrf": WEB.csrf_for(secret), "expires": int(row["expires"]), "entrance": row["entrance"]}
+
+
+# ---------- Web-UI: Anmeldung über GitHub (Spec 015) ----------
+
+def safe_next(value: str | None) -> str:
+    """Rücksprungziel nur auf eigene Pfade (kein offener Redirect), sonst „/“."""
+    v = value or ""
+    if (len(v) > 512 or not v.startswith("/") or v.startswith("//") or "\\" in v
+            or any(ch.isspace() or not ch.isprintable() for ch in v)
+            or v.startswith(("/login", "/auth/"))):
+        return "/"
+    return v
+
+
+def continue_page(target: str) -> str:
+    """Weiter nach der Anmeldung. Eine eigene Seite statt 302: Nach der Kette von github.com aus gilt die
+    Navigation als seitenfremd, und das Sitzungs-Cookie (SameSite=Strict) käme bei einem direkten
+    Redirect noch nicht mit. Die Weiterleitung von dieser Seite aus ist gleiche Herkunft."""
+    t = html.escape(target, quote=True)
+    return ('<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
+            f'  <meta http-equiv="refresh" content="0;url={t}">\n  <title>Angemeldet</title>\n'
+            f'</head>\n<body>\n  <p>Angemeldet. <a href="{t}">Weiter</a></p>\n</body>\n</html>\n')
+
+
+def login_redirect(reason: str) -> RedirectResponse:
+    resp = RedirectResponse(f"/login?fehler={reason}", status_code=302)
+    resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    return resp
+
+
+def source_of(request: Request, entrance: str) -> str:
+    return webauth.source_key(entrance, request.headers.get("x-forwarded-for"),
+                              request.headers.get("tailscale-user-login"))
+
+
+@app.get("/auth/methods")
+def auth_methods():
+    """Für die Anmeldeseite: welche Wege gerade gelten."""
+    gh = github_config() is not None
+    return {"mode": LOGIN_MODE, "password": WEB.password_allowed, "github": gh and WEB.github_allowed,
+            "github_missing": LOGIN_MODE != "password" and not gh}
+
+
+@app.get("/auth/github/start")
+def github_start(request: Request, next: str = "/"):
+    entrance = request.scope.get("pdc_entrance", "")
+    cfg = github_config()
+    if entrance not in ("public", "tailnet") or not cfg:
+        raise HTTPException(404)
+    source = source_of(request, entrance)
+    if WEB.blocked(source, entrance) or WEB.starts_last_minute(source) >= webauth.STARTS_PER_MINUTE:
+        log.warning("GitHub-Anmeldung gebremst: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance), source)
+        return login_redirect("gesperrt")
+    verifier, challenge = ghauth.pkce_pair()
+    secret, state = WEB.start_flow(entrance, source, safe_next(next), verifier)
+    resp = RedirectResponse(ghauth.authorize_url(cfg, state, challenge), status_code=302)
+    resp.set_cookie(OAUTH_COOKIE, secret, max_age=webauth.FLOW_TTL, path="/", secure=True, httponly=True,
+                    samesite="lax")
+    return resp
+
+
+def github_verify(cfg: ghauth.GitHubConfig, code: str, verifier: str) -> tuple[str, dict | None]:
+    """Code tauschen, Profil lesen, Token sofort widerrufen. ('ok'|'github', Profil)."""
+    client = ghauth.GitHubClient(cfg)
+    try:
+        token = client.exchange(code, verifier)
+    except ghauth.GitHubError as e:
+        log.warning("GitHub-Anmeldung: %s", e)
+        return "github", None
+    try:
+        return "ok", client.user(token)
+    except ghauth.GitHubError as e:
+        log.warning("GitHub-Anmeldung: %s", e)
+        return "github", None
+    finally:
+        if not client.revoke(token):
+            log.warning("GitHub-Anmeldung: Token ließ sich nicht widerrufen; es wird verworfen")
+        del token
+
+
+@app.get("/auth/github/callback")
+async def github_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    entrance = request.scope.get("pdc_entrance", "")
+    label = webauth.ENTRANCE_LABEL.get(entrance, entrance)
+    cfg = github_config()
+    if entrance not in ("public", "tailnet") or not cfg:
+        return login_redirect("aus")
+    source = source_of(request, entrance)
+    flow = WEB.take_flow(cookie_parser(request.headers.get("cookie", "")).get(OAUTH_COOKIE))
+    if error:
+        log.info("GitHub-Anmeldung abgebrochen: eingang=%s quelle=%s", label, source)
+        return login_redirect("abgebrochen")
+    if WEB.blocked(source, entrance):
+        return login_redirect("gesperrt")
+    if (not flow or flow["entrance"] != entrance or not code or len(code) > 200 or len(state) > 200
+            or not hmac.compare_digest(state.encode(), (flow["state"] or "").encode())):
+        WEB.failure(source, entrance)
+        log.warning("GitHub-Anmeldung abgelehnt: state fehlt, passt nicht oder ist abgelaufen (eingang=%s quelle=%s)",
+                    label, source)
+        return login_redirect("abgelaufen")
+    result, user = await run_in_threadpool(github_verify, cfg, code, flow["verifier"])
+    del code
+    if result != "ok":
+        return login_redirect("github")
+    uid = user.get("id")
+    if not isinstance(uid, int) or isinstance(uid, bool) or uid != cfg.allowed_id:
+        WEB.failure(source, entrance)
+        login = "".join(ch for ch in str(user.get("login", "?")) if ch.isprintable())[:40]
+        log.warning("GitHub-Anmeldung abgelehnt: fremdes Konto id=%s login=%s eingang=%s quelle=%s",
+                    str(uid)[:20], login, label, source)
+        return login_redirect("konto")
+    two_fa = user.get("two_factor_authentication")
+    if not isinstance(two_fa, bool):
+        log.warning("GitHub-Anmeldung abgelehnt: Angabe zur Zwei-Faktor-Anmeldung fehlt (eingang=%s)", label)
+        return login_redirect("2fa-fehlt")
+    if not two_fa and cfg.require_2fa:
+        log.warning("GitHub-Anmeldung abgelehnt: Zwei-Faktor-Anmeldung aus (eingang=%s)", label)
+        return login_redirect("2fa")
+    WEB.record_github_login(entrance, two_fa)
+    old = request.scope.get("pdc_session")
+    if old:
+        WEB.delete_session(old[0])
+    secret, expires = WEB.create_session(entrance, origin="github")
+    log.info("Login über GitHub: eingang=%s quelle=%s 2fa=%s", label, source, two_fa)
+    resp = HTMLResponse(continue_page(safe_next(flow["next"])))
+    resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
+                    secure=True, httponly=True, samesite="strict")
+    return resp
 
 
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")

@@ -103,7 +103,7 @@ Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbs
 
 ## Geplant: Broker, OpenBao, ein Eingang auf 443, Härtung H1
 
-> **Stand:** entschieden bzw. spezifiziert am 2026-11-30, **nicht gebaut**. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze).
+> **Stand:** entschieden bzw. spezifiziert am 2026-11-30, **nicht gebaut**. Von Spec 015 ist nur die Anmeldung im Server gebaut (Teil A, ohne Konfiguration aus); Funnel bleibt bis zu einer erfolgreichen Probe-Anmeldung auf 8443, die GitHub-Zugangsdaten kommen aus dem Broker. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze).
 
 ```mermaid
 flowchart LR
@@ -141,11 +141,11 @@ flowchart LR
 | --- | --- | --- | --- |
 | `tailscaled` | root | Port 443 (Serve und Funnel; Funnel kann nur 443, 8443, 10000) | – |
 | Frontdoor (nginx) | Pocket-Benutzer (nach H1: Dienst-Kennung) | `127.0.0.1:8080` (ein Listener statt 8080/8081) | erzeugte Konfiguration |
-| pocket-server | Pocket-Benutzer (nach H1 ggf. eigene Kennung) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`, GitHub-Zugang per `LoadCredential=` aus `/etc/pocket-concierge/github-oauth.env` (root, 0600) |
+| pocket-server | Pocket-Benutzer (nach H1 ggf. eigene Kennung) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`, GitHub-Zugang als Credential-Datei `github-oauth` (vom Broker bereitgestellt, per `LoadCredential=`) |
 | `pocket-broker` | `pocket-broker` (Systemnutzer, kein Login) | `/run/pocket-broker/web.sock` (Frontdoor, `/broker/`), `/run/pocket-broker/roles.sock` (Gruppe der Rollen, 0660) | SQLite im `StateDirectory` (0700), AppRole-Credential per `LoadCredentialEncrypted=` aus `/etc/credstore.encrypted/` |
 | OpenBao | `openbao` (aus dem Paket) | nur `/run/openbao/openbao.sock` (Gruppe `pocket-broker`, 0660), kein TCP, keine UI | Datenverzeichnis `pebbledb`, Audit-Log; versiegelt nach jedem Start |
 | `pocket-privd` (nach H1) | root | Socket nur für `pocket-broker` | Katalog der Aktionen (root-eigen) |
 | Rollen | Pocket-Benutzer, nach H1 ohne allgemeines sudo | – | Arbeitsverzeichnisse, Inboxen |
 | Admin-Kennung (nach H1) | Mensch, mit sudo | Tailscale SSH, Konsole | – |
 
-Ports: Von außen weiterhin keiner. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen mit Spec 015.
+Ports: Von außen weiterhin keiner. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen mit Spec 015 Teil B, erst nach einer erfolgreichen Probe-Anmeldung.

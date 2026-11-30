@@ -12,8 +12,13 @@
     <h1>Pocket Concierge</h1>
   </header>
   <main class="login">
-    <form id="login-form" class="panel" autocomplete="on">
+    <section id="github-box" class="panel" hidden>
       <h2>Anmelden</h2>
+      <a id="github-login" class="button" href="/auth/github/start">Mit GitHub anmelden</a>
+      <p id="github-msg" class="msg" role="status" aria-live="polite"></p>
+    </section>
+    <form id="login-form" class="panel" autocomplete="on">
+      <h2 id="login-title">Anmelden</h2>
       <input id="username" name="username" type="text" autocomplete="username" value="pocket-concierge" hidden>
       <label for="password">Passwort</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">

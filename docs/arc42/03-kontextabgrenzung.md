@@ -39,4 +39,5 @@ C4Context
 | Kalender, Mail, To-do, GitHub | ↔ | Nur über den Rechte- und Tool-Broker |
 | MentraOS | → | Miniapp auf dem Handy leitet Brillen-Eingaben weiter und zeigt Ansichten an |
 | Tailscale Funnel | → | Öffentlicher Eingang für Browser ohne Tailscale; erreicht nur den öffentlichen Eingang der Frontdoor (Login, Web-UI, öffentliche Seiten), Login per Passwort ([Spec 008](../../specs/008-zugang-von-aussen/spec.md), [Spec 011](../../specs/011-frontdoor/spec.md)) |
+| GitHub (Anmeldung) | ↔ | Nur bei eingeschalteter GitHub-Anmeldung: Browser wird zu GitHub geleitet, pocket-server tauscht den Code gegen ein Token, liest `GET /user` und widerruft das Token sofort ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Teil A; standardmäßig aus) |
 | Webseiten von Rollen | ← | Rollen bzw. Projekte stellen statische Seiten (Build-Ordner) oder lokale Dienste bereit; der Browser erreicht sie nur über die Frontdoor unter `/<name>/` mit dem gemeinsamen Login ([Spec 011](../../specs/011-frontdoor/spec.md)) |

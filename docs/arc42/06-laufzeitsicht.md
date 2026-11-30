@@ -379,9 +379,9 @@ sequenceDiagram
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 
-## Szenario N: Anmeldung über GitHub, eine Adresse auf 443 (Spec 015, geplant, nicht gebaut)
+## Szenario N: Anmeldung über GitHub, eine Adresse auf 443 (Spec 015: Anmeldung gebaut, 443 geplant)
 
-[Spec 015](../../specs/015-frontdoor-github-login/spec.md): Funnel und Serve teilen sich Port 443; die Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist genau eine Konto-ID mit 2FA.
+[Spec 015](../../specs/015-frontdoor-github-login/spec.md). **Stand:** Der Ablauf ab `/auth/github/start` ist gebaut (Teil A, eingeschaltet nur mit `PDC_WEB_LOGIN_MODE=both|github` und Zugangsdaten); nach dem Rückruf leitet eine kleine Seite der eigenen Herkunft weiter, damit das Cookie mit `SameSite=Strict` mitkommt. Eingang auf 443 und Zone aus Kopfzeilen folgen nach einer erfolgreichen Probe-Anmeldung (Teil B); bis dahin gelten die Listener aus Spec 011. Geplant: Funnel und Serve teilen sich Port 443; die Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist genau eine Konto-ID mit 2FA.
 
 ```mermaid
 sequenceDiagram

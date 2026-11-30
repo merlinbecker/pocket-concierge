@@ -1,4 +1,5 @@
-"""Login der Web-UI: Passwort-Hash, Sitzungen, CSRF-Token und Bremse gegen Durchprobieren (Spec 008).
+"""Login der Web-UI: Passwort-Hash, Sitzungen, CSRF-Token und Bremse gegen Durchprobieren (Spec 008),
+Anmeldemodi und Zustand der GitHub-Anmeldung (Spec 015, Ablauf in ghauth.py).
 
 Bibliothek für main.py und kleines Kommandozeilenwerkzeug für pocket-web-password:
 
@@ -34,6 +35,11 @@ LOCK_MAX = 24 * 3600        # längste Sperre: 24 Stunden
 LEVEL_MAX = 12              # 60 s · 2^11 > 24 h
 LEVEL_RESET = 24 * 3600     # so lange ohne Fehlversuch nach Sperrende: Stufe zurück auf 0
 ENTRANCE_LABEL = {"public": "öffentlich", "tailnet": "tailnet", "local": "lokal"}
+# Anmeldemodi (Spec 015): Standard password, GitHub nur auf ausdrücklichen Wunsch
+MODES = ("password", "both", "github")
+MODE_ALIASES = {"password+github": "both", "github+password": "both"}
+FLOW_TTL = 600              # Anmeldeversuch über GitHub: 10 Minuten, einmal
+STARTS_PER_MINUTE = 10      # Starts je Quelle und Minute
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS web_sessions (
@@ -42,7 +48,21 @@ CREATE TABLE IF NOT EXISTS web_failures (source TEXT, entrance TEXT, ts REAL);
 CREATE INDEX IF NOT EXISTS web_failures_ts ON web_failures (ts);
 CREATE TABLE IF NOT EXISTS web_locks (
   source TEXT PRIMARY KEY, level INTEGER, until REAL, locked_at REAL, last_fail REAL);
+CREATE TABLE IF NOT EXISTS web_oauth (
+  id_hash TEXT PRIMARY KEY, state TEXT, verifier TEXT, next TEXT, entrance TEXT, source TEXT, created REAL,
+  used TEXT);
+CREATE INDEX IF NOT EXISTS web_oauth_created ON web_oauth (created);
+CREATE TABLE IF NOT EXISTS web_github_logins (ts REAL, entrance TEXT, two_fa INTEGER);
 """
+
+
+def normalize_mode(value: str | None) -> tuple[str, bool]:
+    """(Modus, gültig). Leer = password; Unbekanntes ebenfalls password (gültig=False)."""
+    v = (value or "").strip().strip("'\"").lower()
+    v = MODE_ALIASES.get(v, v)
+    if not v:
+        return "password", True
+    return (v, True) if v in MODES else ("password", False)
 
 
 # ---------- Passwort ----------
@@ -106,12 +126,15 @@ class WebAuth:
     """Zustand in SQLite über q(sql, args); Uhr über self.now (in Tests ersetzbar)."""
 
     def __init__(self, q, password_hash: str = "", session_days: float = 30, not_before: float = 0,
-                 unlock_at: float = 0, now=time.time):
+                 unlock_at: float = 0, now=time.time, mode: str = "password", github_days: float = 7):
         self.q = q
         self.password_hash = clean_hash(password_hash)
-        self.configured = hash_is_valid(self.password_hash)
+        self.configured = hash_is_valid(self.password_hash)   # Passwort gesetzt (Spec 008)
         self.pw_tag = hashlib.sha256(self.password_hash.encode()).hexdigest()[:16] if self.configured else ""
+        self.mode = mode if mode in MODES else "password"
+        self.github_tag = ""   # setzt main.py, solange gültige GitHub-Zugangsdaten vorliegen
         self.lifetime = max(1.0, min(float(session_days), 365.0)) * 86400
+        self.github_lifetime = max(1.0, min(float(github_days), 365.0)) * 86400
         self.not_before = float(not_before or 0)
         self.unlock_at = float(unlock_at or 0)
         self.now = now
@@ -120,12 +143,35 @@ class WebAuth:
         for stmt in SCHEMA.strip().split(";"):
             if stmt.strip():
                 self.q(stmt)
+        if "origin" not in {r["name"] for r in self.q("PRAGMA table_info(web_sessions)")}:
+            self.q("ALTER TABLE web_sessions ADD COLUMN origin TEXT DEFAULT 'password'")
+
+    # --- Modus ---
+
+    @property
+    def password_allowed(self) -> bool:
+        return self.configured and self.mode in ("password", "both")
+
+    @property
+    def github_allowed(self) -> bool:
+        return bool(self.github_tag) and self.mode in ("both", "github")
+
+    def _tag_for(self, origin: str) -> str:
+        """Erwartete Bindung einer Sitzung dieser Herkunft im aktuellen Zustand, '' = ungültig."""
+        if origin == "github":
+            return self.github_tag if self.github_allowed else ""
+        if origin in (None, "", "password"):
+            return self.pw_tag if self.password_allowed else ""
+        return ""
 
     def startup(self):
         """Beim Start: widerrufene und abgelaufene Sitzungen löschen, Laufzeit kürzen, Sperren ggf. aufheben."""
         now = self.now()
         self.q("DELETE FROM web_sessions WHERE expires<=? OR created<?", (now, self.not_before))
-        self.q("UPDATE web_sessions SET expires=MIN(expires, ?)", (now + self.lifetime,))
+        self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE COALESCE(origin, 'password')<>'github'",
+               (now + self.lifetime,))
+        self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE origin='github'", (now + self.github_lifetime,))
+        self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
         done = self.q("SELECT v FROM state WHERE k='web_unlock_done'")
         if self.unlock_at and (not done or float(done[0]["v"]) < self.unlock_at):
             self.unlock()
@@ -147,25 +193,26 @@ class WebAuth:
     def csrf_for(secret: str) -> str:
         return hmac.new(secret.encode(), b"csrf", hashlib.sha256).hexdigest()
 
-    def create_session(self, entrance: str) -> tuple[str, float]:
+    def create_session(self, entrance: str, origin: str = "password") -> tuple[str, float]:
         now = self.now()
         secret = secrets.token_urlsafe(32)
-        expires = now + self.lifetime
+        expires = now + (self.github_lifetime if origin == "github" else self.lifetime)
         self.q("DELETE FROM web_sessions WHERE expires<=?", (now,))
-        self.q("INSERT INTO web_sessions VALUES (?,?,?,?,?,?)",
-               (self._id(secret), now, expires, now, entrance, self.pw_tag))
+        self.q("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
+               "VALUES (?,?,?,?,?,?,?)", (self._id(secret), now, expires, now, entrance, self._tag_for(origin), origin))
         return secret, expires
 
     def session(self, secret: str | None, entrance: str):
         """Gültige Sitzung (Zeile) oder None. Gilt nur am eigenen Eingang und für den aktuellen Hash."""
-        if not secret or not self.configured or len(secret) > 200:
+        if not secret or len(secret) > 200:
             return None
         rows = self.q("SELECT * FROM web_sessions WHERE id_hash=?", (self._id(secret),))
         if not rows:
             return None
         row, now = rows[0], self.now()
+        tag = self._tag_for(row["origin"])
         if (row["expires"] <= now or row["created"] < self.not_before or row["entrance"] != entrance
-                or not hmac.compare_digest(row["pw_tag"] or "", self.pw_tag)):
+                or not tag or not hmac.compare_digest(row["pw_tag"] or "", tag)):
             return None
         if now - (row["last_used"] or 0) > 60:
             self.q("UPDATE web_sessions SET last_used=? WHERE id_hash=?", (now, row["id_hash"]))
@@ -196,6 +243,10 @@ class WebAuth:
                 self.q("INSERT OR REPLACE INTO state VALUES ('web_brake_at', ?)", (str(now),))
                 return int(minute + 60 - now) + 1
         return 0
+
+    def failure(self, source: str, entrance: str):
+        """Fehlversuch von außen melden (z. B. fremdes GitHub-Konto, falscher state)."""
+        self._failure(source, entrance)
 
     def _failure(self, source: str, entrance: str):
         now = self.now()
@@ -238,10 +289,49 @@ class WebAuth:
         self.q("DELETE FROM web_failures WHERE source=?", (source,))
         return "ok", 0
 
+    # --- GitHub: Anmeldeversuche (state, PKCE-Verifier, Ziel) ---
+
+    def starts_last_minute(self, source: str) -> int:
+        return self.q("SELECT COUNT(*) AS n FROM web_oauth WHERE source=? AND created>?",
+                      (source, self.now() - 60))[0]["n"]
+
+    def start_flow(self, entrance: str, source: str, nxt: str, verifier: str) -> tuple[str, str]:
+        """Neuer Anmeldeversuch: (Geheimnis für das Cookie, state). Gespeichert nur serverseitig."""
+        now = self.now()
+        secret, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
+        self.q("INSERT INTO web_oauth VALUES (?,?,?,?,?,?,?,NULL)",
+               (self._id(secret), state, verifier, nxt, entrance, source, now))
+        return secret, state
+
+    def take_flow(self, secret: str | None):
+        """Anmeldeversuch zum Cookie, höchstens einmal und höchstens FLOW_TTL alt; sonst None."""
+        if not secret or len(secret) > 200:
+            return None
+        mark = secrets.token_hex(8)
+        self.q("UPDATE web_oauth SET used=? WHERE id_hash=? AND used IS NULL AND created>?",
+               (mark, self._id(secret), self.now() - FLOW_TTL))
+        rows = self.q("SELECT * FROM web_oauth WHERE id_hash=? AND used=?", (self._id(secret), mark))
+        return rows[0] if rows else None
+
+    def record_github_login(self, entrance: str, two_fa):
+        self.q("DELETE FROM web_github_logins WHERE ts<?", (self.now() - 90 * 86400,))
+        self.q("INSERT INTO web_github_logins VALUES (?,?,?)",
+               (self.now(), entrance, None if two_fa is None else int(bool(two_fa))))
+
+    def github_logins(self) -> dict:
+        """Letzte erfolgreiche GitHub-Anmeldung je Zone: {zone: {"ts": …, "two_fa": …}}."""
+        out = {}
+        for r in self.q("SELECT entrance, MAX(ts) AS ts FROM web_github_logins GROUP BY entrance"):
+            two = self.q("SELECT two_fa FROM web_github_logins WHERE entrance=? AND ts=?", (r["entrance"], r["ts"]))
+            out[r["entrance"]] = {"ts": int(r["ts"]), "two_fa": None if two[0]["two_fa"] is None else bool(two[0]["two_fa"])}
+        return out
+
     def stats(self) -> dict:
         now = self.now()
-        sessions = self.q("SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag=?",
-                          (now, self.not_before, self.pw_tag))[0]["n"] if self.configured else 0
+        tags = [t for t in (self._tag_for("password"), self._tag_for("github")) if t]
+        sessions = self.q(f"SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag IN "
+                          f"({','.join('?' * len(tags))})", (now, self.not_before, *tags))[0]["n"] if tags else 0
         locks = self.q("SELECT COUNT(*) AS n FROM web_locks WHERE until>?", (now,))[0]["n"]
         brake = self.q("SELECT v FROM state WHERE k='web_brake_at'")
         return {"password": self.configured, "sessions": sessions, "locks": locks,

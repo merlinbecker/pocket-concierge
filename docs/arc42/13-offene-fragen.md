@@ -4,7 +4,7 @@
 
 - Queue-Technik: SQLite zum Start, später NATS JetStream oder Redis Streams?
 - Broker (Spec 005): Architektur, Speicher und Anmeldung sind entschieden (ADR 37 bis 41). Offen: Nutzungsart „lesen“ (E4, Empfehlung: nicht anbieten); Shamir 1 von 1 oder 2 von 3 bei der Einrichtung bestätigen; Auto-Unseal (nur auf Wunsch) bzw. Entsperren per Passkey-PRF; Weg des Hinweises „versiegelt“ an den Concierge (Watcher oder eigener Timer); Online-Sicherung von OpenBao (`pebbledb` gegen `raft` mit Snapshots). Für die MCP-Ausbaustufe weiter offen: selbst bauen oder bestehendes MCP-Gateway?
-- GitHub-Login (Spec 015): Liefert `GET /user` mit `read:user` im Betrieb wirklich `two_factor_authentication`? Sitzungsdauer 7 oder 30 Tage im Tailnet?
+- GitHub-Login (Spec 015): Liefert `GET /user` mit `read:user` im Betrieb wirklich `two_factor_authentication`? (Ohne das Feld wird abgelehnt.) Wie stellt der Broker die Credential-Datei bereit und rotiert sie? Sitzungsdauer: entschieden, 7 Tage für GitHub-Sitzungen; Passwort-Sitzungen bleiben bis zum Umschalten bei 30.
 - Härtung H1 (Spec 016): Name und Umzug der Dienst-Kennung, Folgen für Remote Control und die Claude-Anmeldung, Positivliste für `pocket-update` ohne Rückfrage, erster Katalog privilegierter Aktionen. Braucht pocket-server eine eigene Kennung?
 - Kann die MentraOS-Miniapp direkt mit dem Gateway sprechen, und nutzt sie besser die Transkription von MentraOS oder schickt sie Audio?
 - Welches E-Ink-Display wird die Referenz?

@@ -146,6 +146,7 @@ stateDiagram-v2
 | Eingänge (`serve.py`) | Zwei Sockets an 127.0.0.1: privat (8000, hinter `tailscale serve`) und, wenn Funnel an ist, öffentlich (8001, hinter `tailscale funnel`) |
 | Zugang | ASGI-Middleware: Eingang am Socket-Port (öffentlich, auch bei `Tailscale-Funnel-Request`), Tailnet (`Tailscale-User-Login` gegen `PDC_ALLOWED_LOGINS`, fail-closed) oder lokal; Zonen Web-UI, Geräte-API, Intern; öffentlich nur Web-UI, sonst 404, Identitäts-Kopfzeilen entfernt; Sicherheits-Kopfzeilen der Web-UI |
 | Login (`webauth.py`) | argon2id-Hash aus `PDC_WEB_PASSWORD_HASH` (fail-closed), Sitzungen in SQLite (nur SHA-256 des Geheimnisses, 30 Tage fest, je Eingang), CSRF-Token aus der Sitzung, Bremse je Quelle und gesamt, Widerruf über `PDC_WEB_SESSIONS_NOT_BEFORE` |
+| Anmeldung über GitHub (`ghauth.py`, Teil von `webauth.py`/`main.py`) | OAuth App, Scope `read:user`, `state` und PKCE (`S256`) serverseitig an ein Cookie `__Host-pdc-oauth` gebunden (10 min, einmal, an die Zone), Vergleich der numerischen Konto-ID, `two_factor_authentication` muss `true` sein (fehlt es: immer abgelehnt), Token sofort widerrufen; Modi `password` (Standard), `both`, `github` (`PDC_WEB_LOGIN_MODE`); Zugangsdaten über die austauschbare Schnittstelle `CredentialSource` aus einer Credential-Datei (später vom Broker); Sitzung 7 Tage, an die Konto-ID gebunden; `/auth/methods`, `/auth/github/start`, `/auth/github/callback` | Spec 015, Teil A |
 | Web-UI-Endpunkte | `POST /auth/login`, `POST /auth/logout`, `GET /auth/session` und dieselben Handler wie die Geräte-API unter `/concierge/api/…` mit Sitzung statt Geräte-Token; Web-UI unter `/concierge/`; alte Pfade (`/web/…`, `/index.html`) leiten mit 308 weiter (Spec 011) |
 | Prüfstelle (`GET /auth/check`) | Für die Frontdoor (`auth_request`): 204 mit Sitzung der Zone, 401 ohne, 403 bei fremdem Login im Tailnet oder verändernder Anfrage fremder Herkunft (`X-Original-Method`) |
 | Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` (Formate `u8` vom Playdate, `s16le` vom Browser) |
@@ -183,7 +184,7 @@ stateDiagram-v2
 
 ### Geplant: Rechte-Broker, OpenBao, Anmeldung, Härtung (entschieden, nicht gebaut)
 
-Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze). Nichts davon ist gebaut; Namen sind Vorschläge für den Plan.
+Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze). Nichts davon ist gebaut außer Teil A der GitHub-Anmeldung (oben bei pocket-server); Namen sind Vorschläge für den Plan.
 
 | Baustein | Aufgabe | Stand |
 | --- | --- | --- |
@@ -193,9 +194,9 @@ Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../spe
 | `pocket-broker` (CLI, root) | `init` (OpenBao einrichten, Unseal-Schlüssel einmal zeigen, Root-Token widerrufen), `passkey-add` (Einmal-Link), `lock`, `seal`, `status` | Spec 005 |
 | Hinweisdienst | Liest den Zustand des Brokers (ohne Geheimnisse) und legt „versiegelt“ bzw. „entsperrt“ einmal je Episode in die Inbox des Concierge | Spec 005, Weg im Plan |
 | Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005 |
-| Login (`webauth.py` + GitHub) | OAuth App mit `read:user`, `state` und PKCE, Vergleich der Konto-ID, 2FA-Pflicht, Token sofort widerrufen; Modi `password`, `password+github`, `github`; Einmal-Link als Notzugang | Spec 015, spezifiziert |
-| `pocket-web-login` | `check`, `switch github`, `emergency`, `logout-all` (nur root) | Spec 015 |
-| Frontdoor mit einem Eingang | Ein Listener für Serve und Funnel auf 443, Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Proxy je Zone an den passenden Socket von pocket-server; `/broker/` an den Web-Socket des Brokers | Spec 015 |
+| Login (`webauth.py` + GitHub) | Zugangsdaten der OAuth App aus dem Broker statt aus einer Datei; Einmal-Link als Notzugang (Ablauf und Modi sind gebaut, siehe oben) | Spec 015, Teil B (nach Spec 005) |
+| `pocket-web-login` | `status`, `check`, `switch github\|both\|password`, `emergency`, `logout-all` (nur root) | Spec 015, Teil B |
+| Frontdoor mit einem Eingang | Ein Listener für Serve und Funnel auf 443, Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Proxy je Zone an den passenden Socket von pocket-server; `/broker/` an den Web-Socket des Brokers | Spec 015, Teil B (nach erfolgreicher Probe-Anmeldung) |
 | `pocket-privd` (root) | Führt freigegebene privilegierte Aktionen aus: Katalog mit typisierten Parametern, `execve` ohne Shell, Hash-Bindung, Limits | Spec 016, Skizze |
 | `pocket-restart`, sudoers-Allowlist | Eng gefasste Befehle ohne Rückfrage nach H1 | Spec 016, Skizze |
 
