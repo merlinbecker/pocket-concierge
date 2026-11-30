@@ -39,7 +39,10 @@ skinparam state {
 }
 
 ' C4: von oben nach unten, ohne Stereotyp-Text, Legende nur bei Bedarf im Diagramm
-!if %function_exists("LAYOUT_TOP_DOWN")
+' (C4-Sequenz nicht: dort ist LAYOUT_TOP_DOWN ungültig; erkennbar an SHOW_FOOT_BOXES)
+!if %function_exists("SHOW_FOOT_BOXES")
+HIDE_STEREOTYPE()
+!elseif %function_exists("LAYOUT_TOP_DOWN")
 LAYOUT_TOP_DOWN()
 HIDE_STEREOTYPE()
 !endif

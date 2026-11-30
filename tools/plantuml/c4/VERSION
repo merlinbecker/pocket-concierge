@@ -1,4 +1,7 @@
-# Lokale Kopie von C4-PlantUML (MIT, siehe LICENSE), unverändert.
+# Lokale Kopie von C4-PlantUML (MIT, siehe LICENSE).
+# Einzige Änderung: die globalen Schalter NEW_C4_STYLE, ROUNDED_STYLE und NO_LAY_ROTATE heißen $NEW_C4_STYLE usw.,
+# weil PlantUML 1.2026 sonst in jedes Diagramm einen Hinweis „declared without '$'“ zeichnet.
+# Abgleich mit dem Original: Archiv laden, entpacken, dieselbe Ersetzung (sed -E 's/(^|[^$A-Za-z_])(NEW_C4_STYLE|ROUNDED_STYLE|NO_LAY_ROTATE)\b/\1$\2/g').
 # Quelle: https://github.com/plantuml-stdlib/C4-PlantUML/releases/tag/v2.14.0
 # Archiv: https://codeload.github.com/plantuml-stdlib/C4-PlantUML/tar.gz/refs/tags/v2.14.0
 C4_VERSION=v2.14.0
