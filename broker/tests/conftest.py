@@ -141,3 +141,15 @@ def files_text(*dirs) -> bytes:
                 out += p.read_bytes()
     return out
 
+
+
+@pytest.fixture
+def github(broker, monkeypatch):
+    """Broker mit GitHub-Zugang und Attrappe für api.github.com (Spec 022)."""
+    import httpx
+    from github_fakes import FakeGitHub, put_token
+    from pocket_broker.github import upstream
+    fake = FakeGitHub()
+    monkeypatch.setattr(upstream, "TRANSPORT", httpx.MockTransport(fake.handler))
+    put_token(broker)
+    return fake

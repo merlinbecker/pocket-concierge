@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""pocket-github: GitHub über den Rechte-Broker (Spec 022). Das Token bleibt im Broker.
+
+    pocket-github status                               Identität, Token vorhanden, eigene Repos, Arbeitskontext
+    pocket-github repos                                eigene Repo-Liste mit Regeln
+    pocket-github repo anfragen <owner>/<repo> --zweck "…" [--nur-lesen]
+    pocket-github zweck "…" [--repo <owner>/<repo>]    Arbeitskontext setzen (gilt 4 Stunden)
+    pocket-github zweck --anfrage <N> "…"              Zweck einer Freigabe-Anfrage nachreichen
+    pocket-github anfragen                             eigene Freigabe-Anfragen
+    pocket-github warte <N> [--max 30m]                bis der Nutzer #N entschieden hat
+
+Gearbeitet wird mit ``gh`` und ``git`` wie gewohnt; der Broker erkennt die Rolle selbst (SO_PEERCRED, cgroup).
+Braucht eine Aktion eine Freigabe, melden ``gh`` bzw. ``git`` „Freigabe nötig (#N)“: ``pocket-github warte N``,
+danach denselben Befehl wiederholen.
+
+Exit-Codes wie pocket-secret: 0 ok, 1 Fehler bzw. abgelehnt (warte), 2 Aufruf falsch, 69 Broker nicht erreichbar,
+75 Tresor versiegelt bzw. nicht bereit, 77 nicht erlaubt.
+
+Nur Standardbibliothek; Aufruf mit ``python3 -I``.
+"""
+import argparse
+import http.client
+import json
+import os
+import re
+import socket
+import sys
+import time
+
+SOCKET = os.environ.get("PKB_ROLE_SOCKET", "/run/pocket-broker/role.sock")
+TEMPFAIL = {"sealed", "unavailable", "uninitialized", "rate_limited", "timeout", "paused"}
+NOPERM = {"locked", "no_grant", "binding", "forbidden", "not_found", "denied", "too_many"}
+MAX_WAIT = 30 * 60
+
+
+class UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float = 120.0):
+        super().__init__("localhost", timeout=timeout)
+        self.path = path
+
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self.path)
+        self.sock = s
+
+
+class Unreachable(Exception):
+    pass
+
+
+def call(method: str, path: str, data: dict | None = None):
+    conn = UnixConnection(SOCKET)
+    body = json.dumps(data).encode() if data is not None else None
+    try:
+        conn.request(method, path, body=body, headers={"Content-Type": "application/json"} if body else {})
+        r = conn.getresponse()
+        raw = r.read()
+    except (OSError, http.client.HTTPException) as e:
+        raise Unreachable(f"Broker nicht erreichbar ({type(e).__name__}): läuft pocket-broker?") from None
+    finally:
+        conn.close()
+    try:
+        out = json.loads(raw or b"{}")
+    except ValueError:
+        out = {}
+    return r.status, out
+
+
+def fail(status: int, data: dict) -> int:
+    code, msg = data.get("error", "?"), data.get("message", f"HTTP {status}")
+    print(f"pocket-github: {code}: {msg}", file=sys.stderr)
+    if code in TEMPFAIL:
+        return 75
+    if code in NOPERM:
+        return 77
+    return 2 if code == "bad_request" else 1
+
+
+def parse_wait(value: str) -> int:
+    m = re.fullmatch(r"(\d+)([smh]?)", value or "")
+    if not m:
+        raise argparse.ArgumentTypeError("Dauer wie 90s, 10m, 1h")
+    return min(int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)], MAX_WAIT)
+
+
+def when(ts) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "–"
+
+
+def cmd_status(_a) -> int:
+    status, d = call("GET", "/v1/github/status")
+    if status != 200:
+        return fail(status, d)
+    print(f"Identität: {d['identity']}  Tresor: {d.get('vault')}  Sperre: {'aktiv' if d.get('locked') else 'aus'}")
+    print(f"GitHub-Zugang im Broker: {'ja' if d['token'] else 'nein'}  Socket für gh: {d['gh_socket']}  "
+          f"Git-Gateway: 127.0.0.1:{d['git_port']}")
+    c = d.get("context")
+    print(f"Arbeitskontext: {c['purpose'] + (' (' + c['repo'] + ')' if c.get('repo') else '') + ', bis ' + when(c['expires']) if c else '–'}")
+    print(f"Repos: {len([r for r in d['repos'] if r['state'] == 'bestätigt'])} bestätigt, "
+          f"{len([r for r in d['repos'] if r['state'] == 'angefragt'])} angefragt (pocket-github repos)")
+    return 0 if d["token"] and d.get("vault") == "ready" and not d.get("locked") else 75
+
+
+def cmd_repos(_a) -> int:
+    status, d = call("GET", "/v1/github/status")
+    if status != 200:
+        return fail(status, d)
+    for r in d["repos"]:
+        print(f"  {r['repo']:<40} {r['state']:<10} {r['profile']:<9} Default-Branch: {r['default_rule']:<12} "
+              f"Workflows: {r['workflow_rule']}")
+    if not d["repos"]:
+        print("  (keine; pocket-github repo anfragen <owner>/<repo> --zweck \"…\")")
+    return 0
+
+
+def cmd_repo(a) -> int:
+    if a.action != "anfragen":
+        print("pocket-github: repo anfragen <owner>/<repo> --zweck \"…\"", file=sys.stderr)
+        return 2
+    status, d = call("POST", "/v1/github/repo-request", {"repo": a.repo, "purpose": a.zweck,
+                                                          "profile": "nur-lesen" if a.nur_lesen else "arbeiten"})
+    if status != 200:
+        return fail(status, d)
+    if d["state"] == "bestätigt":
+        print(f"{d['repo']} steht schon in der Liste.")
+    else:
+        print(f"Repo-Anfrage #{d['id']} für {d['repo']} {'aktualisiert' if d.get('updated') else 'gestellt'}: "
+              "wartet auf Bestätigung durch den Nutzer (/broker/).")
+    return 0
+
+
+def cmd_zweck(a) -> int:
+    if a.anfrage:
+        status, d = call("POST", f"/v1/github/requests/{a.anfrage}/purpose", {"purpose": a.text})
+        if status != 200:
+            return fail(status, d)
+        print(f"Zweck für #{a.anfrage} nachgereicht.")
+        return 0
+    status, d = call("POST", "/v1/github/context", {"purpose": a.text, "repo": a.repo or ""})
+    if status != 200:
+        return fail(status, d)
+    print(f"Arbeitskontext gesetzt bis {when(d['expires'])}.")
+    return 0
+
+
+def cmd_anfragen(_a) -> int:
+    status, d = call("GET", "/v1/github/requests")
+    if status != 200:
+        return fail(status, d)
+    for r in d["requests"]:
+        print(f"  #{r['id']:<5} {r['state']:<11} {r['op']:<18} {r['repo'] or '-':<36} "
+              f"{(r.get('display') or {}).get('target', '')[:60]}")
+    if not d["requests"]:
+        print("  (keine)")
+    return 0
+
+
+def cmd_warte(a) -> int:
+    deadline = time.monotonic() + a.max
+    while True:
+        left = max(0, int(deadline - time.monotonic()))
+        status, d = call("GET", f"/v1/github/requests/{a.id}?wait={min(60, left)}")
+        if status != 200:
+            return fail(status, d)
+        if d["state"] != "offen" or left <= 0:
+            break
+    state = d["state"]
+    if state == "freigegeben":
+        print(f"#{a.id} freigegeben bis {when(d.get('valid_until'))}: denselben Befehl jetzt wiederholen.")
+        return 0
+    if state == "offen":
+        print(f"#{a.id} ist noch offen.", file=sys.stderr)
+        return 75
+    print(f"#{a.id}: {state}{' – ' + d['reason'] if d.get('reason') else ''}", file=sys.stderr)
+    return 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="pocket-github", description="GitHub über den Rechte-Broker")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status", help="Identität, Token, Repos, Arbeitskontext")
+    sub.add_parser("repos", help="eigene Repo-Liste")
+    r = sub.add_parser("repo", help="repo anfragen <owner>/<repo> --zweck …")
+    r.add_argument("action", choices=["anfragen"])
+    r.add_argument("repo")
+    r.add_argument("--zweck", "--purpose", required=True)
+    r.add_argument("--nur-lesen", action="store_true")
+    z = sub.add_parser("zweck", help="Arbeitskontext setzen oder Zweck nachreichen")
+    z.add_argument("text")
+    z.add_argument("--repo")
+    z.add_argument("--anfrage", type=int)
+    sub.add_parser("anfragen", help="eigene Freigabe-Anfragen")
+    w = sub.add_parser("warte", help="auf die Entscheidung zu #N warten")
+    w.add_argument("id", type=int)
+    w.add_argument("--max", type=parse_wait, default=MAX_WAIT)
+    return p
+
+
+COMMANDS = {"status": cmd_status, "repos": cmd_repos, "repo": cmd_repo, "zweck": cmd_zweck,
+            "anfragen": cmd_anfragen, "warte": cmd_warte}
+
+
+def main(argv=None) -> int:
+    a = build_parser().parse_args(argv)
+    try:
+        return COMMANDS[a.cmd](a)
+    except Unreachable as e:
+        print(f"pocket-github: {e}", file=sys.stderr)
+        return 69
+
+
+if __name__ == "__main__":
+    sys.exit(main())

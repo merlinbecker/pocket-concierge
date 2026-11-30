@@ -106,6 +106,8 @@ class Broker:
         self.web_accounts = WebAccounts(self)
         from .stepup import StepUp
         self.stepup = StepUp(self)          # Spec 018: GitHub-Step-up für den öffentlichen Zugang
+        from .github.service import GitHub
+        self.github = GitHub(self)          # Spec 022: GitHub über den Broker
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
@@ -305,6 +307,8 @@ class Broker:
 
     def set_lock(self, actor: str, on: bool) -> None:
         self.store.set_state("locked", "1" if on else "0")
+        if on:
+            self.github.token.forget()
         self.store.audit(actor, "alles-sperren" if on else "sperre-aufheben")
         if on:
             self.notify(f"Rechte-Broker: „Alles sperren“ ist aktiv (ausgelöst von {actor}). "
@@ -347,8 +351,10 @@ class Broker:
             row, value = self._check_http(data, old)
         elif kind == "service":
             row, value = self._check_service(data, old)
+        elif kind == "github":
+            row, value = self.github.check_secret(data, old)
         else:
-            raise BrokerError("bad_request", "Typ: http (HTTP-Zugang) oder service (Dienst-Zugang)")
+            raise BrokerError("bad_request", "Typ: http (HTTP-Zugang), service (Dienst-Zugang) oder github")
         if value is not None:
             self._vault_call(self.vault.write, name, value)
         row.update(name=name, kind=kind, updated=now, created=old["created"] if old else now,
@@ -356,6 +362,8 @@ class Broker:
         cols = ", ".join(row)
         self.store.x(f"INSERT OR REPLACE INTO secrets({cols}) VALUES({', '.join('?' * len(row))})",
                      tuple(row.values()))
+        if kind == "github":
+            self.github.token.forget()
         self.store.audit(actor, "geheimnis-ersetzt" if old else "geheimnis-angelegt", secret=name,
                          target=row.get("base_url") or f"dienst:{row.get('service')}",
                          detail="neuer Wert" if value is not None else "nur Bindung geändert")
@@ -432,6 +440,8 @@ class Broker:
             self._end_grant(g["id"], "verfallen", actor, "geheimnis gelöscht")
         if s["kind"] == "service":
             self._deliver(s["service"], s["credential"], None)
+        if s["kind"] == "github":
+            self.github.token.forget()
         self.store.x("DELETE FROM secrets WHERE name=?", (name,))
         self.store.audit(actor, "geheimnis-gelöscht", secret=name)
 
@@ -666,6 +676,7 @@ class Broker:
             "hardening": self.cfg.hardening,
             "priv_open": len(self.store.q("SELECT id FROM priv_requests WHERE state='offen'")),
             "audit_ok": ok, "audit": msg,
+            "github": self.github.status(),
             "updated": int(self.now()),
         }
 
@@ -682,6 +693,7 @@ class Broker:
     def tick(self) -> None:
         """Hintergrund (alle 30 s): Abläufe, Siegel-Hinweis, Statusdatei; täglich Protokoll kürzen."""
         self.expire()
+        self.github.expire()
         if self.cfg.hardening:
             self.priv.expire()
         self.check_seal_notice()

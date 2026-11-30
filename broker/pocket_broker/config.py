@@ -42,6 +42,11 @@ class Config:
     sites_file: str = "/etc/pocket-concierge/frontdoor/sites.json"   # Seiten der Frontdoor (Spec 017, Auswahl)
     web_origin: str = ""               # Spec 018: https://<maschine>.<tailnet>.ts.net (web-origin.env), Rückfall
     stepup_seconds: int = 5 * 60       # Spec 018: Step-up über GitHub gilt 5 Minuten
+    github: bool = True                # Spec 022: GitHub über den Broker (gh.sock, Git-Gateway)
+    git_port: int = 7380               # Spec 022: Git-Gateway auf 127.0.0.1
+    git_timeout: float = 30 * 60       # Spec 022: Zeitgrenze je Git-Verbindung
+    quarantine_max: int = 2 * 1024 ** 3   # Spec 022: Platz der Quarantäne je Push
+    github_upstream: dict = field(default_factory=dict)   # nur Tests (mit allow_http_local): Host → http://127.0.0.1:…
 
     @property
     def db_path(self) -> Path:
@@ -64,6 +69,14 @@ class Config:
         return self.run_dir / "web.sock"
 
     @property
+    def gh_socket(self) -> Path:
+        return self.run_dir / "gh.sock"
+
+    @property
+    def git_dir(self) -> Path:
+        return self.data_dir / "git"
+
+    @property
     def status_file(self) -> Path:
         return self.run_dir / "status.json"
 
@@ -73,7 +86,21 @@ class Config:
             return (env.get(name, default) or default).strip() == "1"
 
         hardening = flag("PKB_HARDENING", "0")
+        try:
+            git_port = int(env.get("PKB_GIT_PORT", "7380") or 7380)
+        except ValueError:
+            git_port = 7380
+        upstream = {}
+        if flag("PKB_ALLOW_HTTP_LOCAL", "0") and env.get("PKB_GITHUB_UPSTREAM"):
+            import json
+            try:
+                upstream = {str(k): str(v) for k, v in json.loads(env["PKB_GITHUB_UPSTREAM"]).items()}
+            except (ValueError, AttributeError):
+                upstream = {}
         return cls(
+            github=flag("PKB_GITHUB", "1"),
+            git_port=git_port if 1024 <= git_port <= 65535 else 7380,
+            github_upstream=upstream,
             hardening=hardening,
             priv_socket=env.get("PKB_PRIV_SOCKET", "/run/pocket-privd/privd.sock"),
             web_peer=(env.get("PKB_WEB_PEER", "dienst:pocket-frontdoor") if hardening else ""),

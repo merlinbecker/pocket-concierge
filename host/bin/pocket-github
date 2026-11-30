@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# GitHub über den Rechte-Broker (Spec 022): Repo-Liste, Arbeitskontext, Freigaben, Probe, Inventur.
+# Gearbeitet wird mit gh und git wie gewohnt; das Token bleibt im Broker.
+#
+#   pocket-github status | repos | anfragen
+#   pocket-github repo anfragen <owner>/<repo> --zweck "…" [--nur-lesen]
+#   pocket-github zweck "…" [--repo <owner>/<repo>] | zweck --anfrage <N> "…"
+#   pocket-github warte <N> [--max 30m]
+#
+# Exit-Codes: 0 ok, 1 Fehler, 2 Aufruf falsch, 69 Broker nicht erreichbar, 75 versiegelt, 77 nicht erlaubt.
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec python3 -I "$here/../lib/pocket_github.py" "$@"

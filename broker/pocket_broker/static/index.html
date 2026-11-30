@@ -69,6 +69,46 @@
     </details>
   </section>
 
+  <section id="github">
+    <h2>GitHub</h2>
+    <p class="hint">Das PAT liegt nur hier im Broker. Rollen arbeiten mit <code>gh</code> und <code>git</code> wie gewohnt;
+      der Broker prüft Rolle, Repo und Aktion, setzt das Token ein und protokolliert. Kritisches braucht eine
+      einmalige Freigabe. Der Zweck ist eine Angabe der Rolle.</p>
+    <p id="gh-status"></p>
+    <p id="gh-rotation" class="warn" hidden></p>
+    <div id="gh-open"></div>
+    <h3>Repos je Rolle</h3>
+    <table id="gh-repos"><thead><tr><th>Für</th><th>Repo</th><th>Zustand</th><th>Profil</th><th>Default-Branch</th><th>Workflow-Dateien</th><th></th></tr></thead><tbody></tbody></table>
+    <form id="form-gh-repo" data-change autocomplete="off">
+      <label>Für <input id="gh-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+      <label>Repo <input id="gh-repo" list="gh-suggest" placeholder="owner/repo" required></label>
+      <datalist id="gh-suggest"></datalist>
+      <label>Profil <select id="gh-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
+      <label>Default-Branch <select id="gh-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
+      <label>Workflow-Dateien <select id="gh-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
+      <button type="submit">Eintragen</button>
+      <button id="gh-suggest-load" type="button" class="secondary">Vorschläge aus dem PAT</button>
+    </form>
+    <details>
+      <summary>Token eintragen oder ersetzen</summary>
+      <form id="form-gh-token" data-change autocomplete="off">
+        <label>GitHub-PAT <input id="gh-token" type="password" autocomplete="new-password" spellcheck="false"></label>
+        <button type="submit">Speichern und prüfen</button>
+        <button id="gh-token-check" type="button" class="secondary">Prüfen</button>
+      </form>
+    </details>
+    <details>
+      <summary>Regeln je Operation</summary>
+      <p class="hint">Gilt für alle Repos. Force-Push und Löschen brauchen immer eine Freigabe; Default-Branch und
+        Workflow-Dateien stehen je Repo oben.</p>
+      <table id="gh-rules"><thead><tr><th>Operation</th><th>Bedeutung</th><th>Klasse</th></tr></thead><tbody></tbody></table>
+    </details>
+    <details>
+      <summary>Letzte GitHub-Anfragen</summary>
+      <table id="gh-done"><thead><tr><th>#</th><th>Von</th><th>Repo</th><th>Aktion</th><th>Zustand</th></tr></thead><tbody></tbody></table>
+    </details>
+  </section>
+
   <section>
     <h2>Offene Anfragen</h2>
     <table id="requests"><thead><tr><th>#</th><th>Von</th><th>Geheimnis</th><th>Zweck</th><th>Dauer</th><th></th></tr></thead><tbody></tbody></table>
@@ -156,5 +196,6 @@
 
   <script src="/broker/static/draft.js"></script>
   <script src="/broker/static/app.js"></script>
+  <script src="/broker/static/github.js"></script>
 </body>
 </html>

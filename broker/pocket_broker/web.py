@@ -191,6 +191,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     @app.get(PREFIX + "/static/{name}")
     def static(name: str):
         files = {"app.js": "text/javascript; charset=utf-8", "draft.js": "text/javascript; charset=utf-8",
+                 "github.js": "text/javascript; charset=utf-8",
                  "style.css": "text/css; charset=utf-8"}
         if name not in files:
             return error("not_found", "unbekannt", 404)
@@ -213,7 +214,9 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
                   "grants": broker.priv.grants() if broker.priv.enabled else []},
             roles=cfg.roles, services=cfg.deliver_targets, now=int(now()),
             web_accounts={"accounts": broker.web_accounts.accounts(), "sites": broker.web_accounts.known_sites(),
-                          "legacy": broker.web_accounts.legacy_present()})
+                          "legacy": broker.web_accounts.legacy_present()},
+            github={"status": broker.github.status(), "repos": broker.github.entries(),
+                    "requests": broker.github.requests(limit=50), "rules": broker.github.rule_table()})
 
     @app.get(PREFIX + "/api/audit")
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
@@ -383,6 +386,72 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def priv_revoke(gid: int, request: Request):
         broker.priv.revoke(who(request), gid)
         return ok()
+
+    # ---------- GitHub über den Broker (Spec 022) ----------
+
+    @app.post(PREFIX + "/api/github/token")
+    async def github_token(request: Request):
+        data = await body(request)
+        value = str(data.pop("value", "") or "")
+        try:
+            exists = bool(broker.secret("github-pat"))
+            secret = broker.put_secret(who(request), {"kind": "github", "name": "github-pat", "value": value,
+                                                      "replace": exists})
+        finally:
+            value = ""
+            data.clear()
+        try:
+            check = broker.github.check_token(who(request))
+        except BrokerError as e:
+            check = {"status": 0, "error": e.message}
+        return ok(secret=secret, check=check)
+
+    @app.post(PREFIX + "/api/github/token/check")
+    def github_token_check(request: Request):
+        return ok(check=broker.github.check_token(who(request)))
+
+    @app.post(PREFIX + "/api/github/rotation")
+    def github_rotation(request: Request):
+        return ok(attributes=broker.github.confirm_rotation(who(request)))
+
+    @app.get(PREFIX + "/api/github/suggestions")
+    def github_suggestions():
+        return ok(repos=broker.github.suggestions())
+
+    @app.post(PREFIX + "/api/github/repos")
+    async def github_repo_add(request: Request):
+        data = await body(request)
+        return ok(entry=broker.github.add_repo(who(request), str(data.get("identity") or ""),
+                                               str(data.get("repo") or ""), data))
+
+    @app.post(PREFIX + "/api/github/repos/{rid}/{what}")
+    async def github_repo_change(rid: int, what: str, request: Request):
+        data = await body(request)
+        gh = broker.github
+        if what == "approve":
+            return ok(entry=gh.decide_repo(who(request), rid, True, data))
+        if what == "deny":
+            return ok(entry=gh.decide_repo(who(request), rid, False))
+        if what == "update":
+            return ok(entry=gh.update_repo(who(request), rid, data))
+        if what == "remove":
+            gh.remove_repo(who(request), rid)
+            return ok()
+        return error("not_found", "unbekannt", 404)
+
+    @app.post(PREFIX + "/api/github/requests/{rid}/approve")
+    def github_approve(rid: int, request: Request):
+        return ok(**broker.github.decide(who(request), rid, True))
+
+    @app.post(PREFIX + "/api/github/requests/{rid}/deny")
+    async def github_deny(rid: int, request: Request):
+        data = await body(request)
+        return ok(**broker.github.decide(who(request), rid, False, str(data.get("reason") or "")))
+
+    @app.post(PREFIX + "/api/github/rules")
+    async def github_rules(request: Request):
+        data = await body(request)
+        return ok(rules=broker.github.set_override(who(request), str(data.get("op") or ""), data.get("klass")))
 
     @app.post(PREFIX + "/api/lock")
     def lock(request: Request):

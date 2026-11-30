@@ -12,6 +12,13 @@ Jede Verbindung beantwortet genau eine Anfrage. Endpunkte (contracts/role-api.md
     GET  /v1/priv                   eigene privilegierte Anfragen und Freigaben
     GET  /v1/priv/<id>              eine eigene Anfrage mit Ergebnis
     POST /v1/admin/lock             nur root (pocket-broker lock)
+    GET  /v1/github/status          Spec 022: Identität, Token vorhanden, eigene Repos, Arbeitskontext
+    POST /v1/github/repo-request    {"repo", "purpose", "profile"}
+    POST /v1/github/context         {"purpose", "repo"?} Arbeitskontext (4 Stunden)
+    GET  /v1/github/requests        eigene Freigabe-Anfragen
+    GET  /v1/github/requests/<id>   Zustand, ``?wait=<s>`` wartet höchstens 60 s
+    POST /v1/github/requests/<id>/purpose   {"purpose"} Zweck nachreichen
+    POST /v1/github/probe           {"ok", "detail"} Ergebnis von pocket-github probe
 
 Fehler: JSON ``{"error": code, "message": text}`` mit Kopfzeile ``X-PKB-Error``.
 """
@@ -20,6 +27,7 @@ import logging
 import os
 import socketserver
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
 from . import peer as peerlib
@@ -149,12 +157,49 @@ class RoleHandler(BaseHTTPRequestHandler):
             if not rid.isdigit() or len(rid) > 12:
                 raise BrokerError("bad_request", "Nummer der Anfrage erwartet")
             return self._json(200, b.priv.get(who.identity, int(rid)))
+        if path.startswith("/v1/github/"):
+            return self._github(who, path)
         if self.command == "POST" and path == "/v1/admin/lock":
             self._body(MAX_JSON)     # Body erst lesen: sonst bricht der Client beim Senden ab (Broken pipe)
             if who.uid != 0:
                 raise BrokerError("forbidden", "nur root (sudo pocket-broker …)")
             b.set_lock("admin", True)
             return self._json(200, {"ok": True})
+        raise BrokerError("not_found", "unbekannter Endpunkt")
+
+    def _github(self, who: peerlib.Peer, path: str) -> None:
+        gh = self.broker.github
+        if self.command == "GET" and path == "/v1/github/status":
+            st = gh.status(who.identity)
+            st["vault"] = self.broker.vault_state(login=False).state
+            st["locked"] = self.broker.locked()
+            return self._json(200, st)
+        if self.command == "POST" and path == "/v1/github/repo-request":
+            data = self._json_body()
+            return self._json(200, gh.request_repo(who.identity, str(data.get("repo") or ""),
+                                                   str(data.get("purpose") or ""), str(data.get("profile") or "arbeiten")))
+        if self.command == "POST" and path == "/v1/github/context":
+            data = self._json_body()
+            return self._json(200, gh.set_context(who.identity, str(data.get("purpose") or ""),
+                                                  str(data.get("repo") or "") or None))
+        if self.command == "GET" and path == "/v1/github/requests":
+            return self._json(200, {"identity": who.identity, "requests": gh.requests(who.identity, limit=30)})
+        if self.command == "POST" and path == "/v1/github/probe":
+            data = self._json_body()
+            return self._json(200, gh.record_probe(who.identity, data.get("ok") is True, str(data.get("detail") or "")))
+        parts = path.split("/")
+        if len(parts) >= 5 and parts[3] == "requests" and parts[4].isdigit() and len(parts[4]) <= 12:
+            rid = int(parts[4])
+            if self.command == "GET" and len(parts) == 5:
+                query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+                try:
+                    wait = float((query.get("wait") or ["0"])[0])
+                except ValueError:
+                    raise BrokerError("bad_request", "wait: Sekunden") from None
+                return self._json(200, gh.wait(who.identity, rid, wait) if wait > 0 else gh.request(who.identity, rid))
+            if self.command == "POST" and len(parts) == 6 and parts[5] == "purpose":
+                data = self._json_body()
+                return self._json(200, gh.set_purpose(who.identity, rid, str(data.get("purpose") or "")))
         raise BrokerError("not_found", "unbekannter Endpunkt")
 
     def _http(self, who: peerlib.Peer) -> None:

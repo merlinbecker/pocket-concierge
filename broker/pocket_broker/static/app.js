@@ -192,8 +192,9 @@ function render() {
   const se = $("secrets").tBodies[0]; se.textContent = "";
   const gs = $("grant-secret"); gs.textContent = "";
   state.secrets.forEach((s) => {
-    const target = s.kind === "http" ? s.methods.join(",") + " " + s.base_url + " " + s.paths.join(" ") : "Dienst " + s.service + " / " + s.credential + " (" + s.fields.join(", ") + ")";
-    const tr = el("tr"); [s.name, s.kind === "http" ? "HTTP-Zugang" : "Dienst-Zugang", target, (s.hint ? s.hint + ", " : "") + "geändert " + fmt(s.updated)].forEach((t) => tr.appendChild(el("td", t)));
+    const target = s.kind === "http" ? s.methods.join(",") + " " + s.base_url + " " + s.paths.join(" ")
+      : s.kind === "github" ? "nur im Broker (Bereich GitHub)" : "Dienst " + s.service + " / " + s.credential + " (" + s.fields.join(", ") + ")";
+    const tr = el("tr"); [s.name, { http: "HTTP-Zugang", github: "GitHub-Zugang" }[s.kind] || "Dienst-Zugang", target, (s.hint ? s.hint + ", " : "") + "geändert " + fmt(s.updated)].forEach((t) => tr.appendChild(el("td", t)));
     const td = el("td"); td.appendChild(button("Löschen", "danger", action(async () => { if (confirm("Geheimnis " + s.name + " löschen? Freigaben verfallen.")) await call("secrets/" + encodeURIComponent(s.name) + "/delete", {}); }, "Gelöscht.")));
     tr.appendChild(td); se.appendChild(tr);
     const o = el("option", s.name); o.value = s.name; gs.appendChild(o);
@@ -206,6 +207,7 @@ function render() {
 
   renderPriv();
   renderWebAccounts();
+  if (window.renderGitHub) window.renderGitHub();
 }
 
 // ---------- GitHub-Konten der Webseite (Spec 017) ----------

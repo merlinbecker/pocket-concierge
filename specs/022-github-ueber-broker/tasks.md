@@ -14,14 +14,14 @@
 
 ## Phase 1: Broker-Kern (US2, US3, US4)
 
-- [ ] T004 [US3] `broker/pocket_broker/github/store.py`: Tabellen `github_repos`, `github_context`, `github_requests` (data-model.md)
-- [ ] T005 `broker/pocket_broker/github/token.py`: Token-Quelle (PAT aus OpenBao, kurzer Speicher), Geheimnistyp `kind=github` in `core.put_secret` (Art und letzte vier Zeichen, Rotationsstand)
-- [ ] T006 [US2] `broker/pocket_broker/github/rules.py`: kanonische Aktion, Regeltabelle REST, Push-Operationen, Klassen, Überschreibungen je Operation (fest: Force-Push, Löschen)
-- [ ] T007 [US2] [US4] `broker/pocket_broker/github/service.py`: Entscheidung (Liste, Profil, Klasse), Freigabe-Anfragen mit Bindung (einmalig, 60 min, keine Doppelten, höchstens 10), Arbeitskontext, Repo-Anfragen, Protokoll (Lesen zusammengefasst), Hinweise, Status
-- [ ] T008 [US3] `broker/pocket_broker/roleapi.py`: `/v1/github/*` (status, repo-request, context, requests, purpose, warte, probe)
-- [ ] T009 [US3] `broker/pocket_broker/web.py`, `static/github.js`, `index.html`: Bereich „GitHub“ (Token, Repo-Listen, Vorschläge, Regeln, Freigaben, Rotation)
-- [ ] T010 `host/lib/pocket_github.py`, `host/bin/pocket-github`: `status`, `repos`, `repo anfragen`, `zweck`, `anfragen`, `warte`
-- [ ] T011 [P] `broker/tests/test_github_core.py`: Regeln, Entscheidung, Bindung, Verbrauch, Verfall, Liste, Profil, Sperre, Rollen-API, Seite
+- [x] T004 [US3] `broker/pocket_broker/github/store.py`: Tabellen `github_repos`, `github_context`, `github_requests` (data-model.md)
+- [x] T005 `broker/pocket_broker/github/token.py`: Token-Quelle (PAT aus OpenBao, kurzer Speicher), Geheimnistyp `kind=github` in `core.put_secret` (Art und letzte vier Zeichen, Rotationsstand)
+- [x] T006 [US2] `broker/pocket_broker/github/rules.py`: kanonische Aktion, Regeltabelle REST, Push-Operationen, Klassen, Überschreibungen je Operation (fest: Force-Push, Löschen)
+- [x] T007 [US2] [US4] `broker/pocket_broker/github/service.py`: Entscheidung (Liste, Profil, Klasse), Freigabe-Anfragen mit Bindung (einmalig, 60 min, keine Doppelten, höchstens 10), Arbeitskontext, Repo-Anfragen, Protokoll (Lesen zusammengefasst), Hinweise, Status
+- [x] T008 [US3] `broker/pocket_broker/roleapi.py`: `/v1/github/*` (status, repo-request, context, requests, purpose, warte, probe)
+- [x] T009 [US3] `broker/pocket_broker/web.py`, `static/github.js`, `index.html`: Bereich „GitHub“ (Token, Repo-Listen, Vorschläge, Regeln, Freigaben, Rotation)
+- [x] T010 `host/lib/pocket_github.py`, `host/bin/pocket-github`: `status`, `repos`, `repo anfragen`, `zweck`, `anfragen`, `warte`
+- [x] T011 [P] `broker/tests/test_github_core.py`: Regeln, Entscheidung, Bindung, Verbrauch, Verfall, Liste, Profil, Sperre, Rollen-API, Seite
 
 ## Phase 2: API-Eingang `gh.sock` (US1, US2, US6)
 
