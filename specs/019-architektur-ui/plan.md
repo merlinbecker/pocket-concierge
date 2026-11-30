@@ -4,7 +4,26 @@
 
 **Input**: [spec.md](spec.md), [research.md](research.md), [data-model.md](data-model.md), [contracts/](contracts/). Grundlagen: Spec 005 (Broker, Rollen-Schnittstelle), 011 (Frontdoor, `pocket-site`), 016 (H1), 018 (Zonen).
 
-**Stand**: Zur Freigabe durch den Nutzer. Noch keine `tasks.md`, kein Code, arc42 unverändert.
+**Stand**: Freigegeben am 2026-11-30 mit vier Entscheidungen des Nutzers (unten). Aufgaben: [tasks.md](tasks.md). Phasen 0–4 werden gebaut, Phase 5 ist zurückgestellt.
+
+## Entscheidungen des Nutzers (2026-11-30) und Abweichungen vom ersten Entwurf
+
+| Nr. | Entscheidung | Folge für diesen Plan |
+| --- | --- | --- |
+| 1 | **Keine SVGs im Repo.** Diagramme nur als ```` ```plantuml ````-Blöcke im Markdown der Kapitel, keine eigenen `.puml`-Dateien. Gerendert wird nur auf dem Server beim Bau der Seite. Die CI prüft Renderbarkeit, DIN A4 hochkant (≤ 800 × 1200 px) und „kein Mermaid“. | Entfällt: `docs/arc42/diagramme/`, Prüfsummen-Kommentar im SVG, Aktualitätsprüfung, Render-Skript für eingecheckte SVGs. Neu: `tools/plantuml/pumldoc.py` (Blöcke finden, prüfen, rendern; dieselbe Funktion nutzt der Generator). Includes nur über Namen (`!include C4_Container.puml`, `!include stil.puml`), aufgelöst über `plantuml.include.path` auf die lokale Kopie. |
+| 2 | **Sequenzen verdichten** auf 8–10 Abläufe mit Fokus auf das Warum. | wie geplant (Phase 2). |
+| 3 | **Java und Graphviz auf dem Server**, `plantuml.jar` MIT mit Version und SHA-256. | wie geplant (Phase 4). |
+| 4 | **Phase 5 jetzt nicht bauen.** GitHub-Aktionen sollen nur über den Broker laufen, als Fähigkeit statt Geheimnis (Konzept beim Nutzer). Kein Lese-Token. | Entfällt vorerst: Sammler mit GitHub, `/v1/pending`, `pocket-activity`, Hooks, Unit `pocket-architektur.service`. Die Startseite zeigt „Laufend“ und „Freigaben nötig“ aus lokalen Quellen (laufendes `pocket-update`, Zahlen aus `/run/pocket-broker/status.json`), GitHub als „Status folgt“. Den kleinen `status.json` schreibt der Bau-Dienst bei jedem Lauf mit. ADR 56 statt ADR 55 (Status ohne Token, GitHub zurückgestellt). |
+
+Weitere Festlegungen bei der Umsetzung:
+
+- **Ausgabeort**: `<home>/sites/architektur/` (unter `POCKET_CONCIERGE_SITES_ROOT`, nicht versteckt, wie `pocket-site` verlangt), Cache unter `<home>/.cache/pocket-architektur/`. Weil die Frontdoor Symlinks nicht folgt (`disable_symlinks`) und das Ziel beim Anmelden auflöst, gibt es keinen Symlink-Tausch: Der Generator baut in den Cache und gleicht dann Datei für Datei ab (neu schreiben per `rename`, Veraltetes löschen).
+- **Neubau**: ganz, sobald sich `HEAD` eines Repos, die Repo-Liste oder die Werkzeugkette ändert; Diagramme kommen aus dem Cache nach Prüfsumme, deshalb kostet ein Neubau ohne neue Diagramme unter einer Sekunde je Repo. Inkrementell je Repo lohnt bei einer Handvoll Repos nicht.
+- **Unit**: `pocket-architektur.service` (oneshot, Generator und lokaler Status) mit `pocket-architektur.timer` jede Minute; kein zweiter Dienst.
+- **Seiten als `.html`-Dateien** mit relativen Links (die Frontdoor liefert statische Seiten ohne SPA-Rückfall nur als vorhandene Dateien aus).
+- **Schalter**: `POCKET_CONCIERGE_ARCHITEKTUR` Standard `1` (siehe Annahmen der Spec: nur lesend, ohne Netz, hinter dem Login). `0` schaltet Timer und Seite ab, die Pakete bleiben.
+- **Zone**: beim ersten Anmelden `public`; eine später mit `pocket-site zone` gesetzte Zone bleibt bei `pocket-update` erhalten.
+- **CSP**: als `<meta>` in jeder Seite (`default-src 'self'`, kein Inline-Skript, kein Inline-Stil); `frame-ancestors` liefert die Frontdoor ohnehin als Kopfzeile. Keine Änderung an der Frontdoor nötig.
 
 ## Summary
 
@@ -47,11 +66,13 @@ Keine Verletzung; „Complexity Tracking“ entfällt.
 
 ## ADR-Skizzen (für Kapitel 9, nach Freigabe)
 
+*Nummern bei der Übernahme: 53 hat inzwischen Spec 020 belegt; es gelten die nächsten freien Nummern (siehe Kapitel 9).*
+
 **ADR 53 – Architektur-UI als statische Seite aus eigenem Generator.** Eigener Python-Generator mit `markdown-it-py`, Ausgabe über `pocket-site --static` unter `/architektur/`, Status als `status.json` von einem Sammler. *Alternativen*: MkDocs Material (fertige Suche und Navigation, aber rund 25 pip-Pakete im venv, ein Projekt je Repo, Spec-Phasen und Status ohnehin selbst zu bauen, rohes HTML schwer abzuschalten, Zukunft von MkDocs 1.x unsicher); Docusaurus (Node mit Hunderten Paketen, schwerer Build auf dem Server); dynamisch in pocket-server (mehr Code an der Anmeldestelle der Frontdoor, kein Vorteil, weil sich Inhalte nur mit Commits ändern). *Begründung*: ein Distributionspaket, volle Kontrolle über Sicherheit und Datenschutz, gleicher Stil wie die Web-UI ohne Build. *Preis*: Suche und Navigation sind schlichter als bei Material und selbst zu pflegen.
 
-**ADR 54 – Diagramme nur als PlantUML mit C4-PlantUML, lokal gerendert (Regel für alle Repos).** `.puml` neben eingechecktem SVG mit Prüfsumme, gemeinsamer Stil für DIN A4 hochkant (viewBox ≤ 800 × 1200), PlantUML-MIT-Jar mit SHA-256, Java und Graphviz aus der Distribution, C4-PlantUML als Kopie mit Lizenz, Sicherheitsprofil `ALLOWLIST`. *Alternativen*: Mermaid behalten (GitHub rendert es, aber C4 dort experimentell und Layout kaum steuerbar; im Browser bräuchte die UI Mermaid-JS); PlantUML-Server dauerhaft (Speicher ohne Nutzen); öffentlicher Renderer (verboten, private Repos); C4 aus der PlantUML-Standardbibliothek (offline, aber Version an das Jar gebunden). *Begründung*: Regel des Nutzers; einheitliche, druckbare Diagramme mit Fokus auf das Warum. *Preis*: Java und Graphviz auf Server und in der CI; Autoren müssen vor dem Commit rendern.
+**ADR 54 – Diagramme nur als PlantUML mit C4-PlantUML, lokal gerendert (Regel für alle Repos).** ~~`.puml` neben eingechecktem SVG mit Prüfsumme~~ (Entscheidung 1: nur ```` ```plantuml ````-Blöcke im Markdown, gerendert beim Bau), gemeinsamer Stil für DIN A4 hochkant (viewBox ≤ 800 × 1200), PlantUML-MIT-Jar mit SHA-256, Java und Graphviz aus der Distribution, C4-PlantUML als Kopie mit Lizenz, Sicherheitsprofil `ALLOWLIST`. *Alternativen*: Mermaid behalten (GitHub rendert es, aber C4 dort experimentell und Layout kaum steuerbar; im Browser bräuchte die UI Mermaid-JS); PlantUML-Server dauerhaft (Speicher ohne Nutzen); öffentlicher Renderer (verboten, private Repos); C4 aus der PlantUML-Standardbibliothek (offline, aber Version an das Jar gebunden). *Begründung*: Regel des Nutzers; einheitliche, druckbare Diagramme mit Fokus auf das Warum. *Preis*: Java und Graphviz auf Server und in der CI; Autoren müssen vor dem Commit rendern.
 
-**ADR 55 – Status ohne Token im Browser.** Sammler als Dienst `pocket-architektur` holt GitHub über `pocket-secret http` (Lese-Token `github-lesen`, Freigabe für `dienst:pocket-architektur`), offene Broker-Anfragen über `/v1/pending` (ohne Zweck), Unteragenten aus `pocket-activity`; Ergebnis als `status.json`. *Alternativen*: `gh` mit dem PAT der Bau-Rolle (Schreibrechte, am Broker vorbei); Browser fragt GitHub (Token im Browser); Browser fragt `/broker/api/state` (nur Eigentümer, zu viel Inhalt). *Preis*: ein weiteres Token beim Nutzer, Status bis zu 5 Minuten alt.
+**ADR 55 – Status ohne Token im Browser** (zurückgestellt, Entscheidung 4; gebaut wird nur der lokale Teil). Sammler als Dienst `pocket-architektur` holt GitHub über `pocket-secret http` (Lese-Token `github-lesen`, Freigabe für `dienst:pocket-architektur`), offene Broker-Anfragen über `/v1/pending` (ohne Zweck), Unteragenten aus `pocket-activity`; Ergebnis als `status.json`. *Alternativen*: `gh` mit dem PAT der Bau-Rolle (Schreibrechte, am Broker vorbei); Browser fragt GitHub (Token im Browser); Browser fragt `/broker/api/state` (nur Eigentümer, zu viel Inhalt). *Preis*: ein weiteres Token beim Nutzer, Status bis zu 5 Minuten alt.
 
 ## Entwurf
 
@@ -122,7 +143,7 @@ CLAUDE.md                        angeglichen
 
 ## Diagramme migrieren (dieses Repo)
 
-1. Werkzeugkette und Stil (`tools/plantuml/`), CI „Docs“ zunächst nur für vorhandene `.puml`.
+1. Werkzeugkette und Stil (`tools/plantuml/`), CI „Docs“ für alle ```` ```plantuml ````-Blöcke.
 2. Kapitel 3, 5, 7, 8: Kontext, Container, Komponenten, Verteilung als C4 (je höchstens ein bis zwei Diagramme pro Sicht).
 3. Kapitel 6: 24 Sequenzen auf etwa 8–10 verdichten (Standard laut offener Frage 3), Rest als Text bzw. Tabelle.
 4. `vision.md`, `rollen.md`, `bootstrap.md`.
@@ -155,7 +176,7 @@ Reihenfolge: Repos mit vorhandenem Mermaid zuerst, dann die ohne arc42.
 | 2 | Diagramme migrieren (37 Mermaid-Blöcke, verdichtet) | mittel bis groß (größter Brocken, braucht Review des Nutzers) |
 | 3 | Generator: Entdeckung, Specs, arc42, Suche, Plaketten, Tests | mittel bis groß |
 | 4 | Host: Pakete, Jar, Units, `pocket-site`, `pocket-update` | mittel |
-| 5 | Status: `/v1/pending`, `pocket-activity`, Hooks in der Vorlage, Sammler, GitHub über den Broker | mittel |
+| 5 | **zurückgestellt** (Entscheidung 4). Status: `/v1/pending`, `pocket-activity`, Hooks in der Vorlage, Sammler, GitHub über den Broker | mittel |
 | 6 | Doku (`docs/rollen.md`, `docs/bootstrap.md`, Anleitung Lese-Token), arc42 nachziehen, Devlog | klein bis mittel |
 
 Phasen 0–1 und 3 sind unabhängig voneinander; 2 braucht 1; 5 braucht 3 (Ausgabeort) und das Lese-Token des Nutzers. Jede Phase ist für sich einspielbar (`sudo pocket-update`).

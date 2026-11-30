@@ -4,13 +4,20 @@
 
 **Created**: 2026-11-30
 
-**Status**: Entwurf, Spec und Plan zur Freigabe durch den Nutzer. Noch nicht in arc42 übernommen. Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Schnittstellen: [contracts/](contracts/).
+**Status**: Freigegeben mit Entscheidungen des Nutzers (2026-11-30, siehe Clarifications). Phasen 0–4 in Umsetzung, Phase 5 (Status aus GitHub, Broker-Route, Unteragenten) zurückgestellt. Aufgaben: [tasks.md](tasks.md). Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Schnittstellen: [contracts/](contracts/).
 
 **Input**: Auftrag des Nutzers vom 2026-11-30: Eine Architektur-UI als Teil von Pocket Concierge, gepflegt von der Bau-Rolle, als Frontdoor-Seite (z. B. `/architektur/`) hinter dem Login wie alle Seiten (Zone `public`: Tailnet-Identität bzw. GitHub-Login). Menüpunkt je Repository, das die Bau-Rolle bearbeitet; neue kommen automatisch dazu, ohne konkrete Repo-Namen oder private Pfade im öffentlichen Repo. Je Repo: Spec-Übersicht (abgeschlossene Specs kurz mit was, warum, wann; offene mit Phase und offenen Fragen) und das arc42 des Repos gerendert, ein Kapitel je Markdown-Datei, mit Diagrammen. Oben laufende Aktionen (Unteragenten, offene PRs, Deploys) und nötige Freigaben (Deploy-Approve, Broker-Anfragen, privilegierte Aktionen, Merges) mit Link; kein Token im Browser. UI mit Übersicht (Seitenleiste, Suche, Kapitelnavigation, Statusplaketten), 2–3 Wege vergleichen, Wahl im ADR begründen; Abhängigkeiten sparsam, alles lokal, kein CDN. Regel des Nutzers für **alle** Repos, in jeder Verfassung: Spec Kit und arc42 (ein Kapitel je Markdown-Datei), alle Grafiken mit PlantUML und C4-PlantUML, optimiert auf DIN A4 hochkant, Fokus auf das Warum; bestehende Mermaid-Diagramme werden umgestellt; Rendering in der CI bzw. beim Bau der Seite ohne fremden Online-Renderer; C4-PlantUML als lokale Kopie; Lizenzen prüfen. Sichtbar nur Inhalte aus Repos plus Statusdaten, nie Geheimnisse oder Inbox-Inhalte.
 
 Baut auf: Spec 005 (Rechte-Broker, Rollen-Schnittstelle, `pocket-secret http`), Spec 011 (Frontdoor, `pocket-site`), Spec 015 (GitHub-Login), Spec 016 (H1, privilegierte Aktionen), Spec 018 (Zonen, Standard `public`).
 
 ## Clarifications
+
+### Session 2026-11-30 (Entscheidungen des Nutzers)
+
+- Q: SVGs einchecken? → A: **Nein.** Diagramme stehen nur als PlantUML-Code im Markdown, als ```` ```plantuml ````-Blöcke direkt in den Kapiteln, nicht als eigene `.puml`-Dateien und nie als SVG im Repo. Gerendert wird nur beim Bau der Seite auf dem Server (Generator) und zur Prüfung in der CI. Die CI prüft Syntax bzw. Renderbarkeit, das Format DIN A4 hochkant (höchstens 800 × 1200 px) und dass kein Mermaid mehr vorkommt. Auf GitHub erscheint der Quelltext.
+- Q: Sequenzdiagramme verdichten? → A: **Ja**, auf 8–10 Abläufe, die das Warum zeigen.
+- Q: Java und Graphviz auf dem Server? → A: **Ja.** `setup-host.sh` installiert sie, dazu `plantuml.jar` in der MIT-Variante mit festgelegter Version und SHA-256.
+- Q: Lese-Token und Status aus GitHub (Phase 5)? → A: **Jetzt nicht bauen.** Der Nutzer klärt ein Konzept, nach dem GitHub-Aktionen nur über den Broker laufen, als Fähigkeit statt Geheimnis. Kein Lese-Token. Die Kästen „Laufend“ und „Freigaben nötig“ erscheinen vorerst mit lokalen Quellen (laufendes `pocket-update`, offene Anfragen aus dem Status des Brokers) und dem Hinweis „GitHub-Status folgt“.
 
 ### Session 2026-11-30 (Annahmen der Bau-Rolle, keine Rückfragen gestellt)
 
@@ -20,7 +27,7 @@ Baut auf: Spec 005 (Rechte-Broker, Rollen-Schnittstelle, `pocket-secret http`), 
 - Q: Wie oft wird aktualisiert? → A: Inhalte der Repos, sobald sich `HEAD` ändert (Prüfung jede Minute, Neubau nur bei Änderung); Statusdaten jede Minute, GitHub höchstens alle 5 Minuten je Repo.
 - Q: Wer sieht die Seite? → A: Jeder angemeldete Nutzer mit Recht auf die Seite `architektur` (Zone `public`, Gastkonten nur mit Seitenauswahl). Private Repos erscheinen mit; das ist gewollt, weil die Seite hinter dem Login liegt (siehe Annahmen).
 - Q: Gilt die Diagramm-Regel auch für Sequenzen und Zustände? → A: Ja, alle Grafiken in PlantUML. Strukturen als C4 (Kontext, Container, Komponente, Verteilung), Abläufe als C4-Dynamic bzw. C4-Sequenz, Zustandsautomaten als PlantUML-Zustandsdiagramm mit dem gemeinsamen Stil. Mermaid ist danach in keinem Repo mehr erlaubt.
-- Q: Wo liegen die Diagrammquellen? → A: Je Diagramm eine Datei `docs/arc42/diagramme/<name>.puml`, gerendertes SVG daneben eingecheckt (`<name>.svg`, damit GitHub es zeigt), das Kapitel bindet das SVG ein. Die CI prüft, dass jedes SVG zur Quelle passt.
+- Q: Wo liegen die Diagrammquellen? → A: ~~Je Diagramm eine `.puml` mit eingechecktem SVG~~, ersetzt durch die Entscheidung des Nutzers oben: nur ```` ```plantuml ````-Blöcke im Markdown.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -103,11 +110,11 @@ Die Verfassung dieses Repos verankert die Regel des Nutzers. Alle Mermaid-Diagra
 
 **Why this priority**: Regel des Nutzers für alle Repos; ohne sie zeigt die UI Code statt Bilder.
 
-**Independent Test**: CI-Lauf „Docs“ grün; `grep -r '```mermaid' docs/` leer; jedes `.puml` hat ein passendes `.svg`.
+**Independent Test**: CI-Lauf „Docs“ grün; kein Mermaid-Block in einer Markdown-Datei des Repos; jeder ```` ```plantuml ````-Block rendert und passt auf DIN A4 hochkant.
 
 **Acceptance Scenarios**:
 
-1. **Given** eine geänderte `.puml` ohne neu gerendertes SVG, **Then** scheitert die CI mit dem Namen der Datei.
+1. **Given** ein ```` ```plantuml ````-Block mit Syntaxfehler, **Then** scheitert die CI mit Datei und Zeile.
 2. **Given** ein Diagramm breiter oder höher als DIN A4 hochkant (Kapitel „Seitengröße“ in research.md), **Then** scheitert die CI mit Größe und Grenze.
 3. **Given** ein `!include` auf eine URL, **Then** scheitert die CI (nur die lokale Kopie von C4-PlantUML ist erlaubt).
 
@@ -137,7 +144,7 @@ Für jedes andere Repo der Bau-Rolle entsteht später eine eigene kleine Spec im
 
 - **FR-001**: Der Generator findet Repos als Unterordner mit `.git` in den Arbeitsverzeichnissen aller Rollen vom Typ `bauen` (eine Ebene tief). Keine Repo-Namen oder Pfade stehen im Code oder in Vorlagen.
 - **FR-002**: Optional ergänzt `/etc/pocket-concierge/architektur.conf` (Format in [contracts/architektur-conf.md](contracts/architektur-conf.md)) Pfade außerhalb der Rollen, schließt Repos aus, setzt Titel und Reihenfolge. Ohne Datei gilt allein die Entdeckung.
-- **FR-003**: Gelesen wird nur der committete Stand an `HEAD` (`git ls-tree`/`git show`), beschränkt auf `docs/arc42/**`, `specs/*/{spec,plan,tasks,research}.md` und `specs/*/checklists/*.md`, Bilder, die ein arc42-Kapitel einbindet, und `origin`-URL, Zweig, Commit, Commit-Datum. Andere Dateien des Repos werden nie gelesen.
+- **FR-003**: Gelesen wird nur der committete Stand an `HEAD` (`git ls-tree`/`git show`), beschränkt auf Markdown unter `docs/arc42/` und `specs/*/` (Spec, Plan, Recherche, Aufgaben, Datenmodell, Schnittstellen, Checklisten), Bilder, die ein arc42-Kapitel einbindet, und `origin`-URL, Zweig, Commit, Commit-Datum. Andere Dateien des Repos werden nie gelesen.
 
 **Specs**
 
@@ -151,16 +158,18 @@ Für jedes andere Repo der Bau-Rolle entsteht später eine eigene kleine Spec im
 
 - **FR-020**: Jede Markdown-Datei in `docs/arc42/` ist ein Kapitel, sortiert nach Dateiname; `README.md` ist die Einstiegsseite des Bereichs.
 - **FR-021**: Rendering mit CommonMark plus Tabellen; rohes HTML wird als Text ausgegeben; Links nur `http(s)`, `mailto` und relativ; Überschriften bekommen Anker.
-- **FR-022**: Diagramme: eingebundene `.svg`/`.png` aus dem Repo werden kopiert und angezeigt. Existiert neben einem eingebundenen SVG eine `.puml` und passt das SVG nicht zur Quelle (Prüfsumme, siehe contracts), rendert der Generator lokal neu, falls PlantUML auf dem Server installiert ist, sonst Plakette „Diagramm veraltet“.
-- **FR-023**: ```` ```plantuml ````-Blöcke werden beim Bau lokal gerendert (gleiche Werkzeugkette), ```` ```mermaid ````-Blöcke nur als Code mit Plakette „nicht migriert“.
+- **FR-022**: Bilder: eingebundene `.svg`/`.png`/`.jpg`/`.gif`/`.webp` aus dem Repo (höchstens 2 MB) werden kopiert und per `<img>` angezeigt. Diagramme selbst liegen nicht als Bild im Repo (Entscheidung des Nutzers).
+- **FR-023**: ```` ```plantuml ````-Blöcke werden beim Bau lokal gerendert (gleiche Werkzeugkette wie die CI, Cache nach Prüfsumme), fehlerhafte mit Plakette „Diagramm fehlerhaft“, ohne Renderer mit „Diagramm nicht gerendert“ und Quelltext; ```` ```mermaid ````-Blöcke nur als Code mit Plakette „nicht migriert“.
 
 **Status**
+
+*Zurückgestellt (Entscheidung des Nutzers 2026-11-30): FR-031 bis FR-033 werden erst nach dem Konzept „GitHub nur über den Broker, als Fähigkeit“ gebaut. Bis dahin gelten FR-030, FR-034 und FR-036 mit lokalen Quellen: `status.json` schreibt der Bau-Dienst jede Minute (laufendes `pocket-update`, Zahl offener Anfragen aus `/run/pocket-broker/status.json`), GitHub erscheint als „Status folgt“.*
 
 - **FR-030**: Ein Sammler schreibt jede Minute `status.json` ([contracts/status-json.md](contracts/status-json.md)) neben die Seite; die Startseite lädt es per `fetch` und aktualisiert sich jede Minute.
 - **FR-031**: GitHub: je Repo mit GitHub-`origin` offene PRs (Entwurf, Checks, Review-Status), laufende Workflow-Läufe, Läufe mit Status `waiting` und ihre wartenden Umgebungen. Zugriff nur serverseitig über `pocket-secret http` mit einem Lese-Token im Broker (Geheimnis `github-lesen`, Identität `dienst:pocket-architektur`, unbefristete Freigabe durch den Nutzer). Höchstens eine Abfragerunde je Repo alle 5 Minuten, ETags werden genutzt.
 - **FR-032**: Broker: neue lesende Route der Rollen-Schnittstelle `GET /v1/pending` ([contracts/broker-pending.md](contracts/broker-pending.md)), nur für `dienst:pocket-architektur`, mit Zahl und Metadaten offener Geheimnis-Anfragen und privilegierter Anfragen (ID, Art bzw. Aktion, Identität, Alter), ohne Zweck-Text, Parameter oder Werte.
 - **FR-033**: Unteragenten: Rollen melden laufende Arbeit über `pocket-activity start|beat|done` ([contracts/activity.md](contracts/activity.md)); die Datei liegt im Arbeitsverzeichnis der Rolle (`.pocket/activity.json`, nicht in einem Repo). Die Vorlage der Bau-Rolle bindet das über Claude-Code-Hooks für Unteragenten ein, manuell geht es immer.
-- **FR-034**: Lokal: läuft `pocket-update` (Sperrdatei), steht es unter „Laufend“.
+- **FR-034**: Lokal: läuft `pocket-update` (Prozess `setup-host.sh` bzw. Sperre des Wartungsfensters), steht es unter „Laufend“; offene Anfragen und privilegierte Anfragen aus dem Status des Brokers (nur Zahlen) unter „Freigaben nötig“ mit Link auf `/broker/`.
 - **FR-035**: „Freigaben nötig“ verlinkt immer auf den Ort der Freigabe (GitHub bzw. `/broker/`); die Architektur-UI hat keine schreibenden Aktionen.
 - **FR-036**: Fällt eine Quelle aus, zeigt ihr Kasten Zeitpunkt der letzten erfolgreichen Abfrage und den Grund; andere Quellen sind nicht betroffen.
 
@@ -182,9 +191,9 @@ Für jedes andere Repo der Bau-Rolle entsteht später eine eigene kleine Spec im
 **Diagramm-Regel und Verfassung (dieses Repo)**
 
 - **FR-060**: Verfassung 1.2.0 (MINOR) mit neuem Prinzip VIII „Spec Kit, arc42 und Diagramme“: Spec Kit; arc42 mit einer Markdown-Datei je Kapitel; alle Grafiken als PlantUML mit C4-PlantUML (lokale Kopie), optimiert auf DIN A4 hochkant, Fokus auf das Warum statt Implementierungsdetails; gerendert lokal in CI bzw. beim Bau, nie über einen fremden Online-Renderer; kein Mermaid. `CLAUDE.md` wird angeglichen.
-- **FR-061**: Werkzeugkette im Repo: `tools/plantuml/` mit Render-Skript, Prüfskript (Syntax, Aktualität, Seitengröße, keine Remote-Includes), gemeinsamem Stil (`stil.puml`) und der lokalen Kopie von C4-PlantUML samt `LICENSE` und Versionsangabe. Die Version von `plantuml.jar` ist mit SHA-256 festgelegt.
-- **FR-062**: Alle Mermaid-Diagramme in `docs/` (heute 34 in arc42, je eines in `vision.md`, `rollen.md`, `bootstrap.md`) werden auf PlantUML umgestellt; dabei wird zusammengefasst, wo Diagramme dasselbe Warum zeigen.
-- **FR-063**: Neue CI „Docs“ (`.github/workflows/docs.yml`): Java und Graphviz aus dem Runner bzw. apt, `plantuml.jar` aus dem Cache mit Prüfsumme, rendert alle Diagramme, prüft wie FR-061 und den Generator (pytest).
+- **FR-061**: Werkzeugkette im Repo: `tools/plantuml/` mit einem Werkzeug für Prüfen und Rendern (`pumldoc.py`: findet ```` ```plantuml ````-Blöcke in Markdown, rendert sie lokal, prüft Syntax, Seitengröße, erlaubte Includes und meldet Mermaid), gemeinsamem Stil (`stil.puml`) und der lokalen Kopie von C4-PlantUML samt `LICENSE` und Versionsangabe. Die Version von `plantuml.jar` ist mit SHA-256 festgelegt (`plantuml.lock`).
+- **FR-062**: Alle Mermaid-Diagramme des Repos (34 in arc42, je eines in `vision.md`, `rollen.md`, `bootstrap.md`, `README.md` und drei in älteren Specs) werden auf PlantUML umgestellt; dabei wird zusammengefasst, wo Diagramme dasselbe Warum zeigen, die Sequenzen in Kapitel 6 auf 8–10 Abläufe.
+- **FR-063**: Neue CI „Docs“ (`.github/workflows/docs.yml`): Java und Graphviz aus apt, `plantuml.jar` geladen und gegen Version und SHA-256 geprüft, rendert alle ```` ```plantuml ````-Blöcke, prüft wie FR-061 (A4 hochkant, kein Mermaid) und den Generator (pytest), shellcheck der Werkzeuge.
 - **FR-064**: Die Vorlage der Bau-Rolle (`host/templates/bauen/CLAUDE.md`) nennt die Regel für alle Repos; bestehende `CLAUDE.md`-Dateien auf dem Server werden nicht angepasst.
 
 ### Key Entities
@@ -206,21 +215,21 @@ Details in [data-model.md](data-model.md).
 - **SC-004**: Keine Datei der Seite und keine Antwort an den Browser enthält ein Token, einen Geheimniswert oder Inbox-Inhalte (automatisierte Prüfung im Test mit Attrappen-Geheimnissen).
 - **SC-005**: Die Seite lädt keine Ressource von einem fremden Host (Test: alle URLs in HTML, CSS und JS relativ).
 - **SC-006**: Neue Abhängigkeiten auf dem Server sind nur Distributionspakete (Python-Markdown-Parser, Java-Laufzeit, Graphviz) plus eine festgelegte `plantuml.jar` mit Prüfsumme.
-- **SC-007**: Alle bestehenden Tests bleiben grün; `grep -r '```mermaid' docs/` ist leer.
+- **SC-007**: Alle bestehenden Tests bleiben grün; kein Mermaid-Block in einer Markdown-Datei des Repos (Prüfung in der CI).
 
 ## Annahmen
 
 - **Private Repos**: Die UI zeigt auch private Repos mit Specs und arc42. Das ist in Ordnung, weil sie nur hinter dem Login erreichbar ist (Tailnet-Identität bzw. GitHub-Login). Der Eigentümer entscheidet mit der Seitenauswahl der Gastkonten (Spec 017), wer sie sieht.
 - **Keine Inhalte außerhalb der Repos**: Statusdateien der Rollen (`activity.json`) enthalten nur kurze Texte, die die Rolle selbst für die Anzeige schreibt; Regel in der Vorlage: kein Inbox-Inhalt, keine Namen Dritter, höchstens 120 Zeichen.
-- **Lese-Token**: Für den GitHub-Status legt der Nutzer ein neues fine-grained Token nur mit Leserechten an (Metadata, Pull requests, Actions, Deployments; nur die freigegebenen Repos) und trägt es im Broker als Geheimnis `github-lesen` mit Ziel `https://api.github.com` ein. Ohne Token läuft alles außer dem GitHub-Teil.
+- **Lese-Token** (zurückgestellt, kein Lese-Token; Entscheidung des Nutzers): Für den GitHub-Status legt der Nutzer ein neues fine-grained Token nur mit Leserechten an (Metadata, Pull requests, Actions, Deployments; nur die freigegebenen Repos) und trägt es im Broker als Geheimnis `github-lesen` mit Ziel `https://api.github.com` ein. Ohne Token läuft alles außer dem GitHub-Teil.
 - **Härtung H1**: Mit getrennten Kennungen braucht der Generator Leserechte auf die Arbeitsverzeichnisse der Bau-Rollen (Gruppe, nur `x` auf das Rollenverzeichnis und `r` auf die Repos). Das wird bei der Umsetzung im Detail geprüft; ohne H1 ist alles dieselbe Kennung.
 - **Kein Schreiben**: Die UI gibt nichts frei und merged nichts. Freigaben bleiben bei GitHub und im Broker (Step-up dort).
-- **Seitenname**: `architektur`, Titel „Architektur“, Zone `public`; abschaltbar mit `POCKET_CONCIERGE_ARCHITEKTUR=0`.
+- **Seitenname**: `architektur`, Titel „Architektur“, Zone `public`; **standardmäßig an**, abschaltbar mit `POCKET_CONCIERGE_ARCHITEKTUR=0`. Begründung: Die Seite liest nur committete Repo-Inhalte, läuft ohne Netz und ohne Token und liegt hinter derselben Anmeldung wie `/concierge/`, das mehr zeigt. Konten mit „alle Seiten“ (Spec 017) sehen sie mit; wer das nicht will, gibt Gästen eine Auswahl ohne `architektur` oder setzt die Zone mit `sudo pocket-site zone architektur owner-only` (bleibt bei `pocket-update` erhalten, siehe plan.md).
 - **arc42 dieses Repos** wird erst nach Freigabe des Nutzers fortgeschrieben (ADR-Skizze im Plan).
 
 ## Offene Fragen an den Nutzer
 
-Keine blockiert Spec oder Plan; ohne Antwort gelten die genannten Standards.
+Alle beantwortet am 2026-11-30 (siehe Clarifications): 1 zurückgestellt (kein Lese-Token), 2 nein (keine SVGs, nur PlantUML im Markdown), 3 ja (8–10 Abläufe), 4 ja (Java und Graphviz auf dem Server).
 
 1. **Lese-Token für GitHub**: Einverstanden, ein zusätzliches fine-grained Token nur mit Leserechten anzulegen und im Broker als `github-lesen` einzutragen? (Standard: ja; ohne Token kein GitHub-Teil im Status.)
 2. **SVGs einchecken**: Gerenderte SVGs neben den `.puml` committen, damit GitHub die Diagramme zeigt (Standard), oder nur beim Bau rendern (Repo schlanker, auf GitHub nur Quelltext)?
