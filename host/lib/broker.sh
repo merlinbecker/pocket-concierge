@@ -10,6 +10,7 @@
 #   POCKET_OPENBAO_SHA256=…                 Pflicht, wenn die Version abweicht (SHA-256 des tar.gz)
 #   POCKET_CONCIERGE_BROKER_SETUP_MODE=1    erster Passkey ohne Step-up, solange keiner existiert
 #   POCKET_CONCIERGE_BROKER_DELIVER=pocket-server   Dienste, die Credential-Dateien bekommen dürfen
+# Mit Härtung H1 (Spec 016, HARDENING_ACTIVE=1 aus host/lib/hardening.sh) zusätzlich PKB_HARDENING=1.
 
 BROKER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -163,6 +164,11 @@ PKB_CONCIERGE_ROLE=${POCKET_CONCIERGE_BROKER_CONCIERGE:-concierge}
 PKB_DELIVER_TARGETS=${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}
 PKB_SETUP_MODE=${POCKET_CONCIERGE_BROKER_SETUP_MODE:-1}
 EOF
+  # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor, erster Passkey nur mit Code.
+  # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
+  if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then
+    printf 'PKB_HARDENING=1\n'
+  fi
 }
 
 broker_users() {

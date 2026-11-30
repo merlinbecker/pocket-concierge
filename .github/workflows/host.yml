@@ -1,5 +1,5 @@
 # Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
-# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker) mit Attrappen; dazu mit pytest den Generator der Frontdoor
+# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Härtung H1) mit Attrappen; dazu mit pytest den Generator der Frontdoor
 # (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
 # Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
@@ -46,6 +46,19 @@ jobs:
         run: bash host/tests/test-pocket-site.sh
       - name: Test Rechte-Broker (OpenBao-Prüfung, Spool, Units)
         run: bash host/tests/test-broker.sh
+      - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
+        run: bash host/tests/test-hardening.sh
+      - name: sudoers der Härtung mit dem echten visudo
+        run: |
+          set -euo pipefail
+          log() { :; }; warn() { echo "$*" >&2; }
+          CONF_DIR=/tmp
+          source host/lib/hardening.sh
+          hardening_settings
+          hardening_sudoers_agent pocket "concierge bauen wissen" > /tmp/60-pocket-agent
+          hardening_sudoers_admin admin > /tmp/50-pocket-admin
+          visudo -c -f /tmp/60-pocket-agent
+          visudo -c -f /tmp/50-pocket-admin
       - name: nginx für die Frontdoor
         run: |
           sudo apt-get update -qq

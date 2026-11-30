@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Härtung H1 (Spec 016) am Terminal: Admin-Kennung vorbereiten, Login bestätigen, prüfen, ein- und ausschalten.
+# Nur als root; mit H1 steht dieser Befehl nicht in der Allowlist der Agenten-Kennung.
+#
+#   sudo pocket-hardening status                Stand (Schalter, aktiv, Admin-Kennung, sudo der Agenten-Kennung)
+#   sudo pocket-hardening check                 Vorbedingungen prüfen (ändert nichts)
+#   sudo pocket-hardening prepare [--admin <name>]  Admin-Kennung anlegen (sudo, SSH-Schlüssel), Name in die Konfiguration
+#   sudo pocket-hardening confirm-admin         als Admin-Kennung nach SSH-Login: Zugang bestätigen
+#   sudo pocket-hardening on                    Schalter auf 1, Host einrichten (nur wenn check ok)
+#   sudo pocket-hardening off                   Rückweg: sudo der Agenten-Kennung zurück, Schalter auf 0, Host einrichten
+#
+# Anleitung: docs/anleitung-haertung.md
+
+set -uo pipefail
+
+usage() { sed -n '5,10s/^#   //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+log() { printf '[pocket-hardening] %s\n' "$*"; }
+warn() { printf '[pocket-hardening] WARNUNG: %s\n' "$*" >&2; }
+die() { printf 'pocket-hardening: %s\n' "$*" >&2; exit 1; }
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+# shellcheck disable=SC2034  # liest host/lib/hardening.sh
+CONF_DIR="$(dirname "$ENV_FILE")"
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+REPO_DIR="${POCKET_REPO_DIR:-$(dirname "$(dirname "$here")")}"
+[[ $EUID -eq 0 || ${POCKET_HARDENING_ALLOW_USER:-0} == 1 ]] || die "bitte als root (sudo pocket-hardening …)"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck source=/dev/null  # host/lib/hardening.sh
+source "$here/../lib/hardening.sh"
+hardening_settings
+SETUP="${POCKET_SETUP_HOST:-$REPO_DIR/host/setup-host.sh}"
+
+# Schlüssel=Wert in pocket-concierge.env setzen (ersetzen oder anhängen); kein sed -i auf Symlinks.
+set_env() {
+  local key="$1" value="$2" tmp
+  tmp="$(mktemp "$ENV_FILE.XXXXXX")"
+  grep -v "^$key=" "$ENV_FILE" > "$tmp" || true
+  printf '%s=%s\n' "$key" "$value" >> "$tmp"
+  chmod --reference="$ENV_FILE" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+  mv -f "$tmp" "$(readlink -f "$ENV_FILE")"
+}
+
+cmd_status() {
+  hardening_status_line
+  printf 'Schalter: POCKET_CONCIERGE_HARDENING=%s\n' "$HARDENING"
+  printf 'Agenten-Kennung: %s, Admin-Kennung: %s\n' "${AGENT_USER:-?}" "${ADMIN_USER:-nicht gesetzt}"
+  if [[ -n $AGENT_USER ]]; then
+    if hardening_has_all "$AGENT_USER"; then
+      echo "sudo der Agenten-Kennung: ALLGEMEIN (alle Befehle)"
+    else
+      echo "sudo der Agenten-Kennung: nur Allowlist ($AGENT_SUDOERS)"
+    fi
+  fi
+  [[ -r $HARDENING_DIR/admin-confirmed ]] && printf 'Login bestätigt: %s\n' "$(tr '\n' ' ' < "$HARDENING_DIR/admin-confirmed")"
+  systemctl is-active --quiet pocket-privd.socket 2>/dev/null && echo "Helfer: pocket-privd.socket aktiv"
+  return 0
+}
+
+cmd_check() {
+  local problems=0 line
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    echo "FEHLT $line"
+    problems=1
+  done < <(hardening_admin_problems; hardening_tree_problems "$REPO_DIR"; hardening_broker_problems)
+  if ((problems)); then
+    echo "H1 lässt sich noch nicht aktivieren."
+    return 1
+  fi
+  echo "ok    Admin-Kennung $ADMIN_USER mit sudo, Login bestätigt"
+  echo "ok    Klon $REPO_DIR gehört root und ist nicht schreibbar"
+  echo "ok    Broker mit Passkey"
+  echo "Bereit: sudo pocket-hardening on (oder POCKET_CONCIERGE_HARDENING=1 und sudo pocket-update)"
+}
+
+# Öffentliche Schlüssel aus einer Datei, gelesen als <user> (nie als root: kein Symlink auf fremde Dateien).
+read_keys_as() {
+  local user="$1" file="$2"
+  if [[ $user == root ]]; then cat -- "$file" 2>/dev/null; else runuser -u "$user" -- cat -- "$file" 2>/dev/null; fi
+}
+
+cmd_prepare() {
+  local name="$ADMIN_USER" src src_user home keyfile tmp line n=0
+  while (($#)); do
+    case $1 in
+      --admin) name="${2:-}"; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [[ -n $name ]] || die "Name fehlt: sudo pocket-hardening prepare --admin <name>"
+  valid_unix_name "$name" || die "Name '$name' ungültig (klein, a–z, 0–9, _ und -)"
+  [[ $name != root && $name != "$AGENT_USER" ]] || die "Die Admin-Kennung muss eine eigene Kennung sein (nicht root, nicht $AGENT_USER)"
+  ADMIN_USER="$name"
+  if id "$name" >/dev/null 2>&1; then
+    log "Kennung $name existiert"
+  else
+    useradd --create-home --shell /bin/bash --user-group "$name" || die "useradd fehlgeschlagen"
+    passwd -l "$name" >/dev/null 2>&1 || true
+    log "Kennung $name angelegt (Passwort gesperrt; Zugang per SSH-Schlüssel bzw. Tailscale SSH)"
+  fi
+  hardening_sudoers_admin "$name" | hardening_install_sudoers "$ADMIN_SUDOERS" || die "sudoers für $name ungültig"
+  log "sudo für $name: $ADMIN_SUDOERS"
+  # SSH-Schlüssel: konfigurierte Quelle (root-Datei) oder authorized_keys der Agenten-Kennung (als Agent gelesen)
+  if [[ -n $ADMIN_KEYS_FILE ]]; then
+    src="$ADMIN_KEYS_FILE" src_user=root
+  else
+    src="$(getent passwd "$AGENT_USER" | cut -d: -f6)/.ssh/authorized_keys" src_user="$AGENT_USER"
+  fi
+  home="$(getent passwd "$name" | cut -d: -f6)"
+  keyfile="$home/.ssh/authorized_keys"
+  install -d -m 0700 -o "$name" -g "$(id -gn "$name")" "$home/.ssh"
+  touch "$keyfile"
+  tmp="$(mktemp)"
+  while IFS= read -r line; do
+    [[ $line =~ ^(ssh-|ecdsa-|sk-) ]] || continue
+    printf '%s\n' "$line" > "$tmp"
+    if ssh-keygen -l -f "$tmp" >/dev/null 2>&1; then
+      grep -qxF -- "$line" "$keyfile" || { printf '%s\n' "$line" >> "$keyfile"; n=$((n + 1)); }
+      log "Schlüssel: $(ssh-keygen -l -f "$tmp" 2>/dev/null)"
+    fi
+  done < <(read_keys_as "$src_user" "$src")
+  rm -f "$tmp"
+  chown "$name:$(id -gn "$name")" "$keyfile"
+  chmod 0600 "$keyfile"
+  if ((n)); then log "$n Schlüssel aus $src übernommen (nur jetzt, nie automatisch bei pocket-update)"
+  else log "Keine neuen Schlüssel aus $src (mit Tailscale SSH nicht nötig, dafür ACL prüfen)"; fi
+  [[ ${POCKET_CONCIERGE_ADMIN_USER:-} == "$name" ]] || { set_env POCKET_CONCIERGE_ADMIN_USER "$name"; log "POCKET_CONCIERGE_ADMIN_USER=$name in $ENV_FILE"; }
+  cat <<EOF
+
+Nächster Schritt: Von deinem Rechner aus als $name anmelden (neues Terminal, dieses offen lassen):
+  ssh $name@<server>
+Dann dort:
+  sudo pocket-hardening confirm-admin
+Mit Tailscale SSH muss die ACL der Tailnet-Konsole $name erlauben (z. B. "users": ["autogroup:nonroot"]).
+EOF
+}
+
+cmd_confirm() {
+  [[ -n $ADMIN_USER ]] || die "POCKET_CONCIERGE_ADMIN_USER fehlt (erst: sudo pocket-hardening prepare)"
+  [[ ${SUDO_USER:-} == "$ADMIN_USER" ]] || die "bitte als $ADMIN_USER angemeldet ausführen (jetzt: ${SUDO_USER:-root})"
+  [[ -t 0 ]] || die "nur in einer interaktiven Sitzung (Terminal)"
+  install -d -m 0755 "$HARDENING_DIR"
+  printf 'user=%s\nts=%s\n' "$ADMIN_USER" "$(date -u +%FT%TZ)" > "$HARDENING_DIR/admin-confirmed"
+  log "Login und sudo mit $ADMIN_USER bestätigt. Prüfen: sudo pocket-hardening check"
+}
+
+cmd_on() {
+  cmd_check || die "Vorbedingungen fehlen, nichts geändert"
+  set_env POCKET_CONCIERGE_HARDENING 1
+  log "POCKET_CONCIERGE_HARDENING=1, richte den Host ein …"
+  exec bash "$SETUP"
+}
+
+cmd_off() {
+  log "Rückweg: allgemeines sudo der Agenten-Kennung wiederherstellen"
+  hardening_revert
+  set_env POCKET_CONCIERGE_HARDENING 0
+  log "POCKET_CONCIERGE_HARDENING=0, richte den Host ein (Frontdoor, Broker, Helfer) …"
+  exec bash "$SETUP"
+}
+
+cmd="${1:-}"
+[[ -n $cmd ]] || usage
+shift
+case $cmd in
+  status) cmd_status ;;
+  check) cmd_check ;;
+  prepare) cmd_prepare "$@" ;;
+  confirm-admin) cmd_confirm ;;
+  on) cmd_on ;;
+  off) cmd_off ;;
+  *) usage ;;
+esac

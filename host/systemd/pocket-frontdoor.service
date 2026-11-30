@@ -2,7 +2,9 @@
 # der Rollen. Lauscht nur an 127.0.0.1 (Tailnet-Eingang für tailscale serve, öffentlicher Eingang für
 # Funnel) und prüft vor jeder Seite die Sitzung bei pocket-server (auth_request → /auth/check).
 # Konfiguration erzeugt setup-host.sh bzw. pocket-site nach /etc/pocket-concierge/frontdoor/.
-# Läuft als Pocket-Benutzer, ohne Schreibrechte außer im Laufzeitordner.
+# Läuft als Pocket-Benutzer, ohne Schreibrechte außer im Laufzeitordner. Mit Härtung H1 (Spec 016) unter der
+# eigenen Kennung pocket-frontdoor (Gruppe des Pocket-Benutzers für statische Seiten): Rollen können nginx dann
+# weder beenden noch seinen Port übernehmen.
 
 [Unit]
 Description=Pocket Concierge Frontdoor (nginx)
@@ -12,7 +14,7 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-User=@USER@
+User=@FRONTDOOR_USER@
 RuntimeDirectory=pocket-frontdoor
 RuntimeDirectoryMode=0700
 UnsetEnvironment=NGINX

@@ -22,6 +22,9 @@
 #   7. Rechte-Broker (Spec 005, POCKET_CONCIERGE_BROKER=1 Standard): Systemnutzer pocket-broker und openbao,
 #      OpenBao (festgelegte Version, Signatur und SHA-256 geprüft, nur Unix-Socket), pocket-broker, Spool;
 #      Seite /broker/ nur im Tailnet. OpenBao bleibt uninitialisiert, bis der Nutzer es auf /broker/ einrichtet.
+#   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
+#      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
+#      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
 
 set -euo pipefail
 
@@ -37,6 +40,8 @@ source "$HOST_DIR/lib/frontdoor.sh"
 source "$HOST_DIR/lib/broker.sh"
 # shellcheck source=/dev/null  # host/lib/weblogin.sh (Anmeldemodus, GitHub-Zugangsdaten, Adresse; Spec 015)
 source "$HOST_DIR/lib/weblogin.sh"
+# shellcheck source=/dev/null  # host/lib/hardening.sh (Härtung H1, Spec 016)
+source "$HOST_DIR/lib/hardening.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -223,6 +228,14 @@ for tool in "$HOST_DIR"/bin/*; do
   ln -sfn "$tool" "/usr/local/bin/$(basename "$tool")"
 done
 
+# --- 4b. Härtung H1 (Spec 016): Vorbedingungen, noch ohne Änderung -------------------
+# Setzt HARDENING_ACTIVE und FRONTDOOR_RUN_USER (mit H1 eigene Kennung pocket-frontdoor, sonst wie bisher).
+hardening_settings
+hardening_preflight "$REPO_DIR" || true
+if ((HARDENING_ACTIVE)); then
+  hardening_frontdoor_user || warn "Härtung: Kennung pocket-frontdoor nicht angelegt"
+fi
+
 # --- 5. systemd ---------------------------------------------------------------
 log "systemd-Units"
 # Zeiten des Wartungsfensters (HH:MM, Serverzeit), optional aus maintenance.env
@@ -290,6 +303,7 @@ for unit in "$HOST_DIR"/systemd/*; do
       -e "s/@MAINTENANCE_TIME@/$MAINTENANCE_TIME/g" \
       -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
       -e "s|@REMIND_CALENDAR@|$REMIND_CALENDAR|g" \
+      -e "s/@FRONTDOOR_USER@/$FRONTDOOR_RUN_USER/g" \
       "$unit" > "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload
@@ -388,6 +402,14 @@ setup_frontdoor() {
     warn "Frontdoor: ungültige Seiten übersprungen (Details: sudo pocket-site check)"
   fi
   systemctl enable "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
+  # Kennung gewechselt (Härtung H1 an oder aus): nginx unter der neuen Kennung starten
+  local pid running_user=""
+  pid="$(systemctl show -p MainPID --value "$FRONTDOOR_UNIT" 2>/dev/null || true)"
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && running_user="$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+  if [[ -n $running_user && $running_user != "$FRONTDOOR_RUN_USER" ]]; then
+    log "Frontdoor: Neustart unter $FRONTDOOR_RUN_USER (bisher $running_user)"
+    systemctl restart "$FRONTDOOR_UNIT" || true
+  fi
   if ! systemctl is-active --quiet "$FRONTDOOR_UNIT"; then
     systemctl start "$FRONTDOOR_UNIT" || true
   fi
@@ -553,6 +575,13 @@ fi
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings
 setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
+
+# --- 8. Härtung H1 (Spec 016) ------------------------------------------------------------
+if ((HARDENING_ACTIVE)); then
+  hardening_apply || warn "Härtung: nicht vollständig aktiviert (sudo pocket-hardening status)"
+elif [[ $HARDENING == 0 && ( -e $HARDENING_DIR/active || -d $HARDENING_DIR/backup ) ]]; then
+  hardening_revert
+fi
 
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"

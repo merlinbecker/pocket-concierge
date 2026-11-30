@@ -3,19 +3,110 @@
 # Laufende Rollen-Sitzungen werden nicht neu gestartet; nur der Watcher.
 #
 #   sudo pocket-update
+#
+# Mit Härtung H1 (POCKET_CONCIERGE_HARDENING=1, aktiv; Spec 016):
+#   - Ändern sich seit dem eingespielten Commit nur Doku, Specs oder Web-Oberfläche (docs/, specs/,
+#     server/web/, README.md), spielt root ohne Rückfrage ein.
+#   - Sonst (vor allem host/) braucht es eine Freigabe per Passkey im Broker, gebunden an den Commit-Hash.
+#     Ruft die Agenten-Kennung auf, stellt pocket-update die Anfrage (pocket-priv) und wartet
+#     (POCKET_CONCIERGE_UPDATE_WAIT, Standard 15m). Nach der Freigabe spielt der root-Helfer genau diesen
+#     Commit aus dem root-eigenen Klon ein (pocket-update --apply <commit>, eigene Unit).
+#   - Die Admin-Kennung (bzw. root am Terminal) spielt ohne Freigabe ein.
+#
+#   pocket-update --apply <commit>   nur für den root-Helfer (nicht über sudo erreichbar)
 
 set -euo pipefail
 
-[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+# POCKET_UPDATE_ALLOW_USER=1 nur für Tests (Attrappen statt root; sudo setzt die Umgebung zurück)
+[[ $EUID -eq 0 || ${POCKET_UPDATE_ALLOW_USER:-0} == 1 ]] || exec sudo "$0" "$@"
 
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
 # shellcheck source=/dev/null
-source /etc/pocket-concierge/pocket-concierge.env
-checkout=/opt/pocket-concierge
+source "$ENV_FILE"
+checkout="${POCKET_UPDATE_CHECKOUT:-/opt/pocket-concierge}"
 ref="${POCKET_CONCIERGE_REPO_REF:-main}"
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+# shellcheck disable=SC2034  # liest host/lib/hardening.sh
+CONF_DIR="$(dirname "$ENV_FILE")"
+log() { printf '[pocket-update] %s\n' "$*"; }
+warn() { printf '[pocket-update] %s\n' "$*" >&2; }
+# shellcheck source=/dev/null  # host/lib/hardening.sh
+source "$here/../lib/hardening.sh"
+hardening_settings
+PRIV="${POCKET_PRIV_CMD:-/usr/local/bin/pocket-priv}"
+SETUP_CMD="${POCKET_UPDATE_SETUP:-bash $checkout/host/setup-host.sh}"
 
-git -C "$checkout" fetch --quiet origin "$ref"
-git -C "$checkout" checkout --quiet "$ref"
-git -C "$checkout" reset --quiet --hard "origin/$ref"
-echo "Stand: $(git -C "$checkout" log -1 --format='%h %s')"
+run_setup() {
+  # shellcheck disable=SC2086  # SETUP_CMD ist "bash <pfad>" bzw. in Tests eine Attrappe
+  exec $SETUP_CMD
+}
 
-exec bash "$checkout/host/setup-host.sh"
+git_c() { git -C "$checkout" "$@"; }
+
+# ---------- --apply: nur root ohne sudo (root-Helfer nach Freigabe) ----------
+if [[ ${1:-} == --apply ]]; then
+  commit="${2:-}"
+  [[ -z ${SUDO_USER:-} ]] || { warn "--apply nur über den root-Helfer nach Freigabe"; exit 77; }
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || { warn "--apply braucht einen Commit (40 Hex-Zeichen)"; exit 2; }
+  git_c fetch --quiet origin "$ref"
+  git_c cat-file -e "$commit^{commit}" || { warn "Commit $commit unbekannt"; exit 1; }
+  git_c merge-base --is-ancestor "$commit" "origin/$ref" || { warn "Commit $commit ist nicht auf origin/$ref"; exit 1; }
+  git_c checkout --quiet --detach "$commit"
+  log "Stand (freigegeben): $(git_c log -1 --format='%h %s')"
+  run_setup
+fi
+(($# == 0)) || { warn "Aufruf: sudo pocket-update"; exit 2; }
+
+# ---------- ohne Härtung: wie bisher ----------
+if [[ $HARDENING != 1 || ! -e $HARDENING_DIR/active ]]; then
+  git_c fetch --quiet origin "$ref"
+  git_c checkout --quiet "$ref"
+  git_c reset --quiet --hard "origin/$ref"
+  echo "Stand: $(git_c log -1 --format='%h %s')"
+  run_setup
+fi
+
+# ---------- mit Härtung H1 ----------
+git_c fetch --quiet origin "$ref"
+new="$(git_c rev-parse "origin/$ref")"
+cur="$(git_c rev-parse HEAD)"
+if [[ $new == "$cur" ]]; then
+  log "Unverändert auf $(git_c log -1 --format='%h %s'); richte neu ein (bereits eingespielter Code)."
+  run_setup
+fi
+outside="$(git_c diff --name-only --no-renames "$cur" "$new" | hardening_update_outside || true)"
+if [[ -z $outside ]]; then
+  git_c checkout --quiet --detach "$new"
+  log "Nur Doku, Specs oder Web-Oberfläche geändert: ohne Rückfrage eingespielt."
+  log "Stand: $(git_c log -1 --format='%h %s')"
+  run_setup
+fi
+
+agent_uid="$(id -u "$AGENT_USER" 2>/dev/null || echo -1)"
+if [[ ${SUDO_UID:-} != "$agent_uid" ]]; then
+  # Mensch (Admin-Kennung oder root am Terminal): ist ohnehin root, keine Freigabe nötig.
+  git_c checkout --quiet --detach "$new"
+  log "Aufruf durch ${SUDO_USER:-root}: ohne Freigabe eingespielt (Änderungen außerhalb der Positivliste)."
+  log "Stand: $(git_c log -1 --format='%h %s')"
+  run_setup
+fi
+
+log "Änderungen außerhalb von Doku, Specs und Web-Oberfläche, z. B.:"
+printf '%s\n' "$outside" | head -n 10 | sed 's/^/  /'
+log "Freigabe per Passkey im Broker nötig, gebunden an Commit ${new:0:12} ($(git_c log -1 --format='%s' "$new"))."
+wait="${POCKET_CONCIERGE_UPDATE_WAIT:-15m}"
+[[ $wait =~ ^[0-9]+[smh]?$ ]] || wait=15m
+rc=0
+as_caller() { if [[ $EUID -eq 0 ]]; then runuser -u "$SUDO_USER" -- "$@"; else "$@"; fi; }
+# Als Agent (gleiche cgroup): der Broker erkennt die Rolle, die das Update angestoßen hat.
+as_caller "$PRIV" request pocket-update "$new" \
+  --zweck "pocket-update auf ${new:0:12}: $(git_c log -1 --format='%s' "$new" | tr -cd '[:print:]' | cut -c1-200)" \
+  --wait "$wait" || rc=$?
+case $rc in
+  0) log "Freigegeben: der root-Helfer spielt Commit ${new:0:12} als eigene Unit ein (journalctl -u pocket-update-${new:0:12})." ;;
+  75) log "Noch keine Freigabe: Update NICHT eingespielt. Freigeben auf /broker/, Stand prüfen mit pocket-priv list." ;;
+  77) log "Abgelehnt oder gesperrt: Update NICHT eingespielt." ;;
+  69) log "Broker nicht erreichbar: Freigabe nötig, Update NICHT eingespielt (Admin-Kennung: sudo pocket-update)." ;;
+  *) log "Update NICHT eingespielt (pocket-priv Exit $rc)." ;;
+esac
+exit "$rc"

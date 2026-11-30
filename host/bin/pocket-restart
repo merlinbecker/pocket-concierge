@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Eigene Dienste von Pocket Concierge neu starten (Spec 016, Härtung H1). Mit H1 darf die Agenten-Kennung das
+# per sudo, aber nur mit festen Argumenten (sudoers-Zeile je Rolle), nie systemctl direkt.
+#
+#   sudo pocket-restart role <name>     Rollen-Sitzung (nur Rollen aus POCKET_CONCIERGE_ROLES)
+#   sudo pocket-restart server          pocket-server
+#   sudo pocket-restart watch           Inbox-Watcher
+#   sudo pocket-restart frontdoor       Frontdoor neu laden (reload: der Port bleibt gebunden)
+
+set -euo pipefail
+
+usage() { sed -n '5,8s/^#   //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+SYSTEMCTL="${POCKET_SYSTEMCTL:-systemctl}"
+[[ $EUID -eq 0 || ${POCKET_RESTART_ALLOW_USER:-0} == 1 ]] || { echo "pocket-restart: bitte mit sudo." >&2; exit 1; }
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+
+(($# >= 1 && $# <= 2)) || usage
+verb=restart
+case $1 in
+  role)
+    (($# == 2)) || usage
+    name="$2"
+    [[ $name =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "pocket-restart: Rollenname ungültig." >&2; exit 2; }
+    known=0
+    for r in ${POCKET_CONCIERGE_ROLES:-}; do [[ $r == "$name" ]] && known=1; done
+    ((known)) || { echo "pocket-restart: Rolle $name ist nicht konfiguriert." >&2; exit 2; }
+    unit="pocket-role@$name.service"
+    ;;
+  server) (($# == 1)) || usage; unit=pocket-server.service ;;
+  watch) (($# == 1)) || usage; unit=pocket-watch.service ;;
+  frontdoor) (($# == 1)) || usage; unit=pocket-frontdoor.service; verb=reload ;;
+  *) usage ;;
+esac
+
+"$SYSTEMCTL" "$verb" -- "$unit"
+echo "pocket-restart: $unit ($verb)"

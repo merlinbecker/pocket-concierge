@@ -12,6 +12,12 @@ home="${POCKET_CONCIERGE_HOME:-$(getent passwd "$user" | cut -d: -f6)}"
 state_dir="$home/.local/state/pocket-concierge"
 pause_file="$state_dir/paused-until"
 
+# Als root (sudo, mit Härtung H1 in der Allowlist der Agenten-Kennung) liest pocket-status Dateien aus dem Home
+# der Rollen nur als Agenten-Kennung: Ein Symlink auf eine Datei von root darf nie ausgegeben werden (Spec 016).
+as_agent() {
+  if [[ $EUID -eq 0 && -n $user && $user != root ]]; then runuser -u "$user" -- "$@"; else "$@"; fi
+}
+
 # Installierte Claude-Code-Version: Ziel des Symlinks …/versions/<version>
 installed="$(basename "$(readlink -f "$home/.local/bin/claude" 2>/dev/null)")"
 [[ $installed =~ ^[0-9]+\.[0-9]+ ]] || installed="?"
@@ -22,7 +28,8 @@ for role in $roles; do
   service="$(systemctl is-active "pocket-role@$role.service" 2>/dev/null)"
   open="$(find "$inbox" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
   parked="$(find "$inbox/parked" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
-  running="$(cat "$state_dir/version-$role" 2>/dev/null || echo '?')"
+  running="$(as_agent cat "$state_dir/version-$role" 2>/dev/null || echo '?')"
+  [[ $running =~ ^[0-9A-Za-z.+_-]{1,40}$ ]] || running='?'
   version="$running"
   [[ $running != "$installed" ]] && version="$running (installiert: $installed)"
   printf '%-14s %-10s %8s %8s  %s\n' "$role" "$service" "$open" "$parked" "$version"
@@ -97,6 +104,7 @@ if [[ -r $here/../lib/broker.sh ]] && [[ -n $(systemctl list-unit-files pocket-b
   log() { :; }
   warn() { :; }
   # shellcheck disable=SC2034  # liest host/lib/broker.sh
+  # shellcheck disable=SC2034  # liest host/lib/hardening.sh
   CONF_DIR="$(dirname "$env_file")"
   # shellcheck source=/dev/null  # host/lib/broker.sh
   source "$here/../lib/broker.sh"
@@ -104,24 +112,36 @@ if [[ -r $here/../lib/broker.sh ]] && [[ -n $(systemctl list-unit-files pocket-b
   broker_status_line
 fi
 
+# Härtung H1 (Spec 016)
+if [[ -r $here/../lib/hardening.sh ]]; then
+  log() { :; }
+  warn() { :; }
+  # shellcheck disable=SC2034  # liest host/lib/hardening.sh
+  CONF_DIR="$(dirname "$env_file")"
+  # shellcheck source=/dev/null  # host/lib/hardening.sh
+  source "$here/../lib/hardening.sh"
+  hardening_settings
+  hardening_status_line
+fi
+
 # Quota (Spec 003): Pause, Stufe, Wochen-Stand aus der Statuszeile, unterbrochene Rollen, Anteile (Schätzung)
 quota_lines=""
 if command -v pocket-quota >/dev/null 2>&1; then
-  quota_lines="$(POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" timeout 60 pocket-quota status --short 2>/dev/null)"
+  quota_lines="$(as_agent env POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" timeout 60 pocket-quota status --short 2>/dev/null)"
 fi
 if [[ -n $quota_lines ]]; then
   printf '%s\n' "$quota_lines"
 elif [[ -f $pause_file ]]; then
-  until="$(cat "$pause_file")"
+  until="$(as_agent cat "$pause_file")"
   if [[ $until =~ ^[0-9]+$ ]] && (( $(date +%s) < until )); then
     printf 'Quota-Pause bis %s\n' "$(date -d "@$until" '+%F %T')"
   fi
 fi
 # Erinnerungen (Spec 009): nur Anzahl und nächster Termin, keine Texte
 if command -v pocket-remind >/dev/null 2>&1; then
-  POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-remind summary 2>/dev/null
+  as_agent env POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-remind summary 2>/dev/null
 fi
 printf '\n'
-POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-maintenance --status 2>/dev/null \
+as_agent env POCKET_CONCIERGE_ENV_FILE="$env_file" POCKET_CONCIERGE_HOME="$home" pocket-maintenance --status 2>/dev/null \
   | grep -v '^Wartung: normaler Plan$'
 printf '\nAn eine Sitzung hängen:  tmux -L pocket-<rolle> attach   (lösen: Strg+b, dann d)\n'
