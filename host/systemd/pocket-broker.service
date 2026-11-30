@@ -1,5 +1,6 @@
 # Rechte-Broker von Pocket Concierge (Spec 005): eigener Systemnutzer vor OpenBao.
-# Rollen-Socket /run/pocket-broker/role.sock (pocket-secret), Web-Socket /run/pocket-broker/web.sock
+# Rollen-Socket /run/pocket-broker/role.sock (pocket-secret), Web-Socket /run/pocket-broker/web.sock,
+# Spec 022: gh.sock für gh und Git-Gateway auf 127.0.0.1:7380 (Spiegel unter /var/lib/pocket-broker/git)
 # (Frontdoor, /broker/: Tailnet, von außen nur Eigentümer mit GitHub-Step-up). Daten ohne Geheimniswerte in /var/lib/pocket-broker (0700).
 # Zugang zu OpenBao per AppRole als verschlüsseltes systemd-Credential (ImportCredential, fehlt es: kein Fehler).
 # Konfiguration: /etc/pocket-concierge/broker.env (von setup-host.sh, ohne Geheimnisse).
@@ -47,7 +48,8 @@ ProtectKernelLogs=true
 ProtectControlGroups=true
 ProtectClock=true
 ProtectHostname=true
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK: Spec 022, Identität am Git-Gateway (127.0.0.1) über sock_diag
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=true
 RestrictRealtime=true
 RestrictSUIDSGID=true

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# GitHub über den Broker (Spec 022): Agenten-Kennung zwischen direkt und Broker umschalten. Als root.
+#
+#   pocket-github-mode status               Modus, Sicherung, Probe, Rotation, Inventur
+#   pocket-github-mode broker               umstellen (nur nach grüner Probe; sichert die alte Anmeldung)
+#   pocket-github-mode direkt               Rückweg (mit Sicherung: alte Anmeldung zurück)
+#   pocket-github-mode bestaetige-rotation  Sicherung löschen, nachdem das alte PAT widerrufen ist
+#
+# Ablauf und Rückweg: docs/anleitung-github-broker.md. pocket-update schaltet nie um.
+set -uo pipefail
+
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck disable=SC2034  # liest host/lib/githubmode.sh
+BROKER_ENV="${POCKET_BROKER_ENV:-$(dirname "$ENV_FILE")/broker.env}"
+log() { printf '%s\n' "$*"; }
+warn() { printf 'pocket-github-mode: %s\n' "$*" >&2; }
+# shellcheck source=/dev/null  # host/lib/githubmode.sh
+source "$HERE/../lib/githubmode.sh"
+github_mode_settings
+
+usage() { sed -n '4,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+need_root() {
+  [[ $EUID -eq 0 || ${POCKET_GITHUB_MODE_ROOT_OK:-0} == 1 ]] || { warn "Bitte als root: sudo pocket-github-mode $1"; exit 1; }
+  [[ -n $GHM_USER && -d $GHM_HOME ]] || { warn "Agenten-Kennung unbekannt (POCKET_CONCIERGE_USER)"; exit 1; }
+}
+
+case "${1:-status}" in
+  status) need_root status; github_mode_status ;;
+  broker) need_root broker; github_mode_broker || exit 1; github_mode_status ;;
+  direkt) need_root direkt; github_mode_direkt || exit 1; github_mode_status ;;
+  bestaetige-rotation) need_root bestaetige-rotation; github_mode_confirm_rotation || exit 1 ;;
+  -h|--help|help) usage ;;
+  *) usage ;;
+esac

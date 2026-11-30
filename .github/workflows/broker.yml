@@ -1,4 +1,5 @@
-# Prüft den Rechte-Broker (Spec 005): pytest mit Attrappen (Tresor, pocket-server für die Bestätigung, Bilderrahmen-Dienst) und
+# Prüft den Rechte-Broker (Spec 005): pytest mit Attrappen (Tresor, pocket-server für die Bestätigung, Bilderrahmen-Dienst,
+# GitHub über den Broker mit echtem git gegen git http-backend und echtem gh, Spec 022) und
 # zusätzlich gegen ein echtes OpenBao. Die im Repo festgelegte Version wird geladen und wie auf dem Host
 # geprüft (GPG-Signatur von checksums.txt mit dem Schlüssel aus dem Repo, festgelegte SHA-256), dann im
 # Server-Modus mit der Konfiguration aus host/lib/broker.sh gestartet (nur Unix-Socket, pebbledb).
@@ -9,11 +10,13 @@ on:
   push:
     paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
             "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml",
-            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv"]
+            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv",
+            "host/lib/pocket_github.py", "host/bin/pocket-github"]
   pull_request:
     paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
             "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml",
-            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv"]
+            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv",
+            "host/lib/pocket_github.py", "host/bin/pocket-github"]
   workflow_dispatch:
 
 permissions:

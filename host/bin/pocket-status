@@ -110,6 +110,13 @@ if [[ -r $here/../lib/broker.sh ]] && [[ -n $(systemctl list-unit-files pocket-b
   source "$here/../lib/broker.sh"
   broker_settings
   broker_status_line
+  # Spec 022: GitHub über den Broker (Modus, PAT im Broker, Probe, Rotation)
+  if [[ -r $here/../lib/githubmode.sh ]]; then
+    # shellcheck source=/dev/null  # host/lib/githubmode.sh
+    source "$here/../lib/githubmode.sh"
+    github_mode_settings
+    github_status_line
+  fi
 fi
 
 # Bilderrahmen-Upload (Spec 020): je Rahmen letzter Upload, Ergebnis, nächster geplanter Zeitpunkt

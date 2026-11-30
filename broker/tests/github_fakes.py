@@ -50,6 +50,9 @@ class FakeGitHub:
                 return httpx.Response(200, json={"data": {"nodes": [
                     {"__typename": "X", "nameWithOwner": self.nodes[i]} if i in self.nodes else None
                     for i in q["variables"]["ids"]]}})
+            if "PullRequestList" in q["query"]:
+                return httpx.Response(200, json={"data": {"repository": {"pullRequests": {
+                    "totalCount": 0, "nodes": [], "pageInfo": {"hasNextPage": False, "endCursor": ""}}}}})
             if "headRefOid" in q["query"]:
                 return httpx.Response(200, json={"data": {"node": {"headRefOid": self.heads[12], "number": 12}}})
             return httpx.Response(200, json={"data": {"ok": True, "query": q["query"][:40]}})

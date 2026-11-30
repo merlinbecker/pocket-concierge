@@ -40,10 +40,10 @@
 
 ## Phase 4: Migration, Probe, Rückweg (US5)
 
-- [ ] T021 [US5] `pocket-github probe` (isolierte Konfiguration, Ergebnis an den Broker) und `pocket-github inventur` (nur Fundorte, nie Werte)
-- [ ] T022 [US5] `host/lib/githubmode.sh`, `host/bin/pocket-github-mode` (`status`, `broker`, `direkt`, `bestaetige-rotation`): Sicherung root-eigen, idempotent, `broker` nur nach grüner Probe
-- [ ] T023 `host/systemd/pocket-broker.service` (`AF_NETLINK`), `host/lib/broker.sh` (Schalter, Statuszeile GitHub), `host/bin/pocket-status`
-- [ ] T024 [P] `host/tests/test-github-mode.sh` (Attrappen-Home, hin und zurück, idempotent, Inventur), `.github/workflows/host.yml`, `broker.yml`
+- [x] T021 [US5] `pocket-github probe` (isolierte Konfiguration, Ergebnis an den Broker) und `pocket-github inventur` (nur Fundorte, nie Werte)
+- [x] T022 [US5] `host/lib/githubmode.sh`, `host/bin/pocket-github-mode` (`status`, `broker`, `direkt`, `bestaetige-rotation`): Sicherung root-eigen, idempotent, `broker` nur nach grüner Probe
+- [x] T023 `host/systemd/pocket-broker.service` (`AF_NETLINK`), `host/lib/broker.sh` (Schalter, Statuszeile GitHub), `host/bin/pocket-status`
+- [x] T024 [P] `host/tests/test-github-mode.sh` (Attrappen-Home, hin und zurück, idempotent, Inventur), `.github/workflows/host.yml`, `broker.yml`
 
 ## Phase 5: Rotation, Doku, arc42
 

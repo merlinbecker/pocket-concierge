@@ -293,3 +293,49 @@ def test_report_status_format():
 def test_gateway_only_loopback(broker):
     with pytest.raises(ValueError):
         gateway.make_server(broker, "0.0.0.0", 0)
+
+
+# ---------- Probe von pocket-github (Phase 4): alle drei Eingänge, isolierte Konfiguration ----------
+
+@pytest.mark.skipif(not shutil.which("gh"), reason="gh nicht installiert")
+def test_probe_end_to_end(world, broker):
+    import sys
+    import tempfile
+
+    from pocket_broker import roleapi
+    from pocket_broker.github import api
+    add(broker)
+    d = Path(tempfile.mkdtemp(prefix="pkb-", dir="/tmp"))
+
+    def fixed(base):
+        class H(base):
+            @staticmethod
+            def identify(conn):
+                pid, uid, _ = peer.peercred(conn)
+                return peer.Peer(BAU, uid, pid)
+        return H
+
+    role = roleapi.make_server(broker, str(d / "role.sock"), handler=fixed(roleapi.RoleHandler))
+    ghs = api.make_server(broker, str(d / "gh.sock"), handler=fixed(api.GhHandler))
+    roleapi.serve_in_thread(role)
+    api.serve_in_thread(ghs)
+    try:
+        gw = world["env"]["GIT_CONFIG_GLOBAL"]
+        gateway_url = Path(gw).read_text().split('"')[1]
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": str(world["tmp"] / "home"),
+               "PKB_ROLE_SOCKET": str(d / "role.sock"), "PKB_GH_SOCKET": str(d / "gh.sock"),
+               "PKB_GIT_GATEWAY": gateway_url, "GH_TOKEN": "darf-nicht-zaehlen"}
+        cli = Path(__file__).resolve().parents[2] / "host" / "lib" / "pocket_github.py"
+        r = subprocess.run([sys.executable, "-I", str(cli), "probe", "--push"], capture_output=True, text=True,
+                           env=env, timeout=180)
+        assert r.returncode == 0, r.stdout + r.stderr
+        assert "Branch löschen braucht Freigabe" in r.stdout and "Probe grün" in r.stdout
+        assert broker.github.probe()["ok"] is True
+        assert broker.github.status()["probe"]["identity"] == BAU
+        assert any(x.startswith("refs/heads/pocket-probe/") for x in
+                   git(world["up"] / f"{REPO}.git", "for-each-ref", "--format=%(refname)").stdout.split())
+        assert GH_TOKEN not in r.stdout + r.stderr
+    finally:
+        role.shutdown()
+        ghs.shutdown()
+        shutil.rmtree(d, ignore_errors=True)

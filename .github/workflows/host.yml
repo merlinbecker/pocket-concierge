@@ -48,6 +48,8 @@ jobs:
         run: bash host/tests/test-frame-push.sh
       - name: Test Architektur-Seite (Units, Jar mit Prüfsumme, Ein/Aus, Zone bleibt)
         run: bash host/tests/test-architektur.sh
+      - name: Test GitHub über den Broker (pocket-github-mode, Inventur)
+        run: bash host/tests/test-github-mode.sh
       - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
         run: bash host/tests/test-hardening.sh
       - name: sudoers der Härtung mit dem echten visudo

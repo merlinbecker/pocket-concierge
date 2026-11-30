@@ -9,6 +9,9 @@
 #   POCKET_OPENBAO_VERSION=2.7.3            Version von OpenBao (Standard: unten festgelegt)
 #   POCKET_OPENBAO_SHA256=…                 Pflicht, wenn die Version abweicht (SHA-256 des tar.gz)
 #   POCKET_CONCIERGE_BROKER_DELIVER=pocket-server   Dienste, die Credential-Dateien bekommen dürfen
+#   POCKET_CONCIERGE_BROKER_GITHUB=1        Spec 022: gh.sock und Git-Gateway (Standard 1; Umstellen der Rollen
+#                                           macht erst pocket-github-mode, nie pocket-update)
+#   POCKET_CONCIERGE_BROKER_GIT_PORT=7380   Port des Git-Gateways auf 127.0.0.1
 # Mit Härtung H1 (Spec 016, HARDENING_ACTIVE=1 aus host/lib/hardening.sh) zusätzlich PKB_HARDENING=1.
 
 BROKER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -162,6 +165,13 @@ PKB_ROLES=${POCKET_CONCIERGE_ROLES:-}
 PKB_CONCIERGE_ROLE=${POCKET_CONCIERGE_BROKER_CONCIERGE:-concierge}
 PKB_DELIVER_TARGETS=${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}
 EOF
+  # Spec 022: nur Abweichungen vom Standard (gh.sock und Gateway an, Port 7380), damit broker.env sonst gleich bleibt
+  if [[ ${POCKET_CONCIERGE_BROKER_GITHUB:-1} == 0 ]]; then
+    printf 'PKB_GITHUB=0\n'
+  fi
+  if [[ -n ${POCKET_CONCIERGE_BROKER_GIT_PORT:-} && ${POCKET_CONCIERGE_BROKER_GIT_PORT} =~ ^[0-9]+$ ]]; then
+    printf 'PKB_GIT_PORT=%s\n' "$POCKET_CONCIERGE_BROKER_GIT_PORT"
+  fi
   # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor.
   # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
   if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then

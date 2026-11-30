@@ -118,6 +118,9 @@ envtext="$(broker_env)"
 check "broker.env: Logins aus server.env" '[[ $envtext == *"PKB_ALLOWED_LOGINS=a@example.org,b@example.org"* ]]'
 check "broker.env: Rollen und Ziele" '[[ $envtext == *"PKB_ROLES=concierge bauen"* && $envtext == *"PKB_DELIVER_TARGETS=pocket-server"* ]]'
 check "broker.env: kein PDC_TOKEN" '[[ $envtext != *PDC_TOKEN* ]]'
+check "broker.env: GitHub (Spec 022) ohne Zeile im Standard" '[[ $envtext != *PKB_GITHUB* && $envtext != *PKB_GIT_PORT* ]]'
+envoff="$(POCKET_CONCIERGE_BROKER_GITHUB=0 POCKET_CONCIERGE_BROKER_GIT_PORT=7999 broker_env)"
+check "broker.env: GitHub abschaltbar, Port einstellbar" '[[ $envoff == *"PKB_GITHUB=0"* && $envoff == *"PKB_GIT_PORT=7999"* ]]'
 
 # ---------- Units ----------
 u="$REPO/host/systemd"
@@ -131,6 +134,7 @@ for d in "User=pocket-broker" "MemorySwapMax=0" "LimitCORE=0" "ProtectSystem=str
   check "pocket-broker.service: $d" 'grep -qx "$d" "$u/pocket-broker.service"'
 done
 check "openbao.service: kein TCP" '! grep -q "AF_INET" "$u/openbao.service"'
+check "pocket-broker.service: AF_NETLINK für sock_diag (Spec 022)" 'grep -qx "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK" "$u/pocket-broker.service"'
 check "Spool: path-Unit beobachtet outbox und notify" \
   'grep -q "DirectoryNotEmpty=/var/lib/pocket-broker/outbox" "$u/pocket-broker-spool.path" && grep -q "DirectoryNotEmpty=/var/lib/pocket-broker/notify" "$u/pocket-broker-spool.path"'
 if command -v systemd-analyze >/dev/null 2>&1; then
