@@ -1,6 +1,35 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md).
+> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
+
+## Priorisierte Übersicht
+
+Priorität aus Auswirkung und Wahrscheinlichkeit, für den heutigen Betrieb (H0, Schalter auf Standard). Details und Gegenmaßnahmen in den Tabellen darunter.
+
+| Prio | Risiko | Warum so hoch | Nächster Schritt |
+| --- | --- | --- | --- |
+| 1 | Rollen haben `sudo NOPASSWD:ALL` (H0); H1 ist gebaut, aber nicht einschaltbar | Eine verführte Rolle mit Shell liest alles, auch Broker-Speicher und entsperrten Tresor | ADR 48 bauen (Unix-Socket für `tailscale serve`), dann H1 einschalten |
+| 2 | Lokale Nachahmung der Tailnet-Kopfzeilen | Jeder lokale Prozess hat im Tailnet alle Rechte, auch im Broker; blockiert H1 | wie 1 |
+| 3 | GitHub-PAT im Home aller Rollen, bis der Nutzer umstellt | Jede Rolle und jede eingeschleuste Anweisung kann es lesen und alles tun, was es darf | `pocket-github-mode broker`, danach Rotation |
+| 4 | Ein Faktor je Zone: Tailscale-Identität im Tailnet, GitHub-Konto mit 2FA von außen | Wer eines übernimmt, darf im Broker alles; der Step-up beweist keine neue Passworteingabe | Hardware-Schlüssel bei GitHub und Tailscale, enge Allowlist |
+| 5 | Quota reicht nicht, Abo-Bedingungen ändern sich | legt alle Rollen für Stunden bis Tage still | Pause und geordnetes Wecken (gebaut), Statistik beobachten |
+| 6 | Unseal-Schlüssel verloren | alle Geheimnisse weg (Wahrscheinlichkeit gering) | Offline-Kopie prüfen |
+| 7 | Angriffsfläche von außen: Broker und alle Seiten hinter dem GitHub-Login | Fehler in der Zonenprüfung öffnen mehr als früher | Integrationstests, `POCKET_FRONTDOOR_BROKER_PUBLIC=0` bei Bedarf |
+| 8 | pocket-server unter der Agenten-Kennung (H1b) | Rollen könnten Sitzungen fälschen und das Client-Secret lesen | eigene Kennung entscheiden (Kapitel 13) |
+| 9 | Undokumentierte Quellen: Limit-Eintrag im Verlauf, Funnel-Kopfzeilen und Absenderadresse, Feld `two_factor_authentication` | Änderung bei Anthropic, Tailscale oder GitHub bricht Pause, Bremse oder Login | Rückfälle (gebaut), Probe-Anmeldung, Tests mit mehreren Wortlauten |
+| 10 | Gemeinsames Geräte-Token bleibt aktiv (`parallel`) | Wer es kennt, sieht alle Karten des Bestandsstroms | Geräte neu koppeln, `PDC_KARTEN_MODE=karten` |
+| 11 | Gemeinsame Herkunft aller Seiten | Eine fehlerhafte Seite einer Rolle könnte die Web-UI bedienen | nur eigene Seiten anmelden; Subdomains später |
+
+**Technische Schulden, priorisiert:**
+
+1. **Doppelte Wege bis zum Umschalten:** Inbox und Eingangs-Queue, `pocket-frame-push` und PicPak-Adapter, PAT im Home und GitHub über den Broker, gemeinsames Token und Geräteschlüssel. Jeder Weg ist getestet, aber zwei Wege kosten Pflege; nach dem Umschalten den alten Weg zurückbauen.
+2. **Ältere Spec-Abschnitte** in Spec 005, 015, 016, 017 (Passkey, Step-up über pocket-server, einfache Bestätigung, Anmeldemodi) und ältere Ablauf-Nummern in Specs vor diesem Durchgang (Kapitel 6 hat eine Zuordnung).
+3. **Altlasten im Code:** `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_LOGIN_MODE`, Tabellen `web_stepup` und `passkeys` werden nur ignoriert bzw. gelöscht; `pocket-web-password` steht noch in der H1-Allowlist.
+4. **Playdate-Client** kennt Aktionen-Overlay (DSL 1.2), Layout-Karten (1.3) und Geräteschlüssel noch nicht.
+
+## Alle Risiken nach Bereich
+
+### Betrieb, Zugang, Broker, H1 und Geräte
 
 | Risiko | Auswirkung | Gegenmaßnahme |
 | --- | --- | --- |
@@ -13,22 +42,21 @@
 | Kartenverteiler unter der Pocket-Kennung (H0) | Rollen können `karten.db` lesen, auch vertrauliche Karten | wie pocket-server heute; eigene Kennung mit H1 vorgesehen (Sockets statt gemeinsamer Dateien) |
 | Wechsel vom Bestandsstrom zum Kartenverteiler | einzelne Karten ohne Schlüssel erscheinen einmal doppelt | Cursor-Untergrenze aus `pdc.db`, Zukunfts-Cursor liefert die letzten Karten; Schlüsselkarten ersetzen sich |
 | PicPak-Übergabe von `pocket-frame-push` | zwei Uploads oder keiner | Standard Schatten; Umschalten nur durch den Nutzer, `setup-host.sh` schaltet `pocket-frame-push` im selben Lauf ab; Hash-Vergleich |
-| Agent mit Shell-Zugriff | Schaden im Container | Keine Tokens im Container, Netzwerkregeln, `settings.json` |
+| Rollen mit Shell-Zugriff (Claude Code) | Schaden am Server, Lesen fremder Dateien | Keine Tokens bei den Rollen (Broker), eingebaute Werkzeuge über `settings.json` eingeschränkt; gegen root erst H1 (siehe unten) |
 | MentraOS-SDK ist Beta | Brillen-Anbindung bricht | Miniapp dünn halten, nur Text und Auswahl |
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme | Schrittweise pro Frame oder in C |
 | HTTP-Body-Limits auf dem Playdate | Upload scheitert | Kleine Chunks, Größe empirisch ermitteln |
 | Netzwerk nur bei offener App | Kein Hintergrund-Upload | Outbox beim App-Start, Hinweis in der UI |
-| Antwort des Concierge dauert (Watcher sammelt ca. 20 s, Quota-Pause) | Web-UI wartet auf der Statuskarte | Statuskarte „An Concierge übergeben“; nichts geht verloren; später Eingangs-Queue (Spec 002) |
+| Antwort des Concierge dauert (Watcher sammelt ca. 20 s, Quota-Pause) | Web-UI wartet auf der Statuskarte | Statuskarte „An Concierge übergeben“; nichts geht verloren; mit der Eingangs-Queue (Spec 024, gebaut, nach `pocket-eingang-mode queue`) Quittung sofort und Einordnung „Thema X, Platz n“ ohne Concierge |
 | Prompt-Injection über Transkripte und Texte | Concierge führt fremde Anweisungen aus | Zugang nur für freigegebene Logins; Concierge bestätigt Unumkehrbares; Broker (Spec 005) |
 | HTTPS-Zertifikate im Tailnet nicht aktiviert | Kein Mikrofon im Browser | Warnung in `setup-host.sh`; Texteingabe geht per HTTP im Tailnet |
 | Fehlkonfiguration öffnet mehr als die Web-UI (Funnel auf den privaten Port, offener Port, Allowlist zu weit) | Fremde steuern den Concierge | Bindung an 127.0.0.1, eigener öffentlicher Socket nur mit Web-UI, Funnel-Prüfung in `setup-host.sh` (hält den Dienst an), fail-closed bei leerer Allowlist und ohne gültige GitHub-Werte (öffentlicher Eingang zu) |
 | Öffentliche Adresse der Web-UI (Funnel) | Scans, Anmeldeversuche, Last | Nur Web-UI, 404 für alles andere; nur GitHub-Anmeldung (kein Passwort zum Raten), ohne GitHub-Werte ganz zu; Bremse je Quelle; standardmäßig aus |
 | DNS-Name des Servers in den Certificate-Transparency-Logs | Name und Tailnet-Domain öffentlich auffindbar | Gerätename ohne Persönliches wählen; Adresse nie ins Repo |
-| ~~Durchprobieren des Web-Passworts; Sperre trifft den Nutzer im geteilten Netz~~ | Entfallen (ADR 45): Es gibt kein Web-Passwort mehr, `POST /auth/login` antwortet 410 | – |
 | Absenderadresse und `Tailscale-Funnel-Request` sind nicht in der Tailscale-KB dokumentiert (nur im Quellcode) | Bremse je Quelle wirkungslos, wenn Tailscale das ändert | Rückfall: eine gemeinsame Quelle; seit ADR 45 gibt es kein Passwort mehr zum Raten; Zonentrennung hängt am Socket-Port, nicht an Kopfzeilen |
 | Gestohlenes Sitzungs-Cookie | Zugriff bis zum Ablauf | HttpOnly, Secure, SameSite=Strict, feste Laufzeit (7 Tage), an die Konto-ID gebunden, Abmelden und `pocket-web-login logout-all` |
 | **Lokale Nachahmung der Tailnet-Zone** (ADR 45, 47, 48) | Frontdoor und pocket-server lauschen auf TCP an `127.0.0.1`. Ein Prozess auf dem Server (jede Rolle, jeder Dienst unter der Agenten-Kennung) kann `Tailscale-User-Login` selbst setzen und gilt als Nutzer im Tailnet: Web-UI bedienen, alle Seiten lesen und auf `/broker/` **alles**, auch freigeben, Geheimnisse eintragen, privilegierte Aktionen freigeben | Von außen nicht möglich (`tailscaled` löscht die Kopfzeilen). Ohne H1 kein zusätzlicher Verlust, weil Rollen ohnehin root werden können. Für H1 Vorbedingung: `tailscale serve` auf einen Unix-Socket der Frontdoor (ADR 48, **nicht gebaut**); `hardening_zone_problems` verhindert bis dahin das Einschalten. Jede Änderung im Broker steht mit Akteur im Protokoll und geht als Hinweis an den Concierge |
-| Playdate ohne Tailscale erreicht den Server nicht mehr | Playdate-POC im WLAN gesperrt | Zugang für Geräte ohne Tailscale über das Device-Gateway (Spec 004) |
+| Geräte ohne Tailscale (Playdate im WLAN, G1 über die Mentra-Cloud, Rabbit R1) erreichen die Geräte-API nicht | Diese Geräte bleiben außen vor | Eigene Geräteschlüssel gibt es seit Spec 023; eine öffentliche Geräte-API ist bewusst nicht gebaut (Kapitel 13) |
 | Mistral ändert Modellnamen oder Formate (Voxtral 2 → 3) | Transkription scheitert | Modell und URL einstellbar (`PDC_VOXTRAL_MODEL`, `PDC_VOXTRAL_URL`), Fehlerkarte statt Absturz |
 | Erinnerung doppelt oder gar nicht (Absturz zwischen Auftrag und Zustand, Server nicht erreichbar) | Nutzer wird zweimal oder zu spät erinnert | Zustand erst nach geschriebenem Auftrag (lieber doppelt, Concierge erkennt Kennung und Vorkommen); gleicher Kartenschlüssel zeigt nur eine Karte; Rückfallkarte wird jede Minute erneut versucht; Tests mit Attrappen |
 | Zeitzone oder Sommerzeit falsch (Server UTC) | Erinnerung zur falschen Stunde | Alle Umrechnungen mit `POCKET_CONCIERGE_TZ`, Wiederholung über Datum und Ortszeit statt „+24 Stunden“; Tests über die Umstellung; ungültige Zeitzone fällt laut auf `Europe/Berlin` zurück |
@@ -59,7 +87,6 @@
 | OpenBao nach jedem Neustart versiegelt | Bis zum Entsperren keine Uploads oder API-Aufrufe über den Broker | Hinweis an den Concierge, Karte „Broker entsperren“, nur neuestes Bild ausstehend; Neustarts nur bei Bedarf (ADR 24); Auto-Unseal offener Punkt |
 | Neue Abhängigkeit OpenBao (Spec 005) | Sicherheitslücken, Format-Änderungen (z. B. `file`-Backend entfernt in 2.7.0, Entsperren nur mit `disable_clustering`) | Version und SHA-256 im Repo, GPG-Signatur bei jeder Installation geprüft, Update bewusst per Pull Request; CI testet die festgelegte Version echt; nur Unix-Socket, kein TCP, keine UI; systemd-Härtung |
 | Ersteinrichtung allein über das Tailnet (ADR 47) | Wer als Erster `/broker/` im Tailnet öffnet (oder ohne H1 ein lokaler Prozess mit nachgeahmten Kopfzeilen), initialisiert den Tresor und sieht den Unseal-Schlüssel | Direkt nach dem Update selbst einrichten; `pocket-broker status` zeigt den Zustand; Einrichtung steht mit Akteur im Protokoll; im Zweifel `sudo pocket-broker reset-vault --yes` und neu einrichten (noch keine Geheimnisse verloren). Die frühere einfache Bestätigung und der Einmal-Code sind entfallen |
-| ~~Neue Abhängigkeit py_webauthn~~ | Entfallen (ADR 49): Passkeys entfernt, py_webauthn aus Anforderungen und Venv gelöscht | – |
 | Ausfall von GitHub oder Verlust des GitHub-Kontos (ADR 45, 50) | Öffentlich keine neue Anmeldung; neue Tailscale-Anmeldungen, soweit der Tailscale-Login über GitHub läuft | Im Tailnet geht mit bereits angemeldeten Geräten alles weiter, auch der Broker (kein Step-up mehr); bestehende öffentliche Sitzungen gelten weiter; Notzugang per Einmal-Link lokal über SSH-Tunnel; Remote Control (ADR 13); GitHub-Konto mit Wiederherstellungscodes absichern; mit H1 bleibt die Admin-Kennung |
 | **Tailnet als einziger Faktor für alle Rechte** (ADR 47) | Wer ein Gerät im Tailnet mit erlaubtem Login übernimmt (oder das GitHub-Konto, über das der Tailscale-Login läuft, und damit ein neues Gerät anmeldet), darf im Broker alles: Geheimnisse ersetzen, freigeben, entsperren, mit H1 root-Aktionen freigeben | Tailscale-Konto und GitHub mit 2FA (am besten Hardware-Schlüssel), Geräte-Freigabe und Schlüsselablauf in Tailscale, enge Allowlist; Werte bleiben auch dann unlesbar (nur benutzen); jede Änderung im Protokoll mit `tailnet:<login>` und als Hinweis an den Concierge; „Alles sperren“ und `sudo pocket-broker seal` am Terminal |
 | GitHub liefert `two_factor_authentication` nicht (mehr) | Erlaubtes Konto wird abgelehnt (fail-closed) | Probe-Anmeldung (Bedingung für 443); ein fehlendes Feld bleibt nach Vorgabe des Nutzers ein Ablehnungsgrund (`PDC_GITHUB_REQUIRE_2FA=0` erlaubt nur ein ausdrückliches `false`); dann neu entscheiden |
@@ -70,13 +97,13 @@
 | **Broker von außen erreichbar** (Spec 018, ADR 52) | Die Seite, die Geheimnisse verwaltet, ist aus dem Internet erreichbar (hinter dem GitHub-Login): größere Angriffsfläche (nginx, pocket-server `/auth/check`, Broker-Web-App, neuer Rückruf-Pfad), Fehler in der Zonenprüfung würden mehr öffnen als bisher | Nur Eigentümerkonto (Frontdoor `owner-only` und im Code fest für `broker`), Gäste 403; Ändern nur mit Step-up, den der Broker selbst prüft; Werte bleiben auch dann unlesbar (nur benutzen); Rückruf nur GET, prüft Ablauf-Cookie, einmaligen state, PKCE, Konto, 2FA; alles im Protokoll mit `github:<login>`; Integrationstest mit gefälschten Kopfzeilen (Tailscale, `X-PDC-Zone`, `X-PDC-Site-Zone`), Gast, ohne Sitzung; abschaltbar mit `POCKET_FRONTDOOR_BROKER_PUBLIC=0` |
 | **Alle Seiten standardmäßig von außen** (ADR 52, Nachtrag 30.11.2026) | Statische Seiten und Dienste der Rollen liegen von außen hinter dem GitHub-Login statt nur im Tailnet: größere Angriffsfläche (jede Seite, jedes Asset, jeder Upstream-Dienst aus dem Internet erreichbar, sobald das GitHub-Konto des Nutzers oder eines Gasts mit Seitenrecht kompromittiert ist); ein lokaler Dienst mit API ohne eigene Anmeldung wäre für jede gültige Sitzung offen | Keine Seite und kein Asset ohne Anmeldung (`auth_request` vor jeder `location`, fail-closed, Integrationstest an beiden Eingängen); GitHub-Konto mit 2FA, Allowlist; Gäste nur mit Seitenauswahl (Spec 017); statische Seiten nur GET/HEAD, ohne Dotfiles, Symlinks, Verzeichnislisten; Upstream ohne Sitzungs-Cookie, mit `X-PDC-Zone`; `tailnet-only` als bewusste Ausnahme für Dienste ohne eigene Anmeldung; Geräte-API, `/internal/*`, `/health`, `/inbox` bleiben öffentlich 404, `/broker/` `owner-only` |
 | **GitHub-Konto als einziger Faktor von außen, plus 2FA** (ADR 52) | Wer das GitHub-Konto des Eigentümers übernimmt (Passwort und zweiter Faktor, Sitzungsdiebstahl im Browser), kann von außen im Broker alles, was im Tailnet geht. GitHub fragt bei einer schon autorisierten App nicht erneut nach dem Passwort: Der Step-up beweist eine aktuelle GitHub-Browsersitzung des Eigentümers mit 2FA, keine neue Passworteingabe | 2FA Pflicht (Feld `two_factor_authentication`), Konto-ID statt Login, Step-up nur 5 Minuten und an die Broker-Sitzung gebunden, `prompt=select_account` zeigt das Konto; GitHub mit Hardware-Schlüssel und Wiederherstellungscodes absichern; bei Verdacht im Tailnet oder am Terminal sperren und versiegeln, Autorisierung der App bei GitHub widerrufen, Zugang von außen abschalten |
-| Rückruf-Pfad des Brokers ist ein Unterpfad der Callback-URL (ADR 52) | Lehnt GitHub den Unterpfad ab (Einstellung der App, künftige Änderung), geht der Step-up nicht; Ansehen bleibt | GitHub-Doku „Authorizing OAuth apps“ (Redirect URLs: Host und Port gleich, Pfad als Unterverzeichnis) erlaubt es; Fehlermeldung in der Anleitung; im Tailnet geht alles ohne Step-up |
+| Weiche am `state=brk.…` auf der einen Callback-URL (ADR 52) | Eine falsche Weiche gäbe einen Login-Code an den Broker oder einen Step-up-Code an pocket-server | Beide prüfen ihren eigenen Ablauf (Cookie, einmaliger state, PKCE-Verifier); ein fremder Code passt nicht zum Verifier und wird abgelehnt; nur GET, Integrationstest; ein eigener Unterpfad wurde verworfen, weil GitHub ihn nur mit *wildcard matching* annimmt |
 | Broker hat keine Kopie der GitHub-Werte (bestehende Instanz, Tresor versiegelt) | Von außen kein Step-up, also auch kein Entsperren von außen | Kopie entsteht beim ersten entsperrten Tresor bzw. beim Speichern des Dienst-Zugangs und überdauert Neustarts als verschlüsseltes Credential; die Seite nennt den Grund |
 | Rollen-Socket des Brokers ist 0666 | Jeder lokale Prozess kann Anfragen stellen | Identität kommt aus `SO_PEERCRED` und cgroup (nur Rollen unter `system.slice`), nicht aus der Anfrage; Nutzung nur mit Freigabe; Admin-Endpunkte mit H1 nur für root außerhalb einer Rolle |
 | Bilderrahmen zeigt ein veraltetes Bild (Spec 020) | Nach versiegeltem Tresor, fehlender Freigabe, 429-Sperren oder Ausfall des Bilderrahmen-Dienstes bleibt das alte Bild stehen, ohne Hinweis auf dem Rahmen | Je ein Hinweis an den Concierge bei 75/77, `pocket-status` zeigt letzten Upload und Ergebnis, Backoff höchstens 30 min; Hinweis „Stand <Zeit>“ auf dem Bild bleibt offen (Kapitel 13) |
 | Dienst-Identität hängt an der cgroup (Spec 020) | Ein Prozess derselben Kennung mit root bzw. `sudo` (ohne H1) könnte eine Unit gleichen Namens starten und die Freigabe von `dienst:pocket-frame-push` nutzen | Freigabe gilt nur für den Bilderrahmen-Zugang mit fester Ziel-Bindung (`PUT` auf den Bild-Pfad); jederzeit entziehbar; mit H1 kein allgemeines sudo; Protokoll zeigt jede Nutzung |
 
-## Eingangs-Queue (Spec 024)
+### Eingangs-Queue (Spec 024)
 
 | Risiko | Wirkung | Gegenmaßnahme |
 | --- | --- | --- |
@@ -89,7 +116,7 @@
 | Ändern von außen ohne Step-up | Mit gestohlener GitHub-Sitzung ließe sich die Queue umordnen oder parken | Eingriffe sind umkehrbar und im Verlauf; `PQE_UI_PUBLIC_WRITE=0` macht die Seite von außen nur lesbar; Step-up als offene Frage |
 | Quittung an alle Geräte | Kurzfassung einer Eingabe erscheint auf allen Geräten mit Typ `eingang` | Quelle `dienst:pocket-eingang` ist `vertraulich`; seit Spec 025 nur an das Herkunftsgerät, wenn es bekannt ist (Geräteschlüssel, Gerätecookie). Rest: Bestandstoken und Browser ohne Gerätecookie (dann alle Geräte mit Typ `eingang` AN; neu koppeln mindert das) |
 
-## Architektur-Seite (Spec 019)
+### Architektur-Seite (Spec 019)
 
 | Risiko | Wirkung | Gegenmaßnahme |
 | --- | --- | --- |
@@ -98,7 +125,7 @@
 | Java und Graphviz auf dem Server | Platte (etwa 250 MB), kurz bis 1 GB Speicher je Bau mit neuen Diagrammen | Bau nur bei neuem Commit, Cache je Diagramm, `MemoryMax`, `Nice`, ohne Netz; abschaltbar |
 | Diagramme nur als Quelltext auf GitHub | Wer das Repo auf GitHub liest, sieht keine Bilder | Entscheidung des Nutzers; Bilder auf `/architektur/` |
 
-## Technische Schulden
+## Alle technischen Schulden
 
 | Schuld | Folge | Abbau |
 | --- | --- | --- |
@@ -106,10 +133,19 @@
 | Specs 005, 015, 016 und 017 enthalten unter ihren Korrektur- bzw. Erratum-Abschnitten noch ältere Aussagen (Passkey, Step-up über GitHub, einfache Bestätigung, Anmeldemodi) | Leser können Veraltetes für gültig halten | Korrektur bzw. Erratum oben in der Spec gilt vor dem Rest; arc42 und Anleitungen geben den aktuellen Stand wieder; bei der nächsten Änderung der Spec bereinigen |
 | `pocket-web-password` ist abgekündigt, steht aber noch in der H1-Allowlist (`--status`) | Ein Befehl mehr in sudoers | Mit dem nächsten Umbau der Allowlist entfernen |
 | `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_LOGIN_MODE` und Altlasten in SQLite (Tabellen `web_stepup`, `passkeys`) werden nur ignoriert bzw. beim Start gelöscht | Toter Konfigurationsballast | nach einer Übergangszeit Code für das Löschen entfernen |
-| Broker ist noch kein MCP-Server; die Bau-Rolle nutzt ihr PAT direkt in `gh` (ADR 22) | Ein Token liegt noch außerhalb des Brokers | Nutzungsart „übergeben“ und MCP-Anbindung (Kapitel 12, Meilenstein 6) |
+| Broker ist noch kein MCP-Server; bis zur Umstellung nutzt die Bau-Rolle ihr PAT direkt in `gh` (ADR 22) | Ein Token liegt noch außerhalb des Brokers | Umstellung mit `pocket-github-mode broker` (Spec 022, gebaut); MCP-Anbindung und Nutzungsart „übergeben“ später (Kapitel 12) |
 | GitHub-PAT im Broker für root lesbar (Spec 022) | Bis H1 kann eine Rolle mit sudo den Speicher des Brokers oder den entsperrten Tresor lesen; auch mit H1 bleibt root außerhalb des Schutzes | Rotation nach der Umstellung; H1; Protokoll und Freigaben schützen gegen Versehen und Prompt-Injection ohne Shell |
 | Workflows auf Feature-Branches (Spec 022) | Ein freier Push kann Code ändern, den Workflows mit Repo-Secrets ausführen (z. B. Skripte, die ein Workflow aufruft) | Workflow-Dateien nur mit Freigabe; Deploys über Environments mit Schutzregel; Secrets nur in Environments; Branch-Schutz als zweite Linie |
 | Regeltabelle für GitHub unvollständig (Spec 022) | Neue Endpunkte oder Mutationen werden falsch eingeordnet | Unbekanntes Schreiben geht immer zur Freigabe; GraphQL mit Referenz-Parser, Unklares zur Freigabe; Klassen ohne Code änderbar |
 | Spiegel privater Repos beim Broker (Spec 022) | Zusätzliche Kopie auf der Platte | Ordner 0700 der Broker-Kennung; Platte verschlüsselt laut Hoster nicht garantiert; Spiegel lässt sich löschen, er entsteht beim nächsten Push neu |
 | Sicherung der alten GitHub-Anmeldung bis zur Rotation (Spec 022) | Altes PAT liegt root-eigen auf der Platte, bis H1 für Rollen mit sudo lesbar | Nur Stunden bis Tage; `pocket-github-mode bestaetige-rotation` löscht sie nach dem Widerruf; Erinnerung auf `/broker/` und in `pocket-status` |
 | Probe und echte GitHub-Antworten weichen ab (Spec 022) | Weiterleitungs-Hosts oder GraphQL-Formen anders als in den Tests | Probe vor der Umstellung gegen das echte GitHub; Rückweg in unter einer Minute |
+
+## Entfallen
+
+| Risiko | Warum entfallen |
+| --- | --- |
+| Durchprobieren des Web-Passworts, Sperre trifft den Nutzer im geteilten Netz | Kein Web-Passwort mehr (ADR 45, 50), `POST /auth/login` antwortet 410 |
+| Neue Abhängigkeit py_webauthn | Passkeys entfernt (ADR 49) |
+| Rückruf-Unterpfad des Brokers, den GitHub nicht annimmt | eine Callback-URL mit `state=brk.…` (ADR 52, Nachtrag) |
+

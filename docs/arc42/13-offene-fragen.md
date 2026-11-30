@@ -1,42 +1,62 @@
 # 13. Offene Fragen
 
-> Teil der [Architektur nach arc42](README.md).
+> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
 
-- Queue-Technik: SQLite zum Start, später NATS JetStream oder Redis Streams?
-- Broker (Spec 005, MVP gebaut): Offen: Nutzungsart „lesen“ (E4, Empfehlung: nicht anbieten); Shamir 2 von 3 statt 1 von 1 auf Wunsch (`bao operator rotate-keys`); Auto-Unseal (nur auf Wunsch; Passkey-PRF entfällt mit den Passkeys); Online-Sicherung von OpenBao (`pebbledb` nur bei gestopptem Dienst oder Snapshot); Rotation der AppRole-`secret_id`; Upload-Dienst für den Bilderrahmen (Zeiten, Prüfsumme); Versiegeln über die Seite; eigene AppRole für Dienste nach H1.
-- GitHub-Login (Spec 015): Liefert `GET /user` mit `read:user` im Betrieb wirklich `two_factor_authentication`? (Ohne das Feld wird abgelehnt.) Die Credential-Datei liefert der Broker (gebaut, `/etc/pocket-concierge/credentials/pocket-server/github-oauth`); angeschlossen mit Teil B (`PDC_GITHUB_CREDENTIAL_FILE`). Offen: die Probe-Anmeldung auf dem Server. Sitzungsdauer: entschieden, 7 Tage für GitHub-Sitzungen (Passwort-Sitzungen entfallen, ADR 45).
-- Nicht fälschbare Tailnet-Zone (ADR 48, entschieden, nicht gebaut): Setzt `tailscale serve` mit einem Ziel `unix:/pfad` dieselben Kopfzeilen (`Tailscale-User-Login`, Löschen von außen) wie mit TCP? Wo liegt der Socket, wem gehört er (nur `tailscaled` als root und die Frontdoor-Kennung), und was passiert beim Reload von nginx? Muss der Funnel-Eingang ebenfalls auf einen Unix-Socket, oder reicht es, dass dort ohnehin alles öffentlich ist? Wie verhält sich der gemeinsame Eingang auf 443, wenn Serve und Funnel denselben Handler teilen?
-- Härtung H1 (Spec 016, gebaut, standardmäßig aus, erst nach ADR 48 einschaltbar): Braucht pocket-server eine eigene Kennung (H1b: Sitzungen, Kontenliste und das Client-Secret der OAuth App nicht mehr für Rollen lesbar bzw. fälschbar)? Weitere Aktionen im Katalog (Netzwerk, Logs ohne Unit, Dateien als Eingaben mit Hash)? sudo-Passwort für die Admin-Kennung als Standard? Eigene AppRole für Dienste jetzt, wo die Agenten-Kennung kein root mehr ist?
-- Kann die MentraOS-Miniapp direkt mit dem Gateway sprechen, und nutzt sie besser die Transkription von MentraOS oder schickt sie Audio?
-- Welches E-Ink-Display wird die Referenz?
-- Erzeugt der Concierge Geräte-Ausgaben und Zusammenfassungen selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25); offen, ob das bei mehr Geräten trägt.
-- Wie kommen Geräte ohne Tailscale (Playdate, E-Ink) an den Server, wenn der Zugang über Tailscale-Identität läuft? Teilweise beantwortet durch Spec 023: eigener Schlüssel je Gerät beim Kartenverteiler; die Geräte-API bleibt aber nur im Tailnet (siehe unten, Geräte ohne Tailnet).
-- Reicht die Antwortzeit über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
-- Passkey (WebAuthn): geklärt (2026-11-30) – keine Passkeys, weder als Anmeldung noch als Step-up (ADR 49); auch der Step-up über GitHub ist entfallen, im Tailnet reicht die Tailscale-Identität (ADR 47).
-- Ist die Absenderadresse bei Funnel verlässlich? Laut Tailscale-Quellcode ja (das Relay meldet die Adresse des Clients, `X-Forwarded-For`), aber nicht dokumentiert; Rückfall siehe Spec 008, research.md Punkt 4.
-- Externer To-do- oder Kalenderdienst für Erinnerungen und Termine: später über den Broker (Spec 005)? Bis dahin nur `todos.md` und `pocket-remind`.
-- Weitere Wiederholungsregeln (monatlich, Ausnahmen, Enddatum) für Erinnerungen, wenn der Bedarf entsteht.
-- Playdate-Client auf `assets/` umstellen (Tileset als `imagetable`, Schrift `pocket-8x16`): eigene Spec; vorher prüfen, ob der Playdate-Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz so übernimmt (Spec 010).
-- Braucht es weitere Schriftgrößen (z. B. 6×12 für dichte Listen, groß für Zahlen) und echte Proportionalschrift?
-- Eigene Subdomains je Seite statt Unterpfaden, damit Seiten getrennte Herkünfte haben (Spec 011, Risiko „gemeinsame Herkunft“)? Bräuchte eigene Zertifikate und Namen außerhalb von Tailscale.
-- Rechte je Seite oder weitere Nutzer: geklärt für GitHub-Konten (Spec 017, ADR 51, gebaut). Offen: Seitenrechte auch für Tailnet-Logins (heute darf jeder Login aus `PDC_ALLOWED_LOGINS` alles, auch `/broker/`)? Mehrere Menschen im Tailnet würden das brauchen.
-- Verlässliche Verbrauchsquelle: Bleibt der Limit-Eintrag im Verlauf (`quotaLimits.resetsAt`) stabil, und kommt eine dokumentierte Schnittstelle? Bis dahin Statuszeile plus Rückfälle (Spec 003). Wie sieht die Wochen-Meldung im Terminal genau aus (mit Datum)?
-- Budgets je Rolle: geklärt, keine (Spec 003, FR-015); nur das Budget der Nachtwartung. Bei Bedarf aus der Statistik ableiten.
-- Taugt die Gewichtung der Token (an Preisverhältnisse angelehnt) als Schätzung für die Abo-Quota, oder lässt sie sich mit den Statuszeilen-Werten kalibrieren?
-- Playdate-Client auf die Aktionen umstellen (Spec 012, Karten-DSL 1.2): A kurz öffnet bzw. bestätigt das Overlay, B schließt, ▲▼ fokussiert Checklisten-Einträge; dazu `checklist` im Lua-Renderer. Offen: Soll die Kurbel im Overlay die Auswahl bewegen? Erst mit SDK und Hardware prüfen.
-- Tageskarte und Ergebniskarte auf dem Playdate (Spec 013, Karten-DSL 1.3): festes Layout im Lua-Renderer nachbauen; bis dahin zeigt er die Rückfall-`elements`. Dabei prüfen, ob die Meta-Tiles (Ziffern 2×3, Schrägkante 1×4) als `imagetable` mit `drawImage(n)` reichen oder als eigene Bilder schneller sind.
-- Idee des Nutzers für den Playdate: zwei Tilemaps, „normal“ (Inhalt: Icons, Kästchen, Ziffern) und „Overlay“ (Rahmen, Markierungen, Hervorhebungen, z. B. Fokus und „nächster Termin“), die übereinander gezeichnet werden, statt zur Laufzeit zu invertieren. Entwurfsentscheidung offen: Im Web bleibt es beim Umfärben (ADR 35); für den Playdate mit SDK und Hardware vergleichen (Zeichenzeit, Speicher, Pflege im Pixel-Editor).
-- Tageskarte: Variante „Als Nächstes“ (keine Termine mehr heute → nächste Termine der Woche), Countdown zum nächsten Termin und Auswahlregel für To-dos (Frist, Menschen, geplant, älteste) sind bewusst nicht Teil von Spec 013; bisher wählt der Concierge die drei Einträge selbst.
-- Bilderrahmen: ~~Upload über den Rechte-Broker, wann und wie oft~~ *Beantwortet durch Spec 020 (ADR 53): nach jeder neuen bzw. ersetzten Tages- oder Abendkarte und beim Tageswechsel um 05:30, nur bei geänderter Prüfsumme, höchstens einmal pro Minute.* Offen: Hinweis „Stand <Zeit>“ auf dem Bild, wenn der Upload länger scheitert; wie oft der Rahmen tatsächlich abruft (`next_poll_eta` beobachten).
-- Bilderrahmen in Farbe: Der Rahmen kann auch Rot und Gelb. Option: Palette-PNG mit vier festen Farben, eine Hervorhebungsfarbe statt Invertieren (z. B. nächster Termin oder heutiger Tag rot, Stempel gelb). Bräuchte eine Farbregel in der DSL bzw. im Profil und eigene Referenzbilder; bisher bewusst nur Schwarz und Weiß.
-- Zeigt der Rahmen den Stand an (z. B. „Stand 07:30“ in der Fußzeile), damit ein altes Bild auffällt? Braucht eine Zeitzonen-Regel, die Web-Vorschau und Server gleich anwenden.
-- Ersetzt das Profil `picpak-400x300` langfristig das Profil 400×240 im Web, oder bleiben beide? Bisher Standard 400×240, Vorschau per `?profile=picpak`.
-- Step-up von außen (Spec 018, ADR 52): Bietet GitHub für OAuth Apps künftig ein „erneut anmelden“ (wie `max_age`/`prompt=login` bei OpenID Connect)? Dann den Step-up auf eine echte Neuanmeldung umstellen. Bis dahin genügt eine aktuelle GitHub-Browsersitzung mit 2FA.
-- ~~Zonen der Seiten (Spec 018): Soll der Standard für neue Seiten künftig `tailnet-only` statt `public` sein?~~ *Geschlossen 30.11.2026 (Entscheidung des Nutzers, ADR 52 Nachtrag): Standard bleibt `public`, alle Seiten sind mit Login auch von außen erreichbar; `tailnet-only` nur noch als bewusste Ausnahme.*
-- Architektur-Seite (Spec 019): Woher kommen „Laufend“ und „Freigaben nötig“ aus GitHub (PRs, Deploys, Merges), sobald GitHub über den Broker läuft (Spec 022)? Und wie meldet die Bau-Rolle laufende Unteragenten (`pocket-activity`, Hooks)? Bis dahin nur lokale Quellen (ADR 57); der Weg steht seit Spec 022 (Profil „nur lesen“ für den Sammler, ADR 58), gebaut wird er in Phase 6.
-- Sollen Gastkonten mit „alle Seiten“ die Architektur-Seite automatisch sehen, oder braucht es eine Liste „alle außer …“? Heute: ja, einschränken über Seitenauswahl bzw. Zone.
-- GitHub über den Broker (Spec 022): Wie bekommt `pocket-update` Lesezugriff auf ein privates Instanz-Repo, wenn das PAT nur noch im Broker liegt (A9)? Heute holt der root-eigene Klon ein öffentliches Repo ohne Token.
-- GitHub über den Broker: Ab wann lohnt `frei-nach-ci` für Default-Branches (gebaut; braucht Checks auf Feature-Branches) und wann die GitHub App als Token-Quelle (Bot-Identität, Reviews durch den Nutzer, Phase 7)?
-- GitHub über den Broker: Soll der Spiegel künftig auch Abrufe beantworten (Cache), oder bleibt er nur für die Push-Prüfung?
-- Kartenverteiler (Spec 023), mit Annahmen entschieden und änderbar: (1) Vorgabe-Vertraulichkeit: Concierge `offen`, andere Quellen `vertraulich` (Seite `/karten/`, Quellen); (2) Gastkonten sehen über den Kartenverteiler keine Karten, außer der Nutzer legt ein Web-Gerät „für Gastkonten“ an; (3) kein Step-up von außen, rechte-erweiternde Änderungen nur im Tailnet; (4) keine öffentliche Geräte-API, damit vorerst kein Rabbit R1 und keine G1 über die Mentra-Cloud; (5) Antworten gehen wie bisher an alle Geräte mit Schalter AN; Quittungen der Eingangs-Queue nur an das Herkunftsgerät (Spec 025). Offen bleibt, wann der Nutzer umschaltet (`PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`).
-- Eingangs-Queue (Spec 024), mit Annahmen entschieden und änderbar: (1) Quittung nur an das Herkunftsgerät, sonst an alle Geräte mit Typ `eingang` AN (Wunsch W1, mit Spec 025 umgesetzt); (2) kein Step-up für Eingriffe von außen (`PQE_UI_PUBLIC_WRITE=0` macht nur lesbar); (3) 90 Tage Aufbewahrung für Erledigtes, Geparktes nie automatisch; (4) Triage auch im Sparbetrieb, nie bei Pause; (5) kein Schattenbetrieb (nur `inbox` oder `queue`). Weiter offen: Ziehen die Rollen-Inboxen später in die Queue (Spec 002, FR-023)? Soll die Triage auch Termine erkennen und an `pocket-remind` vorschlagen?
+## Entscheidungen, die nur der Nutzer treffen kann
+
+- **Wann umschalten?** Geräte neu koppeln und `PDC_KARTEN_MODE=karten`; PicPak-Upload (`POCKET_CONCIERGE_KARTEN_PICPAK=upload`); Geräte-Eingänge in die Queue (`pocket-eingang-mode queue`); GitHub über den Broker (`pocket-github-mode broker`); 443 statt 8443. Alles ist gebaut und hat einen Rückweg (Kapitel 8).
+- **Öffentliche Geräte-API?** Heute ist die Geräte-API nur im Tailnet (Spec 023, Annahme 4). Ohne sie gibt es keinen Rabbit R1, keine G1 über die Mentra-Cloud und keinen Playdate im fremden WLAN; mit ihr wächst die Angriffsfläche um Geräteschlüssel aus dem Internet.
+- **Seitenrechte auch für Tailnet-Logins?** Heute darf jeder Login aus `PDC_ALLOWED_LOGINS` alles, auch `/broker/`. Mehrere Menschen im Tailnet bräuchten Rechte je Login.
+- **Gastkonten und Architektur-Seite:** Konten mit „alle Seiten“ sehen auch private Repos auf `/architektur/`. Reicht die Seitenauswahl, oder braucht es „alle außer …“?
+- **sudo-Passwort für die Admin-Kennung** als Standard bei H1?
+
+## Zugang und Rechte
+
+- **Nicht fälschbare Tailnet-Zone (ADR 48, entschieden, nicht gebaut):** Setzt `tailscale serve` mit einem Ziel `unix:/pfad` dieselben Kopfzeilen (`Tailscale-User-Login`, Löschen von außen) wie mit TCP? Wo liegt der Socket, wem gehört er (nur `tailscaled` als root und die Frontdoor-Kennung), was passiert beim Reload von nginx? Muss der Funnel-Eingang ebenfalls auf einen Unix-Socket? Wie verhält sich der gemeinsame Eingang auf 443?
+- **H1b: eigene Kennung für pocket-server?** Damit wären Sitzungen, Kontenliste und das Client-Secret der OAuth App nicht mehr für Rollen lesbar bzw. fälschbar. Gleiches gilt für Kartenverteiler und Eingangs-Queue (heute Agenten-Kennung).
+- **Härtung H1, weitere Fragen:** weitere Aktionen im Katalog (Netzwerk, Logs ohne Unit, Dateien als Eingaben mit Hash); eigene AppRole für Dienste, sobald die Agenten-Kennung kein root mehr ist.
+- **GitHub-Login:** Liefert `GET /user` mit `read:user` im Betrieb wirklich `two_factor_authentication`? Ohne das Feld wird abgelehnt; die Probe-Anmeldung auf dem Server steht aus.
+- **Step-up von außen:** Bietet GitHub für OAuth Apps künftig ein „erneut anmelden“ (wie `max_age`/`prompt=login` bei OpenID Connect)? Dann den Step-up auf eine echte Neuanmeldung umstellen. Braucht es einen Step-up auch für `/karten/` (vorbereitet) und `/eingang/`?
+- **Absenderadresse bei Funnel:** laut Quellcode verlässlich (`X-Forwarded-For` vom Relay), aber nicht dokumentiert; Rückfall siehe [Spec 008, research.md](../../specs/008-zugang-von-aussen/research.md) Punkt 4.
+- **Eigene Subdomains je Seite** statt Unterpfaden, damit Seiten getrennte Herkünfte haben (Risiko „gemeinsame Herkunft“)? Bräuchte eigene Zertifikate und Namen außerhalb von Tailscale.
+
+## Broker und GitHub
+
+- **Broker:** Nutzungsart „lesen“ (Empfehlung: nicht anbieten); Shamir 2 von 3 auf Wunsch (`bao operator rotate-keys`); Auto-Unseal nur auf Wunsch; Online-Sicherung von OpenBao (`pebbledb` nur bei gestopptem Dienst oder Snapshot); Rotation der AppRole-`secret_id`; Versiegeln über die Seite.
+- **`pocket-update` und private Instanz-Repos:** Wie bekommt `pocket-update` Lesezugriff, wenn das PAT nur noch im Broker liegt (Spec 022, A9)? Heute holt der root-eigene Klon ein öffentliches Repo ohne Token.
+- **GitHub-Regeln:** Ab wann lohnt `frei-nach-ci` für Default-Branches (braucht Checks auf Feature-Branches), wann die GitHub App (Bot-Identität, Reviews durch den Nutzer, Phase 7)? Soll der Spiegel auch Abrufe beantworten (Cache)?
+- **Architektur-Seite:** Woher kommen „Laufend“ und „Freigaben nötig“ aus GitHub (PRs, Deploys), und wie meldet die Bau-Rolle laufende Unteragenten (`pocket-activity`, Hooks)? Der Weg steht (Profil „nur lesen“, ADR 58), gebaut wird er in Spec 022, Phase 6.
+
+## Eingang, Karten und Geräte
+
+- **Eingangs-Queue, weiter offen:** Ziehen die Rollen-Inboxen später in die Queue (Spec 002, FR-023)? Soll die Triage Termine erkennen und an `pocket-remind` vorschlagen? Mit Annahmen entschieden und änderbar (Spec 024): 90 Tage Aufbewahrung, Geparktes nie automatisch; Triage auch im Sparbetrieb, nie bei Pause; kein Schattenbetrieb.
+- **Kartenverteiler, mit Annahmen entschieden und änderbar (Spec 023):** Vorgabe-Vertraulichkeit Concierge `offen`, andere `vertraulich`; Gastkonten sehen keine Karten, außer über ein eigenes Web-Gerät; Antworten an alle Geräte mit Schalter AN, Quittungen nur am Herkunftsgerät (ADR 63).
+- **Antwortzeit:** Reicht der Weg über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
+- **Geräte-Ausgaben:** Erzeugt der Concierge sie selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25).
+- **MentraOS-Miniapp:** direkt an den Server, und Transkription von MentraOS oder eigenes Audio? Welches E-Ink-Display wird die Referenz für Abruf-Geräte?
+- **Bilderrahmen:** Hinweis „Stand <Zeit>“ auf dem Bild, wenn der Upload länger scheitert (braucht eine Zeitzonen-Regel für Web-Vorschau und Server)? Wie oft ruft der Rahmen tatsächlich ab (`next_poll_eta` beobachten)? Ersetzt `picpak-400x300` langfristig 400×240 im Web?
+- **Playdate-Client:** auf `assets/` umstellen (vorher prüfen, ob der Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz übernimmt); Aktionen-Overlay (Kurbel im Overlay?); Layout-Karten im Lua-Renderer (Meta-Tiles als `imagetable` oder eigene Bilder?); Idee des Nutzers: zwei Tilemaps „normal“ und „Overlay“ statt Invertieren, mit SDK und Hardware vergleichen.
+- **Tageskarte:** Variante „Als Nächstes“, Countdown, Auswahlregel für To-dos sind bewusst nicht Teil von Spec 013.
+- **Schrift:** weitere Größen (6×12, groß für Zahlen), Proportionalschrift?
+
+## Betrieb und Quota
+
+- **Verbrauchsquelle:** Bleibt der Limit-Eintrag im Verlauf (`quotaLimits.resetsAt`) stabil, kommt eine dokumentierte Schnittstelle? Wie sieht die Wochen-Meldung im Terminal genau aus? Taugt die Gewichtung der Token als Schätzung, lässt sie sich mit der Statuszeile kalibrieren?
+- **Erinnerungen:** weitere Wiederholungsregeln (monatlich, Ausnahmen, Enddatum) bei Bedarf; externer To-do- oder Kalenderdienst später über den Broker?
+- **Container (Zielbild V2 der Vision):** Heute trennen Kennungen, Unix-Sockets und systemd-Härtung. Braucht es Container noch, oder ist das Zielbild damit erreicht?
+
+## Geschlossen
+
+| Frage | Geschlossen am | Antwort |
+| --- | --- | --- |
+| Queue-Technik: SQLite oder NATS/Redis? | 2026-11-30 | SQLite in eigenem Dienst `pocket-eingang` (ADR 62) |
+| Passkeys (WebAuthn) als Anmeldung oder Step-up? | 2026-11-30 | nein (ADR 49) |
+| Step-up im Tailnet? | 2026-11-30 | nein, die Tailscale-Identität reicht (ADR 47) |
+| Sitzungsdauer öffentlich | 2026-11-30 | 7 Tage fest für GitHub-Sitzungen (ADR 45) |
+| Bilderrahmen: Upload über den Broker, wann und wie oft? | 2026-11-30 | eigene Unit bzw. PicPak-Adapter, nach neuer Karte und um 05:30, nur bei geändertem Hash, höchstens 1/min (ADR 53, 59) |
+| Bilderrahmen in Farbe? | 2026-11-30 | vier Farben, Themes `rot` und `gelb`, eigenes Layout (ADR 54) |
+| Standard-Zone neuer Seiten | 2026-11-30 | `public`, `tailnet-only` nur als Ausnahme (ADR 52, Nachtrag) |
+| Budgets je Rolle? | 2026-11-29 | keine; nur Budget der Nachtwartung (Spec 003, FR-015) |
+| Rechte je Seite für weitere Menschen | 2026-11-30 | für GitHub-Konten gelöst (ADR 51); für Tailnet-Logins weiter offen (oben) |
+| Quittung an alle Geräte | 2026-11-30 | nur am Herkunftsgerät (ADR 63) |
+| Geräte ohne Tailscale: eigener Zugang? | 2026-11-30 (teilweise) | eigene Geräteschlüssel (ADR 60); öffentliche Geräte-API weiter offen (oben) |
