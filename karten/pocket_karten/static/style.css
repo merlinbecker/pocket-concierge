@@ -1,0 +1,36 @@
+:root { --bg: #fafafa; --fg: #1d232b; --leise: #5b6470; --rand: #d5dae0; --akzent: #3b5b7a; --warn: #8a5a00;
+        --gut: #2e7d32; --aus: #9aa3af; --kasten: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15191e; --fg: #e4e8ee; --leise: #9aa3af; --rand: #333a43; --akzent: #8fb3d6; --warn: #e0b050;
+          --gut: #6cc070; --aus: #5b6470; --kasten: #1d232b; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+header, main { max-width: 1100px; margin: 0 auto; padding: 12px 16px; }
+h1 { font-size: 1.4rem; margin: 8px 0 2px; }
+h2 { font-size: 1.15rem; margin: 28px 0 8px; border-bottom: 1px solid var(--rand); padding-bottom: 4px; }
+h3 { font-size: 1rem; margin: 4px 0 6px; }
+.leise { color: var(--leise); font-weight: normal; font-size: .9rem; }
+.hinweis { background: var(--kasten); border-left: 4px solid var(--warn); padding: 6px 10px; }
+.tabelle { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--rand); vertical-align: top; }
+th { font-size: .85rem; color: var(--leise); font-weight: 600; }
+td.mitte, th.mitte { text-align: center; }
+.karten { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.kasten { background: var(--kasten); border: 1px solid var(--rand); border-radius: 8px; padding: 10px 12px; }
+label { display: block; margin: 6px 0; font-size: .9rem; }
+input, select, button { font: inherit; }
+input:not([type=checkbox]), select { width: 100%; padding: 4px 6px; border: 1px solid var(--rand); border-radius: 4px;
+  background: var(--bg); color: var(--fg); }
+button { padding: 4px 10px; border: 1px solid var(--akzent); color: var(--akzent); background: transparent;
+  border-radius: 4px; cursor: pointer; margin: 2px 2px 2px 0; }
+button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
+.punkt { display: inline-block; width: .7em; height: .7em; border-radius: 50%; background: var(--aus); margin-right: 4px; }
+.punkt.an { background: var(--gut); }
+.warn { color: var(--warn); font-size: .85rem; }
+.schluessel { background: var(--kasten); border: 1px dashed var(--warn); padding: 8px; white-space: pre-wrap; word-break: break-all; }
+.verlauf { display: grid; grid-template-columns: 1fr 420px; gap: 12px; }
+@media (max-width: 900px) { .verlauf { grid-template-columns: 1fr; } }
+.vorschau canvas, .vorschau img { width: 400px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rand); background: #fff; }
+tr.gewaehlt td { background: var(--kasten); }

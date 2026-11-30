@@ -1,1 +1,75 @@
-<!doctype html><title>Karten</title>
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kartenverteiler</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Kartenverteiler</h1>
+  <p id="wer" class="leise"></p>
+  <p id="hinweis" class="hinweis" hidden></p>
+</header>
+<main>
+  <section>
+    <h2>Geräte</h2>
+    <div class="tabelle"><table id="geraete"></table></div>
+  </section>
+  <section>
+    <h2>Gerät anmelden</h2>
+    <div class="karten">
+      <form id="f-code" class="kasten">
+        <h3>Code vom Gerät</h3>
+        <p class="leise">Das Gerät zeigt einen Code mit 8 Zeichen (z. B. Playdate). Hier eingeben und bestätigen.</p>
+        <label>Code <input name="code" required maxlength="12" autocomplete="off"></label>
+        <label>Name <input name="name" maxlength="40"></label>
+        <label>Art <select name="art"><option value="playdate">Playdate</option><option value="web">Web</option></select></label>
+        <label>Vorlage <select name="vorlage" class="vorlage"></select></label>
+        <button class="erweitert">Bestätigen</button>
+      </form>
+      <form id="f-browser" class="kasten">
+        <h3>Dieser Browser</h3>
+        <p class="leise">Dieser Browser wird ein eigenes Web-Gerät; der Schlüssel liegt nur in einem Cookie.</p>
+        <label>Name <input name="name" maxlength="40" value="Browser"></label>
+        <label>Vorlage <select name="vorlage" class="vorlage"></select></label>
+        <button class="erweitert">Anmelden</button>
+      </form>
+      <form id="f-neu" class="kasten">
+        <h3>Gerät mit Schlüssel oder Bilderrahmen</h3>
+        <p class="leise">Der Schlüssel erscheint genau einmal. Ein PicPak braucht statt Schlüssel den Namen des Broker-Zugangs.</p>
+        <label>Name <input name="name" maxlength="40" required></label>
+        <label>Art <select name="art"><option value="playdate">Playdate</option><option value="web">Web</option><option value="picpak">PicPak</option></select></label>
+        <label>Broker-Zugang <input name="zugang" maxlength="63" placeholder="nur PicPak"></label>
+        <label><input type="checkbox" name="gaeste"> für Gastkonten (Web)</label>
+        <label>Vorlage <select name="vorlage" class="vorlage"></select></label>
+        <button class="erweitert">Anlegen</button>
+      </form>
+    </div>
+    <pre id="schluessel" class="schluessel" hidden></pre>
+  </section>
+  <section>
+    <h2>Matrix</h2>
+    <p class="leise">Welcher Kartentyp geht an welches Gerät. Neue Typen sind zunächst überall aus. Die Freigabe je Gerät begrenzt die Vertraulichkeit.</p>
+    <div class="tabelle"><table id="matrix"></table></div>
+    <h3>Vorgabe je Quelle</h3>
+    <p class="leise">Eine Karte darf die Vertraulichkeit ihrer Quelle verschärfen, nie lockern.</p>
+    <div class="tabelle"><table id="quellen"></table></div>
+  </section>
+  <section>
+    <h2>Verlauf <span id="verlauf-name" class="leise"></span></h2>
+    <div class="verlauf">
+      <div class="tabelle"><table id="verlauf"></table></div>
+      <div class="vorschau"><canvas id="vorschau-canvas" width="400" height="240" hidden></canvas><img id="vorschau-bild" alt="Vorschau" hidden></div>
+    </div>
+  </section>
+  <section>
+    <h2>Protokoll <span id="kette" class="leise"></span></h2>
+    <div class="tabelle"><table id="protokoll"></table></div>
+  </section>
+</main>
+<script src="/concierge/render.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

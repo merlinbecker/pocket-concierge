@@ -1,0 +1,187 @@
+// Seite /karten/ des Kartenverteilers (Spec 023, contracts/ui-api.md). Ohne Bibliotheken; alle Texte aus dem
+// Server gehen über textContent in die Seite. Von außen sind rechte-erweiternde Knöpfe aus (nur im Tailnet).
+"use strict";
+
+(() => {
+  const API = "api/";
+  const $ = (id) => document.getElementById(id);
+  const state = { data: null, selected: "", tailnet: false };
+  let renderReady = null;
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "on") for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+      else if (k === "class") n.className = v;
+      else if (v === true) n.setAttribute(k, "");
+      else if (v !== false && v != null) n.setAttribute(k, v);
+    }
+    for (const kid of kids.flat()) if (kid != null) n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return n;
+  }
+
+  function csrf() {
+    const m = document.cookie.match(/(?:^|;\s*)__Host-pkk=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  async function api(method, path, body) {
+    const r = await fetch(API + path, {
+      method, credentials: "same-origin",
+      headers: Object.assign({ "Content-Type": "application/json" }, method === "GET" ? {} : { "X-PKK-CSRF": csrf() }),
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
+    if (!r.ok) throw new Error((data && (data.message || data.error)) || `HTTP ${r.status}`);
+    return data;
+  }
+
+  async function act(fn) {
+    try { await fn(); await load(); } catch (e) { alert(e.message); }
+  }
+
+  const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+  const ART = { web: "Web", playdate: "Playdate", picpak: "PicPak" };
+
+  // ---------- Geräte ----------
+  function devices() {
+    const d = state.data, t = $("geraete");
+    t.replaceChildren(el("tr", {}, ["Gerät", "Art", "Präsenz", "Zuletzt", "Nächstes Aufwachen", "Letzte Zustellung", "Freigabe", "Aktualisierung", ""].map((h) => el("th", {}, h))));
+    for (const g of d.geraete) {
+      const freigabe = el("select", { on: { change: (e) => act(() => api("POST", `geraete/${g.id}`, { freigabe: e.target.value })) } },
+        ["offen", "vertraulich"].map((f) => el("option", { value: f, selected: f === g.freigabe }, f)));
+      const upd = g.aktualisierung || {};
+      const updText = upd.art === "zeitplan" ? `Zeitplan ${(upd.zeiten || []).join(", ")}; Rotation ${(upd.rotation || []).join(", ") || "neueste"}` : "live";
+      const knoepfe = el("td", {},
+        g.zustand === "aktiv"
+          ? el("button", { on: { click: () => act(() => api("POST", `geraete/${g.id}`, { zustand: "gesperrt" })) } }, "Sperren")
+          : el("button", { class: "erweitert", on: { click: () => act(() => api("POST", `geraete/${g.id}`, { zustand: "aktiv" })) } }, "Entsperren"),
+        el("button", { class: "erweitert", on: { click: () => act(() => api("POST", `test/${g.id}`)) } }, "Testkarte"),
+        el("button", { on: { click: () => { state.selected = g.id; history(); } } }, "Verlauf"),
+        g.art === "picpak" ? el("button", { on: { click: () => editProfile(g) } }, "Zeitplan") : null,
+        el("button", { on: { click: () => confirm(`„${g.name}“ entfernen?`) && act(() => api("DELETE", `geraete/${g.id}`)) } }, "Entfernen"));
+      t.append(el("tr", {},
+        el("td", {}, g.name, g.gemeinsames_token ? el("div", { class: "warn" }, "gemeinsames Token: neu koppeln, dann sperren") : null,
+          g.gaeste ? el("div", { class: "leise" }, "für Gastkonten") : null, g.zustand !== "aktiv" ? el("div", { class: "warn" }, "gesperrt") : null),
+        el("td", {}, ART[g.art] || g.art, g.zugang ? el("div", { class: "leise" }, g.zugang) : null),
+        el("td", {}, el("span", { class: g.online ? "punkt an" : "punkt" }), g.online ? "online" : "offline"),
+        el("td", {}, fmt(g.zuletzt)), el("td", {}, fmt(g.naechstes_wecken)), el("td", {}, fmt(g.letzte_zustellung)),
+        el("td", {}, freigabe), el("td", { class: "leise" }, updText), knoepfe));
+    }
+    for (const sel of document.querySelectorAll("select.vorlage")) {
+      sel.replaceChildren(el("option", { value: "" }, "alle Typen aus"), d.geraete.map((g) => el("option", { value: g.id }, `wie ${g.name}`)));
+    }
+  }
+
+  function editProfile(g) {
+    const upd = g.aktualisierung || {};
+    const zeiten = prompt("Zeiten (HH:MM, mit Komma; leer = live, jede Änderung)", (upd.zeiten || ["05:30", "12:00", "18:00"]).join(", "));
+    if (zeiten === null) return;
+    if (!zeiten.trim()) return act(() => api("POST", `geraete/${g.id}`, { aktualisierung: { art: "live" } }));
+    const rotation = prompt("Rotation (Kartentypen in Reihenfolge, mit Komma)", (upd.rotation || ["heute", "abend"]).join(", "));
+    if (rotation === null) return;
+    const takt = prompt("Takt in Minuten zwischen den Zeiten (0 = nur zu den Zeiten)", String(upd.takt_min || 0));
+    const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+    act(() => api("POST", `geraete/${g.id}`, { aktualisierung: { art: "zeitplan", zeiten: split(zeiten), rotation: split(rotation),
+      takt_min: Number(takt) || 0, sofort_bei_abhaken: confirm("Beim Abhaken sofort neu laden?") } }));
+  }
+
+  // ---------- Matrix und Quellen ----------
+  function matrix() {
+    const d = state.data, t = $("matrix");
+    t.replaceChildren(el("tr", {}, el("th", {}, "Typ"), d.geraete.map((g) => el("th", { class: "mitte" }, g.name, el("div", { class: "leise" }, g.freigabe)))));
+    for (const typ of d.typen) {
+      t.append(el("tr", {}, el("td", {}, typ.name, el("div", { class: "leise" }, typ.quelle)),
+        d.geraete.map((g) => {
+          const on = !!(d.matrix[typ.name] || {})[g.id];
+          const box = el("input", { type: "checkbox", checked: on, disabled: !state.tailnet && !on,
+            on: { change: (e) => act(() => api("POST", "matrix", { typ: typ.name, geraet: g.id, an: e.target.checked })) } });
+          return el("td", { class: "mitte" }, box);
+        })));
+    }
+    const q = $("quellen");
+    q.replaceChildren(el("tr", {}, el("th", {}, "Quelle"), el("th", {}, "Vorgabe")));
+    for (const s of d.quellen) {
+      q.append(el("tr", {}, el("td", {}, s.id), el("td", {}, el("select", {
+        on: { change: (e) => act(() => api("POST", "quellen", { quelle: s.id, vorgabe: e.target.value })) } },
+      ["offen", "vertraulich"].map((v) => el("option", { value: v, selected: v === s.vorgabe, disabled: !state.tailnet && v === "offen" && s.vorgabe !== "offen" }, v))))));
+    }
+  }
+
+  // ---------- Verlauf mit Vorschau ----------
+  async function history() {
+    const g = state.data.geraete.find((x) => x.id === state.selected);
+    if (!g) return;
+    $("verlauf-name").textContent = `– ${g.name}, 30 Tage`;
+    const data = await api("GET", `verlauf/${g.id}?n=100`);
+    const t = $("verlauf");
+    t.replaceChildren(el("tr", {}, ["Zeit", "Typ", "Titel", "Quelle", "Vertraulichkeit", "Ergebnis"].map((h) => el("th", {}, h))));
+    for (const e of data.eintraege) {
+      const row = el("tr", { on: { click: () => { for (const r of t.querySelectorAll("tr")) r.classList.remove("gewaehlt"); row.classList.add("gewaehlt"); preview(g, e); } } },
+        el("td", {}, fmt(e.ts)), el("td", {}, e.typ), el("td", {}, e.title || ""), el("td", { class: "leise" }, e.quelle),
+        el("td", {}, e.vertraulichkeit), el("td", {}, e.ergebnis, e.grund ? el("div", { class: "leise" }, e.grund) : null,
+          e.abgeleitet ? el("div", { class: "leise" }, "vorgemerkt") : null));
+      t.append(row);
+    }
+  }
+
+  async function preview(g, e) {
+    const cv = $("vorschau-canvas"), img = $("vorschau-bild");
+    if (g.profil === "picpak-400x300") {
+      cv.hidden = true; img.hidden = false;
+      img.src = e.bild ? `${API}bild/${e.bild}` : `${API}vorschau/${e.seq}`;
+      return;
+    }
+    img.hidden = true;
+    if (typeof Render === "undefined") return;
+    renderReady = renderReady || Render.load("/concierge/gfx/");
+    await renderReady;
+    const card = await api("GET", `fassung/${e.seq}`);
+    const size = Render.size(g.profil);
+    cv.width = size.W; cv.height = size.H; cv.hidden = false;
+    Render.draw(cv, card, {}, { index: 0, total: 1, info: "" }, size.name);
+  }
+
+  // ---------- Protokoll ----------
+  async function protocol() {
+    const p = await api("GET", "protokoll?n=50");
+    $("kette").textContent = `– Verkettung: ${p.kette}`;
+    const t = $("protokoll");
+    t.replaceChildren(el("tr", {}, ["Zeit", "Akteur", "Ereignis", "Daten"].map((h) => el("th", {}, h))));
+    for (const e of p.eintraege) t.append(el("tr", {}, el("td", {}, fmt(e.ts)), el("td", {}, e.akteur), el("td", {}, e.ereignis),
+      el("td", { class: "leise" }, JSON.stringify(e.daten))));
+  }
+
+  // ---------- Formulare ----------
+  function showKey(text) { const k = $("schluessel"); k.hidden = false; k.textContent = text; }
+
+  function form(id, fn) {
+    $(id).addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const data = Object.fromEntries(new FormData(ev.target).entries());
+      act(async () => { await fn(data); ev.target.reset(); });
+    });
+  }
+
+  form("f-code", (d) => api("POST", "kopplung", d).then((r) => showKey(`Gerät ${r.geraet} angemeldet. Es holt seinen Schlüssel jetzt selbst ab.`)));
+  form("f-browser", (d) => api("POST", "browser", d).then((r) => showKey(`Dieser Browser ist jetzt das Gerät ${r.geraet}. Die Web-UI unter /concierge/ nutzt es nach dem Neuladen.`)));
+  form("f-neu", (d) => api("POST", "geraete", Object.assign(d, { gaeste: !!d.gaeste })).then((r) => showKey(r.schluessel
+    ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):\n${r.schluessel}`
+    : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`)));
+
+  async function load() {
+    state.data = await api("GET", "uebersicht");
+    state.tailnet = state.data.zone === "tailnet";
+    $("wer").textContent = `Angemeldet als ${state.data.akteur} · PicPak: ${state.data.modus.picpak === "upload" ? "Upload" : "Schatten (kein Upload)"}`;
+    const h = $("hinweis");
+    h.hidden = state.tailnet;
+    h.textContent = state.tailnet ? "" : "Von außen: ansehen und Rechte mindern (sperren, ausschalten). Anmelden, Einschalten und Freigaben erhöhen nur im Tailnet.";
+    for (const b of document.querySelectorAll(".erweitert")) b.disabled = !state.tailnet;
+    devices(); matrix();
+    if (state.selected) history().catch(() => {});
+    protocol().catch(() => {});
+  }
+
+  load().catch((e) => { $("wer").textContent = `Fehler: ${e.message}`; });
+  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 30000);
+})();
