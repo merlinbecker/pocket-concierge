@@ -1,8 +1,9 @@
-"""Prüfung von Karten: Adapter „Kartenprofil 400×240“ (Karten-DSL v1, docs/karten-dsl.md).
+"""Prüfung von Karten: Adapter „Kartenprofil 400×240“ (Karten-DSL v1, Stand 1.3, docs/karten-dsl.md).
 
 Alles, was ein Agent schickt, läuft hier durch. Gültiges bleibt, Kaputtes wird repariert,
 Unbrauchbares wird zur Textkarte. Keine Funktion hier wirft bei schlechten Eingaben.
 """
+import datetime as dt
 import json
 import logging
 import re
@@ -25,6 +26,22 @@ KEY_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮﻿]")
 _EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
 DEFAULT_CHOICE = {"label": "OK", "value": "ok"}
+
+# Layout-Karten (Spec 013, DSL 1.3): Agent liefert Daten in `day`, der Renderer gestaltet
+LAYOUTS = {"day": ("Heute", "heute"), "day-summary": ("Abend", "abend")}
+PHASES = {"morgen": "morgen", "mittag": "mittag", "abend": "abend", "nacht": "nacht",
+          "morning": "morgen", "noon": "mittag", "midday": "mittag", "afternoon": "mittag",
+          "evening": "abend", "night": "nacht"}
+PHASE_LABEL = {"morgen": "Morgen", "mittag": "Mittag", "abend": "Abend", "nacht": "Nacht"}
+DAYTYPES = {"urlaub": "urlaub", "arbeit": "arbeit", "frei": "frei",
+            "vacation": "urlaub", "holiday": "urlaub", "work": "arbeit", "off": "frei", "free": "frei"}
+WEEKDAYS = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
+MONTHS = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"]
+MAX_DAY_ROWS = 3
+MAX_THEME = 24
+MAX_THEME_WORDS = 3
+MAX_TIME = 8
+MAX_MORE = 999
 
 
 def clean(value, limit: int) -> str:
@@ -119,6 +136,131 @@ def _element(e, report: Report):
     return None
 
 
+def _rows(raw, report: Report, name: str, extra: tuple = ()) -> tuple[list[dict], int]:
+    """Einträge als Text oder {"s", …} → (höchstens 3 bereinigte Einträge, Zahl der überzähligen)."""
+    if raw is None:
+        return [], 0
+    out = []
+    for n, it in enumerate(_items(raw, report, name)):
+        if isinstance(it, str):
+            it = {"s": it}
+        if not isinstance(it, dict):
+            continue
+        s = clean(it.get("s"), MAX_LINE)
+        if not s:
+            continue
+        row = {"s": s}
+        for key in extra:
+            if key == "id":
+                iid = str(it.get("id", n + 1))
+                row["id"] = iid if KEY_RE.fullmatch(iid) else str(n + 1)
+            elif key == "done":
+                row["done"] = it.get("done") is True
+            else:
+                v = clean(it.get(key), MAX_TIME)
+                if v:
+                    row[key] = v
+        out.append(row)
+    if len(out) > MAX_DAY_ROWS:
+        report.add(f"{name} gekürzt ({len(out)} Einträge)")
+    return out[:MAX_DAY_ROWS], max(0, len(out) - MAX_DAY_ROWS)
+
+
+def _phase_now(now: dt.datetime) -> str:
+    h = now.hour
+    return "morgen" if 5 <= h < 11 else "mittag" if 11 <= h < 17 else "abend" if 17 <= h < 22 else "nacht"
+
+
+def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None) -> dict:
+    """Daten einer Layout-Karte prüfen, kürzen und um den Kalender ergänzen."""
+    now = now or dt.datetime.now()
+    try:
+        date = dt.date.fromisoformat(src.get("date")) if isinstance(src.get("date"), str) else None
+    except ValueError:
+        date = None
+    if date is None:
+        report.add("day.date fehlt oder ungültig, heute angenommen")
+        date = now.date()
+    day = {"date": date.isoformat()}
+    phase = PHASES.get(str(src.get("phase", "")).strip().lower())
+    if not phase:
+        phase = "abend" if layout == "day-summary" else _phase_now(now)
+    day["phase"] = phase
+    daytype = DAYTYPES.get(str(src.get("daytype", "")).strip().lower())
+    if daytype:
+        day["daytype"] = daytype
+    elif src.get("daytype") is not None:
+        report.add("day.daytype unbekannt")
+    theme = " ".join(clean(src.get("theme"), 200).replace("*", "").replace("_", " ").split()[:MAX_THEME_WORDS])
+    theme = clean(theme, MAX_THEME)
+    if theme:
+        day["theme"] = theme
+    week = src.get("week")
+    if isinstance(week, list):
+        counts = [w if isinstance(w, int) and not isinstance(w, bool) else 0 for w in week[:7]]
+        day["week"] = [max(0, min(3, w)) for w in counts + [0] * (7 - len(counts))]
+    more = src.get("more", 0)
+    more = more if isinstance(more, int) and not isinstance(more, bool) and more > 0 else 0
+    if layout == "day":
+        day["events"], extra_e = _rows(src.get("events"), report, "day.events", ("time",))
+        day["todos"], extra_t = _rows(src.get("todos"), report, "day.todos", ("id", "done"))
+        more += extra_e + extra_t
+    else:
+        day["done"], extra_d = _rows(src.get("done"), report, "day.done")
+        day["postponed"], extra_p = _rows(src.get("postponed"), report, "day.postponed", ("to",))
+        more += extra_d + extra_p
+    day["more"] = min(more, MAX_MORE)
+    monday = date - dt.timedelta(days=date.weekday())
+    day["cal"] = {"d": date.day, "wd": WEEKDAYS[date.weekday()], "mon": MONTHS[date.month - 1],
+                  "days": [(monday + dt.timedelta(days=i)).day for i in range(7)], "today": date.weekday()}
+    return day
+
+
+def _fallback_elements(layout: str, day: dict) -> list[dict]:
+    """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate."""
+    cal = day["cal"]
+    head = f"*{cal['wd']} {cal['d']}. {cal['mon']}* · {PHASE_LABEL[day['phase']]}"
+    if day.get("daytype"):
+        head += f" · {day['daytype'].upper()}"
+    out = [{"t": "text", "s": head}]
+    if day.get("theme"):
+        out.append({"t": "text", "s": f"Thema: {day['theme']}"})
+    if layout == "day":
+        if day["events"]:
+            out.append({"t": "list", "items": [clean(f"{e.get('time', '')} {e['s']}", MAX_LINE)
+                                               for e in day["events"]]})
+        else:
+            out.append({"t": "text", "s": "Keine Termine mehr"})
+        if day["todos"]:
+            out.append({"t": "checklist", "items": [dict(t) for t in day["todos"]]})
+    else:
+        if day["done"]:
+            out += [{"t": "text", "s": "*Erledigt*"}, {"t": "list", "items": [r["s"] for r in day["done"]]}]
+        if day["postponed"]:
+            out += [{"t": "text", "s": "*Verschoben*"},
+                    {"t": "list", "items": [clean(r["s"] + (f" → {r['to']}" if r.get("to") else ""), MAX_LINE)
+                                            for r in day["postponed"]]}]
+    if day["more"]:
+        out.append({"t": "text", "s": f"_+{day['more']} weitere_"})
+    return out
+
+
+def _layout_card(c: dict, layout: str, report: Report) -> tuple[dict, str]:
+    src = c.get("day")
+    if not isinstance(src, dict):
+        if src is not None:
+            report.add("day ist kein Objekt")
+        src = c
+    day = _day(layout, src, report)
+    title_default, key_prefix = LAYOUTS[layout]
+    card = {"v": VERSION, "layout": layout, "title": clean(c.get("title"), MAX_TITLE) or title_default,
+            "kind": c.get("kind") if c.get("kind") in KINDS else "status", "day": day,
+            "elements": _fallback_elements(layout, day)}
+    if isinstance(c.get("elements"), list) and c["elements"] and c["elements"] != card["elements"]:
+        report.add("elements einer Layout-Karte ersetzt")
+    return card, f"{key_prefix}-{day['date']}"
+
+
 def validate_card(c, report: Report | None = None) -> dict | None:
     """Prüft und repariert eine Karte. None = nicht als Karte verwertbar."""
     report = report or Report()
@@ -130,6 +272,16 @@ def validate_card(c, report: Report | None = None) -> dict | None:
     elif v != VERSION or isinstance(v, bool):
         report.add(f"unbekannte Version {clean(v, 10)}")
         return None
+    layout = c.get("layout")
+    if layout is not None and (not isinstance(layout, str) or layout not in LAYOUTS):
+        report.add(f"layout unbekannt: {clean(layout, 20) or '?'}")
+        layout = None
+    if layout:
+        card, default_key = _layout_card(c, layout, report)
+        kind = card["kind"]
+        c = dict(c, key=c.get("key") if c.get("key") is not None else default_key,
+                 topic=c.get("topic") if c.get("topic") is not None else "heute")
+        return _common(c, card, kind, report)
     elements_raw = c.get("elements")
     if not isinstance(elements_raw, list):
         report.add("elements fehlt oder ist keine Liste")
@@ -149,6 +301,11 @@ def validate_card(c, report: Report | None = None) -> dict | None:
         report.add("kind unbekannt")
         kind = "result"
     card = {"v": VERSION, "title": title, "kind": kind, "elements": elements}
+    return _common(c, card, kind, report)
+
+
+def _common(c: dict, card: dict, kind: str, report: Report) -> dict:
+    """Felder, die jede Karte haben kann: tileset, key, topic, choices."""
     tileset = c.get("tileset")
     if tileset is not None:
         card["tileset"] = "std" if not isinstance(tileset, str) or not KEY_RE.fullmatch(tileset) else tileset

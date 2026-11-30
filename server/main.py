@@ -448,6 +448,10 @@ def echo_agent(job) -> list[dict]:
                     for it in e.get("items", []):
                         if it.get("id") == meta.get("item"):
                             it["done"] = action == "check"
+            day = card.get("day") if isinstance(card.get("day"), dict) else {}
+            for it in day.get("todos", []):   # Tageskarte (Spec 013)
+                if isinstance(it, dict) and it.get("id") == meta.get("item"):
+                    it["done"] = action == "check"
             for k in ("id", "job", "ts"):
                 card.pop(k, None)
             return [card]

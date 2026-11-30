@@ -1,0 +1,183 @@
+"""Spec 013: Layout-Karten „day“ und „day-summary“ (Karten-DSL 1.3)."""
+import datetime as dt
+import json
+
+import pytest
+
+import cards
+from test_concierge import send_cards
+
+DAY = {
+    "v": 1, "layout": "day", "title": "Heute",
+    "day": {
+        "date": "2026-12-02", "phase": "mittag", "daytype": "arbeit", "theme": "Umzug planen",
+        "week": [0, 2, 1, 0, 3, 0, 0],
+        "events": [{"time": "09:30", "s": "Team-Runde"}, {"time": "13:00", "s": "Mittagessen"},
+                   {"time": "Fr 18:00", "s": "Konzert"}],
+        "todos": [{"id": "t1", "s": "Kartons besorgen", "done": False},
+                  {"id": "t2", "s": "Zählerstand ablesen", "done": True},
+                  {"id": "t3", "s": "Nachsendeauftrag stellen"}],
+        "more": 4,
+    },
+}
+SUMMARY = {
+    "v": 1, "layout": "day-summary",
+    "day": {"date": "2026-12-02", "theme": "Umzug planen",
+            "done": ["Kartons besorgen", "Zählerstand ablesen", {"s": "Team-Runde"}, "Konzertkarten"],
+            "postponed": [{"s": "Nachsendeauftrag stellen", "to": "Do"}, "Keller aufräumen"]},
+}
+
+
+def check(card):
+    r = cards.Report()
+    return cards.validate_card(json.loads(json.dumps(card)), r), r.items
+
+
+def test_day_valid_and_complete():
+    card, rep = check(DAY)
+    assert rep == []
+    assert card["layout"] == "day" and card["v"] == 1 and card["kind"] == "status"
+    assert card["key"] == "heute-2026-12-02" and card["topic"] == "heute"
+    assert "choices" not in card                      # status: keine erzwungene OK-Auswahl
+    d = card["day"]
+    assert d["phase"] == "mittag" and d["daytype"] == "arbeit" and d["theme"] == "Umzug planen"
+    assert d["week"] == [0, 2, 1, 0, 3, 0, 0] and d["more"] == 4
+    assert d["events"][0] == {"s": "Team-Runde", "time": "09:30"}
+    assert d["todos"][2] == {"s": "Nachsendeauftrag stellen", "id": "t3", "done": False}
+    assert d["cal"] == {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}
+
+
+def test_day_fallback_elements_for_old_clients():
+    card, _ = check(DAY)
+    els = card["elements"]
+    assert els[0] == {"t": "text", "s": "*MI 2. DEZ* · Mittag · ARBEIT"}
+    assert {"t": "text", "s": "Thema: Umzug planen"} in els
+    assert {"t": "list", "items": ["09:30 Team-Runde", "13:00 Mittagessen", "Fr 18:00 Konzert"]} in els
+    cl = [e for e in els if e["t"] == "checklist"][0]
+    assert [i["id"] for i in cl["items"]] == ["t1", "t2", "t3"] and cl["items"][1]["done"] is True
+    assert els[-1] == {"t": "text", "s": "_+4 weitere_"}
+    # Rückfall ist selbst eine gültige Karte nach DSL 1.1
+    plain = {k: v for k, v in card.items() if k not in ("layout", "day")}
+    again, rep = check(plain)
+    assert again["elements"] == els and rep == []
+
+
+def test_overflow_goes_to_more_and_texts_are_cut():
+    c = json.loads(json.dumps(DAY))
+    c["day"]["events"] += [{"time": "20:00", "s": "x"}, {"time": "21:00", "s": "y"}]
+    c["day"]["todos"] += ["a", "b", "c"]
+    c["day"]["todos"][0]["s"] = "Sehr langer Eintrag " * 5
+    c["day"]["events"][0]["time"] = "Samstag 13:00"
+    card, rep = check(c)
+    d = card["day"]
+    assert len(d["events"]) == 3 and len(d["todos"]) == 3
+    assert d["more"] == 4 + 2 + 3
+    assert len(d["todos"][0]["s"]) <= cards.MAX_LINE and d["todos"][0]["s"].endswith("…")
+    assert len(d["events"][0]["time"]) <= cards.MAX_TIME
+    assert any("day.events gekürzt" in r for r in rep) and any("day.todos gekürzt" in r for r in rep)
+
+
+def test_theme_three_words_24_chars():
+    c = json.loads(json.dumps(DAY))
+    c["day"]["theme"] = "Familie 🎉 und *Handwerk* im Haus"
+    d = check(c)[0]["day"]
+    assert d["theme"] == "Familie und Handwerk"
+    c["day"]["theme"] = "Donaudampfschifffahrtsgesellschaft"
+    assert len(check(c)[0]["day"]["theme"]) == cards.MAX_THEME
+
+
+@pytest.mark.parametrize("bad", [None, 3, "x", [], {"date": "2026-02-30"}, {"events": "x", "todos": {"a": 1}},
+                                 {"events": [None, 3, {"s": ""}], "todos": [[], {"id": "bad id!", "s": "ok"}]},
+                                 {"more": -3, "week": "x"}, {"more": 2.5, "week": [1, True, 9, -1]},
+                                 {"phase": "dämmerung", "daytype": "egal"}])
+def test_bad_input_never_breaks(bad):
+    card, _ = check({"v": 1, "layout": "day", "day": bad})
+    assert card and card["layout"] == "day" and card["elements"]
+    d = card["day"]
+    assert d["phase"] in cards.PHASE_LABEL and "daytype" not in d
+    assert isinstance(d["more"], int) and d["more"] >= 0
+    assert all(set(t) == {"id", "s", "done"} for t in d["todos"])
+    if "week" in d:
+        assert len(d["week"]) == 7 and all(0 <= w <= 3 for w in d["week"])
+
+
+def test_week_padded_and_clamped():
+    c = json.loads(json.dumps(DAY))
+    c["day"]["week"] = [1, True, 9, -1]
+    assert check(c)[0]["day"]["week"] == [1, 0, 3, 0, 0, 0, 0]
+
+
+def test_missing_date_and_phase_from_clock():
+    r = cards.Report()
+    d = cards._day("day", {}, r, now=dt.datetime(2026, 11, 30, 19, 5))
+    assert d["date"] == "2026-11-30" and d["phase"] == "abend"
+    assert d["cal"]["wd"] == "MO" and d["cal"]["today"] == 0 and d["cal"]["days"][0] == 30
+    assert any("date" in x for x in r.items)
+    assert cards._day("day", {}, r, now=dt.datetime(2026, 11, 30, 8))["phase"] == "morgen"
+    assert cards._day("day", {}, r, now=dt.datetime(2026, 11, 30, 12))["phase"] == "mittag"
+    assert cards._day("day", {}, r, now=dt.datetime(2026, 11, 30, 23))["phase"] == "nacht"
+    assert cards._day("day-summary", {}, r, now=dt.datetime(2026, 11, 30, 8))["phase"] == "abend"
+
+
+def test_english_values_and_fields_on_top_level():
+    card, _ = check({"v": 1, "layout": "day", "date": "2026-12-05", "phase": "Evening", "daytype": "vacation",
+                     "events": ["Kino"]})
+    d = card["day"]
+    assert d["phase"] == "abend" and d["daytype"] == "urlaub" and d["events"] == [{"s": "Kino"}]
+    assert d["cal"]["wd"] == "SA" and d["cal"]["mon"] == "DEZ"
+
+
+def test_agent_elements_replaced_key_topic_choices_kept():
+    c = dict(DAY, key="mein-tag", topic="tag", kind="question", elements=[{"t": "text", "s": "x"}],
+             choices=[{"label": "Später", "value": "later"}])
+    card, rep = check(c)
+    assert card["key"] == "mein-tag" and card["topic"] == "tag" and card["kind"] == "question"
+    assert card["choices"] == [{"label": "Später", "value": "later"}]
+    assert card["elements"][0]["s"].startswith("*MI") and any("ersetzt" in x for x in rep)
+
+
+def test_unknown_layout_dropped():
+    card, rep = check({"v": 1, "layout": "woche", "title": "X", "elements": [{"t": "text", "s": "a"}]})
+    assert "layout" not in card and card["elements"] == [{"t": "text", "s": "a"}]
+    assert any("layout unbekannt" in x for x in rep)
+    card, _ = check({"v": 1, "layout": ["day"], "title": "X", "elements": [{"t": "text", "s": "a"}]})
+    assert "layout" not in card
+
+
+def test_revalidation_is_stable():
+    card, _ = check(DAY)
+    again, rep = check(card)
+    assert again == card and rep == []
+
+
+def test_summary():
+    card, rep = check(SUMMARY)
+    assert rep == ["day.done gekürzt (4 Einträge)"]
+    assert card["title"] == "Abend" and card["key"] == "abend-2026-12-02" and card["kind"] == "status"
+    d = card["day"]
+    assert d["phase"] == "abend" and "events" not in d and "todos" not in d
+    assert [r["s"] for r in d["done"]] == ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"]
+    assert d["postponed"] == [{"s": "Nachsendeauftrag stellen", "to": "Do"}, {"s": "Keller aufräumen"}]
+    assert d["more"] == 1
+    els = card["elements"]
+    assert {"t": "list", "items": ["Nachsendeauftrag stellen → Do", "Keller aufräumen"]} in els
+    assert not any(e["t"] == "checklist" for e in els)
+
+
+def test_parse_payload_list_of_day_and_summary():
+    out, _ = cards.parse_payload(json.dumps([DAY, SUMMARY]))
+    assert [c["layout"] for c in out] == ["day", "day-summary"]
+
+
+def test_pocket_card_route_and_echo_check(server):
+    main, c = server()
+    r = send_cards(main, "j-day", json.dumps(DAY))
+    assert r.status_code == 200 and r.json()["cards"] == 1
+    card = c.get("/inbox").json()["cards"][-1]
+    assert card["layout"] == "day" and card["day"]["cal"]["wd"] == "MI"
+    c.post("/interaction", content=json.dumps({"id": "ia-day", "card": card["id"], "action": "check", "item": "t1"}))
+    main.process_next()
+    new = c.get("/inbox").json()["cards"][-1]
+    assert new["key"] == "heute-2026-12-02"
+    assert new["day"]["todos"][0]["done"] is True
+    assert [e for e in new["elements"] if e["t"] == "checklist"][0]["items"][0]["done"] is True
