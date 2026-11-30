@@ -4,48 +4,41 @@
 
 ## Ebene 2: Container
 
-```mermaid
-C4Container
-    title Container von Pocket Concierge
+Das Bild zeigt, warum die Eingabe nie verloren geht: Jedes Gerät spricht nur mit dem Gateway, das sofort in die Queue schreibt; Transkription und Agent arbeiten getrennt davon, und Dienste mit Geheimnis erreicht der Agent nur über den Broker.
 
-    Person(user, "Nutzer")
-
-    System_Boundary(devices, "Geräte") {
-        Container(web, "Web-Dashboard", "HTML, auch mobil", "Alles: Lagebild, Projekte, Verlauf, Terminal")
-        Container(pd, "Playdate-Client", "Lua", "Sprache, Auswahl, 1-Bit-Karten")
-        Container(glass, "G1-Miniapp", "MentraOS", "Sprache und Tasten, kurze Ansichten in der Brille")
-        Container(eink, "E-Ink-Display", "generisch", "Passives Mini-Dashboard")
-    }
-
-    System_Boundary(vm, "Pocket-Concierge-Instanz, eigener Server") {
-        Container(gw, "Device-Gateway", "Python, FastAPI", "Registry, Ingest, Push, Ausgabe-Adapter")
-        ContainerDb(q, "Eingangs-Queue", "SQLite", "Einträge mit Zustand und Verlauf")
-        Container(intake, "Intake-Agent", "Python", "Transkription und Aufbereitung")
-        Container(ar, "Main-Agent", "Claude Code CLI", "Concierge, Rollen, Projekt- und Lagebild-Subagenten")
-        Container(br, "Rechte- und Tool-Broker", "MCP-Server", "Tokens, Rechte, Protokoll")
-        Container(sched, "Scheduler", "systemd-Timer", "Nachtwartung, Erinnerungen")
-    }
-
-    System_Ext(anthropic, "Anthropic")
-    System_Ext(ext, "Kalender, Mail, To-do, GitHub")
-
-    Rel(user, web, "nutzt")
-    Rel(user, pd, "spricht, wählt")
-    Rel(user, glass, "spricht, tippt")
-    Rel(web, gw, "Eingaben, Push", "HTTPS, WebSocket")
-    Rel(pd, gw, "Chunks, Inbox", "HTTPS, Pull")
-    Rel(glass, gw, "Text, Auswahl", "HTTPS")
-    Rel(eink, gw, "holt Bild", "HTTPS, Pull")
-    Rel(gw, q, "legt ab")
-    Rel(intake, q, "bereitet auf")
-    Rel(ar, q, "holt Batches")
-    Rel(ar, gw, "generische Ansichten")
-    Rel(ar, br, "Tool-Aufrufe", "MCP")
-    Rel(br, ext, "mit gespeicherten Tokens")
-    Rel(ar, anthropic, "Modellaufrufe")
-    Rel(sched, ar, "startet")
-
-    UpdateLayoutConfig($c4ShapeInRow="4", $c4BoundaryInRow="1")
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+System_Boundary(devices, "Geräte") {
+  Container(web, "Web-Dashboard", "HTML", "kann alles")
+  Container(pd, "Playdate", "Lua", "Sprache, Auswahl")
+  Container(glass, "G1-Miniapp", "MentraOS", "Sprache, Tasten")
+  Container(eink, "E-Ink", "", "passives Bild")
+}
+System_Boundary(vm, "Instanz auf eigenem Server") {
+  Container(gw, "Device-Gateway", "FastAPI", "Ingest, Registry, Adapter")
+  ContainerDb(q, "Eingangs-Queue", "SQLite", "alles sofort abgelegt")
+  Container(intake, "Intake-Agent", "Python", "Transkription")
+  Container(ar, "Main-Agent", "Claude Code", "Concierge, Rollen")
+  Container(br, "Rechte- und Tool-Broker", "", "Tokens, Freigaben")
+  Container(sched, "Scheduler", "systemd-Timer", "Wartung, Erinnerungen")
+}
+System_Ext(anthropic, "Anthropic", "Claude-Modelle")
+System_Ext(ext, "Externe Dienste", "Kalender, Mail, To-do, GitHub")
+Rel_D(web, gw, "Eingaben, Push")
+Rel_D(pd, gw, "Chunks, Inbox")
+Rel_D(glass, gw, "Text, Auswahl")
+Rel_D(eink, gw, "holt Bild")
+Rel_D(gw, q, "legt ab")
+Rel_R(intake, q, "bereitet auf")
+Rel_U(ar, q, "holt Batches")
+Rel_R(sched, ar, "startet")
+Rel_D(ar, br, "Tool-Aufrufe")
+Rel_D(br, ext, "mit Token")
+Lay_D(intake, sched)
+Rel_R(ar, anthropic, "Modell")
+@enduml
 ```
 
 | Container | Verantwortung |
@@ -59,16 +52,36 @@ C4Container
 
 ## Ebene 3: Main-Agent intern
 
-```mermaid
-flowchart LR
-    Q[(Eingangs-Queue)] --> M[Main-Agent<br/>Batch holen, zuordnen]
-    M --> T[Subagent To-dos<br/>und Erinnerungen]
-    M --> K[Subagent Kalender<br/>und Mail]
-    M --> C[Subagent Code-Projekte]
-    M --> N[Subagent Notizen<br/>und Wissen]
-    T & K & C & N --> L[Lagebild-Subagent<br/>Cheat Sheet, nächste Schritte,<br/>Tagesthemen]
-    L --> V[Generische Ansicht]
-    T & K & C & N -.->|MCP| B[Tool-Broker]
+Das Bild zeigt, warum der Main-Agent nur verteilt: Fachliche Arbeit machen Subagenten mit eigenem Kontext, das Lagebild führt ihre Ergebnisse zu einer Ansicht zusammen, und externe Dienste gibt es nur über den Broker.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+ContainerDb(q, "Eingangs-Queue", "SQLite")
+Container_Boundary(agent, "Main-Agent") {
+  Component(m, "Concierge", "Claude Code", "Batch holen, zuordnen")
+  Component(t, "To-dos", "Subagent", "mit Erinnerungen")
+  Component(k, "Kalender", "Subagent", "und Mail")
+  Component(c, "Code", "Subagent", "Projekte")
+  Component(n, "Notizen", "Subagent", "und Wissen")
+  Component(l, "Lagebild", "Subagent", "Cheat Sheet, nächste Schritte, Tagesthemen")
+}
+Container(v, "Generische Ansicht", "an das Gateway")
+Container(br, "Tool-Broker", "", "einziger Weg nach außen")
+Rel_D(q, m, "Batch")
+Rel_D(m, t, "")
+Rel_D(m, k, "")
+Rel_D(m, c, "")
+Rel_D(m, n, "")
+Rel_D(t, l, "")
+Rel_D(k, l, "")
+Rel_D(c, l, "")
+Rel_D(n, l, "")
+Rel_D(l, v, "")
+Rel_D(n, br, "Tools (alle Subagenten)")
+Lay_R(v, br)
+@enduml
 ```
 
 Welche Subagenten es gibt, ist Konfiguration im privaten Agent-Workspace, nicht Teil des Repos. Die vier oben sind die Vorlage für den persönlichen Einsatz.
@@ -77,36 +90,60 @@ Stand POC: „To-dos und Erinnerungen“ ist der Concierge selbst mit `todos.md`
 
 ## Ebene 3: Device-Gateway intern
 
-```mermaid
-flowchart LR
-    V[Generische Ansicht<br/>Titel, Kernaussage, Details,<br/>Auswahl, Tagesthemen] --> R{Registry:<br/>Gerät online?<br/>Fähigkeiten?}
-    R --> A1[Adapter Web<br/>HTML, alles]
-    R --> A2[Adapter Playdate<br/>Karten-DSL, 1 Bit]
-    R --> A3[Adapter Brille<br/>wenige Zeilen Text]
-    R --> A4[Adapter E-Ink<br/>gerendertes Bild]
-    A1 -->|Push| W[Dashboard]
-    A2 -->|Inbox| P[Playdate]
-    A3 -->|Push| G[G1-Miniapp]
-    A4 -->|Abruf| E[E-Ink]
+Das Bild zeigt, warum der Agent nur eine generische Ansicht liefert: Das Gateway entscheidet je Gerät, was ankommt; neue Geräte brauchen einen Adapter, keine Änderung am Agenten.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Container(v, "Generische Ansicht", "vom Main-Agent", "Titel, Kernaussage, Details, Auswahl, Tagesthemen")
+Container_Boundary(gw, "Device-Gateway") {
+  Component(r, "Registry", "", "Gerät online? Fähigkeiten?")
+  Component(a1, "Web", "Adapter", "HTML, alles")
+  Component(a2, "Playdate", "Adapter", "Karten-DSL")
+  Component(a3, "Brille", "Adapter", "kurzer Text")
+  Component(a4, "E-Ink", "Adapter", "Bild")
+}
+Container(d1, "Dashboard", "")
+Container(d2, "Playdate", "1 Bit")
+Container(d3, "G1-Miniapp", "")
+Container(d4, "Display", "E-Ink")
+Rel_D(v, r, "")
+Rel_D(r, a1, "")
+Rel_D(r, a2, "")
+Rel_D(r, a3, "")
+Rel_D(r, a4, "")
+Rel_D(a1, d1, "Push")
+Rel_D(a2, d2, "Inbox")
+Rel_D(a3, d3, "Push")
+Rel_D(a4, d4, "Abruf")
+@enduml
 ```
 
 ## Zustände eines Queue-Eintrags
 
-```mermaid
-stateDiagram-v2
-    [*] --> received: Gerät liefert
-    received --> transcribed: Audio transkribiert
-    received --> prepared: Text-Eingabe
-    transcribed --> prepared: Intake-Agent bereitet auf
-    prepared --> queued
-    queued --> in_progress: Main-Agent holt Batch
-    in_progress --> done
-    in_progress --> parked: Rückfrage, Bestätigung oder Quota leer (park_reason: quota)
-    parked --> queued: Antwort da oder Quota-Reset (nur park_reason: quota, Spec 003)
-    in_progress --> error
-    error --> queued: erneuter Versuch
-    done --> [*]
+Das Bild zeigt, warum nichts verloren geht und ein Quota-Ende nichts kaputt macht: Jeder Eintrag landet in genau einem Zustand, geparkte und fehlerhafte Einträge kommen in die Warteschlange zurück.
+
+```plantuml
+@startuml
+!include stil.puml
+hide empty description
+[*] --> received : Gerät liefert
+received --> transcribed : Audio transkribiert
+received --> prepared : Text-Eingabe
+transcribed --> prepared : Intake-Agent
+prepared --> queued
+queued --> in_progress : Main-Agent holt Batch
+in_progress --> done
+in_progress --> parked : Rückfrage, Bestätigung\noder Quota leer
+parked --> queued : Antwort da oder\nQuota-Reset (Spec 003)
+in_progress --> error
+error --> queued : erneuter Versuch
+done --> [*]
+@enduml
 ```
+
+Geparkt wird mit Grund (`park_reason`); automatisch zurück in die Warteschlange kommen nur Einträge mit `park_reason: quota` nach dem Quota-Reset (Spec 003), die übrigen erst, wenn die Antwort da ist.
 
 ## POC-Bausteine
 

@@ -8,87 +8,93 @@
 | POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve`, auf Wunsch `tailscale funnel` nur für die Web-UI | Tailnet mit Login-Allowlist (reicht auch für die Web-UI); öffentlich nur GitHub-Anmeldung; Geräte-API mit Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
 | V2 (Zielbild, nicht gebaut) | Derselbe Server mit Gateway, Queue und Agent in Containern; Broker und OpenBao laufen schon heute als eigene Dienste (siehe unten) | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
 
-```mermaid
-flowchart TB
-    subgraph Geräte
-        PD[Playdate]
-        WEB[Browser / Handy]
-        PH[Handy mit Mentra-App] --- G1[Even Realities G1]
-        EI[E-Ink-Display]
-    end
+Zielbild V2: Das Bild zeigt, warum nur ein Eingang offen ist und der Agent eingesperrt läuft: Geräte erreichen nur den Reverse Proxy, der Agent-Container darf nur zum Broker und zu Anthropic, Geheimnisse liegen außerhalb der Container in OpenBao.
 
-    subgraph Cloud[Hetzner Cloud, per Pulumi provisioniert]
-        subgraph VM[Linux-Server, z. B. CX23]
-            RP[Reverse Proxy<br/>HTTPS, Port 443]
-            subgraph Docker[Docker, je Instanz ein Satz]
-                GW[Device-Gateway]
-                IN[Intake-Agent]
-                AR[Main-Agent<br/>Claude Code]
-                BR[Tool-Broker]
-                DB[(SQLite-Volume)]
-            end
-            SCH[Scheduler]
-            KV[(OpenBao<br/>nur Unix-Socket)]
-        end
-    end
-
-    ANT[Anthropic]
-    EXT[Externe Dienste]
-
-    PD & WEB & PH & EI -->|HTTPS| RP --> GW
-    GW --- DB
-    IN --- DB
-    AR --- DB
-    AR -->|MCP| BR --> EXT
-    BR -.-> KV
-    AR --> ANT
-    SCH --> AR
+```plantuml
+@startuml
+!include C4_Deployment.puml
+!include stil.puml
+System_Ext(client, "Geräte", "Playdate, Browser, Handy mit G1, E-Ink")
+Deployment_Node(vm, "Linux-Server", "Hetzner Cloud, per Pulumi") {
+  Container(rp, "Reverse Proxy", "HTTPS 443", "einziger offener Port")
+  Deployment_Node(docker, "Docker", "je Instanz ein Satz") {
+    Container(gw, "Device-Gateway", "FastAPI")
+    Container(in, "Intake-Agent", "Python")
+    ContainerDb(db, "SQLite-Volume", "Queue, Karten")
+    Container(ar, "Main-Agent", "Claude Code")
+    Container(br, "Tool-Broker", "")
+  }
+  Container(sch, "Scheduler", "systemd-Timer")
+  ContainerDb(kv, "OpenBao", "nur Unix-Socket")
+}
+System_Ext(ant, "Anthropic")
+System_Ext(ext, "Externe Dienste")
+Rel_D(client, rp, "HTTPS")
+Rel_D(rp, gw, "")
+Rel_D(gw, db, "")
+Rel_D(in, db, "")
+Rel_U(ar, db, "")
+Rel_D(ar, br, "MCP")
+Rel_R(br, kv, "Werte")
+Rel_D(br, ext, "mit Token")
+Rel_L(ar, ant, "Modell")
+Rel_R(sch, ar, "startet")
+@enduml
 ```
 
 Netzwerk: Der Agent-Container darf nur zum Broker und zu Anthropic. Nur der Reverse Proxy ist von außen erreichbar. Für den POC reicht ein Prozess.
 
 ## POC auf dem Bootstrap-Server
 
-```mermaid
-flowchart LR
-    subgraph Tailnet
-        B[Browser auf eigenem Gerät]
-    end
-    subgraph Internet
-        BX[Browser ohne Tailscale]
-    end
-    subgraph Server[Bootstrap-Server]
-        TS[tailscale serve<br/>HTTPS :443, sonst HTTP :80<br/>setzt Tailscale-User-Login]
-        TF[tailscale funnel<br/>HTTPS :8443, nur auf Wunsch<br/>ohne Identität]
-        FD[Frontdoor nginx<br/>127.0.0.1:8080 Tailnet<br/>127.0.0.1:8081 öffentlich<br/>auth_request vor jeder Seite]
-        SD[(Build-Ordner und lokale Dienste<br/>der Rollen, sites.d)]
-        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Zugang, Sitzungen, Karten, SQLite]
-        IN[(Inbox des Concierge)]
-        W[pocket-watch]
-        C[Concierge-Sitzung]
-        PC[pocket-card]
-        RT[pocket-remind.timer<br/>jede Minute]
-        RS[(reminders/*.json<br/>Zustandsordner)]
-        QT[pocket-quota.timer<br/>alle 5 Minuten]
-        QS[(quota/*.json, paused-until<br/>Verläufe ~/.claude/projects)]
-    end
-    MI[Mistral API<br/>nur bei PDC_STT=voxtral]
-    B -->|WireGuard| TS -->|:8080| FD -->|:8000, /auth/check| PS
-    BX -->|HTTPS über Funnel-Relay| TF -->|:8081| FD -->|:8001, /auth/check| PS
-    FD -->|nach Prüfung| SD
-    PS -->|pocket-inbox| IN
-    W -->|weckt| C
-    IN -.-> C
-    C --> PC -->|localhost, Karten-Token| PS
-    PS -->|HTTPS| MI
-    RT --> RS
-    RT -->|dringend| IN
-    RT -->|Rückfallkarte| PC
-    PS -->|pocket-remind answer, ack| RS
-    W -->|pocket-quota scan, wake-plan| QS
-    QT --> QS
-    QT -->|Warnung| IN
-    QT -->|Quota-Karte| PC
+Zwei Bilder zum POC. Das erste zeigt, warum es zwei getrennte Eingänge gibt: Im Tailnet bringt `tailscale serve` die Identität mit, über Funnel kommt nur der öffentliche Block der Frontdoor an pocket-server, und jede Seite wird vorher geprüft.
+
+```plantuml
+@startuml
+!include C4_Deployment.puml
+!include stil.puml
+Person(bt, "Browser im Tailnet")
+Person(bi, "Browser im Internet")
+Deployment_Node(srv, "Bootstrap-Server", "Linux") {
+  Container(ts, "tailscale serve", "HTTPS 443", "setzt Tailscale-User-Login")
+  Container(tf, "tailscale funnel", "HTTPS 8443, auf Wunsch", "ohne Identität")
+  Container(fd, "Frontdoor", "nginx 8080 / 8081", "auth_request vor jeder Seite")
+  Container(ps, "pocket-server", "8000 privat, 8001 öffentlich", "Zugang, Sitzungen, Karten")
+  ContainerDb(sd, "Seiten der Rollen", "sites.d", "Build-Ordner, lokale Dienste")
+}
+System_Ext(mi, "Mistral API", "nur bei PDC_STT=voxtral")
+Rel_D(bt, ts, "WireGuard")
+Rel_D(bi, tf, "Funnel-Relay")
+Rel_D(ts, fd, "8080")
+Rel_D(tf, fd, "8081")
+Rel_D(fd, ps, "/auth/check")
+Rel_D(fd, sd, "nach Prüfung")
+Rel_D(ps, mi, "Audio")
+@enduml
+```
+
+Das zweite zeigt, warum der Agent nicht direkt mit dem Browser spricht: pocket-server legt Aufträge in die Inbox, der Watcher weckt den Concierge (unter Beachtung der Quota-Pause), und Karten kommen nur über `pocket-card` zurück. Erinnerungen und Quota laufen als eigene Timer ohne Modell: `pocket-remind.timer` (jede Minute, Zustand `reminders/*.json`) legt dringende Aufträge ab und schickt bei Bedarf eine Rückfallkarte, pocket-server meldet Antworten direkt zurück (`pocket-remind answer`, `ack`); `pocket-quota.timer` (alle 5 Minuten, Zustand `quota/*.json`, `paused-until`, liest die Verläufe unter `~/.claude/projects`) legt Warnungen ab und pflegt die Quota-Karte, der Watcher fragt ihn vor dem Wecken (`scan`, `wake-plan`).
+
+```plantuml
+@startuml
+!include C4_Deployment.puml
+!include stil.puml
+Deployment_Node(srv, "Bootstrap-Server", "Pocket-Benutzer") {
+  Container(ps, "pocket-server", "FastAPI", "Karten, SQLite")
+  ContainerDb(in, "Inbox des Concierge", "Dateien")
+  Container(w, "pocket-watch", "Dienst", "weckt, achtet auf Quota-Pause")
+  Container(c, "Concierge", "Claude Code", "Sitzung")
+  Container(tm, "pocket-remind, pocket-quota", "Timer", "ohne Modell")
+  Container(pc, "pocket-card", "CLI", "Karten-Token, localhost")
+}
+Rel_D(ps, in, "pocket-inbox")
+Rel_D(in, c, "Auftrag")
+Rel_R(w, c, "weckt")
+Rel_D(c, pc, "Karte")
+Rel_U(pc, ps, "prüft, speichert")
+Rel_U(tm, in, "dringend, Warnung")
+Rel_D(tm, pc, "Rückfallkarte, Quota-Karte")
+Lay_R(c, tm)
+@enduml
 ```
 
 Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Provider, Key; nur root; ein Passwort-Hash der Web-UI wird seit dem Nachtrag zu Spec 015 ignoriert) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, HTTPS und dem Knotenattribut `funnel` (ohne gültige GitHub-Werte bleibt er auf 8443 stehen, pocket-server hält den Eingang zu); er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.
@@ -107,38 +113,43 @@ Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbs
 
 > **Stand 2026-11-30 (spät):** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der Frontdoor (8080); im Tailnet volle Rechte ohne Step-up (ADR 47); seit Spec 018 auch im öffentlichen Block nur für den Eigentümer mit eigenem GitHub-Step-up (ADR 52). Die Kontenliste `github-accounts` (Spec 017) pflegt der Broker, pocket-server liest sie bei Änderung neu. **Nicht gebaut** ist `tailscale serve` auf einen Unix-Socket der Frontdoor (ADR 48), Vorbedingung für H1. **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung und nicht fälschbarer Tailnet-Zone; derzeit also nicht einschaltbar). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
 
-```mermaid
-flowchart LR
-    BX[Browser im Internet] -->|Funnel-Relay| TS
-    B[Gerät im Tailnet] -->|WireGuard| TS
-    subgraph Server
-        TS[tailscaled :443<br/>Serve + Funnel, ein Handler<br/>setzt Funnel-Kennung oder Identität]
-        FD[Frontdoor nginx 127.0.0.1:8080<br/>Zone aus Kopfzeilen]
-        PS[pocket-server<br/>:8000 Tailnet, :8001 öffentlich]
-        subgraph BRK[Kennung pocket-broker]
-            BR[pocket-broker<br/>/run/pocket-broker/web.sock<br/>/run/pocket-broker/role.sock]
-            BD[(SQLite: Freigaben,<br/>Protokoll)]
-        end
-        subgraph OB[Kennung openbao]
-            OBS[OpenBao<br/>/run/openbao/openbao.sock<br/>pebbledb, kein TCP]
-        end
-        PV[pocket-privd<br/>root, Socket-Aktivierung<br/>/run/pocket-privd/privd.sock 0600 pocket-broker<br/>mit H1]
-        R[Rollen<br/>pocket-secret]
-    end
-    GH[GitHub OAuth]
-    X[Externe Dienste<br/>z. B. Bilderrahmen-Dienst]
-    TS --> FD
-    FD -->|Zone öffentlich| PS
-    FD -->|Zone Tailnet| PS
-    FD -->|/broker/| BR
-    PS <-->|Anmeldung, nur öffentlich| GH
-    SP[Spool root] -->|github-oauth, github-accounts<br/>Credential-Dateien 0600| PS
-    BR -->|outbox, notify| SP
-    R -->|role.sock| BR
-    BR -->|AppRole| OBS
-    BR -->|HTTPS mit Token| X
-    BR -.->|mit H1: render, execute| PV
-    BR --- BD
+Das Bild zeigt, warum Geheimnisse und root-Rechte in eigenen Kennungen liegen: Rollen erreichen den Broker nur über `role.sock`, nur der Broker spricht mit OpenBao und `pocket-privd`, und pocket-server bekommt seine Zugangsdaten nur als Datei über den Spool.
+
+```plantuml
+@startuml
+!include C4_Deployment.puml
+!include stil.puml
+Deployment_Node(srv, "Server", "Linux") {
+  Container(ts, "tailscaled", "443", "Browser über Tailnet oder Funnel")
+  Container(fd, "Frontdoor", "nginx", "Zone aus Kopfzeilen")
+  Container(r, "Rollen", "pocket-secret, pocket-priv")
+  Container(ps, "pocket-server", "8000 / 8001", "Anmeldung, Seitenrechte")
+  Container(sp, "Spool", "root", "Dateien 0600")
+  Deployment_Node(kb, "Kennung pocket-broker", "") {
+    Container(br, "pocket-broker", "web.sock, role.sock", "Freigaben, Protokoll")
+  }
+  Deployment_Node(ko, "Kennung openbao", "") {
+    ContainerDb(ob, "OpenBao", "Unix-Socket", "kein TCP")
+  }
+  Container(pv, "pocket-privd", "root, nur mit H1")
+}
+System_Ext(gh, "GitHub OAuth")
+System_Ext(x, "Externe Dienste", "z. B. Bilderrahmen")
+Rel_D(ts, fd, "")
+Rel_D(fd, ps, "Zone")
+Rel_D(fd, br, "/broker/")
+Rel_D(r, br, "role.sock")
+Rel(br, sp, "outbox")
+Rel(sp, ps, "Zugangsdaten")
+Rel_D(ps, gh, "Anmeldung")
+Rel_D(br, ob, "AppRole")
+Rel_D(br, pv, "render, execute")
+Rel_D(br, x, "mit Token")
+Lay_R(ps, sp)
+Lay_R(sp, br)
+Lay_D(pv, gh)
+Lay_D(ob, x)
+@enduml
 ```
 
 | Bestandteil | Kennung | Erreichbar über | Daten |

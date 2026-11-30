@@ -57,16 +57,28 @@ Der Agent läuft als mehrere Rollen in getrennten Claude-Code-Sitzungen, jede mi
 
 Rollennamen wählt jede Instanz selbst (`POCKET_CONCIERGE_ROLES`), den Typ legt `POCKET_CONCIERGE_ROLE_TYPES` fest. Der Nutzer spricht unterwegs mit dem Concierge und für gezielte Arbeit direkt mit einer Rolle.
 
-```mermaid
-flowchart LR
-    N[Nutzer] -->|unterwegs| C[Concierge]
-    N -.->|gezielte Arbeit| B
-    C -->|inbox| B[Bau-Rolle]
-    C -->|inbox| W[Wissens-Rolle]
-    B & W -->|inbox| C
-    B -.->|Frage| W
-    B --> GH[(GitHub-Repos)]
-    W --> NR[(Notiz-Repo)]
+Das Bild zeigt, warum Rollen über Inboxen statt direkt miteinander reden: Der Concierge bleibt die Stelle, die verteilt und zusammenführt; nur für gezielte Arbeit spricht der Nutzer direkt mit einer Rolle.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(n, "Nutzer")
+Container(c, "Concierge", "Rolle", "annehmen, ordnen, verteilen")
+Container(b, "Bau-Rolle", "Rolle", "Software-Projekte")
+Container(w, "Wissens-Rolle", "Rolle", "Notizen")
+ContainerDb(gh, "GitHub-Repos", "")
+ContainerDb(nr, "Notiz-Repo", "")
+Rel_D(n, c, "unterwegs")
+Rel_D(n, b, "gezielte Arbeit")
+Rel_D(c, b, "Inbox")
+Rel_D(c, w, "Inbox")
+Rel_U(b, c, "Ergebnis")
+Rel_U(w, c, "Ergebnis")
+Rel_R(b, w, "Frage")
+Rel_D(b, gh, "")
+Rel_D(w, nr, "")
+@enduml
 ```
 
 ## Gedächtnis
@@ -103,34 +115,36 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 | Wer ist es? | Tailnet: pocket-server (Tailscale-Login aus `PDC_ALLOWED_LOGINS`); öffentlich: pocket-server nach GitHub-OAuth (Konto-ID aus der Kontenliste) | Tailscale-Identität bzw. numerische GitHub-Konto-ID mit 2FA |
 | Was darf er? | Seiten: `/auth/check` (Seitenrechte je Konto). Geheimnisse: Broker (Freigaben). root: Broker plus `pocket-privd` (nur mit H1) | Allowlist, Kontenliste, Freigaben, Katalog |
 
-```mermaid
-flowchart LR
-    subgraph Außen
-        BT[Browser im Tailnet]
-        BI[Browser im Internet]
-    end
-    subgraph Server
-        TD[tailscaled<br/>löscht Tailscale-Kopfzeilen,<br/>setzt Identität bzw. Funnel-Kennung]
-        FD[Frontdoor nginx<br/>Zone je Eingang,<br/>auth_request vor jeder Seite]
-        PS[pocket-server<br/>Zone, Identität, GitHub-Sitzung,<br/>Seitenrechte: /auth/check]
-        BR[pocket-broker<br/>/broker/: Tailnet; außen nur Eigentümer,<br/>Ändern mit eigenem GitHub-Step-up]
-        OB[(OpenBao<br/>versiegelt nach Neustart)]
-        PV[pocket-privd<br/>root, nur mit H1]
-        R[Rollen]
-    end
-    GH[GitHub OAuth]
-    BT -->|WireGuard, serve| TD
-    BI -->|Funnel| TD
-    TD --> FD
-    FD -->|/auth/check| PS
-    FD -->|/broker/, Zone tailnet oder public| BR
-    PS <-->|OAuth, nur öffentlich| GH
-    BR <-->|Step-up-OAuth, nur öffentlich| GH
-    R -->|role.sock: pocket-secret, pocket-priv| BR
-    BR -->|AppRole, Unix-Socket| OB
-    BR -->|render, execute| PV
-    BR -.->|Spool: github-oauth, github-accounts| PS
-    BR -.->|Spool: eigene Kopie github-oauth| BR
+Das Bild zeigt, warum jede Frage an genau einer Stelle entschieden wird: `tailscaled` und die Frontdoor bestimmen die Zone, pocket-server prüft Identität und Seitenrechte, der Broker allein entscheidet über Geheimnisse und (mit H1) root.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(bt, "Browser im Tailnet")
+Person(bi, "Browser im Internet")
+System_Boundary(srv, "Server") {
+  Container(td, "tailscaled", "", "setzt Identität oder Funnel-Kennung")
+  Container(fd, "Frontdoor", "nginx", "Zone, Prüfung vor jeder Seite")
+  Container(ps, "pocket-server", "", "Identität, Seitenrechte")
+  Container(br, "pocket-broker", "", "Geheimnisse, Freigaben")
+  Container(r, "Rollen", "")
+  ContainerDb(ob, "OpenBao", "", "versiegelt nach Neustart")
+  Container(pv, "pocket-privd", "root, nur mit H1")
+}
+System_Ext(gh, "GitHub OAuth", "nur öffentlich")
+Rel_D(bt, td, "WireGuard")
+Rel_D(bi, td, "Funnel")
+Rel_D(td, fd, "")
+Rel_D(fd, ps, "/auth/check")
+Rel_D(fd, br, "/broker/")
+Rel_D(ps, gh, "OAuth")
+Rel_D(br, gh, "Step-up")
+Rel_U(r, br, "role.sock")
+Rel_D(br, ob, "AppRole")
+Rel_D(br, pv, "render, execute")
+Rel_L(br, ps, "Spool")
+@enduml
 ```
 
 ### Zonen und ihre Erkennung

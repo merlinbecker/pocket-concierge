@@ -2,35 +2,30 @@
 
 > Teil der [Architektur nach arc42](README.md).
 
-```mermaid
-C4Context
-    title Systemkontext Pocket Concierge
+Das Bild zeigt, warum es nur zwei Wege hinein gibt: Geräte und Browser kommen immer über Tailscale (Tailnet mit Identität oder öffentlich über Funnel mit GitHub-Anmeldung), und alles, was ein Geheimnis braucht, geht nach außen nur über den Broker.
 
-    Person(user, "Nutzer", "Lädt Ideen und Aufgaben ab, liest Lagebild, wählt nächste Schritte")
-
-    System(pc, "Pocket Concierge", "Persönlicher Always-on-Agent auf Basis von Claude Code")
-
-    System_Ext(anthropic, "Anthropic", "Claude-Modelle über das Abo des Nutzers")
-    System_Ext(stt, "Transkription", "Lokal mit Whisper oder Voxtral-API")
-    System_Ext(pim, "Kalender und Mail", "z. B. Google, Microsoft")
-    System_Ext(todo, "To-do- und Notizdienst", "beliebig, per MCP")
-    System_Ext(git, "GitHub", "Kleine private Code-Projekte")
-    System_Ext(mentra, "MentraOS", "Plattform für Smart Glasses wie die G1")
-    System_Ext(funnel, "Tailscale Funnel", "Öffentlicher HTTPS-Eingang zur Frontdoor")
-    System_Ext(ts, "Tailscale", "Tailnet, Identität der Geräte, Serve")
-
-    Rel(user, pc, "Sprache, Text, Auswahl", "Dashboard, Playdate, E-Ink, Brille")
-    Rel(pc, anthropic, "Modellaufrufe", "HTTPS")
-    Rel(pc, stt, "Audio", "optional extern")
-    Rel(pc, pim, "Termine, Mails", "über den Broker")
-    Rel(pc, todo, "Aufgaben, Notizen", "über den Broker")
-    Rel(pc, git, "Issues, Commits, PRs", "über den Broker")
-    Rel(mentra, pc, "Sprache und Tasten von der Brille", "Miniapp")
-    Rel(user, funnel, "Web-UI und Webseiten vom Rechner ohne Tailscale", "HTTPS, GitHub-Anmeldung")
-    Rel(funnel, pc, "nur öffentliche Seiten der Frontdoor", "TLS endet auf dem Server")
-    Rel(user, ts, "alle Seiten und /broker/", "WireGuard, Tailscale-Login")
-
-    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")
+```plantuml
+@startuml
+!include C4_Context.puml
+!include stil.puml
+Person(user, "Nutzer", "lädt Ideen ab, liest das Lagebild")
+System_Ext(ts, "Tailscale", "Tailnet mit Identität; Funnel als öffentlicher Eingang")
+System_Ext(mentra, "MentraOS", "Brille G1")
+System(pc, "Pocket Concierge", "Always-on-Agent auf Claude Code, eigener Server")
+System_Ext(anthropic, "Anthropic", "Claude-Modelle")
+System_Ext(stt, "Transkription", "lokal oder Voxtral")
+System_Ext(dienste, "Kalender, Mail, To-do, GitHub", "Dienste mit Geheimnis")
+System_Ext(gh, "GitHub-Anmeldung", "einziger Login von außen")
+Rel(user, ts, "Sprache, Text, Auswahl")
+Rel(ts, pc, "Identität oder Zone öffentlich")
+Rel(mentra, pc, "Sprache, Tasten")
+Rel(pc, anthropic, "Modell")
+Rel(pc, stt, "Audio, optional")
+Rel(pc, dienste, "nur über den Broker")
+Rel(pc, gh, "OAuth")
+Lay_D(anthropic, dienste)
+Lay_D(stt, gh)
+@enduml
 ```
 
 | Nachbar | Richtung | Inhalt |
