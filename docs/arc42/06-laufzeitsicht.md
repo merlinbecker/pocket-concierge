@@ -1,26 +1,26 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md).
+> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
 
-Dieses Kapitel zeigt zehn Abläufe. Jeder erklärt eine Entscheidung: warum etwas so abläuft und nicht einfacher. Einzelheiten (Pfade, Kopfzeilen, Befehle) stehen im Text unter dem Bild, nicht im Bild.
+Dieses Kapitel zeigt dreizehn Abläufe. Jeder erklärt eine Entscheidung: warum etwas so abläuft und nicht einfacher. Einzelheiten (Pfade, Kopfzeilen, Befehle) stehen im Text unter dem Bild, nicht im Bild. Was gebaut, aber standardmäßig aus ist, steht im ersten Absatz jedes Ablaufs; die Schalter stehen in [Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte).
 
-| Nr. | Ablauf | Warum | Frühere Szenarien |
+| Nr. | Ablauf | Warum | Stand |
 | --- | --- | --- | --- |
-| 1 | [Sprechen ohne Netz](#ablauf-1-sprechen-ohne-netz) | Nichts geht verloren, auch ohne WLAN | A, B (Upload) |
-| 2 | [Vom Auftrag zur Karte und zurück](#ablauf-2-vom-auftrag-zur-karte-und-zurück) | Der Agent ist entkoppelt, der Server prüft jede Karte | B, C, F, H, L |
-| 3 | [Tageskarte auf den Bilderrahmen](#ablauf-3-tageskarte-auf-den-bilderrahmen) | Ein Dienst lädt hoch, ohne das Token zu kennen | M |
-| 4 | [Quota: Pause und geordnet weitermachen](#ablauf-4-quota-pause-und-geordnet-weitermachen) | Nach dem Limit nicht wecken, danach in der richtigen Reihenfolge | D, D2, D3 |
-| 5 | [Erinnerung ohne Modell](#ablauf-5-erinnerung-ohne-modell) | Pünktlich auch bei Quota-Pause | J |
-| 6 | [Nächtliches Wartungsfenster](#ablauf-6-nächtliches-wartungsfenster) | Updates, ohne laufende Arbeit abzubrechen | G |
-| 7 | [Anmeldung: Tailnet oder GitHub, dann Seitenrechte](#ablauf-7-anmeldung-tailnet-oder-github-dann-seitenrechte) | Die Herkunft bestimmt die Zone, jede Seite wird geprüft | T, I, N, K, U |
-| 8 | [Broker von außen: Step-up über GitHub](#ablauf-8-broker-von-außen-step-up-über-github) | Von außen ändern nur mit frischem Nachweis | V |
-| 9 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-9-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | O, P, R, S, E |
-| 10 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-10-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | Q, Q2 |
-| 12 | [Kartenverteiler: verteilen und überall abhaken](#ablauf-12-kartenverteiler-verteilen-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | – |
-| 13 | [Eingabe bis Quittung](#ablauf-13-eingabe-bis-quittung) | Ablegen wartet auf kein Modell; die Triage sagt, wo es liegt | – |
-| 14 | [Concierge zieht Batch](#ablauf-14-concierge-zieht-batch) | Arbeit nach Themen, nur mit Quota, jeder Eintrag einzeln abgeschlossen | – |
+| 1 | [Sprechen ohne Netz](#ablauf-1-sprechen-ohne-netz) | Nichts geht verloren, auch ohne WLAN | Server gebaut, Playdate-Client nicht auf Hardware erprobt |
+| 2 | [Vom Auftrag zur Karte und zurück](#ablauf-2-vom-auftrag-zur-karte-und-zurück) | Der Agent ist entkoppelt, der Server prüft jede Karte | gebaut, heutiger Standardweg |
+| 3 | [Eingabe ablegen, einordnen, im Batch abarbeiten](#ablauf-3-eingabe-ablegen-einordnen-im-batch-abarbeiten) | Ablegen wartet auf kein Modell; Arbeit nach Themen, nur mit Quota | gebaut, wirkt mit `PDC_EINGANG_MODE=queue` |
+| 4 | [Karten verteilen, Präsenz und überall abhaken](#ablauf-4-karten-verteilen-präsenz-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | gebaut, parallel zum Bestand |
+| 5 | [Tageskarte auf den Bilderrahmen](#ablauf-5-tageskarte-auf-den-bilderrahmen) | Ein Dienst lädt hoch, ohne das Token zu kennen | gebaut, standardmäßig aus |
+| 6 | [Quota: Pause und geordnet weitermachen](#ablauf-6-quota-pause-und-geordnet-weitermachen) | Nach dem Limit nicht wecken, danach in der richtigen Reihenfolge | gebaut |
+| 7 | [Erinnerung ohne Modell](#ablauf-7-erinnerung-ohne-modell) | Pünktlich auch bei Quota-Pause | gebaut |
+| 8 | [Nächtliches Wartungsfenster](#ablauf-8-nächtliches-wartungsfenster) | Updates, ohne laufende Arbeit abzubrechen | gebaut |
+| 9 | [Anmeldung: Tailnet oder GitHub, dann Seitenrechte](#ablauf-9-anmeldung-tailnet-oder-github-dann-seitenrechte) | Die Herkunft bestimmt die Zone, jede Seite wird geprüft | gebaut |
+| 10 | [Broker von außen: Step-up über GitHub](#ablauf-10-broker-von-außen-step-up-über-github) | Von außen ändern nur mit frischem Nachweis | gebaut |
+| 11 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-11-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | gebaut |
+| 12 | [GitHub über den Broker: Push mit Freigabe](#ablauf-12-github-über-den-broker-push-mit-freigabe) | Unumkehrbares nur mit dem Nutzer, Token nie bei der Rolle | gebaut, wirkt nach `pocket-github-mode broker` |
+| 13 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-13-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | gebaut, H1 standardmäßig aus |
 
-Ältere Specs verweisen noch auf die Buchstaben der früheren Szenarien; die letzte Spalte zeigt, wo deren Inhalt jetzt steht.
+**Frühere Nummern** (ältere Specs und Devlog verweisen darauf): 3 → 5, 4 → 6, 5 → 7, 6 → 8, 7 → 9, 8 → 10, 9 → 11, 10 → 13, 11 → 12, 12 „GitHub umstellen“ → Text in 12, 12 „Kartenverteiler“ → 4, 13, 14 und 15 → 3. Die Buchstaben der frühesten Szenarien: A, B (Upload) → 1; B, C, F, H, L → 2; M → 5; D, D2, D3 → 6; J → 7; G → 8; T, I, N, K, U → 9; V → 10; O, P, R, S, E → 11; Q, Q2 → 13.
 
 ## Eingabe und Karten
 
@@ -99,14 +99,96 @@ S --> W : ersetzt\ndie alte Karte
 Einzelheiten zu den Schritten:
 
 - **Beispiel** (früher Szenario F): Der Nutzer sagt „Ich muss noch die Spülmaschine ausräumen“. Der Concierge erkennt das Thema To-dos, trägt den Punkt in die Tagesliste (`todos.md`) ein und schickt die Tageskarte mit allen offenen To-dos zum Abhaken; auf Nachfrage stattdessen die Tagesübersicht mit Datum, Terminen und To-dos. Abhaken: Punkt fokussieren, A (Aktionen), A („Abhaken“); der Concierge bekommt „erledigt: Spülmaschine“.
-- **Web-POC** (früher Szenario H, [Spec 007](../../specs/007-web-poc/spec.md)): Die Web-UI (400×240) nimmt bei gehaltener Leertaste per `MediaRecorder` auf, wandelt in 16 kHz PCM und lädt Stücke à 32 KB hoch (`PUT /rec/{id}/chunk/{n}`, `POST /rec/{id}/done` mit `format s16le`). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI eigene Pfade statt `X-Token` (seit [Spec 011](../../specs/011-frontdoor/spec.md) unter `/concierge/api/…`): im Tailnet allein mit der Tailscale-Identität, öffentlich mit GitHub-Sitzung (Ablauf 7); die Geräte-API bleibt mit Geräte-Token. Die Spracherkennung läuft lokal oder über Mistral (Voxtral), dorthin geht Audio nur bei `PDC_STT=voxtral`. Der Auftrag geht per `pocket-inbox --to concierge --from web` (Job-ID, Text, Anleitung), die Karte kommt per `pocket-card --job {id}` (localhost, Karten-Token), an die Web-UI per SSE. Interaktionen gehen als `POST /interaction` (z. B. `check`, Eintrag) und landen als Auftrag mit Kartenkontext beim Concierge; er antwortet mit `pocket-card` und gleichem `key`.
+- **Web-POC** (früher Szenario H, [Spec 007](../../specs/007-web-poc/spec.md)): Die Web-UI (400×240) nimmt bei gehaltener Leertaste per `MediaRecorder` auf, wandelt in 16 kHz PCM und lädt Stücke à 32 KB hoch (`PUT /rec/{id}/chunk/{n}`, `POST /rec/{id}/done` mit `format s16le`). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI eigene Pfade statt `X-Token` (seit [Spec 011](../../specs/011-frontdoor/spec.md) unter `/concierge/api/…`): im Tailnet allein mit der Tailscale-Identität, öffentlich mit GitHub-Sitzung (Ablauf 9); die Geräte-API bleibt mit Geräte-Token. Die Spracherkennung läuft lokal oder über Mistral (Voxtral), dorthin geht Audio nur bei `PDC_STT=voxtral`. Der Auftrag geht per `pocket-inbox --to concierge --from web` (Job-ID, Text, Anleitung), die Karte kommt per `pocket-card --job {id}` (localhost, Karten-Token), an die Web-UI per SSE. Interaktionen gehen als `POST /interaction` (z. B. `check`, Eintrag) und landen als Auftrag mit Kartenkontext beim Concierge; er antwortet mit `pocket-card` und gleichem `key`.
 - **Bedienen ohne Sprache** (früher Szenario C): Seit [Spec 012](../../specs/012-kartendarstellung/spec.md) stehen die Auswahlen (z. B. „Erledigt / Verschieben / Details“) nicht mehr auf der Karte, sondern erscheinen erst nach A (bzw. „Aktionen“) als Overlay; ▼ und A wählen, B schließt. Das gilt gleich für Playdate und Brille. Die Interaktion wird ein neuer Eintrag in derselben Session, die Antwort eine Folgeansicht.
 - **Tageskarte und Ergebniskarte** (früher Szenario L, [Spec 013](../../specs/013-karte-heute/spec.md)): Der Concierge schickt für den Tag nur Daten, `{"layout":"day","day":{date, phase, daytype, theme, week, events, todos, more}}`. Der Server kürzt (je 6, Rest in `more`), ergänzt `day.cal`, setzt den Schlüssel `heute-<Datum>` und erzeugt Rückfall-`elements` (je 3); der Renderer gestaltet. Die Web-UI zeigt das feste Layout „Heute“, die Playdate (später) dieselbe Karte und bis zur Umsetzung die `elements`. Abgehakt wird mit `POST /interaction check t1`, der Concierge schickt die aktualisierte Tageskarte mit gleichem Schlüssel. Abends schickt er `{"layout":"day-summary","day":{theme, done, postponed}}` mit Schlüssel `abend-<Datum>`.
-- **Zielbild V2** (früher Szenario B): Mit eigenem Gateway legt das Gateway den Eintrag in die Queue, der Intake-Agent transkribiert und bereitet auf, der Main-Agent holt einen Batch, verarbeitet ihn mit Claude Code und liefert eine generische Ansicht; Geräte holen sie wie oben.
+- **Mit Eingangs-Queue und Kartenverteiler** (Zielbild V2, gebaut, hinter Schaltern): Mit `PDC_EINGANG_MODE=queue` legt pocket-server die Eingabe zuerst in die Eingangs-Queue (Ablauf 3), der Concierge zieht sie als Batch; Karten gehen über den Kartenverteiler an die Geräte (Ablauf 4). Standard bleibt der Weg im Bild.
 
-### Ablauf 3: Tageskarte auf den Bilderrahmen
+### Ablauf 3: Eingabe ablegen, einordnen, im Batch abarbeiten
 
-**Warum:** Der E-Ink-Rahmen holt sein Bild selbst bei einem fremden Dienst ab. Hochladen braucht dort ein Token, und das soll kein Prozess auf dem Server außer dem Broker kennen. Deshalb lädt ein eigener Dienst mit eigener Identität über den Broker hoch, nur wenn sich das Bild geändert hat und höchstens einmal pro Minute, und meldet einen dauerhaften Fehler nur einmal ([Spec 014](../../specs/014-profil-picpak/spec.md), [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), standardmäßig aus).
+**Warum:** Das Versprechen „abladen, später abarbeiten“ hält nur, wenn das Ablegen an nichts hängt, was ausfallen oder Quota kosten kann. Deshalb speichert die Eingangs-Queue zuerst (eine Transaktion, Token-Muster schon maskiert) und quittiert sofort, nur am Gerät, von dem die Eingabe kam. Erst danach transkribiert pocket-server und ordnet die Triage mit einem kleinen Modell ein. Der Concierge wird nicht geweckt, sondern bekommt nach einem Sammelfenster einen Hinweis und zieht ein Thema als Batch, nur wenn Quota da ist. Knöpfe auf der Quittung erledigt die Queue selbst, ohne Concierge und ohne Quota ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md), [Spec 025](../../specs/025-quittung-am-geraet/spec.md); gebaut, wirkt erst mit `PDC_EINGANG_MODE=queue`).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Gerät" as G
+participant "pocket-\nserver" as S
+participant "Eingangs-\nQueue" as Q
+participant "Triage\n(Haiku)" as T
+participant "Concierge" as C
+G -> S : Text bzw.\nAufnahme fertig
+S -> Q : ablegen
+Q -> Q : speichern,\nmaskieren
+Q --> G : „Abgelegt“, nur\ndieses Gerät
+opt Sprache
+  S -> Q : Transkript
+end
+alt Quota da
+  Q -> T : Text, Themen,\nRollen
+  T --> Q : JSON (geprüft)
+else Pause
+  Q -> Q : wartet
+end
+Q --> G : „Thema X, Platz n“
+Q -> C : Hinweis nach\nSammelfenster
+C -> Q : claim
+Q --> C : Batch: dringend\nzuerst, sonst ein Thema
+loop je Eintrag
+  C -> Q : done bzw. park
+end
+== Knopf auf der Quittung ==
+G -> Q : „Parken“ (über\nKartenverteiler)
+Q --> G : neue Fassung,\nnur dort
+@enduml
+```
+
+Einzelheiten:
+
+- **Ablegen und Quittung:** pocket-server gibt Text, Sprache, Interaktionen und Erinnerungs-Nachträge an `submit_input` (`server/eingang_client.py`). Die Quittung ist eine Karte mit Schlüssel `eingang-<id>`, Typ `eingang`, Quelle `dienst:pocket-eingang`, und `an_geraet`: pocket-server kennt das Gerät aus dem Geräteschlüssel bzw. Gerätecookie (`/v1/intern/pruefen`). Ohne bekanntes Gerät (Bestandstoken, Browser ohne Gerätecookie) geht sie an alle Geräte mit Typ `eingang` AN. Fehlt die Queue, nimmt pocket-server den heutigen Weg (Ablauf 2).
+- **Triage:** `claude -p` mit Haiku, ohne Werkzeuge, MCP und gespeicherte Sitzung, Eingabe per stdin, festes Schema. Kaputtes JSON, Fehler oder Zeitüberschreitung ergeben die Rückfall-Einordnung („allgemein“, Art nach Regeln). Interaktionen und Erinnerungs-Nachträge werden ohne Modell eingeordnet und bekommen keine Karte. Bei Quota-Pause wartet die Triage, die Quittung bleibt.
+- **Batch:** Der Hinweis geht per `pocket-inbox` an den Concierge (dringend sofort, sonst nach dem Sammelfenster); der Watcher weckt nur ohne Pause. `pocket-queue claim` antwortet bei Pause mit Exit 75, im Sparbetrieb nur mit Dringendem. Solange ein Batch offen ist, kommt kein neuer Hinweis; ein Eintrag, der länger als 4 Stunden in Arbeit steht, kommt zurück (nach dem dritten Mal „Fehler“). Eingriffe auf `/eingang/` (umordnen, parken, zusammenlegen) wirken auf den nächsten `claim`.
+- **Knöpfe** (Spec 025): wartend „Dringend“/„Normal“, „Parken“, „Zurückziehen“; geparkt oder Fehler „Einreihen“, „Zurückziehen“; in Arbeit und erledigt keine. Der Kartenverteiler gibt Antworten auf Karten von `dienst:pocket-eingang` an `POST /v1/karten/antwort` der Queue (Rückkanal, `PKK_ANTWORT_ZIELE`), einmal je Fassung; im Bestandsweg erkennt pocket-server Knöpfe `eingang:*` selbst. Ein veralteter Knopf ändert nichts, die Karte zeigt den aktuellen Stand.
+
+### Ablauf 4: Karten verteilen, Präsenz und überall abhaken
+
+**Warum:** Rollen sollen nichts über Geräte wissen, und vertrauliche Karten dürfen nie auf ein Gerät über seiner Freigabe. Deshalb entscheidet der Kartenverteiler je Gerät (Matrix, Vertraulichkeit) und rendert je Profil einmal. Wird ein Gerät aktiv, holt er fehlende aktuelle Karten bei der Quelle, statt allen Geräten ständig alles zu pushen. Beim Abhaken merkt er den Eintrag sofort für alle Geräte vor, auch wenn die Rolle gerade in der Quota-Pause ist; die Rolle bestätigt später und hat das letzte Wort ([Spec 023](../../specs/023-kartenverteiler/spec.md); gebaut, parallel zum Bestand).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Concierge" as C
+participant "Karten-\nverteiler" as K
+participant "Playdate\n(Abruf)" as P
+participant "Web\n(SSE)" as W
+participant "PicPak-\nAdapter" as F
+C -> K : Karte\n(pocket-card)
+K -> K : Quelle aus cgroup,\nMatrix, Freigabe
+K -> W : sofort (SSE\nverbunden)
+P -> K : Abruf nach\nPause (aktiv)
+K -> C : heute-T fehlt:\nbitte liefern
+C -> K : Tageskarte
+K --> P : Karte (sonst nach\n90 s die letzte)
+K -> F : anstoßen
+F -> F : 5 s, 60 s, Hash;\nSchatten oder Upload
+== Abhaken ==
+P -> K : check t1
+K -> K : vormerken,\nFassung n+1
+K -> W : sofort
+K -> F : anstoßen
+K -> C : Interaktion\n(einmal)
+C -> K : bestätigte Karte
+@enduml
+```
+
+Einzelheiten: **Präsenz und Aktualisierungsprofile:** Ein Gerät gilt als verbunden bei offenem SSE-Strom, Abruf in den letzten 120 s oder bekanntem Weckplan (`next_poll_eta`). Profil `live` (Web, Playdate): Push sofort, solange verbunden; nicht verbundene bekommen nichts gepusht, nur beim Abruf den Stand. Profil `zeitplan` (PicPak): wenige Zeitpunkte am Tag (Standard 05:30, 12:00, 18:00) mit Rotation der Kartentypen. Wird ein Gerät aktiv, fordert der Kartenverteiler fehlende Karten mit Auffrischregel (Standard `heute=heute-{T}`) höchstens einmal je 30 Minuten bei der Quelle an und liefert nach `PKK_ANFORDERN_FRIST_S` (90 s) die letzte vorhandene. Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
+
+### Ablauf 5: Tageskarte auf den Bilderrahmen
+
+**Warum:** Der E-Ink-Rahmen holt sein Bild selbst bei einem fremden Dienst ab. Hochladen braucht dort ein Token, und das soll kein Prozess auf dem Server außer dem Broker kennen. Deshalb lädt ein eigener Dienst mit eigener Identität über den Broker hoch, nur wenn sich das Bild geändert hat und höchstens einmal pro Minute, und meldet einen dauerhaften Fehler nur einmal ([Spec 014](../../specs/014-profil-picpak/spec.md), [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), standardmäßig aus). Gezeigt ist `pocket-frame-push`; nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload` macht dasselbe der PicPak-Adapter des Kartenverteilers mit Identität `dienst:pocket-karten` und denselben Regeln (Ablauf 4).
 
 ```plantuml
 @startuml
@@ -150,13 +232,13 @@ Einzelheiten: `pocket-frame-push` liest `pdc.db` nur lesend (`SELECT` der neuest
 | 5xx, Netz, Broker fehlt | Backoff 1, 2, 4 … 30 min |
 | versiegelt (75) bzw. keine Freigabe (77) | bei `no_grant` einmal `pocket-secret request <zugang> --dauer unbefristet`; einmal `pocket-inbox` „Bilderrahmen wartet …“ an den Concierge, bis zum nächsten Erfolg nicht erneut |
 
-Um 05:30 wechselt der Rahmentag: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Abendkarte des Vortags. Nach dem Entsperren des Tresors (Ablauf 9) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
+Um 05:30 wechselt der Rahmentag: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Abendkarte des Vortags. Nach dem Entsperren des Tresors (Ablauf 11) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 
 ## Betrieb: Quota und Zeitsteuerung
 
-### Ablauf 4: Quota: Pause und geordnet weitermachen
+### Ablauf 6: Quota: Pause und geordnet weitermachen
 
 **Warum:** Alle Rollen teilen sich eine Quota. Ist das Limit erreicht, ist jeder Weckversuch verschwendet; Aufträge sollen aber weiter angenommen werden. Nach dem Reset kommen zuerst dringende Aufträge dran, dann die unterbrochene Rolle, und ein erneutes Limit bricht die Reihe sofort ab ([Spec 003](../../specs/003-quota-management/spec.md), umgesetzt).
 
@@ -194,7 +276,7 @@ Einzelheiten: Die Rolle schreibt den Limit-Eintrag in ihren Verlauf (jsonl: `usa
 
 **Warnung vor dem Wochenlimit** (früher Szenario D3): `pocket-quota statusline` speichert bei jeder Antwort einer Rolle die Prozentwerte aus der Statuszeile. `pocket-quota.timer` sieht alle 5 Minuten nach: Ab 80 % der Woche legt er einmal je Woche einen Auftrag „Quota-Warnung“ beim Concierge ab (Stand, Reset der Woche, größte Verbraucher als Schätzung), ab 95 % dringend mit Sparbetrieb. Der Concierge informiert den Nutzer und schickt auf Wunsch die Quota-Karte. Dieselbe Karte hält der Timer mit Schlüssel `quota` aktuell.
 
-### Ablauf 5: Erinnerung ohne Modell
+### Ablauf 7: Erinnerung ohne Modell
 
 **Warum:** Eine Erinnerung muss pünktlich kommen, auch wenn der Concierge in der Quota-Pause steckt oder beschäftigt ist. Deshalb liegt der Wecker außerhalb des Modells, legt die fertige Karte gleich mit ab und schickt notfalls selbst eine Rückfallkarte; Antworten wie „In 1 Stunde“ führt der Server ohne Modell aus ([Spec 009](../../specs/009-erinnerungen/spec.md)).
 
@@ -230,7 +312,7 @@ I -> C : später:\nTo-dos\nnachziehen
 
 Einzelheiten: `pocket-remind.timer` ruft jede Minute `pocket-remind tick` auf; fällige Erinnerungen (z. B. r3 um 09:00) gehen als ein Auftrag mit `priority` dringend an den Concierge, der Zustand „zugestellt“ wird erst nach dem Auftrag gesetzt. Rückfallkarte und Karte des Concierge tragen denselben Schlüssel (`remind-r3`, per `pocket-card`), deshalb ist je Erinnerung nur eine Karte sichtbar; die Übernahme meldet pocket-server mit `pocket-remind ack r3`. Die Karte bietet „Erledigt / In 1 Stunde / Morgen“; die Auswahl (`remind:r3:1:1h`) führt pocket-server mit `pocket-remind answer` aus. Nach einem Ausfall holt der erste Lauf alles Fällige nach und markiert es als verspätet. Details: [`rollen.md`](../rollen.md#erinnerungen).
 
-### Ablauf 6: Nächtliches Wartungsfenster
+### Ablauf 8: Nächtliches Wartungsfenster
 
 **Warum:** Claude Code soll aktuell bleiben, ohne laufende Arbeit abzubrechen. Deshalb gibt es feste Zeiten in der Nacht, eine Rolle wird nur neu gestartet, wenn sie gerade nichts tut, sie setzt danach ihre Sitzung fort, und der Nutzer kann alles verschieben ([Spec 001](../../specs/001-wartungsfenster/spec.md)).
 
@@ -269,25 +351,9 @@ Der Neustart einer Rolle ist `systemctl restart` (die Sitzung setzt mit `--conti
 
 ## Zugang und Rechte
 
-Die folgenden Abläufe zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über pocket-server gibt es nicht mehr (ADR 47, 49, 50); von außen gibt es seit Spec 018 einen Step-up, den der Broker selbst prüft (Ablauf 8, ADR 52).
+Die folgenden Abläufe zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über pocket-server gibt es nicht mehr (ADR 47, 49, 50); von außen gibt es seit Spec 018 einen Step-up, den der Broker selbst prüft (Ablauf 10, ADR 52).
 
-| Früheres Szenario | Inhalt | Stand | Jetzt |
-| --- | --- | --- | --- |
-| T | Anmeldung im Tailnet | gebaut | Ablauf 7 |
-| I | Öffentlicher Eingang, zu oder offen | gebaut | Ablauf 7 |
-| N | Anmeldung öffentlich über GitHub-OAuth | gebaut | Ablauf 7 |
-| K | Seite über die Frontdoor, mit Seitenrechten | gebaut | Ablauf 7 |
-| U | Weiteres GitHub-Konto zulassen | gebaut | Ablauf 7 |
-| V | Broker von außen: ansehen und Step-up über GitHub | gebaut (Spec 018) | Ablauf 8 |
-| O | Anfrage, Freigabe und Nutzung eines Geheimnisses | gebaut | Ablauf 9 |
-| R | Ersteinrichtung des Brokers | gebaut | Ablauf 9 |
-| S | Dienst-Zugang für pocket-server | gebaut | Ablauf 9 |
-| P | Tresor nach Neustart entsperren | gebaut | Ablauf 9 |
-| E | Tool-Aufruf mit Bestätigung | Zielbild, nicht gebaut | Ablauf 9 |
-| Q | Privilegierte Aktion (H1) | gebaut, H1 standardmäßig aus | Ablauf 10 |
-| Q2 | `pocket-update` mit Freigabe (H1) | gebaut, H1 standardmäßig aus | Ablauf 10 |
-
-### Ablauf 7: Anmeldung: Tailnet oder GitHub, dann Seitenrechte
+### Ablauf 9: Anmeldung: Tailnet oder GitHub, dann Seitenrechte
 
 **Warum:** Wer eine Anfrage schickt, entscheidet die Herkunft, und die kann nur `tailscaled` bezeugen. Im Tailnet reicht deshalb die Tailscale-Identität aus der Allowlist, ohne Web-Sitzung (ADR 45, 47). Von außen gibt es nur GitHub mit 2FA, und das Token wird sofort widerrufen, weil nur die Konto-ID gebraucht wird. Unabhängig davon fragt die Frontdoor vor jeder Seite bei pocket-server nach, ob genau dieses Konto genau diese Seite sehen darf.
 
@@ -338,7 +404,7 @@ F --> B : Seite bzw. 403
 | alles, solange keine gültigen GitHub-Werte da sind | 404, außer `/login` („nicht eingerichtet“), `/auth/methods`, Skript und Stil; `/auth/check` 401 |
 | Anmeldeseite mit GitHub-Werten | „Mit GitHub anmelden“ |
 | `POST /auth/login` (Passwort raten) | 410, es gibt kein Passwort mehr |
-| `/inbox`, `/health`, `/internal/cards`, `/broker/`, `/auth/emergency`, auch mit gefälschten Tailscale-Kopfzeilen | 404 (Kopfzeilen gelöscht, Pfade gibt es öffentlich nicht; `/broker/` seit Spec 018 nur für den Eigentümer, Ablauf 8) |
+| `/inbox`, `/health`, `/internal/cards`, `/broker/`, `/auth/emergency`, auch mit gefälschten Tailscale-Kopfzeilen | 404 (Kopfzeilen gelöscht, Pfade gibt es öffentlich nicht; `/broker/` seit Spec 018 nur für den Eigentümer, Ablauf 10) |
 
 **Anmeldung über GitHub-OAuth** (früher Szenario N, [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 017](../../specs/017-web-konten/spec.md)): Gezeigt im Bild mit gemeinsamem Eingang auf 443 (Schalter, nur nach Probe-Anmeldung): `tailscaled` (Serve und Funnel) löscht `Tailscale-*` und setzt `Tailscale-Funnel-Request`, der Verteiler der Frontdoor leitet an `public.sock`; mit getrennten Eingängen läuft es gleich über `:8443` und den öffentlichen Block. Ablauf: `/auth/check` → 401, Frontdoor 302 auf `/login?next=/concierge/`; `GET /auth/github/start` speichert state, PKCE-Verifier und `next` (Cookie `__Host-pdc-oauth`, 10 min, einmal, an die Zone gebunden) und leitet zu `github.com/login/oauth/authorize` (`client_id`, `redirect_uri` aus `PDC_WEB_ORIGIN`, `read:user`, state, S256). Beim ersten Mal bestätigt der Nutzer „Authorize“. Im Rückruf `GET /auth/github/callback` prüft pocket-server state und Zone, tauscht den Code (`POST access_token` mit Client-Secret und Verifier), liest `GET /user` und widerruft das Token sofort (`DELETE /applications/{client_id}/token`). Erlaubt sind nur Konto-IDs aus der Kontenliste mit `two_factor_authentication = true`: dann Sitzung (SHA-256 in SQLite, Kennzeichen `github:<id>`, 7 Tage), Probe-Anmeldung vermerken, eine Seite der eigenen Herkunft leitet per 302 auf `next` (das Cookie `__Host-pdc-pub` kommt mit `SameSite=Strict` mit). Fremdes Konto oder ohne 2FA: Hinweis, keine Sitzung, Bremse je Quelle.
 
@@ -366,7 +432,7 @@ Abmelden (`POST /auth/logout`) löscht die Sitzung: Jede weitere Prüfung ergibt
 
 Eigentümer und letztes Konto lassen sich nicht entfernen; der Eigentümer lässt sich auf ein anderes Konto übertragen.
 
-### Ablauf 8: Broker von außen: Step-up über GitHub
+### Ablauf 10: Broker von außen: Step-up über GitHub
 
 **Warum:** Unterwegs ohne Tailscale soll der Eigentümer Anfragen freigeben können, aber eine gestohlene Web-Sitzung darf dafür nicht reichen. Deshalb zeigt der Broker von außen erst nur an und verlangt für jede Änderung einen eigenen, frischen GitHub-Nachweis, den er selbst prüft, unabhängig von pocket-server ([Spec 018](../../specs/018-broker-oeffentlich/spec.md), ADR 52).
 
@@ -400,7 +466,7 @@ B --> E : ok, protokolliert
 @enduml
 ```
 
-Der Eigentümer ist mit GitHub angemeldet (Ablauf 7). Einzelheiten:
+Der Eigentümer ist mit GitHub angemeldet (Ablauf 9). Einzelheiten:
 
 1. `GET /broker/api/state` mit Cookie `__Host-pdc-pub`; die Frontdoor prüft mit `X-PDC-Site: broker`, `X-PDC-Site-Zone: owner-only` (204 nur für die Sitzung des Eigentümerkontos) und gibt mit `X-PDC-Zone: public` und leeren Tailscale-Kopfzeilen an den Broker. Antwort: Zustand, CSRF, `stepup 0`.
 2. `POST requests/7/approve` ergibt `403 stepup` (`ready`, `start`); die Seite schickt das gar nicht erst ab, sondern bietet den Knopf an und merkt sich das Formular ohne geheime Werte.
@@ -410,9 +476,9 @@ Der Eigentümer ist mit GitHub angemeldet (Ablauf 7). Einzelheiten:
 6. Ist `id` der Eigentümer der eigenen Kontenliste und 2FA an: Step-up für 5 Minuten, Protokoll `step-up` (`github:<login>`); eine kleine Seite leitet gleich-sitzig zu `/broker/?bestaetigt=1`.
 7. `POST requests/7/approve` innerhalb von 5 Minuten: 200, Protokoll `freigabe` (`github:<login>`).
 
-Nach 5 Minuten gibt es wieder `403 stepup`. Falsches Konto, ohne 2FA, fremder state, fehlendes Ablauf-Cookie oder zweites Einlösen: abgelehnt und protokolliert. Im Tailnet gibt es den Step-up nicht (`stepup/*` 404); dort gilt Ablauf 9 mit `tailnet:<login>`.
+Nach 5 Minuten gibt es wieder `403 stepup`. Falsches Konto, ohne 2FA, fremder state, fehlendes Ablauf-Cookie oder zweites Einlösen: abgelehnt und protokolliert. Im Tailnet gibt es den Step-up nicht (`stepup/*` 404); dort gilt Ablauf 11 mit `tailnet:<login>`.
 
-### Ablauf 9: Geheimnis anfragen, freigeben, nutzen
+### Ablauf 11: Geheimnis anfragen, freigeben, nutzen
 
 **Warum:** Eine Rolle kann durch eingeschleuste Anweisungen verführt werden, und was in ihrer Ausgabe steht, steht im Verlauf. Deshalb bekommt sie den Wert nie: Sie bittet mit Zweck um Zugang, der Nutzer entscheidet, und der Broker führt den Request selbst mit eingesetztem Token aus und entfernt den Wert aus der Antwort ([Spec 005](../../specs/005-rechte-broker/spec.md)).
 
@@ -477,7 +543,47 @@ Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock ba
 
 **Tool-Aufruf mit Bestätigung** (früher Szenario E), **Zielbild, nicht gebaut:** Der Broker ist heute kein MCP-Server; gebaut sind Anfragen, Freigaben und stellvertretende HTTP-Requests (oben). Später: Der Agent ruft z. B. `send_mail(...)` beim Broker auf; die Regel „nur nach Bestätigung“ erzeugt eine Ansicht „Mail an X senden?“ auf Dashboard, Playdate oder Brille; nach „Senden“ schickt der Broker die Mail mit gespeichertem Token, protokolliert und gibt das Ergebnis zurück. Bestätigung je Aufruf über Geräte-Karten ist ein späterer Schritt (Kapitel 12).
 
-### Ablauf 10: Privilegierte Aktion und `pocket-update` unter H1
+### Ablauf 12: GitHub über den Broker: Push mit Freigabe
+
+**Warum:** Das Token soll nicht mehr bei den Agenten liegen, und Unumkehrbares soll nur mit dem Nutzer geschehen. Ein HTTP-Aufruf von `git` kann aber nicht stundenlang warten. Deshalb hält der Broker an, legt eine Anfrage an, die an genau diese Ref-Änderung gebunden ist, und führt denselben Push nach der Freigabe aus ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Rolle\n(git)" as R
+participant "Git-Gateway\n(Broker)" as G
+participant "Concierge" as C
+actor "Nutzer" as N
+participant "github.com" as GH
+R -> G : git push origin main\n(insteadOf, ohne Token)
+G -> G : Rolle aus der cgroup,\nRepo in der Liste?
+G -> GH : Spiegel holen (mit Token)
+G -> G : Pack in Quarantäne:\nFast-Forward?\nWorkflow-Pfade?
+G -> G : Default-Branch, Regel\n„Freigabe“: Anfrage #N
+G --> R : [remote rejected]\n(Freigabe nötig: #N)
+G -> C : Hinweis mit Zweck
+C --> N : Karte
+N -> G : freigeben (/broker/)
+R -> G : derselbe Push
+G -> G : Bindung passt,\nFreigabe verbrauchen
+G -> GH : receive-pack mit Token
+GH --> G : ok
+G --> R : ok
+@enduml
+```
+
+Einzelheiten zum Bild:
+
+1. Ein Push auf einen Feature-Branch (neu oder Fast-Forward, ohne neue Workflow-Dateien) ist frei und geht sofort weiter; ebenso `gh pr create`, Kommentare, Issues, Neustart und Abbruch von Läufen. `gh` spricht dabei über `http_unix_socket` mit `gh.sock`; der Broker verwirft dessen Platzhalter-Token und setzt das echte ein.
+2. Merge (`gh pr merge`, REST oder GraphQL) bindet die Freigabe zusätzlich an den Kopf-Commit, den der Broker unmittelbar vorher abfragt; ein neuer Commit braucht eine neue Freigabe.
+3. Ein Push mit mehreren Refs wird als Ganzes entschieden; das Protokoll hat einen Eintrag je Ref (alt und neu, 12 Zeichen).
+4. Fremdes Repo, unbekannte Identität, Profil „nur lesen“ beim Schreiben: sofort abgelehnt, ohne Anfrage. Tresor versiegelt: sofort „versiegelt“, „Alles sperren“: 423.
+
+**Umstellen und zurück:** Alle Rollen teilen ein Home und brauchen GitHub zum Arbeiten. Erst wenn der neue Weg mit eigener Konfiguration nachweislich geht, verschwindet das Token aus dem Home: (1) Der Nutzer trägt das PAT im Broker ein und bestätigt die Repo-Listen; (2) `pocket-github probe` prüft mit isolierter Konfiguration und vermerkt das Ergebnis; (3) `sudo pocket-github-mode broker` verlangt eine grüne Probe, sichert die alte Anmeldung (root, 0600), schreibt Platzhalter, Socket und `insteadOf` ins Home und prüft per Inventur, dass kein Token mehr dort liegt; (4) bei Problemen `sudo pocket-github-mode direkt` (Sicherung zurück, ohne neues Token); (5) neues PAT im Broker, altes bei GitHub widerrufen, `bestaetige-rotation` löscht die Sicherung. `pocket-update` stellt nichts davon um.
+
+### Ablauf 13: Privilegierte Aktion und `pocket-update` unter H1
 
 **Warum:** Mit Härtung H1 hat keine Rolle mehr allgemeines sudo, damit eine verführte Rolle nicht root wird. root-Arbeit läuft deshalb nur über einen Katalog: Der Helfer `pocket-privd` baut den Befehl selbst, bindet ihn an einen Hash, der Nutzer sieht ihn wörtlich und gibt frei, und ausgeführt wird nur genau das, ohne Shell ([Spec 016](../../specs/016-haertung-h1/spec.md), standardmäßig aus).
 
@@ -546,200 +652,7 @@ end note
 
 Einzelheiten: `pocket-update` läuft als root über die sudo-Allowlist und arbeitet im root-eigenen Klon `/opt/pocket-concierge` (`git fetch`, Unterschied `HEAD..origin/main`). Liegen alle Änderungen in der Positivliste (`docs/`, `specs/`, `server/web/`, `README.md`), folgen `checkout --detach <neu>` und `setup-host.sh`. Sonst (z. B. `host/`, `server/*.py`) fragt es als Agent `pocket-priv request pocket-update <commit> --wait 15m`; `pocket-privd` prüft, dass der Commit auf `origin/main` liegt, und zeigt Commit-Liste, Diffstat, Pfade außerhalb der Positivliste und Hash. Nach der Freigabe (nur einmalig) startet es `systemd-run --no-block` mit `pocket-update --apply <commit>` als Unit `pocket-update-<commit>`, danach `setup-host.sh`. Abgelehnt, abgelaufen oder Broker nicht erreichbar: „NICHT eingespielt“. Die Admin-Kennung spielt ohne Freigabe ein.
 
-### Ablauf 11: GitHub über den Broker: Push mit Freigabe
-
-**Warum:** Das Token soll nicht mehr bei den Agenten liegen, und Unumkehrbares soll nur mit dem Nutzer geschehen. Ein HTTP-Aufruf von `git` kann aber nicht stundenlang warten. Deshalb hält der Broker an, legt eine Anfrage an, die an genau diese Ref-Änderung gebunden ist, und führt denselben Push nach der Freigabe aus ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58).
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-participant "Rolle\n(git)" as R
-participant "Git-Gateway\n(Broker)" as G
-participant "Concierge" as C
-actor "Nutzer" as N
-participant "github.com" as GH
-R -> G : git push origin main\n(insteadOf, ohne Token)
-G -> G : Rolle aus der cgroup,\nRepo in der Liste?
-G -> GH : Spiegel holen (mit Token)
-G -> G : Pack in Quarantäne:\nFast-Forward?\nWorkflow-Pfade?
-G -> G : Default-Branch, Regel\n„Freigabe“: Anfrage #N
-G --> R : [remote rejected]\n(Freigabe nötig: #N)
-G -> C : Hinweis mit Zweck
-C --> N : Karte
-N -> G : freigeben (/broker/)
-R -> G : derselbe Push
-G -> G : Bindung passt,\nFreigabe verbrauchen
-G -> GH : receive-pack mit Token
-GH --> G : ok
-G --> R : ok
-@enduml
-```
-
-Einzelheiten zum Bild:
-
-1. Ein Push auf einen Feature-Branch (neu oder Fast-Forward, ohne neue Workflow-Dateien) ist frei und geht sofort weiter; ebenso `gh pr create`, Kommentare, Issues, Neustart und Abbruch von Läufen. `gh` spricht dabei über `http_unix_socket` mit `gh.sock`; der Broker verwirft dessen Platzhalter-Token und setzt das echte ein.
-2. Merge (`gh pr merge`, REST oder GraphQL) bindet die Freigabe zusätzlich an den Kopf-Commit, den der Broker unmittelbar vorher abfragt; ein neuer Commit braucht eine neue Freigabe.
-3. Ein Push mit mehreren Refs wird als Ganzes entschieden; das Protokoll hat einen Eintrag je Ref (alt und neu, 12 Zeichen).
-4. Fremdes Repo, unbekannte Identität, Profil „nur lesen“ beim Schreiben: sofort abgelehnt, ohne Anfrage. Tresor versiegelt: sofort „versiegelt“, „Alles sperren“: 423.
-
-### Ablauf 12: GitHub umstellen und zurück
-
-**Warum:** Alle Rollen teilen ein Home und brauchen GitHub zum Arbeiten. Erst wenn der neue Weg mit eigener Konfiguration nachweislich geht, verschwindet das Token aus dem Home; bis zur Rotation bleibt ein Rückweg ohne neues Token.
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-actor "Nutzer" as N
-participant "Broker" as B
-participant "Rolle\n(pocket-github)" as R
-participant "pocket-github-mode\n(root)" as M
-participant "Home der\nAgenten-Kennung" as H
-N -> B : PAT eintragen,\nRepo-Listen bestätigen
-R -> B : probe (isolierte\nKonfiguration)
-B --> R : grün, vermerkt
-N -> M : broker
-M -> B : Probe grün, PAT da?
-M -> H : alte Anmeldung sichern\n(root, 0600)
-M -> H : Platzhalter, Socket,\ninsteadOf
-M -> H : Inventur: kein Token
-alt Problem
-  N -> M : direkt
-  M -> H : Sicherung zurück
-end
-N -> B : neues PAT,\naltes widerrufen
-N -> M : bestaetige-rotation
-M -> M : Sicherung löschen
-@enduml
-```
-
-### Ablauf 12: Kartenverteiler: verteilen und überall abhaken
-
-**Warum:** Rollen sollen nichts über Geräte wissen, und vertrauliche Karten dürfen nie auf ein Gerät über seiner Freigabe. Deshalb entscheidet der Kartenverteiler je Gerät (Matrix, Vertraulichkeit) und rendert je Profil einmal. Beim Abhaken merkt er den Eintrag sofort für alle Geräte vor, auch wenn die Rolle gerade in der Quota-Pause ist; die Rolle bestätigt später und hat das letzte Wort ([Spec 023](../../specs/023-kartenverteiler/spec.md)).
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-participant "Concierge" as C
-participant "Karten-\nverteiler" as K
-participant "Playdate\n(Abruf)" as P
-participant "Web\n(SSE)" as W
-participant "PicPak-\nAdapter" as F
-C -> K : Tageskarte\n(pocket-card)
-K -> K : Quelle aus cgroup,\nMatrix, Freigabe
-K -> W : Karte sofort
-P -> K : Abruf
-K --> P : Karte
-K -> F : anstoßen
-F -> F : 5 s, 60 s, Hash;\nSchatten oder Upload
-== Abhaken ==
-P -> K : check t1
-K -> K : vormerken,\nFassung n+1
-K -> W : sofort
-K -> F : anstoßen
-K -> C : Interaktion\n(einmal)
-C -> K : bestätigte Karte
-@enduml
-```
-
-Einzelheiten: Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
-
-### Ablauf 13: Eingabe bis Quittung
-
-**Warum:** Das Versprechen „abladen, später abarbeiten“ hält nur, wenn das Ablegen an nichts hängt, was ausfallen oder Quota kosten kann. Deshalb speichert die Eingangs-Queue zuerst (eine Transaktion, Token-Muster schon maskiert) und quittiert sofort; erst danach transkribiert pocket-server und ordnet die Triage mit einem kleinen Modell ein. Ihre Karte ersetzt die Quittung über denselben Schlüssel ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md)).
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-participant "Gerät" as G
-participant "pocket-\nserver" as S
-participant "Eingangs-\nQueue" as Q
-participant "Triage\n(Haiku)" as T
-G -> S : Text bzw.\nAufnahme fertig
-S -> Q : ablegen
-Q -> Q : speichern,\nmaskieren
-Q --> S : Quittung
-S --> G : „Abgelegt“ (< 1 s)
-opt Sprache
-  S -> S : transkribieren
-  S -> Q : Transkript
-end
-alt Quota da
-  Q -> T : Text, Themen,\nRollen
-  T --> Q : JSON (geprüft)
-else Pause
-  Q -> Q : wartet,\nQuittung bleibt
-end
-Q -> Q : Thema, Platz,\neingereiht
-Q -> S : Karte „Thema X,\nPlatz n“
-S --> G : ersetzt „Abgelegt“
-@enduml
-```
-
-Einzelheiten: Weiche `PDC_EINGANG_MODE=queue` (Standard `inbox`, heutiger Weg; umstellen mit `sudo pocket-eingang-mode`). Kaputtes JSON, Fehler oder Zeitüberschreitung der Triage ergeben die Rückfall-Einordnung („allgemein“, Art nach Regeln). Interaktionen und Erinnerungs-Nachträge werden ohne Modell eingeordnet und bekommen keine Karte. Fehlt die Queue, nimmt pocket-server den heutigen Weg. Die Karte geht per `pocket-card` (Quelle `dienst:pocket-eingang`, Typ `eingang`) und damit auch an den Kartenverteiler. Seit [Spec 025](../../specs/025-quittung-am-geraet/spec.md) kennt pocket-server das Gerät (Name und ID aus `/v1/intern/pruefen`, Geräteschlüssel bzw. Gerätecookie): die Queue speichert den Namen, beide Quittungen tragen `an_geraet` und gehen nur an dieses Gerät. Ohne bekanntes Gerät gehen sie an alle Geräte mit Typ `eingang` an.
-
-### Ablauf 14: Concierge zieht Batch
-
-**Warum:** Der Concierge soll zusammenhängende Eingaben in einem Durchgang bearbeiten und nie in eine Quota-Pause hinein arbeiten. Deshalb weckt ihn die Queue nicht selbst, sondern hinterlegt nach einem Sammelfenster einen kurzen Hinweis in seiner Inbox (der Watcher weckt nur ohne Pause), und `claim` gibt nur heraus, was der Quota-Modus erlaubt.
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-participant "Eingangs-\nQueue" as Q
-participant "Watcher" as W
-participant "Concierge" as C
-participant "Rolle" as R
-Q -> Q : Sammelfenster\n(dringend sofort)
-Q -> W : Hinweis\n(pocket-inbox)
-W -> C : wecken\n(nicht bei Pause)
-C -> Q : claim
-Q -> Q : Quota-Modus,\ndringend zuerst,\nsonst ein Thema
-Q --> C : Batch
-loop je Eintrag
-  C -> R : Auftrag\n(bei Bedarf)
-  C -> Q : done bzw. park
-end
-C -> Q : next
-@enduml
-```
-
-Einzelheiten: Bei Pause antwortet `claim` mit Exit 75, im Sparbetrieb nur mit dringenden. Solange ein Batch offen ist, gibt es keinen neuen Hinweis; nach dem Batch kommt einer, wenn noch etwas wartet, sonst nach einer Stunde eine Erinnerung. Ein Eintrag, der länger als 4 Stunden in Arbeit steht, kommt zurück (nach dem dritten Mal „Fehler“). Eingriffe des Nutzers auf `/eingang/` (umordnen, parken, zusammenlegen) wirken auf den nächsten `claim`.
-
-### Ablauf 15: Knopf auf der Quittung
-
-**Warum:** Ein Druck auf „Parken“ oder „Dringend“ ist eine Sache der Queue, nicht des Concierge: er soll weder einen Auftrag noch Quota kosten und sofort sichtbar sein. Deshalb gibt der Kartenverteiler Antworten auf Karten von `dienst:pocket-eingang` direkt an deren Socket, und die Queue schickt sofort eine neue Fassung mit Knöpfen zum neuen Zustand, wieder nur an dasselbe Gerät ([Spec 025](../../specs/025-quittung-am-geraet/spec.md)).
-
-```plantuml
-@startuml
-!include stil.puml
-autonumber
-hide footbox
-participant "Gerät" as G
-participant "pocket-\nserver" as S
-participant "Karten-\nverteiler" as K
-participant "Eingangs-\nQueue" as Q
-G -> S : Knopf „Parken“
-S -> K : Interaktion
-K -> K : zugestellt?\neinmal je Fassung
-K -> Q : /v1/karten/\nantwort
-Q -> Q : parken\n(Akteur: Gerät)
-Q -> K : Karte „Geparkt“,\nan_geraet
-K -> G : neue Fassung,\nnur dort
-@enduml
-```
-
-Einzelheiten: Knöpfe je Zustand: wartend „Dringend“/„Normal“, „Parken“, „Zurückziehen“; geparkt oder Fehler „Einreihen“, „Zurückziehen“; in Arbeit und erledigt keine. Ein veralteter Knopf ändert nichts, die Karte zeigt den aktuellen Stand. Im Bestandsweg (gemeinsames Token, Browser ohne Gerätecookie) erkennt pocket-server Knöpfe `eingang:*` auf Karten `eingang-*` und gibt sie selbst an die Queue; ist sie nicht erreichbar, geht die Auswahl wie bisher an den Concierge.
-
-## Architektur-Seite neu bauen (Spec 019)
+## Architektur-Seite neu bauen (Spec 019, ohne Bild)
 
 Jede Minute startet `pocket-architektur.timer` den Bau-Dienst. Er liest nur `HEAD` und Zweig jedes Repos (billig) und vergleicht einen Fingerabdruck mit dem letzten Bau. Nur wenn sich ein Commit, die Repo-Liste, der Generator oder die Werkzeugkette geändert hat, liest er die Markdown-Dateien aus Git, rendert neue Diagramme in einem einzigen Java-Aufruf (bekannte kommen aus dem Cache) und gleicht die Ausgabe Datei für Datei ab. `status.json` schreibt er bei jedem Lauf. Warum so: Die Seite ist immer höchstens eine Minute alt, kostet ohne Commit fast nichts und braucht weder Netz noch Claude (keine Quota).
 
