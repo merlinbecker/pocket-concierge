@@ -118,7 +118,7 @@ Seit [Spec 011](../specs/011-frontdoor/spec.md) steht vor pocket-server eine **F
 ```bash
 sudo pocket-site add app --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "App"
 sudo pocket-site add app --static …/dist --no-spa --replace    # ohne Rückfall auf index.html
-sudo pocket-site add dienst --upstream http://127.0.0.1:5173 --zone tailnet-only   # lokaler Dienst
+sudo pocket-site add dienst --upstream http://127.0.0.1:5173 --zone tailnet-only   # Ausnahme: lokaler Dienst ohne eigene Anmeldung
 sudo pocket-site list
 sudo pocket-site check     # alles gültig? besteht die Konfiguration nginx -t?
 sudo pocket-site remove app
@@ -126,11 +126,11 @@ sudo pocket-site remove app
 
 Wichtig für statische Apps: Die Frontdoor entfernt den Präfix nicht, `/<name>/assets/x.js` ist `<ordner>/assets/x.js`. Die App muss deshalb für den Unterpfad gebaut sein; bei **Vite** in `vite.config.ts` `base: "/app/"` setzen (bzw. `vite build --base /app/`). Ein Neu-Build gilt sofort, ohne Neuladen der Frontdoor. Alle Antworten sind privat (`Cache-Control: private, no-cache`, `index.html` `no-store`).
 
-Zonen: `public` (Standard; im Internet nur, wenn Funnel an ist) oder `tailnet-only`. Öffentlich liefert ohne GitHub-Anmeldung keine Seite etwas; im Tailnet entscheidet die Allowlist. Abschalten: `POCKET_CONCIERGE_FRONTDOOR=0` in `pocket-concierge.env`, dann zeigen Serve und Funnel wie früher direkt auf pocket-server.
+Zonen: `public` (Standard: für den angemeldeten Nutzer auch von außen, im Internet nur, wenn Funnel an ist), `owner-only` (von außen nur der Eigentümer) oder `tailnet-only` (normalerweise nicht nötig, bewusste Ausnahme). Öffentlich liefert ohne GitHub-Anmeldung keine Seite etwas; im Tailnet entscheidet die Allowlist. Abschalten: `POCKET_CONCIERGE_FRONTDOOR=0` in `pocket-concierge.env`, dann zeigen Serve und Funnel wie früher direkt auf pocket-server.
 
 ## 8. Rechte-Broker (Geheimnisse und Freigaben)
 
-Seit [Spec 005](../specs/005-rechte-broker/spec.md) richtet `sudo pocket-update` den **Rechte-Broker** ein (Standard, abschaltbar mit `POCKET_CONCIERGE_BROKER=0`): Systemnutzer `pocket-broker` und `openbao`, OpenBao als Tresor (festgelegte Version, Signatur und Prüfsumme geprüft, nur Unix-Socket, kein Netzwerkport) und die Dienste `openbao`, `pocket-broker`, `pocket-broker-spool.path`. Die Seite liegt unter `/broker/`, nur im Tailnet. OpenBao bleibt uninitialisiert, bis du es dort einrichtest.
+Seit [Spec 005](../specs/005-rechte-broker/spec.md) richtet `sudo pocket-update` den **Rechte-Broker** ein (Standard, abschaltbar mit `POCKET_CONCIERGE_BROKER=0`): Systemnutzer `pocket-broker` und `openbao`, OpenBao als Tresor (festgelegte Version, Signatur und Prüfsumme geprüft, nur Unix-Socket, kein Netzwerkport) und die Dienste `openbao`, `pocket-broker`, `pocket-broker-spool.path`. Die Seite liegt unter `/broker/`, im Tailnet und von außen nur für das Eigentümerkonto (Spec 018). OpenBao bleibt uninitialisiert, bis du es dort einrichtest.
 
 Einrichten (im Tailnet ohne Anmeldung: Initialisieren, Unseal-Schlüssel sichern, Geheimnisse, Freigaben, Entsperren nach Neustart, Notfall): **[anleitung-broker.md](anleitung-broker.md)**. Status: `pocket-broker status` bzw. `pocket-status`.
 

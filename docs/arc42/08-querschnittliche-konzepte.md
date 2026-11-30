@@ -204,17 +204,17 @@ Alle Webseiten liegen unter Unterpfaden einer Adresse hinter einer eigenen nginx
 
 **Grundsatz:** Keine Seite ist je ohne Anmeldung erreichbar, auch keine Assets. Im Tailnet zählt die Tailscale-Identität, von außen der GitHub-Login. Jede `location` einer Seite und von `/concierge/` hat `auth_request`; offen sind nur die Anmeldeseite (`/login`, Skript, Stil, `/auth/methods`) und der Rückruf von GitHub, der selbst prüft. Der Integrationstest fragt jede Seite aus `sites.json` mit Unterpfaden und Assets sowie `/concierge/`- und `/broker/`-Dateien ohne Sitzung ab und erwartet 401, Weiterleitung oder 404, an beiden Eingängen.
 
-**Zone einer Seite** ist ein bewusst gesetztes Attribut (`ZONE=` in `sites.d/<name>.conf`, `pocket-site add … --zone`, `pocket-site zone <name> <zone>`), Standard `public` (ADR 52):
+**Zone einer Seite** ist ein bewusst gesetztes Attribut (`ZONE=` in `sites.d/<name>.conf`, `pocket-site add … --zone`, `pocket-site zone <name> <zone>`), Standard `public` (ADR 52, Nachtrag 30.11.2026): Alle Seiten sind für den angemeldeten Nutzer auch über den öffentlichen Eingang mit GitHub-Login erreichbar. `tailnet-only` bleibt technisch erhalten, ist aber normalerweise nicht nötig und nur eine bewusste Ausnahme. Unabhängig von Zonen bleiben öffentlich 404: Geräte-API, `/internal/*`, `/health`, `/inbox`; `/broker/` bleibt `owner-only`.
 
 | Zone | Etikett für Menschen | Tailnet | von außen | Startseite von außen |
 | --- | --- | --- | --- | --- |
 | `public` | „auch von außen (GitHub-Login)“ | ja | GitHub-Login, Seitenrechte je Konto | verlinkt (wenn erlaubt) |
 | `owner-only` | „auch von außen (nur Eigentümer)“ | ja | nur Eigentümerkonto: nginx setzt `$pdc_site_zone owner-only`, `/auth/check` prüft `X-PDC-Site-Zone` | verlinkt nur für den Eigentümer |
-| `tailnet-only` | „nur im Tailnet“ | ja | keine `location`, 404 | grau, ohne Link |
+| `tailnet-only` (Ausnahme) | „nur im Tailnet“ | ja | keine `location`, 404 | grau, ohne Link |
 
 Die internen Namen bleiben in Dateien und Kopfzeilen; Startseite, `pocket-site list` und `pocket-status` zeigen die Etiketten („öffentlich“ klang nach „ohne Login“). `/broker/` ist fest `owner-only` (auch im Code von pocket-server, falls eine alte Frontdoor-Konfiguration `X-PDC-Site-Zone` nicht setzt). `X-PDC-Site-Zone` überschreibt nginx in der Unteranfrage; ein Wert von außen kommt nie an.
 
-**Warum nicht „jede Nicht-Geräte-Seite öffentlich“:** Eine Upstream-Seite kann eine API ohne eigene Anmeldung sein, die nur für das Tailnet gedacht war; „von außen“ heißt Internet. Deshalb entscheidet der Mensch je Seite (Umstellen macht der Nutzer selbst).
+**Warum nicht „jede Nicht-Geräte-Seite öffentlich“:** Eine Upstream-Seite kann eine API ohne eigene Anmeldung sein, die nur für das Tailnet gedacht war; „von außen“ heißt Internet. Deshalb kann der Mensch eine solche Seite bewusst auf `tailnet-only` setzen (Umstellen macht der Nutzer selbst); der Standard ist `public`.
 
 ### Rechte-Broker von außen: Step-up über GitHub (Spec 018)
 

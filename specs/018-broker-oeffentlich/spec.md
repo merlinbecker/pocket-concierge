@@ -103,6 +103,17 @@ Im Tailnet gelten weiter volle Rechte über die Tailscale-Identität aus der All
 - **Bestehende Instanzen**: Der Broker hat nach dem Update noch keine eigene Kopie. Beim ersten Bedarf liest er die Werte bei entsperrtem Tresor aus OpenBao und legt die Kopie ab; ebenso beim nächsten Speichern des Dienst-Zugangs.
 - **H1**: Der Step-up hängt nicht an pocket-server (dessen Kennung die Rollen mit H1 teilen). Ein lokaler Prozess, der das Client-Secret kennt, kann ohne Zustimmung des Eigentümers bei GitHub keinen Code für dessen Konto erzeugen, und ein abgefangener Code passt nicht zum PKCE-Verifier des Brokers. Die bekannte Vorbedingung für H1 (nicht fälschbare Tailnet-Zone, `tailscale serve` auf Unix-Socket) bleibt für den Tailnet-Weg bestehen.
 
+## Nachtrag vom 2026-11-30: alle Seiten mit Login auch von außen
+
+**Vorgabe des Nutzers:** Alle Webseiten der Frontdoor sind für den angemeldeten Nutzer frei zugänglich, auch über den öffentlichen Eingang mit GitHub-Login. Keine Seite ist mehr standardmäßig „nur im Tailnet“.
+
+- **FR-N1**: Standard für neue Seiten ist `public` (`pocket-site add` ohne `--zone`, Seitendatei ohne `ZONE=`). Geprüft: `host/bin/pocket-site` und `host/lib/frontdoor.py` setzen bereits `public`; keine Codeänderung nötig.
+- **FR-N2**: `tailnet-only` bleibt technisch erhalten, als bewusste Ausnahme. Hilfe von `pocket-site`, Vorlagen und Doku formulieren es als „normalerweise nicht nötig“.
+- **FR-N3**: Unverändert öffentlich 404: Geräte-API, `/internal/*`, `/health`, `/inbox` und die übrigen Server-Endpunkte (FR-010). `/broker/` bleibt `owner-only`.
+- **Annahme**: Bestehende Seiten mit `ZONE=tailnet-only` stellt dieser Nachtrag nicht um; das macht der Nutzer bei Bedarf mit `sudo pocket-site zone <name> public`.
+- **Tests**: Kein Test prüft den Standard mit einem anderen Erwartungswert; die bestehenden Tests bleiben unverändert grün.
+- **arc42**: ADR 52 (Nachtrag), Kapitel 8 (Zonen), 11 (Risiko: größere Angriffsfläche), 13 (offene Frage zum Standard geschlossen).
+
 ## Betroffene arc42-Kapitel
 
 5, 6 (Sequenz öffentlicher Step-up), 7 (Credential), 8 (Zugang und Rechte, Zonen), 9 (ADR 52), 11 (Risiken: Broker öffentlich, Angriffsfläche, GitHub-Konto als einziger Faktor plus 2FA), 12, 13.

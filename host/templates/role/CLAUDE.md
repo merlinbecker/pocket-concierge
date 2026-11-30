@@ -20,7 +20,7 @@ Wenn du geweckt wirst oder eine Arbeit abgeschlossen hast:
 
 ## Webseite bereitstellen
 
-Braucht deine Arbeit eine Webseite, baust du sie als statischen Ordner in deinem Arbeitsverzeichnis (kein versteckter Ordner, bei Vite mit `base: "/<name>/"`) oder als Dienst auf `127.0.0.1:<port>`. Dann bittest du den Concierge per Inbox, sie anmelden zu lassen (Name, Ordner bzw. Port, Titel, Zone `public` oder `tailnet-only`, SPA-Rückfall ja oder nein). Sie ist danach unter `/<name>/` hinter der Frontdoor mit dem gemeinsamen Login erreichbar; Neu-Builds gelten sofort. Details: `docs/rollen.md`, Abschnitt „Webseiten von Rollen“.
+Braucht deine Arbeit eine Webseite, baust du sie als statischen Ordner in deinem Arbeitsverzeichnis (kein versteckter Ordner, bei Vite mit `base: "/<name>/"`) oder als Dienst auf `127.0.0.1:<port>`. Dann bittest du den Concierge per Inbox, sie anmelden zu lassen (Name, Ordner bzw. Port, Titel, SPA-Rückfall ja oder nein; Zone nur, wenn abweichend: Standard ist `public`, `tailnet-only` ist normalerweise nicht nötig). Sie ist danach unter `/<name>/` hinter der Frontdoor mit dem gemeinsamen Login erreichbar; Neu-Builds gelten sofort. Details: `docs/rollen.md`, Abschnitt „Webseiten von Rollen“.
 
 ## Stand festhalten
 

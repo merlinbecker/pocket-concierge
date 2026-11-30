@@ -245,20 +245,20 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 | --- | --- | --- | --- |
 | `public` (Standard) | „auch von außen (GitHub-Login)“ | ja | nach GitHub-Login, Seitenrechte je Konto (Spec 017) |
 | `owner-only` | „auch von außen (nur Eigentümer)“ | ja | nur das Eigentümerkonto (so auch `/broker/`) |
-| `tailnet-only` | „nur im Tailnet“, von außen grau und ohne Link | ja | gibt es nicht (404) |
+| `tailnet-only` (Ausnahme) | „nur im Tailnet“, von außen grau und ohne Link | ja | gibt es nicht (404) |
 
-Eine Seite wird nicht automatisch von außen erreichbar, nur weil sie keine Geräte-API ist: Ein lokaler Dienst kann eine API ohne eigene Anmeldung haben. Zone umstellen (macht der Nutzer bzw. der Concierge auf seinen Wunsch): `sudo pocket-site zone <name> public|owner-only|tailnet-only`.
+Alle Seiten sind für den angemeldeten Nutzer standardmäßig auch von außen erreichbar (hinter dem GitHub-Login). `tailnet-only` ist normalerweise nicht nötig; es bleibt eine bewusste Ausnahme, etwa für einen lokalen Dienst mit einer API ohne eigene Anmeldung. Nicht von außen erreichbar bleiben Geräte-API, `/internal/*`, `/health` und `/inbox`. Zone umstellen (macht der Nutzer bzw. der Concierge auf seinen Wunsch): `sudo pocket-site zone <name> public|owner-only|tailnet-only`.
 
 **So kommt eine Seite dazu:**
 
 1. Die Rolle baut ihre App für den Unterpfad, bei Vite mit `base: "/<name>/"`, und legt den Build in ihr Arbeitsverzeichnis (z. B. `<projekt>/dist`, kein versteckter Ordner).
-2. Sie bittet den Concierge per Inbox um die Anmeldung und nennt Name, Ordner bzw. Port, Titel, Zone und ob ein SPA-Rückfall auf `index.html` nötig ist.
+2. Sie bittet den Concierge per Inbox um die Anmeldung und nennt Name, Ordner bzw. Port, Titel, die Zone nur, wenn sie vom Standard `public` abweicht, und ob ein SPA-Rückfall auf `index.html` nötig ist.
 3. Der Nutzer (oder der Concierge auf seinen Wunsch) führt aus:
 
    ```bash
    sudo pocket-site add <name> --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "<Titel>" [--no-spa] [--zone public|owner-only|tailnet-only]
    sudo pocket-site add <name> --upstream http://127.0.0.1:<port> --title "<Titel>" [--strip] [--zone …]
-   sudo pocket-site zone <name> tailnet-only      # nur die Zone ändern
+   sudo pocket-site zone <name> owner-only        # nur die Zone ändern
    ```
 
 4. Danach ist die Seite sofort unter `/<name>/` erreichbar und steht auf der Startseite `/`. Neu-Builds gelten ohne weiteren Schritt.
@@ -269,7 +269,7 @@ Eine Seite wird nicht automatisch von außen erreichbar, nur weil sie keine Ger�
 
 ## Geheimnisse und Zugänge (Rechte-Broker)
 
-Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur im Tailnet, dort ohne weitere Anmeldung). Rollen sehen sie nie:
+Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (im Tailnet ohne weitere Anmeldung; von außen nur das Eigentümerkonto, Ändern mit GitHub-Bestätigung). Rollen sehen sie nie:
 
 ```bash
 pocket-secret list                                                   # eigene Freigaben, Anfragen, Namen

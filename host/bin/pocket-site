@@ -8,7 +8,8 @@
 #
 # Die Seite liegt dann unter /<name>/ und ist nur mit dem gemeinsamen Login erreichbar.
 # Zone (Spec 018): public (Standard) = auch öffentlich hinter dem GitHub-Login, owner-only = öffentlich nur für
-# den Eigentümer, tailnet-only = nur im Tailnet (öffentlich auf der Startseite grau, „nur im Tailnet“).
+# den Eigentümer, tailnet-only = nur im Tailnet (öffentlich auf der Startseite grau, „nur im Tailnet“). tailnet-only ist
+# normalerweise nicht nötig, nur als bewusste Ausnahme (z. B. lokaler Dienst mit API ohne eigene Anmeldung).
 # Eine statische Seite wird ohne Präfix-Entfernen ausgeliefert: /<name>/x ist <ordner>/x. Web-Apps
 # deshalb für den Unterpfad bauen (bei Vite: base: "/<name>/").
 
