@@ -1,0 +1,157 @@
+"""HTTP: Rollen-Socket (Identität, Geräte-Pfade nur für pocket-server), SSE, UI-API mit Zonen und CSRF."""
+import asyncio
+import json
+
+from conftest import SERVER, day_card
+from fastapi.testclient import TestClient
+
+from pocket_karten.app import create_role_app, create_web_app, stream
+
+TAILNET = {"X-PDC-Zone": "tailnet", "Tailscale-User-Login": "nutzer@example.org"}
+PUBLIC = {"X-PDC-Zone": "public"}
+
+
+def role_client(v, who):
+    box = {"who": who}
+    return TestClient(create_role_app(v, identify=lambda _r: box["who"])), box
+
+
+def web_client(v, headers):
+    c = TestClient(create_web_app(v), base_url="https://testserver")
+    r = c.get("/karten/api/uebersicht", headers=headers)
+    assert r.status_code == 200
+    return c, {**headers, "X-PKK-CSRF": c.cookies.get("__Host-pkk"), "Origin": "https://testserver"}
+
+
+def test_einliefern_quelle_aus_identitaet(make):
+    v = make(token="")
+    c, _ = role_client(v, "rolle:concierge")
+    r = c.post("/v1/karten?typ=heute", content=json.dumps(day_card()), headers={"X-Quelle": "rolle:anders"})
+    assert r.status_code == 200 and r.json()["quelle"] == "rolle:concierge"
+    r = c.post("/v1/karten", content=b"Hallo", headers={"Content-Type": "text/plain"})
+    assert r.json()["karten"][0]["typ"] == "antwort"
+    r = c.post("/v1/karten", content=b"")
+    assert r.status_code == 400
+
+
+def test_geraete_pfade_nur_fuer_pocket_server(make):
+    v = make(token="")
+    dev, key = v.create_device("admin", "pd", "playdate")
+    v.set_matrix("admin", "heute", dev, True)
+    v.ingest("rolle:concierge", json.dumps(day_card()).encode())
+    c, box = role_client(v, "rolle:concierge")
+    assert c.get("/v1/geraet/inbox", headers={"X-PKK-Schluessel": key}).status_code == 403
+    box["who"] = SERVER
+    r = c.get("/v1/geraet/inbox?since=0", headers={"X-PKK-Schluessel": key})
+    assert r.status_code == 200 and r.json()["cards"][0]["key"] == "heute-2025-12-01"
+    assert c.get("/v1/geraet/inbox", headers={"X-PKK-Schluessel": "pkd_falsch"}).status_code == 401
+    assert c.post("/v1/intern/pruefen", json={"schluessel": key}).json()["geraet"] == dev
+    seq = r.json()["cards"][0]["id"]
+    r = c.post("/v1/geraet/interaktion", headers={"X-PKK-Schluessel": key},
+               content=json.dumps({"id": "w1", "card": seq, "action": "check", "item": "t1"}))
+    assert r.status_code == 200 and r.json()["vorgemerkt"] > seq
+
+
+def test_kopplung_ueber_pocket_server(make):
+    v = make(token="")
+    c, _ = role_client(v, SERVER)
+    start = c.post("/v1/geraet/kopplung", json={"art": "playdate", "name": "Playdate"}).json()
+    assert c.post("/v1/geraet/kopplung/abholen", json={"kopplung": start["kopplung"]}).status_code == 202
+    w, h = web_client(v, TAILNET)
+    assert w.post("/karten/api/kopplung", json={"code": start["code"]}, headers=h).status_code == 200
+    got = c.post("/v1/geraet/kopplung/abholen", json={"kopplung": start["kopplung"]})
+    assert got.status_code == 200 and got.json()["schluessel"].startswith("pkd_")
+
+
+def test_sse_liefert_karten_und_entfernt(make):
+    v = make(token="")
+    dev, key = v.create_device("admin", "web", "web")
+    v.set_matrix("admin", "heute", dev, True)
+    a = v.ingest("rolle:concierge", json.dumps(day_card()).encode())["karten"][0]
+    v.set_matrix("admin", "heute", dev, False)
+
+    async def collect():
+        return [x async for x in stream(v, dev, 0, True, None, tick=0.01)]
+
+    out = "".join(asyncio.run(collect()))
+    assert "event: entfernt" in out and str(a["seq"]) in out
+    v.set_matrix("admin", "heute", dev, True)
+    v.ingest("rolle:concierge", json.dumps(day_card(todos=("t9",))).encode())
+    out = "".join(asyncio.run(collect()))
+    assert "event: card" in out and "t9" in out
+    assert v.streams.get(dev, 0) == 0
+
+
+def test_sse_endet_bei_sperre(make):
+    v = make(token="")
+    dev, key = v.create_device("admin", "web", "web")
+
+    async def run():
+        chunks = []
+
+        async def consume():
+            async for x in stream(v, dev, 0, False, None, tick=0.01):
+                chunks.append(x)
+        task = asyncio.create_task(consume())
+        await asyncio.sleep(0.05)
+        v.update_device("admin", dev, zustand="gesperrt")
+        await asyncio.wait_for(task, 2)
+        return chunks
+
+    assert asyncio.run(run())[0].startswith("retry")
+
+
+def test_ui_tailnet_darf_alles(make):
+    v = make(token="")
+    w, h = web_client(v, TAILNET)
+    r = w.post("/karten/api/geraete", json={"name": "Neu", "art": "playdate"}, headers=h)
+    assert r.status_code == 200 and r.json()["schluessel"].startswith("pkd_")
+    dev = r.json()["geraet"]
+    assert w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/test/{dev}", headers=h).status_code == 200
+    proto = w.get("/karten/api/protokoll", headers=TAILNET).json()
+    assert proto["kette"] == "unverändert"
+    assert any(e["akteur"] == "tailnet:nutzer@example.org" for e in proto["eintraege"])
+    r = w.post("/karten/api/browser", json={"name": "Laptop"}, headers=h)
+    assert r.status_code == 200 and "__Host-pdc-geraet" in r.headers["set-cookie"]
+    assert "HttpOnly" in r.headers["set-cookie"]
+
+
+def test_ui_oeffentlich_nur_mindernd(make):
+    v = make(token="")
+    dev, _ = v.create_device("admin", "pd", "playdate")
+    w, h = web_client(v, PUBLIC)
+    r = w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=h)
+    assert r.status_code == 403 and r.json()["error"] == "tailnet"
+    assert w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=h).status_code == 403
+    assert w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": False}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "gesperrt"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "aktiv"}, headers=h).status_code == 403
+    assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "offen"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "vertraulich"}, headers=h).status_code == 403
+
+
+def test_ui_csrf_und_zone(make):
+    v = make(token="")
+    w, h = web_client(v, TAILNET)
+    bad = {k: val for k, val in h.items() if k != "X-PKK-CSRF"}
+    assert w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=bad).status_code == 403
+    cross = {**h, "Origin": "https://fremd.example.invalid"}
+    assert w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=cross).status_code == 403
+    assert w.get("/karten/api/uebersicht").status_code == 404
+    assert w.get("/karten/api/uebersicht", headers={"X-PDC-Zone": "tailnet"}).status_code == 404
+    page = w.get("/karten/", headers=TAILNET)
+    assert page.status_code == 200 and page.headers["x-frame-options"] == "DENY"
+
+
+def test_vorschau_und_verlauf(make):
+    v = make(token="")
+    dev, _ = v.create_device("admin", "pd", "playdate")
+    v.set_matrix("admin", "heute", dev, True)
+    a = v.ingest("rolle:concierge", json.dumps(day_card()).encode())["karten"][0]
+    w, _h = web_client(v, TAILNET)
+    hist = w.get(f"/karten/api/verlauf/{dev}", headers=TAILNET).json()
+    assert hist["eintraege"][0]["typ"] == "heute" and hist["eintraege"][0]["ergebnis"] == "zugestellt"
+    assert w.get(f"/karten/api/fassung/{a['seq']}", headers=TAILNET).json()["key"] == "heute-2025-12-01"
+    r = w.get(f"/karten/api/vorschau/{a['seq']}", headers=TAILNET)
+    assert r.status_code == 200 and r.content[:4] == b"\x89PNG"

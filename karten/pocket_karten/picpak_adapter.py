@@ -1,0 +1,289 @@
+"""Zustell-Adapter PicPak (Spec 023, FR-022, FR-038): Bild über den Broker auf den E-Ink-Rahmen.
+
+Übernimmt die Regeln von ``pocket-frame-push`` (Spec 020, ``server/framepush.py``): Rahmentag mit Wechsel 05:30,
+höchstens ein Upload je 60 s und Rahmen, nur bei geändertem SHA-256, Fehlerwege und Hinweise, beim Start werden
+Wartezeiten außer ``Retry-After`` verworfen. Neu: 5 s Sammelzeit nach einer Änderung, Aktualisierungsprofil
+(``live`` = jede Änderung, ``zeitplan`` = Zeiten mit Rotation, Takt, sofort beim Abhaken) und Präsenz über
+``next_poll_eta``. Schalter ``POCKET_CONCIERGE_KARTEN_PICPAK``: ``schatten`` (Standard) rendert und vermerkt nur,
+``upload`` lädt hoch. Identität beim Broker: ``dienst:pocket-karten``.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import logging
+import re
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+from .core import Verteiler
+
+log = logging.getLogger("pkk.picpak")
+
+DEBOUNCE = 5.0
+MIN_INTERVAL = 60.0
+SECRET_TIMEOUT = 180
+DATE_KEY = re.compile(r"^(heute|abend)-(\d{4}-\d{2}-\d{2})$")
+PURPOSE = "Karten auf den Bilderrahmen laden (Kartenverteiler, Spec 023)"
+IDENTITY = "dienst:pocket-karten"
+
+
+def framepush():
+    import framepush as fp  # noqa: PLC0415  server/framepush.py (gleiche Fehlerwege)
+    return fp
+
+
+def parse_eta(value, now: float) -> float | None:
+    """``next_poll_eta`` des Rahmendienstes: Sekunden ab jetzt, Zeitstempel oder ISO-Zeit."""
+    if isinstance(value, (int, float)):
+        return float(value) if value > 1e9 else now + float(value)
+    if isinstance(value, str):
+        try:
+            return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+class FrameAdapter:
+    def __init__(self, v: Verteiler):
+        self.v = v
+        self.fp = framepush()
+        self.lock = threading.Lock()
+        self.dirty: dict[str, float] = {}
+        self.cache: dict[tuple[int, str], tuple[str, bytes | None]] = {}
+        v.listeners.append(self.on_version)
+        now = v.clock()
+        for dev in self.devices():
+            fs = self.state(dev["id"])
+            if fs["not_before"] > now and fs.get("wait") != "retry_after":
+                fs["not_before"] = 0      # Neustart: Wartezeit verwerfen (Spec 020, FR-012)
+            elif fs["not_before"] > now:
+                fs["not_before"] = min(fs["not_before"], now + self.fp.RETRY_AFTER_MAX)
+            self.save(dev["id"], fs)
+
+    # ---------- Zustand ----------
+    def devices(self):
+        return self.v.store.q("SELECT * FROM geraete WHERE weg='push-broker' AND zustand='aktiv'")
+
+    def state(self, dev: str) -> dict:
+        row = self.v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))
+        base = {**self.fp.new_frame_state(), "shown": 0, "rotation_index": 0, "next_slot": 0, "next_takt": 0,
+                "slot_keys": [], "slot_due": 0, "shown_seq": 0}
+        if row:
+            try:
+                base.update(json.loads(row["zustand"]))
+            except ValueError:
+                pass
+        return base
+
+    def save(self, dev: str, fs: dict) -> None:
+        self.v.store.x("INSERT OR REPLACE INTO upload_zustand (geraet, zustand) VALUES (?,?)",
+                       (dev, json.dumps(fs, sort_keys=True)))
+
+    def on_version(self, seq: int) -> None:
+        now = self.v.clock()
+        for r in self.v.store.q("SELECT z.geraet FROM zustellungen z JOIN geraete g ON g.id=z.geraet "
+                                "WHERE z.seq=? AND g.weg='push-broker'", (seq,)):
+            with self.lock:
+                self.dirty[r["geraet"]] = now
+
+    # ---------- Auswahl ----------
+    def candidates(self, dev: str, now: float) -> list:
+        day = self.v.frame_day(now).isoformat()
+        rows = self.v.store.q("SELECT k.id, k.typ, k.schluessel, f.seq, f.body FROM karten k "
+                              "JOIN fassungen f ON f.seq=k.aktuell JOIN zustellungen z ON z.seq=f.seq AND z.geraet=? "
+                              "WHERE z.ergebnis='zugestellt' ORDER BY f.seq DESC", (dev,))
+        out = []
+        for r in rows:
+            m = DATE_KEY.match(r["schluessel"] or "")
+            if m and m.group(2) != day:
+                continue
+            out.append(r)
+        return out
+
+    def next_time(self, times: list[str], now: float) -> float:
+        local = dt.datetime.fromtimestamp(now, self.v.tz)
+        best = 0.0
+        for days in range(0, 3):
+            for t in times:
+                h, m = (int(x) for x in t.split(":"))
+                cand = dt.datetime.combine(local.date() + dt.timedelta(days=days), dt.time(h, m),
+                                           tzinfo=self.v.tz).timestamp()
+                if cand > now and (not best or cand < best):
+                    best = cand
+            if best:
+                return best
+        return now + 86400
+
+    def choose(self, dev, fs: dict, now: float, rotate: bool):
+        """Karte, die der Rahmen jetzt zeigen soll (Zeile aus candidates) oder None."""
+        prof = json.loads(dev["aktualisierung"] or "{}")
+        cands = self.candidates(dev["id"], now)
+        if not cands:
+            return None
+        if prof.get("art") != "zeitplan" or not prof.get("rotation"):
+            return cands[0]
+        if not rotate:
+            for c in cands:
+                if c["id"] == fs["shown"]:
+                    return c
+        rot = prof["rotation"]
+        for i in range(len(rot)):
+            idx = (fs["rotation_index"] + i) % len(rot)
+            hit = next((c for c in cands if c["typ"] == rot[idx]), None)
+            if hit:
+                fs["rotation_index"] = (idx + 1) % len(rot) if rotate else idx
+                return hit
+        return cands[0]
+
+    # ---------- Durchlauf ----------
+    def step(self, now: float | None = None) -> None:
+        now = self.v.clock() if now is None else now
+        for dev in self.devices():
+            try:
+                self._step(dev, now)
+            except Exception:  # noqa: BLE001  ein Rahmen darf die anderen nicht aufhalten
+                log.exception("PicPak %s: Durchlauf gescheitert", dev["id"])
+
+    def _step(self, dev, now: float) -> None:
+        fs = self.state(dev["id"])
+        prof = json.loads(dev["aktualisierung"] or "{}")
+        with self.lock:
+            dirty = self.dirty.get(dev["id"], 0)
+        rotate = False
+        if prof.get("art") == "zeitplan":
+            if not fs["next_slot"]:
+                fs["next_slot"] = self.next_time(prof.get("zeiten") or ["05:30"], now)
+                rotate = not fs["shown"]
+            if now >= fs["next_slot"] and not fs["slot_due"]:
+                fs["slot_keys"] = self.v.activate(dev["id"])           # fehlende Karten anfordern (FR-040)
+                fs["slot_due"] = now
+            if fs["slot_due"]:
+                if self.v.pending_request(fs["slot_keys"]):
+                    self.save(dev["id"], fs)
+                    return
+                rotate, fs["slot_due"], fs["slot_keys"] = True, 0, []
+                fs["next_slot"] = self.next_time(prof.get("zeiten") or ["05:30"], now)
+            takt = int(prof.get("takt_min") or 0) * 60
+            if takt and now >= max(fs["next_takt"], dev["naechstes_wecken"] or 0):
+                if fs["next_takt"]:
+                    rotate = True
+                fs["next_takt"] = now + takt
+        card = self.choose(dev, fs, now, rotate)
+        if card is None:
+            self.save(dev["id"], fs)
+            return
+        sofort = prof.get("art") != "zeitplan" or prof.get("sofort_bei_abhaken", True)
+        changed_shown = card["id"] == fs["shown"] and card["seq"] != fs["shown_seq"]
+        if prof.get("art") == "zeitplan" and not rotate and fs["shown"] and changed_shown and not sofort:
+            self.save(dev["id"], fs)
+            return
+        image = self.image(card)
+        if image is None:
+            self.save(dev["id"], fs)
+            return
+        digest, png = image
+        fs["shown"], fs["shown_seq"] = card["id"], card["seq"]
+        if digest == fs["hash"]:
+            self.save(dev["id"], fs)
+            return
+        due = max(fs["not_before"], fs["last_success"] + MIN_INTERVAL if fs["last_success"] else 0, dirty + DEBOUNCE)
+        if now < due:
+            self.save(dev["id"], fs)
+            return
+        self.deliver(dev, fs, card, digest, png, now)
+        self.save(dev["id"], fs)
+
+    def image(self, card) -> tuple[str, bytes] | None:
+        cached = self.cache.get((card["seq"], "picpak"))
+        if cached:
+            return (cached[0], cached[1]) if cached[1] else None
+        try:
+            import picpak  # noqa: PLC0415
+            png = picpak.render_png(json.loads(card["body"]))
+        except Exception as e:  # noqa: BLE001  kaputte Karte: nicht jede Sekunde neu versuchen
+            log.warning("Karte %s (#%s) nicht darstellbar: %s", card["schluessel"], card["seq"], type(e).__name__)
+            self.cache[(card["seq"], "picpak")] = ("", None)
+            return None
+        digest = hashlib.sha256(png).hexdigest()
+        if len(self.cache) > 64:
+            self.cache.clear()
+        self.cache[(card["seq"], "picpak")] = (digest, png)
+        return digest, png
+
+    def record(self, dev: str, seq: int, digest: str, png: bytes, result: str, now: float) -> None:
+        self.v.store.x("INSERT OR IGNORE INTO bilder (sha, png, ts) VALUES (?,?,?)", (digest, png, now))
+        self.v.store.x("UPDATE zustellungen SET bild=?, grund=?, ts=? WHERE seq=? AND geraet=?",
+                       (digest, result[:60], now, seq, dev))
+        self.v.store.x("UPDATE geraete SET letzte_zustellung=? WHERE id=?", (now, dev))
+
+    def deliver(self, dev, fs: dict, card, digest: str, png: bytes, now: float) -> None:
+        name = dev["zugang"]
+        label = f"{card['schluessel']} (#{card['seq']}), sha256 {digest[:12]}"
+        if self.v.cfg.picpak_mode != "upload":
+            fs.update(hash=digest, card=f"{card['schluessel']}#{card['seq']}", last_success=now,
+                      last_result="schatten", failures=0)
+            self.record(dev["id"], card["seq"], digest, png, "schatten", now)
+            log.info("PicPak %s (Schatten): %s", name, label)
+            return
+        with tempfile.TemporaryDirectory(prefix="pkk-picpak-") as td:
+            img, out = Path(td) / "karte.png", Path(td) / "antwort"
+            img.write_bytes(png)
+            cmd = [*self.v.cfg.secret_cmd, "http", name, "PUT", self.v.cfg.frame_path, "--data-file", str(img),
+                   "--header", "Content-Type: image/png", "-v", "-o", str(out)]
+            try:
+                p = self.v.run(cmd, capture_output=True, timeout=SECRET_TIMEOUT, check=False)
+                rc, err = p.returncode, p.stderr.decode("utf-8", "replace")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                rc, err = 69, f"pocket-secret: unavailable: {type(e).__name__}\n"
+            try:
+                answer = json.loads(out.read_bytes() or b"{}") if out.exists() else {}
+            except ValueError:
+                answer = {}
+        done = self.v.clock()
+        res = self.fp.classify(rc, err, fs["failures"], done)
+        fs["last_attempt"], fs["last_result"] = done, res.detail
+        if res.kind == "ok":
+            fs.update(hash=digest, card=f"{card['schluessel']}#{card['seq']}", last_success=done, failures=0,
+                      notified=None, requested=False, not_before=0, wait="")
+            self.record(dev["id"], card["seq"], digest, png, f"hochgeladen {res.detail}", done)
+            eta = parse_eta(answer.get("next_poll_eta"), done) if isinstance(answer, dict) else None
+            self.v.touch(dev["id"], wake=eta)
+            log.info("PicPak %s: %s, Karte %s", name, res.detail, label)
+            return
+        fs["failures"] += 1
+        fs["not_before"] = done + res.wait
+        fs["wait"] = f"noperm:{res.code}" if res.kind == "noperm" else res.kind
+        log.info("PicPak %s: %s, Karte %s, nächster Versuch in %d s", name, res.detail, label, int(res.wait))
+        if res.kind == "sealed":
+            self.notify(fs, "sealed", f"Kartenverteiler: Der Upload auf den Bilderrahmen „{name}“ wartet, weil der "
+                                      "Rechte-Broker versiegelt bzw. nicht bereit ist. Nach dem Entsperren lädt der "
+                                      "Kartenverteiler das neueste Bild von selbst hoch.")
+        elif res.kind == "noperm":
+            extra = ""
+            if res.code == "no_grant" and not fs["requested"]:
+                extra = self.request(name, fs)
+            self.notify(fs, f"noperm:{res.code}",
+                        f"Kartenverteiler: Für den Bilderrahmen „{name}“ fehlt die Freigabe ({res.code or '?'}) für "
+                        f"{IDENTITY}. {extra or ''} Bitte den Nutzer, sie auf /broker/ freizugeben.")
+
+    def request(self, name: str, fs: dict) -> str:
+        cmd = [*self.v.cfg.secret_cmd, "request", name, "--zweck", PURPOSE, "--dauer", "unbefristet"]
+        try:
+            p = self.v.run(cmd, capture_output=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if p.returncode != 0:
+            return ""
+        fs["requested"] = True
+        return "Eine Anfrage ist gestellt."
+
+    def notify(self, fs: dict, kind: str, text: str) -> None:
+        if fs["notified"] == kind:
+            return
+        if self.v._inbox("concierge", text):   # noqa: SLF001
+            fs["notified"] = kind

@@ -1,0 +1,31 @@
+# Prüft den Kartenverteiler (Spec 023): pytest mit Attrappen (Peer-Identität, Broker, pocket-server, Inbox),
+# kein Netz, keine Geräte. Nutzt Prüfung und Renderer aus server/ (cards.py, picpak.py, framepush.py).
+
+name: Karten
+
+on:
+  push:
+    paths: ["karten/**", "server/cards.py", "server/picpak.py", "server/framepush.py", "assets/**",
+            ".github/workflows/karten.yml"]
+  pull_request:
+    paths: ["karten/**", "server/cards.py", "server/picpak.py", "server/framepush.py", "assets/**",
+            ".github/workflows/karten.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pakete
+        run: pip install -r server/requirements.txt -r server/requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q karten/tests
+      - name: JavaScript-Syntax
+        run: for f in karten/pocket_karten/static/*.js; do node --check "$f"; done
