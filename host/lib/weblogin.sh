@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034  # WEB_* lesen die einbindenden Skripte
 # Anmeldung der Web-UI (Spec 008, Spec 015 Teil B): server.env pflegen, Anmeldemodus, Credential-Datei für
 # GitHub (vom Rechte-Broker geliefert) ohne ihre Werte prüfen, Adresse für den Rückruf.
 # Von setup-host.sh, pocket-web-login, pocket-web-password und den Tests eingebunden.

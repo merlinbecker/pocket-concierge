@@ -131,7 +131,7 @@ cmd_check() {
     if [[ $mode == password ]]; then
       echo "      Erst: sudo pocket-web-login switch both  (Passwort bleibt gültig)"
     fi
-    echo "      Dann im Browser: $(current_web_origin || true)/login → „Mit GitHub anmelden“, danach erneut: sudo pocket-web-login check"
+    echo "      Dann im Browser: $(current_web_origin || true)/login → Mit GitHub anmelden, danach erneut: sudo pocket-web-login check"
   fi
   if emergency_ready "$health"; then
     echo "ok    Notzugang: sudo pocket-web-login emergency (Einmal-Link im Tailnet)"
