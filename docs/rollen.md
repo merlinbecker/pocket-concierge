@@ -201,19 +201,19 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 **Zugang:**
 
 1. Der Server lauscht nur an `127.0.0.1`. Davor steht seit [Spec 011](../specs/011-frontdoor/spec.md) die Frontdoor (siehe „Webseiten von Rollen“); sie ist das Ziel von `tailscale serve` und Funnel. Ins Tailnet kommt er über `tailscale serve` (HTTPS, solange HTTPS-Zertifikate im Tailnet fehlen per HTTP). Auf Wunsch zusätzlich öffentlich über `tailscale funnel`, aber nur die Web-UI und nur über einen eigenen Socket ([Spec 008](../specs/008-zugang-von-aussen/spec.md), Abschnitt „Zugang von außen“ in [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel)). Zeigt Funnel auf den privaten Port, hält `setup-host.sh` den Dienst an.
-2. `tailscale serve` setzt bei Anfragen aus dem Tailnet `Tailscale-User-Login` und entfernt gefälschte Werte. Der Server lässt im Tailnet nur Logins aus `PDC_ALLOWED_LOGINS` durch. Leere Liste heißt: im Tailnet alles gesperrt. Getaggte Geräte haben keinen Login und kommen nicht hinein.
-3. Die Web-UI verlangt in beiden Eingängen eine Anmeldung: je nach Modus das Passwort (`sudo pocket-web-password`, Standard), Passwort oder GitHub (`both`) oder nur GitHub (`github`), umgeschaltet mit `sudo pocket-web-login` ([Spec 015](../specs/015-frontdoor-github-login/spec.md), [Anleitung](anleitung-github-login.md)). Die Zugangsdaten der OAuth App liefert der Rechte-Broker als Datei, die nur pocket-server lesen kann. Notzugang: `sudo pocket-web-login emergency` (Einmal-Link, nur Tailnet). Die Geräte-API (Playdate) nutzt weiter das Geräte-Token `PDC_TOKEN`.
-4. Mit `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` (nur im Modus `github`) teilen sich Tailnet und Internet eine Adresse ohne Port; die Frontdoor bestimmt die Zone aus den Kopfzeilen von Tailscale. Standard bleibt der öffentliche Eingang auf `:8443`.
+2. `tailscale serve` setzt bei Anfragen aus dem Tailnet `Tailscale-User-Login` und entfernt gefälschte Werte. Der Server lässt im Tailnet nur Logins aus `PDC_ALLOWED_LOGINS` durch; diese Identität reicht für alle Seiten der Frontdoor, auch `/broker/`, ohne eigene Anmeldung. Leere Liste heißt: im Tailnet alles gesperrt. Getaggte Geräte haben keinen Login und kommen nicht hinein.
+3. Öffentlich gilt nur die Anmeldung über GitHub ([Spec 015](../specs/015-frontdoor-github-login/spec.md) mit Nachtrag vom 2026-11-30, [Anleitung](anleitung-github-login.md)); ein Web-Passwort gibt es nicht mehr. Die Zugangsdaten der OAuth App liefert der Rechte-Broker als Datei, die nur pocket-server lesen kann. Ohne gültige GitHub-Werte ist der öffentliche Eingang zu. Notzugang: `sudo pocket-web-login emergency` (Einmal-Link, nur lokal über einen SSH-Tunnel). Die Geräte-API (Playdate) nutzt weiter das Geräte-Token `PDC_TOKEN`.
+4. Mit `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` (nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung) teilen sich Tailnet und Internet eine Adresse ohne Port; die Frontdoor bestimmt die Zone aus den Kopfzeilen von Tailscale. Standard bleibt der öffentliche Eingang auf `:8443`.
 
 **Konfiguration** (legt `setup-host.sh` an, Werte bleiben bei jedem `pocket-update` erhalten):
 
 | Datei | Inhalt | Wer pflegt |
 | --- | --- | --- |
-| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_SESSIONS_NOT_BEFORE`, `PDC_WEB_UNLOCK_AT` (pflegt `pocket-web-password`), `PDC_WEB_LOGIN_MODE` (pflegt `pocket-web-login`), optional `PDC_WEB_SESSION_DAYS`, `PDC_WEB_GITHUB_SESSION_DAYS` | Nutzer |
+| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_SESSIONS_NOT_BEFORE` (pflegt `pocket-web-login logout-all`), optional `PDC_WEB_GITHUB_SESSION_DAYS`; alte Einträge `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert | Nutzer |
 | `/etc/pocket-concierge/web-origin.env` (root, 0644) | `PDC_WEB_ORIGIN`: Adresse für den Rückruf von GitHub, aus dem Tailscale-Namen und dem öffentlichen Eingang | `setup-host.sh` |
-| `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (0600, Dienstnutzer) | Client-ID, Client-Secret, erlaubte Konto-ID der OAuth App | Rechte-Broker |
+| `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (0600, Dienstnutzer) | Client-ID, Client-Secret, erlaubte Konto-ID der OAuth App (daneben `github-accounts`, Kontenliste aus [Spec 017](../specs/017-web-konten/spec.md)) | Rechte-Broker |
 | `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
-| `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443, 10000 oder 443 für den gemeinsamen Eingang, nur im Anmeldemodus `github`), optional `POCKET_CONCIERGE_WEB_ORIGIN` (Rückruf-Adresse von Hand) | Nutzer |
+| `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443, 10000 oder 443 für den gemeinsamen Eingang, nur nach Probe-Anmeldung über GitHub), optional `POCKET_CONCIERGE_WEB_ORIGIN` (Rückruf-Adresse von Hand) | Nutzer |
 
 Spracherkennung mit Voxtral einschalten:
 
@@ -227,8 +227,7 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 | Befehl | Zweck |
 | --- | --- |
 | `tailscale serve status` | Adresse der Web-UI im Tailnet |
-| `sudo pocket-web-password` | Passwort der Web-UI erzeugen (einmal angezeigt); `--own`, `--logout-all`, `--unlock`, `--status` |
-| `sudo pocket-web-login` | Anmeldung über GitHub: `status`, `check`, `switch password\|both\|github`, `emergency` (Einmal-Link), `logout-all` |
+| `sudo pocket-web-login` | Anmeldung über GitHub: `status`, `check`, `emergency` (Einmal-Link, lokal über SSH-Tunnel), `logout-all`; `pocket-web-password` ist abgekündigt |
 | `sudo pocket-restart server` | pocket-server neu starten (mit Härtung H1 statt `systemctl restart`) |
 | `sudo grep PDC_TOKEN /etc/pocket-concierge/server.env` | Geräte-Token für Geräte wie den Playdate |
 | `pocket-card --job <id> < karte.json` / `--text "…"` | Antwort des Concierge an das Gerät |
@@ -238,7 +237,7 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 
 ## Webseiten von Rollen
 
-Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner einer Web-App oder einen kleinen Dienst auf `127.0.0.1`. Alle Seiten liegen hinter der **Frontdoor** ([Spec 011](../specs/011-frontdoor/spec.md)) unter `/<name>/` derselben Adresse wie die Web-UI (`/concierge/`) und sind nur mit dem gemeinsamen Login erreichbar: einmal anmelden, alle Seiten nutzen; im Tailnet zusätzlich mit Allowlist, im Internet nur, wenn Funnel an ist und die Seite die Zone `public` hat.
+Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner einer Web-App oder einen kleinen Dienst auf `127.0.0.1`. Alle Seiten liegen hinter der **Frontdoor** ([Spec 011](../specs/011-frontdoor/spec.md)) unter `/<name>/` derselben Adresse wie die Web-UI (`/concierge/`) und sind nur mit demselben Zugang erreichbar: im Tailnet reicht die Tailscale-Identität aus der Allowlist, öffentlich einmal über GitHub anmelden und alle Seiten nutzen, im Internet nur, wenn Funnel an ist und die Seite die Zone `public` hat.
 
 **So kommt eine Seite dazu:**
 
@@ -259,7 +258,7 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 
 ## Geheimnisse und Zugänge (Rechte-Broker)
 
-Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur Tailnet, mit Passkey). Rollen sehen sie nie:
+Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur Tailnet, mit Bestätigung über eine frische GitHub-Anmeldung). Rollen sehen sie nie:
 
 ```bash
 pocket-secret list                                                   # eigene Freigaben, Anfragen, Namen
@@ -278,7 +277,7 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 
 Gebaut, **standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`). Einschalten ist ein bewusster Schritt des Nutzers: [anleitung-haertung.md](anleitung-haertung.md). Mit H1 gilt für alle Rollen:
 
-- `sudo` nur noch für die Allowlist: `sudo pocket-update`, `sudo pocket-status`, `sudo pocket-restart role <rolle>|server|watch|frontdoor` (statt `systemctl restart …`), `sudo pocket-web-password --status`, `sudo pocket-web-login status|check`, `sudo pocket-broker status|lock`, `sudo pocket-site …`.
+- `sudo` nur noch für die Allowlist: `sudo pocket-update`, `sudo pocket-status`, `sudo pocket-restart role <rolle>|server|watch|frontdoor` (statt `systemctl restart …`), `sudo pocket-web-login status|check`, `sudo pocket-broker status|lock`, `sudo pocket-site …`.
 - Alles andere, was root braucht, über den Broker:
 
   ```bash
@@ -289,7 +288,7 @@ Gebaut, **standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`). Einschalten is
   pocket-priv status <nummer> --wait 10m | pocket-priv list
   ```
 
-  Parameter nur aus Buchstaben, Ziffern und `@ % + = : , . / _ -` (keine Leerzeichen, keine Shell-Zeichen; es gibt keine Shell). Der Concierge bekommt einen Hinweis, der Nutzer gibt auf `/broker/` mit Passkey frei. Exit-Codes: `0` ausgeführt (Exit 0), `1` anderer Exit-Code, `2` Aufruf falsch, `75` wartet noch, `77` abgelehnt bzw. gesperrt, `69` Broker läuft nicht.
+  Parameter nur aus Buchstaben, Ziffern und `@ % + = : , . / _ -` (keine Leerzeichen, keine Shell-Zeichen; es gibt keine Shell). Der Concierge bekommt einen Hinweis, der Nutzer gibt auf `/broker/` mit Bestätigung über GitHub frei. Exit-Codes: `0` ausgeführt (Exit 0), `1` anderer Exit-Code, `2` Aufruf falsch, `75` wartet noch, `77` abgelehnt bzw. gesperrt, `69` Broker läuft nicht.
 - `sudo pocket-update`: Ändern sich nur `docs/`, `specs/`, `server/web/` oder `README.md`, wird ohne Rückfrage eingespielt. Sonst fragt `pocket-update` selbst die Freigabe an (gebunden an den Commit) und wartet bis zu 15 Minuten; ohne Freigabe meldet es „Update NICHT eingespielt“. Die Bau-Rolle meldet das dem Concierge, der Nutzer gibt frei.
 - Admin-Arbeit macht der Mensch über seine Admin-Kennung.
 

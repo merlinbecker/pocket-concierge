@@ -10,14 +10,14 @@ Heute darf jede Rolle `sudo` ohne Passwort und ist damit root. Eine verführte o
 
 - Die Rollen behalten ihre Kennung `<agent>`, verlieren aber das allgemeine sudo. Es bleibt eine kurze Liste fester Befehle (Allowlist, unten).
 - Du bekommst eine **eigene Admin-Kennung** `<admin>` mit sudo. Du meldest dich für Admin-Arbeit damit an.
-- Alles andere, was root braucht (Pakete, Firewall, Dienste, Logs), fragt eine Rolle mit `pocket-priv` beim Broker an. Du siehst den Befehl wörtlich auf `/broker/` und gibst ihn mit deinem Passkey frei.
+- Alles andere, was root braucht (Pakete, Firewall, Dienste, Logs), fragt eine Rolle mit `pocket-priv` beim Broker an. Du siehst den Befehl wörtlich auf `/broker/` und gibst ihn mit einer frischen Anmeldung über GitHub frei.
 - `sudo pocket-update` spielt Änderungen an Doku, Specs und Web-Oberfläche weiter ohne Rückfrage ein. Ändert sich etwas anderes (vor allem `host/`), braucht es deine Freigabe, gebunden an den Commit.
 
 Mit `0` ändert sich nichts. Einschalten ist ein bewusster Schritt, den nur du machst.
 
 ## Vorbereitung
 
-1. **Passkey im Broker.** Auf `/broker/` muss mindestens ein Passkey angelegt sein ([Anleitung Broker](anleitung-broker.md)). Ohne Passkey lässt sich H1 nicht einschalten.
+1. **Broker bestätigt über GitHub.** Die GitHub-Werte (OAuth App, Konto-ID) müssen auf `/broker/` eingetragen sein und pocket-server muss sie als gültig melden (`pocket-broker status`: „github_ready“, [Anleitung Broker](anleitung-broker.md), [Anleitung GitHub-Login](anleitung-github-login.md)). Solange das fehlt, gilt im Broker nur die einfache Bestätigung der Ersteinrichtung, und H1 lässt sich nicht einschalten.
 
 2. **Admin-Kennung anlegen** (noch mit dem bisherigen Zugang):
 
@@ -50,7 +50,7 @@ Mit `0` ändert sich nichts. Einschalten ist ein bewusster Schritt, den nur du m
    sudo pocket-hardening check
    ```
 
-   Alle Zeilen müssen `ok` sein. Sonst zeigt `FEHLT …`, was noch fehlt (Admin-Kennung, Bestätigung, Passkey, Klon `/opt/pocket-concierge` nicht root-eigen).
+   Alle Zeilen müssen `ok` sein. Sonst zeigt `FEHLT …`, was noch fehlt (Admin-Kennung, Bestätigung, Broker bestätigt über GitHub, Klon `/opt/pocket-concierge` nicht root-eigen).
 
 ## Aktivieren
 
@@ -69,7 +69,7 @@ Das setzt `POCKET_CONCIERGE_HARDENING=1` und richtet den Host neu ein. Gleichwer
 - `<agent>` verlässt die Gruppen `sudo`, `admin`, `wheel`, `lxd`, `docker`, `disk` (gemerkt für den Rückweg),
 - der root-Helfer `pocket-privd.socket` startet,
 - die Frontdoor läuft unter der eigenen Kennung `pocket-frontdoor`,
-- der Broker nimmt privilegierte Aktionen an, sein Web-Socket nur noch Verbindungen der Frontdoor, und der erste Passkey lässt sich nur noch mit Code vom Terminal anlegen.
+- der Broker nimmt privilegierte Aktionen an, sein Web-Socket nur noch Verbindungen der Frontdoor, und die einfache Bestätigung der Ersteinrichtung (solange GitHub noch nicht gilt) braucht zusätzlich einen Einmal-Code vom Terminal (`sudo pocket-broker setup-code`).
 
 ## Prüfen
 
@@ -86,7 +86,7 @@ sudo pocket-status                  # geht
 pocket-priv request ufw-status --zweck "Test H1" --wait 5m
 ```
 
-Die Anfrage erscheint auf `/broker/` unter „Privilegierte Aktionen“; der Concierge bekommt einen Hinweis. Nach deiner Freigabe mit Passkey gibt `pocket-priv` die Ausgabe aus.
+Die Anfrage erscheint auf `/broker/` unter „Privilegierte Aktionen“; der Concierge bekommt einen Hinweis. Nach deiner Freigabe (mit Bestätigung über GitHub) gibt `pocket-priv` die Ausgabe aus.
 
 ## Im Alltag
 
@@ -97,7 +97,7 @@ Die Anfrage erscheint auf `/broker/` unter „Privilegierte Aktionen“; der Con
 | `pocket-update` | Update; mit Freigabe, sobald sich mehr als Doku, Specs oder Web-Oberfläche ändert |
 | `pocket-status` | Überblick |
 | `pocket-restart role <rolle>`, `pocket-restart server`, `pocket-restart watch`, `pocket-restart frontdoor` | eigene Dienste neu starten (Frontdoor nur neu laden) |
-| `pocket-web-password --status`, `pocket-web-login status`, `pocket-web-login check` | Anmeldung prüfen |
+| `pocket-web-login status`, `pocket-web-login check` | Anmeldung prüfen (`pocket-web-password --status` ist abgekündigt und leitet weiter) |
 | `pocket-broker status [--short]`, `pocket-broker lock` | Broker prüfen, „Alles sperren“ |
 | `pocket-site …` | Webseiten der Rollen anmelden (prüft alles selbst) |
 
@@ -112,7 +112,7 @@ pocket-priv request raw --zweck "…" -- /usr/bin/chown <agent>:<agent> /srv/x
 pocket-priv status <nummer> --wait 10m
 ```
 
-Auf `/broker/` siehst du je Anfrage den Befehl wörtlich, argv, Umgebung, Zeitlimit, Klasse, Hash und den Zweck (eine Angabe der Rolle, nicht geprüft). Freigeben braucht **jedes Mal** deinen Passkey:
+Auf `/broker/` siehst du je Anfrage den Befehl wörtlich, argv, Umgebung, Zeitlimit, Klasse, Hash und den Zweck (eine Angabe der Rolle, nicht geprüft). Freigeben braucht eine **frische Anmeldung über GitHub** (Eigentümerkonto mit 2FA, höchstens 5 Minuten alt; die Bestätigung gilt bis 5 Minuten nach der Anmeldung für mehrere Aktionen, jede Freigabe bleibt an Anfrage, Hash, Art und Dauer gebunden):
 
 - **einmalig** – immer möglich;
 - **für 1 Stunde, 1 Tag oder 7 Tage** – nur für Dienste (`systemctl`) und Lesen (`journal`, `ufw-status`), und nur für **genau diesen Befehl** von **dieser Rolle**;
@@ -120,7 +120,7 @@ Auf `/broker/` siehst du je Anfrage den Befehl wörtlich, argv, Umgebung, Zeitli
 
 **`pocket-update` mit Freigabe:** Die Bau-Rolle pusht und ruft `sudo pocket-update`. Bei Änderungen etwa in `host/` stellt `pocket-update` die Anfrage „pocket-update <commit>“ und wartet bis zu 15 Minuten (`POCKET_CONCIERGE_UPDATE_WAIT`). Auf `/broker/` siehst du die neuen Commits, den Diffstat und die Pfade außerhalb der Positivliste. Nach deiner Freigabe spielt root **genau diesen Commit** aus `/opt/pocket-concierge` ein, auch wenn `main` inzwischen weiter ist. Ohne Freigabe endet `pocket-update` mit „Update NICHT eingespielt“. Ist der Broker nicht erreichbar, steht das so da; als `<admin>` kannst du `sudo pocket-update` jederzeit ohne Freigabe ausführen.
 
-**Passkey verloren?** Als `<admin>`: `sudo pocket-broker passkey-reset`, dann `sudo pocket-broker setup-code`. Der Code gilt 15 Minuten; auf `/broker/` beim ersten Passkey eingeben.
+**Kein Zugang zu GitHub?** Passkeys gibt es nicht mehr (`pocket-broker passkey-reset` entfällt). Ersatz ist, das GitHub-Konto wiederherzustellen (Wiederherstellungscodes von GitHub). Bis dahin: Ansehen, Ablehnen, Entziehen und „Alles sperren“ gehen weiter, Freigeben nicht; als `<admin>` geht `sudo` ohne Broker. Meldet pocket-server keine gültigen GitHub-Werte (ready=false, oder keine Antwort), öffnet sich die einfache Bestätigung der Ersteinrichtung, mit H1 nur mit `sudo pocket-broker setup-code` (als `<admin>`, Code gilt 15 Minuten, auf `/broker/` eingeben).
 
 ## Rückweg
 
@@ -138,4 +138,4 @@ Wird der Schalter bei aktiver Härtung auf 1 gelassen und fällt eine Vorbedingu
 
 ## Was H1 nicht schützt
 
-Ehrlich in [arc42, Kapitel 11](arc42/11-risiken.md): Rollen teilen weiter eine Kennung und können sich gegenseitig beeinflussen (H2 nicht geplant); pocket-server läuft weiter unter `<agent>`, Rollen können dort Sitzungen fälschen und `/broker/` lesen (nicht freigeben); `pocket-site` und `pocket-restart` können stören; eine freigegebene Aktion kann über ihr Ziel mehr bewirken als ihr Name sagt (Paket-Skripte laufen als root); root auf dem laufenden Host und der Anbieter bleiben außerhalb des Schutzes.
+Ehrlich in [arc42, Kapitel 11](arc42/11-risiken.md): Rollen teilen weiter eine Kennung und können sich gegenseitig beeinflussen (H2 nicht geplant); pocket-server läuft weiter unter `<agent>`, Rollen können dort Sitzungen fälschen, `/broker/` lesen und, weil pocket-server auch die Bestätigung über GitHub vermerkt, im schlimmsten Fall eine solche Bestätigung vortäuschen und damit freigeben (mit Passkeys ging das nicht); `pocket-site` und `pocket-restart` können stören; eine freigegebene Aktion kann über ihr Ziel mehr bewirken als ihr Name sagt (Paket-Skripte laufen als root); root auf dem laufenden Host und der Anbieter bleiben außerhalb des Schutzes.

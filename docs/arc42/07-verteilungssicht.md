@@ -5,7 +5,7 @@
 | Variante | Läuft auf | Erreichbarkeit | Zweck |
 | --- | --- | --- | --- |
 | Bootstrap | Hetzner-Server (CX23/CAX11), Claude-Code-Rollen mit Remote Control | Nur ausgehend; SSH für Admin | Agent sofort nutzbar, baut den Rest |
-| POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve`, auf Wunsch `tailscale funnel` nur für die Web-UI | Tailnet mit Login-Allowlist; Web-UI mit Passwort-Login, Geräte-API mit Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
+| POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve`, auf Wunsch `tailscale funnel` nur für die Web-UI | Tailnet mit Login-Allowlist (reicht auch für die Web-UI); öffentlich nur GitHub-Anmeldung; Geräte-API mit Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
 | V2 | Derselbe Server mit Gateway, Queue und Broker in Docker | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
 
 ```mermaid
@@ -62,7 +62,7 @@ flowchart LR
         TF[tailscale funnel<br/>HTTPS :8443, nur auf Wunsch<br/>ohne Identität]
         FD[Frontdoor nginx<br/>127.0.0.1:8080 Tailnet<br/>127.0.0.1:8081 öffentlich<br/>auth_request vor jeder Seite]
         SD[(Build-Ordner und lokale Dienste<br/>der Rollen, sites.d)]
-        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Login, Sitzungen, Karten, SQLite]
+        PS[pocket-server<br/>127.0.0.1:8000 privat<br/>127.0.0.1:8001 öffentlich, nur Web-UI<br/>Zugang, Sitzungen, Karten, SQLite]
         IN[(Inbox des Concierge)]
         W[pocket-watch]
         C[Concierge-Sitzung]
@@ -91,7 +91,7 @@ flowchart LR
     QT -->|Quota-Karte| PC
 ```
 
-Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Passwort-Hash der Web-UI, Provider, Key; nur root) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, gesetztem Passwort, HTTPS und dem Knotenattribut `funnel`; er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.
+Konfiguration: `/etc/pocket-concierge/server.env` (Geräte-Token, Allowlist, Provider, Key; nur root; ein Passwort-Hash der Web-UI wird seit dem Nachtrag zu Spec 015 ignoriert) und `card.env` (Karten-Token; Pocket-Benutzer). Kein offener Port. `tailscale funnel` nur mit `POCKET_CONCIERGE_SERVER_FUNNEL=1` in `pocket-concierge.env`, HTTPS und dem Knotenattribut `funnel` (ohne gültige GitHub-Werte bleibt er auf 8443 stehen, pocket-server hält den Eingang zu); er zeigt nur auf den öffentlichen Socket (8443 → 8001, Port 10000 wählbar). Ein Port kann nicht zugleich Serve und Funnel bedienen, darum der eigene Port. Zeigt Funnel je auf den privaten Port, hält `setup-host.sh` den Dienst an.
 
 Frontdoor (Spec 011): eigene nginx-Instanz `pocket-frontdoor.service` (Ubuntu-Paket, Systemdienst `nginx.service` maskiert bzw. aus), Konfiguration erzeugt aus `/etc/pocket-concierge/sites.d/*.conf` nach `/etc/pocket-concierge/frontdoor/` (`nginx.conf`, `sites.json`). `tailscale serve` 443 → 8080 und Funnel 8443 → 8081 zeigen nur auf die Frontdoor; läuft sie nicht, zeigen sie wie zuvor direkt auf 8000 bzw. 8001. Ports über `POCKET_CONCIERGE_FRONTDOOR_PORT` (öffentlich = Port + 1), ausschalten mit `POCKET_CONCIERGE_FRONTDOOR=0`. Die Schutzprüfung hält pocket-server und Frontdoor an, wenn Funnel auf 8000 oder 8080 zeigt.
 
@@ -103,7 +103,7 @@ Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbs
 
 ## Broker und OpenBao (gebaut), ein Eingang auf 443 und Härtung H1 (gebaut, hinter Schaltern)
 
-> **Stand 2026-11-30:** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der heutigen Frontdoor (8080). **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur im Anmeldemodus `github`; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
+> **Stand 2026-11-30:** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der heutigen Frontdoor (8080). **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
 
 ```mermaid
 flowchart LR
@@ -115,7 +115,7 @@ flowchart LR
         PS[pocket-server<br/>:8000 Tailnet, :8001 öffentlich]
         subgraph BRK[Kennung pocket-broker]
             BR[pocket-broker<br/>/run/pocket-broker/web.sock<br/>/run/pocket-broker/role.sock]
-            BD[(SQLite: Freigaben,<br/>Passkeys, Protokoll)]
+            BD[(SQLite: Freigaben,<br/>Protokoll)]
         end
         subgraph OB[Kennung openbao]
             OBS[OpenBao<br/>/run/openbao/openbao.sock<br/>pebbledb, kein TCP]
@@ -129,7 +129,8 @@ flowchart LR
     FD -->|Zone öffentlich| PS
     FD -->|Zone Tailnet| PS
     FD -->|/broker/| BR
-    PS <-->|Anmeldung| GH
+    PS <-->|Anmeldung, Step-up| GH
+    BR -->|/internal/github-stepup<br/>lokal| PS
     R -->|role.sock| BR
     BR -->|AppRole| OBS
     BR -->|HTTPS mit Token| X
@@ -155,8 +156,8 @@ flowchart LR
 | --- | --- |
 | `/etc/sudoers.d/90-cloud-init-users` | von Cloud-Init; Zeile der Agenten-Kennung mit H1 auskommentiert (Original in `/etc/pocket-concierge/hardening/backup/`) |
 | `/etc/sudoers.d/50-pocket-admin` | `<admin> ALL=(ALL:ALL) NOPASSWD: ALL` (von `pocket-hardening prepare`) |
-| `/etc/sudoers.d/60-pocket-agent` | Allowlist der Agenten-Kennung: `pocket-update ""`, `pocket-status ""`, `pocket-restart role <rolle>` je Rolle, `server`, `watch`, `frontdoor`, `pocket-web-password --status`, `pocket-web-login status\|check`, `pocket-broker status [--short]\|lock`, `pocket-site` (Wrapper); `env_reset`, fester `secure_path` |
+| `/etc/sudoers.d/60-pocket-agent` | Allowlist der Agenten-Kennung: `pocket-update ""`, `pocket-status ""`, `pocket-restart role <rolle>` je Rolle, `server`, `watch`, `frontdoor`, `pocket-web-password --status` (abgekündigt, leitet weiter), `pocket-web-login status\|check`, `pocket-broker status [--short]\|lock`, `pocket-site` (Wrapper); `env_reset`, fester `secure_path` |
 
 Alle Befehle der Allowlist zeigen über `/usr/local/bin` in den root-eigenen Klon `/opt/pocket-concierge`; Vorbedingung von H1 ist, dass darin nichts für die Agenten-Kennung schreibbar ist.
 
-Ports: Von außen weiterhin keiner; der Broker bringt keinen TCP-Port mit, nur Unix-Sockets. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen, sobald der Schalter für 443 gesetzt ist (Spec 015 Teil B, gebaut; erst nach einer erfolgreichen Probe-Anmeldung und im Modus `github`).
+Ports: Von außen weiterhin keiner; der Broker bringt keinen TCP-Port mit, nur Unix-Sockets. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen, sobald der Schalter für 443 gesetzt ist (Spec 015 Teil B, gebaut; erst mit gültigen GitHub-Werten und nach einer vermerkten Probe-Anmeldung).

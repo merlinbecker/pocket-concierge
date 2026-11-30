@@ -67,13 +67,13 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | `journalctl -u pocket-maintenance -u pocket-reboot` | Was die Wartung nachts getan hat |
 | `tailscale serve status` | Adresse der Web-UI im Tailnet ([Details](rollen.md#web-ui-und-pocket-server)) |
 | `sudoedit /etc/pocket-concierge/server.env` | Web-UI: Tailscale-Login (`PDC_ALLOWED_LOGINS`), Spracherkennung, Mistral-Key; danach `sudo systemctl restart pocket-server` |
-| `sudo pocket-web-password` | Passwort der Web-UI setzen (nötig, sonst ist sie gesperrt); `--logout-all` beendet alle Sitzungen |
+| `sudo pocket-web-login status` | Anmeldung der Web-UI: im Tailnet reicht der Tailscale-Login, öffentlich nur GitHub ([Anleitung](anleitung-github-login.md)); `logout-all` beendet alle Sitzungen |
 | Web-UI ohne Tailscale (z. B. am Rechner) | Funnel nur für die Web-UI einschalten: [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel) |
 | `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
-| `sudo pocket-site add <name> --static <ordner>` | Webseite einer Rolle hinter der Frontdoor anmelden (unter `/<name>/`, mit Login); `list`, `remove`, `check` ([Details](poc-setup.md#7-frontdoor-und-weitere-webseiten)) |
+| `sudo pocket-site add <name> --static <ordner>` | Webseite einer Rolle hinter der Frontdoor anmelden (unter `/<name>/`, gleicher Zugang wie die Web-UI); `list`, `remove`, `check` ([Details](poc-setup.md#7-frontdoor-und-weitere-webseiten)) |
 | `journalctl -u pocket-frontdoor -f` | Frontdoor (nginx): Zugriffe ohne Query-String und Cookies, Fehler |
 | `pocket-broker status` | Rechte-Broker: Tresor (entsperrt, versiegelt, nicht eingerichtet), Sperre, Anfragen; Einrichtung auf `/broker/` im Tailnet ([Anleitung](anleitung-broker.md)) |
-| `sudo pocket-broker lock` / `seal` / `passkey-reset` | Notfall: alles sperren, Tresor versiegeln, Passkeys zurücksetzen |
+| `sudo pocket-broker lock` / `seal` | Notfall: alles sperren, Tresor versiegeln |
 
 ## Was damit schon geht
 

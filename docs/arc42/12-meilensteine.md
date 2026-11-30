@@ -14,9 +14,9 @@
    - [x] Concierge bekommt Eingaben über seine Inbox und antwortet mit Karten nach der [Karten-DSL](../karten-dsl.md) (`pocket-card`)
    - [x] Interaktion wie auf dem Playdate: Auswahl, Abhaken (sofort vorgemerkt), Blättern
    - [x] Betrieb als `pocket-server` hinter `tailscale serve`, Zugang nur für freigegebene Logins
-   - [x] Zugang von außen: Funnel nur für die Web-UI, Passwort-Login mit Sitzung und Bremse ([Spec 008](../../specs/008-zugang-von-aussen/spec.md))
+   - [x] Zugang von außen: Funnel nur für die Web-UI, zuerst mit Passwort-Login ([Spec 008](../../specs/008-zugang-von-aussen/spec.md)), seit 2026-11-30 nur GitHub (ADR 45)
    - [x] Tileset und Bitmapschrift als Dateien im Playdate-Format, Werkzeuge zum Zeichnen und Prüfen ([Spec 010](../../specs/010-tilemap-und-schrift/spec.md))
-   - [x] Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Login, Web-UI unter `/concierge/`, Seiten der Rollen per `pocket-site` ([Spec 011](../../specs/011-frontdoor/spec.md))
+   - [x] Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Zugang, Web-UI unter `/concierge/`, Seiten der Rollen per `pocket-site` ([Spec 011](../../specs/011-frontdoor/spec.md))
    - [x] Darstellung: Karte bildschirmfüllend und scharf, dezenter Rahmen, Aktionen-Overlay statt Knöpfen ([Spec 012](../../specs/012-kartendarstellung/spec.md)); Gerätetest am Handy hoch und quer und am Laptop offen
    - [x] Karte „Heute“ als festes Layout und Ergebniskarte am Abend, Karten-DSL 1.3 ([Spec 013](../../specs/013-karte-heute/spec.md)); Ansicht im Browser und Einsatz durch den Concierge offen
    - [ ] Im Betrieb prüfen: Frontdoor im Tailnet und über Funnel, erste Seite einer Rolle
@@ -33,11 +33,14 @@
 4. **Web-Dashboard:** Lagebild und Terminal, Nachtwartung über den Scheduler. Das nächtliche Wartungsfenster ist umgesetzt ([`backlog/erledigt/wartungsfenster.md`](../backlog/erledigt/wartungsfenster.md), Spec unter [`specs/001-wartungsfenster/`](../../specs/001-wartungsfenster/)). Als zweiter Teil des Schedulers sind Erinnerungen umgesetzt ([Spec 009](../../specs/009-erinnerungen/spec.md)): Timer, dringender Auftrag, Rückfallkarte, Antworten ohne Modell; im Betrieb prüfen.
 5. **Queue, Gateway und Lagebild:** Quota-Management ist umgesetzt ([Spec 003](../../specs/003-quota-management/spec.md)): Pause bis zum echten Reset, geordnetes Wecken mit Anstoß für unterbrochene Rollen, Warnung und Sparbetrieb, Statistik und Quota-Karte; im Betrieb prüfen (Statuszeilen-Daten, echtes Wochenlimit). Asynchroner Eingang, Registry, generische Ansicht, Lagebild-Subagent. Specs: [`002-eingangs-queue`](../../specs/002-eingangs-queue/spec.md), [`003-quota-management`](../../specs/003-quota-management/spec.md), [`004-device-gateway-push`](../../specs/004-device-gateway-push/spec.md), [`006-kartenlogik`](../../specs/006-kartenlogik/spec.md).
 6. **Broker:** To-dos, Kalender, Mail und GitHub nur über den Broker, Bestätigungen per Ansicht. Spec: [`005-rechte-broker`](../../specs/005-rechte-broker/spec.md). Entschieden am 2026-11-30, MVP gebaut am 2026-11-30:
-   - [x] MVP: `pocket-broker` vor OpenBao (Einrichtung und Entsperren per Webseite mit Passkey, versiegelt nach Neustart), Anfragen und Freigaben, stellvertretender HTTP-Request, verkettetes Protokoll, Systemdienst-Freigaben; Ende-zu-Ende gegen eine Attrappe des Bilderrahmen-Dienstes getestet
+   - [x] MVP: `pocket-broker` vor OpenBao (Einrichtung und Entsperren per Webseite, Bestätigung seit 2026-11-30 über GitHub statt Passkey, versiegelt nach Neustart), Anfragen und Freigaben, stellvertretender HTTP-Request, verkettetes Protokoll, Systemdienst-Freigaben; Ende-zu-Ende gegen eine Attrappe des Bilderrahmen-Dienstes getestet
    - [ ] Upload-Dienst für den Bilderrahmen (PNG holen, nur bei geänderter Prüfsumme hochladen) und echtes Token im Broker
-   - [x] Anmeldung über GitHub im Server: OAuth-Ablauf, Modi, Tests ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Teil A; standardmäßig aus)
+   - [x] Anmeldung über GitHub im Server: OAuth-Ablauf, Tests ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Teil A)
    - [x] GitHub-Zugangsdaten aus dem Broker an pocket-server angeschlossen, `pocket-web-login`, Notzugang, gemeinsamer Eingang auf 443 hinter einem Schalter (Spec 015, Teil B)
-   - [ ] Probe-Anmeldung, `switch github`, Schalter für 443 auf dem Server (Nutzer)
+   - [x] Nachtrag zu Spec 015 (2026-11-30): Tailnet ohne Web-Anmeldung, öffentlich nur GitHub, kein Web-Passwort; Step-up im Broker über GitHub statt Passkey, Ersteinrichtung mit einfacher Bestätigung (ADR 45, 46)
+   - [x] Weitere GitHub-Konten, Kontenliste `github-accounts` ([Spec 017](../../specs/017-web-konten/spec.md), nur serverseitig)
+   - [ ] Broker-Seite für die Kontenliste (Spec 017)
+   - [ ] GitHub-Werte im Broker, Probe-Anmeldung, Schalter für 443 auf dem Server (Nutzer)
    - [x] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), gebaut 2026-11-30, standardmäßig aus; Einschalten durch den Nutzer: [Anleitung](../anleitung-haertung.md))
    - [ ] Später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS. Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen ist umgesetzt ([Spec 014](../../specs/014-profil-picpak/spec.md)): PNG 1 Bit vom Server, Vorschau im Web; offen sind der Upload über den Broker und der Test auf dem echten Rahmen. Wiedervorlagen: Erinnerungen aus Spec 009 als erster Teil, später auch auf diesen Geräten.
