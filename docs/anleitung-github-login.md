@@ -2,7 +2,7 @@
 
 Diese Anleitung richtet die Anmeldung an den Webseiten von Pocket Concierge über das eigene GitHub-Konto ein ([Spec 015](../specs/015-frontdoor-github-login/spec.md)). Sie braucht kein Vorwissen. Rechne mit etwa 15 Minuten.
 
-> **Stand (2026-11-30):** Der Server kann die Anmeldung über GitHub (Teil A der Spec), sie ist aber aus, bis du sie einschaltest. Die Zugangsdaten der App kommen künftig aus dem **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md)); er wird zuerst gebaut. Du trägst sie also **nicht** per SSH in eine Datei ein. Schritt 1 und 4 kannst du schon erledigen, Schritt 2 und 3 erst, wenn der Broker sie entgegennehmen kann. Die Adresse ohne Port (Port 443) kommt erst nach einer erfolgreichen Probe-Anmeldung. Bis du umschaltest, gilt das bisherige Passwort weiter; du kannst dich also nicht aussperren.
+> **Stand (2026-11-30, abends):** Der Server kann die Anmeldung über GitHub (Teil A der Spec), sie ist aber aus, bis du sie einschaltest. Die Zugangsdaten der App trägst du im **Rechte-Broker** ein ([Spec 005](../specs/005-rechte-broker/spec.md), gebaut), **nicht** per SSH in eine Datei. Schritte 1 bis 5 gehen jetzt. Der Broker legt die Werte als Datei ab, die nur pocket-server lesen kann; das Einschalten der Anmeldung (Schritt 6) kommt mit Teil B von Spec 015. Die Adresse ohne Port (Port 443) kommt erst nach einer erfolgreichen Probe-Anmeldung. Bis du umschaltest, gilt das bisherige Passwort weiter; du kannst dich also nicht aussperren.
 
 Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte nie in ein Repo, einen Chat oder eine Inbox ein.
 
@@ -70,9 +70,30 @@ curl -s https://api.github.com/users/<dein-login> | grep '"id"'
 
 Oder im Browser `https://api.github.com/users/<dein-login>` öffnen und den Wert bei `"id":` ablesen (die erste Zeile mit `id`, nicht `node_id`). Mit GitHub CLI: `gh api user --jq .id`.
 
-## Schritt 5: Werte im Broker hinterlegen (sobald Spec 005 gebaut ist)
+## Schritt 5: Werte im Broker hinterlegen
 
-Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein (`/broker/`), nicht per SSH und nicht in eine Datei. Der Broker reicht sie nur an den Anmeldedienst von pocket-server weiter; kein Agent sieht sie. Die genauen Klicks stehen hier, sobald der Broker gebaut ist.
+Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein, nicht per SSH und nicht in eine Datei. Der Broker liefert sie nur an pocket-server aus; kein Agent sieht sie. Voraussetzung: Der Broker ist eingerichtet (Passkey angelegt, OpenBao initialisiert und entsperrt, [anleitung-broker.md](anleitung-broker.md) Schritte 1 bis 3).
+
+1. Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen.
+2. **Geheimnisse** → **Dienst-Zugang anlegen** aufklappen.
+3. Vorlage **GitHub-Anmeldung (pocket-server, github-oauth)** ist vorausgewählt: Name `github-oauth`, Dienst `pocket-server`, Credential `github-oauth`, drei Felder.
+4. Werte eintragen:
+
+| Feld | Wert |
+| --- | --- |
+| `PDC_GITHUB_CLIENT_ID` | Client ID aus Schritt 3 |
+| `PDC_GITHUB_CLIENT_SECRET` | Client-Secret aus Schritt 3 (direkt aus GitHub bzw. dem Passwortmanager einfügen) |
+| `PDC_GITHUB_ALLOWED_ID` | Konto-ID aus Schritt 4 (nur die Zahl) |
+
+5. **Speichern und ausliefern** klicken und mit dem Passkey bestätigen.
+
+Unter **Aktive Freigaben** steht danach `dienst:pocket-server`, `github-oauth`, „ausliefern“, „bis Widerruf“. Auf dem Server liegt jetzt `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (nur für den Dienstnutzer lesbar). Prüfen am Terminal, ohne den Inhalt zu zeigen:
+
+```bash
+sudo ls -l /etc/pocket-concierge/credentials/pocket-server/
+```
+
+Werte ändern (z. B. neues Client-Secret): dasselbe Formular mit „vorhandenes ersetzen“; der Broker liefert sofort neu aus. **Entziehen** der Freigabe löscht die Datei auf dem Server.
 
 ## Schritt 6: Ausprobieren, dann umschalten
 
@@ -91,7 +112,8 @@ Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein 
 | „Bitte bei GitHub die Zwei-Faktor-Anmeldung einschalten“ | Schritt 1. |
 | „GitHub hat keine Angabe zur Zwei-Faktor-Anmeldung geliefert“ | GitHub liefert das Feld nicht; ohne diese Angabe lässt der Server niemanden herein. Melde das; Spec 015, „Offene Punkte“. |
 | GitHub nicht erreichbar oder App kaputt | Solange das Passwort gilt: mit Passwort anmelden. Einen Notzugang per Einmal-Link gibt es, bevor das Passwort abgeschaltet werden kann. |
-| Secret versehentlich irgendwo eingefügt (Chat, Datei) | Bei GitHub unter **Client secrets** ein neues erzeugen, das alte löschen, Schritt 5 wiederholen. |
+| Secret versehentlich irgendwo eingefügt (Chat, Datei) | Bei GitHub unter **Client secrets** ein neues erzeugen, das alte löschen, Schritt 5 wiederholen („vorhandenes ersetzen“). |
+| Broker meldet „Tresor versiegelt“ | Erst entsperren ([anleitung-broker.md](anleitung-broker.md), Schritt 6). Die schon ausgelieferte Datei bleibt auch bei versiegeltem Tresor erhalten. |
 
 ## Was im Repo steht und was nicht
 

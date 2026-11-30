@@ -248,9 +248,26 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 
 4. Danach ist die Seite sofort unter `/<name>/` erreichbar und steht auf der Startseite `/`. Neu-Builds gelten ohne weiteren Schritt.
 
-**Regeln:** Namen nur `a–z`, `0–9`, `-`; reserviert sind u. a. `concierge`, `login`, `auth`, `api`, `web`, `internal`, `health` und die Pfade der Geräte-API. Statische Ziele nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; Symlinks innerhalb des Ordners, Dotfiles und Verzeichnislisten liefert die Frontdoor nicht aus, und sie schreibt nichts. Lokale Dienste nur auf `127.0.0.1`/`::1`, nicht auf den Ports von pocket-server oder Frontdoor; sie bekommen das Sitzungs-Cookie nicht und lesen die Zone aus `X-PDC-Zone` (`tailnet` oder `public`). Alle Seiten teilen sich eine Herkunft: nur Seiten eigener Rollen anmelden. Prüfen: `sudo pocket-site check`, Überblick: `pocket-status`.
+**Regeln:** Namen nur `a–z`, `0–9`, `-`; reserviert sind u. a. `concierge`, `broker`, `login`, `auth`, `api`, `web`, `internal`, `health` und die Pfade der Geräte-API. Statische Ziele nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; Symlinks innerhalb des Ordners, Dotfiles und Verzeichnislisten liefert die Frontdoor nicht aus, und sie schreibt nichts. Lokale Dienste nur auf `127.0.0.1`/`::1`, nicht auf den Ports von pocket-server oder Frontdoor; sie bekommen das Sitzungs-Cookie nicht und lesen die Zone aus `X-PDC-Zone` (`tailnet` oder `public`). Alle Seiten teilen sich eine Herkunft: nur Seiten eigener Rollen anmelden. Prüfen: `sudo pocket-site check`, Überblick: `pocket-status`.
 
 **Node.js zum Bauen:** Braucht eine Rolle Node (z. B. für einen Vite-Build), trägt man `POCKET_CONCIERGE_NODE_MAJOR=24` in `/etc/pocket-concierge/pocket-concierge.env` ein und führt `sudo pocket-update` aus. Das Setup lädt dann die neueste Version dieser Hauptversion von nodejs.org, prüft die SHA256-Summe und legt `node`, `npm` und `npx` unter `~/.local/bin` des Pocket-Benutzers ab. Ist die Hauptversion schon da, passiert nichts.
+
+## Geheimnisse und Zugänge (Rechte-Broker)
+
+Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur Tailnet, mit Passkey). Rollen sehen sie nie:
+
+```bash
+pocket-secret list                                                   # eigene Freigaben, Anfragen, Namen
+pocket-secret request <name> --zweck "wozu" [--dauer 7d]             # Zugang anfragen
+pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header 'Content-Type: …' [-o antwort]
+```
+
+- Der Broker erkennt die Rolle selbst (cgroup `pocket-role@<rolle>`), prüft Freigabe und Ziel (Host, Methode, Pfadmuster), setzt das Token ein, führt den Request aus und gibt Status und bereinigte Antwort zurück. Platzhalter wie `{frame_id}` füllt er aus nicht geheimen Attributen.
+- Exit-Codes: `0` ok, `1` der Dienst meldet einen Fehler, `75` Tresor versiegelt (nach einem Neustart; später wieder, oder `--wait 10m`), `77` nicht freigegeben bzw. gesperrt bzw. Ziel passt nicht, `69` Broker läuft nicht.
+- Eine Anfrage erzeugt einen Hinweis an den Concierge (ohne Geheimnis); freigeben kann nur der Nutzer, mit Dauer und jederzeit entziehbar.
+- Nach jedem Neustart ist der Tresor versiegelt. Der Broker meldet das einmal an den Concierge; der Concierge schickt dem Nutzer eine Karte „Broker entsperren“.
+- Dienste des Servers (z. B. pocket-server für die GitHub-Anmeldung) können Zugangsdaten als Datei bekommen, die nur der Dienst lesen kann; an Rollen geht nie Klartext.
+- Bis zur Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
 
 ## tmux oder Herdr?
 

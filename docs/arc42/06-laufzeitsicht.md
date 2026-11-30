@@ -358,24 +358,26 @@ sequenceDiagram
 
 ## Szenario M: Tageskarte als Bild für den Bilderrahmen
 
-Seit [Spec 014](../../specs/014-profil-picpak/spec.md) zeichnet der Server eine Karte im Profil `picpak-400x300` als PNG. Den Upload übernimmt später der Rechte-Broker (Spec 005); bis dahin endet das Szenario beim PNG.
+Seit [Spec 014](../../specs/014-profil-picpak/spec.md) zeichnet der Server eine Karte im Profil `picpak-400x300` als PNG. Hochladen kann eine Rolle oder ein Dienst über den Rechte-Broker (Spec 005, gebaut), ohne das Token zu sehen; der Upload-Dienst, der das automatisch tut, ist noch offen.
 
 ```mermaid
 sequenceDiagram
     participant C as Concierge
     participant S as pocket-server
-    participant B as Rechte-Broker (Spec 005, später)
+    participant U as Upload (Rolle oder Dienst, pocket-secret)
+    participant B as pocket-broker
     participant D as Bilderrahmen-Dienst
     participant R as E-Ink-Rahmen 400×300
     C->>S: pocket-card: Tageskarte (layout day, bis zu 6 Termine und To-dos)
-    B->>S: GET /internal/render/picpak?key=heute-<Datum> (localhost, Card-Token)
+    U->>S: GET /internal/render/picpak?key=heute-<Datum> (localhost, Card-Token)
     S->>S: neueste Karte zum Schlüssel, picpak.py: 9 Listenzeilen, PNG 1 Bit
-    S-->>B: image/png 400×300
-    B->>D: PUT Upload-Endpunkt, Bearer-Token des Dienstes (nur beim Broker)
+    S-->>U: image/png 400×300
+    U->>B: http <rahmen> PUT /api/push/v1/frames/{frame_id}/image --data-file bild.png
+    B->>D: PUT mit Bearer-Token aus OpenBao (nur beim Broker)
     D-->>R: Bild beim nächsten Abruf des Rahmens
 ```
 
-**Geplant (Spec 005, entschieden, nicht gebaut):** Nicht der Broker holt das Bild, sondern ein kleiner Upload-Dienst (`dienst:<unit>`) holt das PNG und ruft `pocket-secret http <rahmen> PUT …` auf; der Broker setzt das Token aus OpenBao ein. Hochgeladen wird nur bei geänderter Prüfsumme. Ist der Tresor versiegelt, endet der Aufruf mit `sealed` (Exit-Code 75), der Dienst merkt sich nur das neueste Bild und lädt es nach dem Entsperren hoch (Szenario P).
+**Stand:** Broker und `pocket-secret http` sind gebaut und gegen eine Attrappe des Bilderrahmen-Dienstes getestet. Offen ist der kleine Upload-Dienst (`dienst:<unit>`), der das PNG regelmäßig holt und nur bei geänderter Prüfsumme hochlädt. Ist der Tresor versiegelt, endet der Aufruf mit `sealed` (Exit-Code 75), der Dienst merkt sich nur das neueste Bild und lädt es nach dem Entsperren hoch (Szenario P).
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 
@@ -411,7 +413,7 @@ sequenceDiagram
 
 Notzugang: `sudo pocket-web-login emergency` erzeugt einen Einmal-Link (10 Minuten, nur Tailnet oder lokal).
 
-## Szenario O: Anfrage und Freigabe eines Geheimnisses (Spec 005, entschieden, nicht gebaut)
+## Szenario O: Anfrage und Freigabe eines Geheimnisses (Spec 005, gebaut)
 
 ```mermaid
 sequenceDiagram
@@ -421,15 +423,15 @@ sequenceDiagram
     actor N as Nutzer (Browser)
     participant O as OpenBao
     participant X as Externer Dienst
-    R->>B: request <geheimnis> --use --for 30d --purpose "…" (Unix-Socket)
-    B->>B: Rolle aus cgroup, Anfrage speichern, Protokoll
-    B-->>R: offen
-    R->>C: pocket-inbox: Hinweis ohne Geheimnis
-    C-->>N: Karte „Anfrage im Broker“
-    N->>B: /broker/ (Frontdoor-Sitzung), Passkey-Step-up
+    R->>B: request <geheimnis> --zweck "…" --dauer 30d (role.sock)
+    B->>B: Rolle aus SO_PEERCRED + cgroup, Anfrage speichern, Protokoll
+    B-->>R: Anfrage #n offen
+    B->>C: Spool → pocket-inbox: Hinweis ohne Geheimnis
+    C-->>N: „Freigabe wartet auf /broker/“
+    N->>B: /broker/ (Tailnet, Frontdoor-Sitzung), Passkey-Step-up
     N->>B: freigeben (Rolle, Geheimnis, benutzen, 7 Tage)
     B->>B: Freigabe speichern, Protokoll
-    R->>B: http <geheimnis> PUT <pfad> --body @datei
+    R->>B: http <geheimnis> PUT <pfad> --data-file datei
     B->>B: Freigabe, Ziel-Bindung, Limits prüfen
     B->>O: Wert lesen (AppRole-Token)
     B->>X: Request mit eingesetztem Token
@@ -437,28 +439,70 @@ sequenceDiagram
     B-->>R: Status, Antwort ohne Token
 ```
 
-## Szenario P: Tresor nach Neustart entsperren (Spec 005, entschieden, nicht gebaut)
+## Szenario P: Tresor nach Neustart entsperren (Spec 005, gebaut)
 
 ```mermaid
 sequenceDiagram
     participant O as OpenBao (versiegelt)
     participant B as pocket-broker
-    participant W as Hinweisdienst (Rollen-Kennung)
+    participant W as Spool (pocket-broker spool, root)
     participant C as Concierge
     actor N as Nutzer (Browser)
     B->>O: GET sys/seal-status
     O-->>B: sealed
-    B->>B: Zustand „versiegelt seit …“ (/run/pocket-broker/state.json)
-    W->>C: pocket-inbox: „Broker versiegelt“ (einmal je Episode)
+    B->>B: „versiegelt seit …“ (einmal je Boot bzw. Episode), Hinweis in den Spool
+    W->>C: pocket-inbox --from broker: „Tresor versiegelt … Karte Broker entsperren“
     C-->>N: Karte „Broker entsperren“
-    N->>B: /broker/unseal, Passkey-Step-up
+    N->>B: /broker/ (Tailnet), Passkey-Step-up
     N->>B: Unseal-Schlüssel (POST, CSRF)
     B->>O: POST sys/unseal {key} (durchgereicht, nicht gespeichert)
     O-->>B: sealed=false
     B->>O: AppRole-Login (role_id, secret_id aus systemd-Credential)
     O-->>B: Token (1 h, nur im Speicher)
-    W->>C: „Broker entsperrt“
+    W->>C: „Broker entsperrt“ (über den Spool)
 ```
+
+Rollen bekommen bis dahin sofort `sealed` (Exit-Code 75); mit `--wait` warten sie höchstens 30 Minuten.
+
+## Szenario R: Einrichtung des Brokers (Spec 005, gebaut)
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser im Tailnet)
+    participant F as Frontdoor
+    participant B as pocket-broker
+    participant O as OpenBao (uninitialisiert)
+    participant SP as Spool (root)
+    N->>F: /broker/ (Frontdoor-Sitzung, Tailscale-Login aus Allowlist)
+    F->>B: web.sock, X-PDC-Zone tailnet
+    N->>B: erster Passkey (Einrichtungsmodus: nur ohne Passkey, nur Tailnet)
+    B->>B: RP-ID und Origin festhalten, Step-up 15 min, Hinweis an den Concierge
+    N->>B: OpenBao initialisieren
+    B->>O: sys/init (1 von 1), sys/unseal, KV v2, Audit, AppRole, Policy
+    B->>O: auth/token/revoke-self (Root-Token weg)
+    B->>SP: AppRole → systemd-creds encrypt → /etc/credstore.encrypted/
+    B-->>N: Unseal-Schlüssel genau einmal (no-store)
+    N->>N: Passwortmanager und Papier; zur Kontrolle erneut einfügen
+```
+
+## Szenario S: Systemdienst-Freigabe (GitHub-Anmeldung für pocket-server, Spec 005 gebaut, Spec 015 Teil B offen)
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser)
+    participant B as pocket-broker
+    participant O as OpenBao
+    participant SP as Spool (root)
+    participant S as pocket-server
+    N->>B: Dienst-Zugang github-oauth (Client-ID, Secret, Konto-ID), Passkey-Step-up
+    B->>O: Felder schreiben
+    B->>B: Freigabe „ausliefern“ an dienst:pocket-server (bis Widerruf), Protokoll
+    B->>SP: outbox/pocket-server--github-oauth (0600)
+    SP->>S: /etc/pocket-concierge/credentials/pocket-server/github-oauth (0600, Dienstnutzer)
+    S->>S: FileCredentialSource liest bei Änderung neu (nach Teil B)
+```
+
+Entziehen oder Löschen schreibt eine Entfernen-Marke; der Spool löscht die Datei.
 
 ## Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016, Skizze)
 

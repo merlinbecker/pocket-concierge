@@ -54,7 +54,7 @@ C4Container
 | Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf |
 | Intake-Agent | Transkribiert, bereinigt, erkennt Bezug und Dringlichkeit. Kein Tool-Zugriff außer der Queue |
 | Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
-| Rechte- und Tool-Broker | Hält alle externen Tokens (Werte in OpenBao), Rollen fragen an und nutzen Geheimnisse nur über ihn; später MCP-Server mit den erlaubten Tools. Entschieden, nicht gebaut: siehe „Geplant: Rechte-Broker“ unten |
+| Rechte- und Tool-Broker | Hält alle externen Tokens (Werte in OpenBao), Rollen fragen an und nutzen Geheimnisse nur über ihn; später MCP-Server mit den erlaubten Tools. MVP gebaut (Spec 005): siehe „Rechte-Broker“ unten |
 | Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten. Umgesetzt als systemd-Timer: Wartungsfenster (Spec 001) und Erinnerungen (`pocket-remind.timer`, Spec 009) |
 
 ## Ebene 3: Main-Agent intern
@@ -182,19 +182,29 @@ stateDiagram-v2
 | `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), setzt die Identitäts-Kopfzeilen |
 | `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → Frontdoor 8081, im Rückfall 8001), nur öffentliche Seiten mit Login, ohne Identität |
 
-### Geplant: Rechte-Broker, OpenBao, Anmeldung, Härtung (entschieden, nicht gebaut)
+### Rechte-Broker und OpenBao (Spec 005, MVP gebaut)
 
-Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze). Nichts davon ist gebaut außer Teil A der GitHub-Anmeldung (oben bei pocket-server); Namen sind Vorschläge für den Plan.
+Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [plan.md](../../specs/005-rechte-broker/plan.md), Verträge unter [contracts/](../../specs/005-rechte-broker/contracts/). Anleitung: [anleitung-broker.md](../anleitung-broker.md).
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `pocket-broker` (Dienst `broker/pocket_broker/`, Kennung `pocket-broker`) | `core`: Regeln (Anfragen ≤ 10 offen, 7 Tage; Freigaben je Identität, Geheimnis, Dauer; Entziehen; „Alles sperren“; Rate-Limit; Siegel-Episoden). `store`: SQLite ohne Werte, verkettetes Protokoll. `vault`: OpenBao über Unix-Socket (Init, Entsperren, AppRole, KV v2). `proxy`: Ziel-Bindung, Header-Schablone, keine Weiterleitungen, Grenzen, Bereinigung (Wert, Kodierungen, Token-Präfix). `peer`: `SO_PEERCRED` + cgroup. `passkey`: WebAuthn (py_webauthn). `web`: Seite `/broker/`. `roleapi`: Rollen-Socket |
+| Seite `/broker/` (`broker/pocket_broker/static/`, ohne Bibliotheken) | Einrichtung (erster Passkey im Einrichtungsmodus, OpenBao initialisieren, Schlüssel einmal zeigen), Entsperren, Geheimnisse (nur schreibend; HTTP-Zugang, Dienst-Zugang mit Vorlage GitHub-Anmeldung), Anfragen, Freigaben, Sperre, Passkeys, Protokoll mit Prüfung der Kette |
+| OpenBao (Kennung `openbao`) | Tresor für Werte (KV v2 `pocket/`), nur `/run/openbao/openbao.sock`, `pebbledb`, `disable_clustering`, keine UI, Shamir 1 von 1, Audit-Gerät `file`; Broker per AppRole mit Policy nur auf `pocket/` |
+| `pocket-secret` (`host/bin`, `host/lib/pocket_secret.py`) | Rollen und Dienste: `request`, `list`, `status`, `http` (`--data-file`, `--header`, `-o`, `--wait`); Exit-Codes 0, 1, 2, 69, 75, 77 |
+| `pocket-broker` (`host/bin`) | `status`, root: `lock`, `seal`, `passkey-reset`, `reset-vault --yes`, `spool` |
+| Spool (`pocket-broker-spool.path` → `pocket-broker spool`, root) | Hinweise an den Concierge per `pocket-inbox`; AppRole des Brokers als `systemd-creds`; Credential-Dateien für Dienste aus `PKB_DELIVER_TARGETS` (0600, Dienstnutzer) |
+| `host/lib/broker.sh` | Download und Prüfung von OpenBao (GPG-Signatur, Fingerabdruck, SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, Start, Statuszeile für `pocket-status` |
+| Frontdoor | `/broker/` nur im Tailnet-Block an den Web-Socket (Body nur im Speicher), öffentlich 404; Eintrag „Rechte-Broker“ auf der Startseite |
+
+### Geplant: Upload-Dienst, Anmeldung über GitHub (Teil B), Härtung H1
+
+Quellen: [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze), [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
 
 | Baustein | Aufgabe | Stand |
 | --- | --- | --- |
-| `pocket-broker` (Dienst, eigene Kennung) | Webseite `/broker/` hinter der Frontdoor (Geheimnisse anlegen und ersetzen, nur schreibend; Anfragen, Freigaben, Entziehen, „Alles sperren“, Protokoll, Entsperren); Rollen-Socket (Anfrage, eigene Freigaben, stellvertretender HTTP-Request); Passkey-Step-up (WebAuthn); Rollen-Erkennung per cgroup; verkettetes Protokoll; SQLite ohne Geheimniswerte | Spec 005, entschieden |
-| OpenBao (eigene Kennung) | Tresor für Geheimniswerte (KV v2 unter `pocket/`), nur Unix-Socket, `pebbledb`, Shamir 1 von 1, versiegelt nach Neustart, Audit-Gerät; Broker per AppRole | Spec 005, entschieden |
-| `pocket-secret` | Kommandozeile für Rollen und Dienste: `request`, `list`, `http`, `status`; Exit-Code 75 bei versiegeltem Tresor, `--wait`; später `run`, `priv` | Spec 005 (MVP), `priv` mit Spec 016 |
-| `pocket-broker` (CLI, root) | `init` (OpenBao einrichten, Unseal-Schlüssel einmal zeigen, Root-Token widerrufen), `passkey-add` (Einmal-Link), `lock`, `seal`, `status` | Spec 005 |
-| Hinweisdienst | Liest den Zustand des Brokers (ohne Geheimnisse) und legt „versiegelt“ bzw. „entsperrt“ einmal je Episode in die Inbox des Concierge | Spec 005, Weg im Plan |
-| Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005 |
-| Login (`webauth.py` + GitHub) | Zugangsdaten der OAuth App aus dem Broker statt aus einer Datei; Einmal-Link als Notzugang (Ablauf und Modi sind gebaut, siehe oben) | Spec 015, Teil B (nach Spec 005) |
+| Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005, Weg gebaut, Dienst offen |
+| Login (`webauth.py` + GitHub) | Zugangsdaten der OAuth App aus der Credential-Datei, die der Broker liefert (`/etc/pocket-concierge/credentials/pocket-server/github-oauth`); Einmal-Link als Notzugang (Ablauf und Modi sind gebaut, siehe oben) | Spec 015, Teil B (Broker-Seite gebaut) |
 | `pocket-web-login` | `status`, `check`, `switch github\|both\|password`, `emergency`, `logout-all` (nur root) | Spec 015, Teil B |
 | Frontdoor mit einem Eingang | Ein Listener für Serve und Funnel auf 443, Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Proxy je Zone an den passenden Socket von pocket-server; `/broker/` an den Web-Socket des Brokers | Spec 015, Teil B (nach erfolgreicher Probe-Anmeldung) |
 | `pocket-privd` (root) | Führt freigegebene privilegierte Aktionen aus: Katalog mit typisierten Parametern, `execve` ohne Shell, Hash-Bindung, Limits | Spec 016, Skizze |

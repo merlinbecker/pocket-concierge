@@ -108,6 +108,7 @@ Seit [Spec 011](../specs/011-frontdoor/spec.md) steht vor pocket-server eine **F
 | `/` | Startseite mit allen Seiten (nach dem Login) |
 | `/login` | gemeinsame Anmeldung, Abmelden gilt für alle Seiten |
 | `/concierge/` | Web-UI des Concierge (früher `/`; alte Pfade leiten weiter) |
+| `/broker/` | Rechte-Broker (nur Tailnet, [anleitung-broker.md](anleitung-broker.md)) |
 | `/<name>/` | Seiten von Rollen bzw. Projekten |
 
 `sudo pocket-update` installiert nginx (der Systemdienst `nginx.service` bleibt aus) und erzeugt die Konfiguration aus `/etc/pocket-concierge/sites.d/`. Eine Seite anmelden (Build-Ordner im Home des Pocket-Benutzers):
@@ -124,3 +125,11 @@ sudo pocket-site remove app
 Wichtig für statische Apps: Die Frontdoor entfernt den Präfix nicht, `/<name>/assets/x.js` ist `<ordner>/assets/x.js`. Die App muss deshalb für den Unterpfad gebaut sein; bei **Vite** in `vite.config.ts` `base: "/app/"` setzen (bzw. `vite build --base /app/`). Ein Neu-Build gilt sofort, ohne Neuladen der Frontdoor. Alle Antworten sind privat (`Cache-Control: private, no-cache`, `index.html` `no-store`).
 
 Zonen: `public` (Standard; im Internet nur, wenn Funnel an ist) oder `tailnet-only`. Ohne Login liefert keine Seite etwas; im Tailnet gilt zusätzlich die Allowlist. Abschalten: `POCKET_CONCIERGE_FRONTDOOR=0` in `pocket-concierge.env`, dann zeigen Serve und Funnel wie früher direkt auf pocket-server.
+
+## 8. Rechte-Broker (Geheimnisse und Freigaben)
+
+Seit [Spec 005](../specs/005-rechte-broker/spec.md) richtet `sudo pocket-update` den **Rechte-Broker** ein (Standard, abschaltbar mit `POCKET_CONCIERGE_BROKER=0`): Systemnutzer `pocket-broker` und `openbao`, OpenBao als Tresor (festgelegte Version, Signatur und Prüfsumme geprüft, nur Unix-Socket, kein Netzwerkport) und die Dienste `openbao`, `pocket-broker`, `pocket-broker-spool.path`. Die Seite liegt unter `/broker/`, nur im Tailnet. OpenBao bleibt uninitialisiert, bis du es dort einrichtest.
+
+Einrichten (Passkey, Initialisieren, Unseal-Schlüssel sichern, Geheimnisse, Freigaben, Entsperren nach Neustart, Notfall): **[anleitung-broker.md](anleitung-broker.md)**. Status: `pocket-broker status` bzw. `pocket-status`.
+
+Für die Entwicklung ohne Server: `pytest -q broker/tests` (Attrappen für Tresor, Passkeys und Bilderrahmen-Dienst; mit `PKB_TEST_BAO=/pfad/zu/bao` auch gegen ein echtes OpenBao) und `bash host/tests/test-broker.sh`.

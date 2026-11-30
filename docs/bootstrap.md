@@ -72,6 +72,8 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
 | `sudo pocket-site add <name> --static <ordner>` | Webseite einer Rolle hinter der Frontdoor anmelden (unter `/<name>/`, mit Login); `list`, `remove`, `check` ([Details](poc-setup.md#7-frontdoor-und-weitere-webseiten)) |
 | `journalctl -u pocket-frontdoor -f` | Frontdoor (nginx): Zugriffe ohne Query-String und Cookies, Fehler |
+| `pocket-broker status` | Rechte-Broker: Tresor (entsperrt, versiegelt, nicht eingerichtet), Sperre, Anfragen; Einrichtung auf `/broker/` im Tailnet ([Anleitung](anleitung-broker.md)) |
+| `sudo pocket-broker lock` / `seal` / `passkey-reset` | Notfall: alles sperren, Tresor versiegeln, Passkeys zurücksetzen |
 
 ## Was damit schon geht
 
@@ -84,7 +86,7 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | Abkürzung | Später ersetzt durch |
 | --- | --- |
 | Claude-App statt eigener Geräte | Web-Kartensimulator, dann Playdate, Brille, E-Ink über das Device-Gateway |
-| Kein Broker, nur Git-Zugänge mit engem Scope | Rechte- und Tool-Broker |
+| Git-Zugänge mit engem Scope liegen noch bei der Bau-Rolle | Rechte-Broker (MVP gebaut, Spec 005); GitHub-PAT zieht später um |
 | Inbox-Dateien und `tmux send-keys` | Eingangs-Queue und Gateway |
 | Diktat des Handys statt Intake-Agent | Transkription mit Whisper oder Voxtral |
 
@@ -92,7 +94,7 @@ Die Zielarchitektur ([arc42](arc42/README.md)) bleibt unverändert. Remote Contr
 
 ## Risiken
 
-- **Shell mit Zugangsdaten:** Bis der Broker steht, liegen Git-Zugänge auf dem Server. Deshalb nur eng eingeschränkte Tokens bzw. Deploy-Keys pro Repo.
+- **Shell mit Zugangsdaten:** Neue Tokens gehören in den Rechte-Broker (`/broker/`); das Git-Token der Bau-Rolle liegt bis zur GitHub-Ausbaustufe noch auf dem Server. Deshalb nur eng eingeschränkte Tokens bzw. Deploy-Keys pro Repo.
 - **Sitzungsinhalte bei Anthropic:** Während Remote Control verbunden ist, liegt das Transkript der Sitzung auf den Servern von Anthropic. Keine dienstlichen Daten.
 - **Öffentliches Repo:** Workflow-Logs sind öffentlich. Persönliche Werte sind deshalb Secrets und werden auch in Pulumi als geheim markiert.
 - **Abo-Limits:** Siehe [`vision.md`](vision.md) und [`rollen.md`](rollen.md), Abschnitt Quota.

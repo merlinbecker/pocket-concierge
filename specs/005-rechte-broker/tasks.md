@@ -70,11 +70,11 @@ description: "Aufgaben für den Rechte-Broker (MVP)"
 
 ## Phase 11: Doku und Abschluss
 
-- [ ] T029 [P] `docs/anleitung-broker.md` (nur Platzhalter): Einrichtung, Initialisieren, Unseal-Schlüssel sichern, Passkey, Geheimnis eintragen, Freigeben, Entsperren nach Reboot, Notfall
-- [ ] T030 [P] `docs/anleitung-github-login.md`: GitHub-Werte im Broker eintragen statt per SSH
-- [ ] T031 [P] `docs/poc-setup.md`, `docs/rollen.md`, Vorlage des Concierge (Hinweis „Broker entsperren“), Vorlagen der Rollen (`pocket-secret`)
-- [ ] T032 arc42 (3, 5, 6, 7, 8, 9, 10, 11, 12, 13) von „geplant“ auf „gebaut“ für das MVP, Devlog, Backlog, Spec-Status
-- [ ] T033 shellcheck, alle Tests, Prüfung auf private Daten vor jedem Commit, Push, CI grün
+- [X] T029 [P] `docs/anleitung-broker.md` (nur Platzhalter): Einrichtung, Initialisieren, Unseal-Schlüssel sichern, Passkey, Geheimnis eintragen, Freigeben, Entsperren nach Reboot, Notfall
+- [X] T030 [P] `docs/anleitung-github-login.md`: GitHub-Werte im Broker eintragen statt per SSH
+- [X] T031 [P] `docs/poc-setup.md`, `docs/rollen.md`, Vorlage des Concierge (Hinweis „Broker entsperren“), Vorlagen der Rollen (`pocket-secret`)
+- [X] T032 arc42 (3, 5, 6, 7, 8, 9, 10, 11, 12, 13) von „geplant“ auf „gebaut“ für das MVP, Devlog, Backlog, Spec-Status
+- [X] T033 shellcheck, alle Tests, Prüfung auf private Daten vor jedem Commit, Push, CI grün
 
 ## Abhängigkeiten
 
