@@ -1,0 +1,26 @@
+# Eine Verbindung des Brokers an den root-Helfer (Spec 016): eine Anfrage, eine Antwort.
+# Der Helfer selbst führt nichts direkt aus, sondern startet Aktionen per systemd-run als kurzlebige Unit
+# (eigene Zeitgrenze, leere Umgebung, cwd=/). Code aus dem root-eigenen Klon, Python ohne Nutzer-Pfade (-I).
+
+[Unit]
+Description=Pocket Concierge: root-Helfer für privilegierte Aktionen
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 -I @REPO_DIR@/host/lib/pocket_privd.py serve pocket-broker
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+TimeoutStartSec=2h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+UMask=0077

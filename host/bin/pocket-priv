@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Privilegierte Aktion über den Rechte-Broker anfragen (Spec 016, nur mit Härtung H1).
+#
+#   pocket-priv request <aktion> [param …] --zweck "wozu" [--wait 10m]
+#   pocket-priv status <nummer> [--wait 10m] | list | katalog
+#
+# Exit-Codes: 0 ausgeführt (Exit 0), 1 anderer Exit-Code, 2 Aufruf falsch, 69 Broker nicht erreichbar,
+# 75 wartet auf Freigabe, 77 abgelehnt/gesperrt/ohne H1.
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec python3 -I "$here/../lib/pocket_priv.py" "$@"

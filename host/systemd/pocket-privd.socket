@@ -1,0 +1,18 @@
+# Root-Helfer für privilegierte Aktionen (Spec 016, Härtung H1). Nur mit POCKET_CONCIERGE_HARDENING=1 aktiv.
+# Socket nur für die Kennung des Brokers (0600); der Helfer prüft zusätzlich SO_PEERCRED.
+# Rollen sprechen nie direkt mit dem Helfer, sondern über pocket-broker (Freigabe per Passkey).
+
+[Unit]
+Description=Pocket Concierge: Socket des root-Helfers für privilegierte Aktionen
+
+[Socket]
+ListenStream=/run/pocket-privd/privd.sock
+SocketUser=pocket-broker
+SocketGroup=root
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target
