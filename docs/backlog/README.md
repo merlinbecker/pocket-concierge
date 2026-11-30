@@ -8,7 +8,7 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/002-eingangs-queue/`](../../specs/002-eingangs-queue/spec.md) | Eingangs-Queue: dauerhaftes Ablegen, Zustände, Batches | Spec geklärt |
 | [`specs/003-quota-management/`](../../specs/003-quota-management/spec.md) | Quota-Management: Reset-Zeit, Vorrang, Weitermachen nach dem Limit, Statistik, Quota-Karte | umgesetzt (Betrieb prüfen) |
 | [`specs/004-device-gateway-push/`](../../specs/004-device-gateway-push/spec.md) | Device-Gateway: Registry, Push/Pub-Sub und Pull für Geräte | Spec geklärt |
-| [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte-Broker: Geheimnisse, Freigaben, stellvertretende Nutzung, Protokoll (Neufassung mit Optionen) | Spec in Neufassung, wartet auf Entscheidung |
+| [`specs/005-rechte-broker/`](../../specs/005-rechte-broker/spec.md) | Rechte-Broker vor OpenBao: Geheimnisse, Freigaben, stellvertretende Nutzung, Entsperren, Protokoll | Spec, Entscheidungen eingearbeitet; nächster Schritt Plan |
 | [`specs/006-kartenlogik/`](../../specs/006-kartenlogik/spec.md) | Kartenlogik: Erzeugen, Validieren, Interaktion, Adapter | Spec geklärt |
 | [`specs/007-web-poc/`](../../specs/007-web-poc/spec.md) | Web-UI als erster Geräte-POC: Karten 400×240, Voxtral, Concierge, Push | umgesetzt (Betrieb prüfen) |
 | [`specs/008-zugang-von-aussen/`](../../specs/008-zugang-von-aussen/spec.md) | Zugang von außen: Funnel nur für die Web-UI, Passwort-Login | umgesetzt (Betrieb prüfen) |
@@ -18,3 +18,5 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/012-kartendarstellung/`](../../specs/012-kartendarstellung/spec.md) | Kartendarstellung: bildschirmfüllend und scharf, dezenter Rahmen, Aktionen-Overlay statt Knöpfen | umgesetzt (Gerätetest offen) |
 | [`specs/013-karte-heute/`](../../specs/013-karte-heute/spec.md) | Karte „Heute“ als festes Layout und Ergebniskarte am Abend (Karten-DSL 1.3, neue Tiles) | umgesetzt (Ansicht im Browser offen) |
 | [`specs/014-profil-picpak/`](../../specs/014-profil-picpak/spec.md) | Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen: PNG 1 Bit vom Server, Vorschau im Web, Karten-DSL 1.4 | umgesetzt (Upload über den Broker offen) |
+| [`specs/015-frontdoor-github-login/`](../../specs/015-frontdoor-github-login/spec.md) | Frontdoor-Anmeldung über GitHub, eine Adresse auf 443 für Tailnet und Internet, Notzugang ([Anleitung](../anleitung-github-login.md)) | Spec |
+| [`specs/016-haertung-h1/`](../../specs/016-haertung-h1/spec.md) | Härtung H1: Rollen ohne allgemeines sudo, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe | Skizze |

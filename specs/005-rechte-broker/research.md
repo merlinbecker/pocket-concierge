@@ -2,6 +2,8 @@
 
 Grundlage für die Entscheidung des Nutzers zur Neufassung von [spec.md](spec.md). Noch kein Plan: Diese Datei vergleicht Optionen, bewertet Schlüsselverwaltung und Bedrohungsmodell und empfiehlt einen MVP-Umfang. Technische Einzelheiten (Dateinamen, Pfade, Bibliotheken) sind Vorschläge für den späteren Plan.
 
+**Stand 2026-11-30, nachmittags:** Der Nutzer hat entschieden (Abschnitt 9). Abschnitt 6 (eigene Verschlüsselung mit Schutzklassen) und der Broker-eigene GitHub-Login in Abschnitt 7 sind dadurch **abgelöst**: Geheimnisse liegen in OpenBao (Abschnitte 10 bis 13), die Anmeldung an allen Webseiten läuft über GitHub (Spec 015). Die Abschnitte bleiben als Begründung stehen.
+
 Quellen: Ist-Stand im Repo (`host/systemd/*.service`, `host/bin/pocket-run`, `host/bin/pocket-watch`, `host/bin/pocket-inbox`, `host/bin/pocket-update`, `infra/cloud_init.py`, `server/webauth.py`, `server/main.py`), Specs 004, 008 und 011 (research.md), arc42 Kapitel 7, 8, 9 und 11; Handbuchseiten `systemd-creds(1)`, `systemd.exec(5)` (`LoadCredentialEncrypted=`, `DynamicUser=`, `StateDirectory=`), `unix(7)` (`SO_PEERCRED`, `SO_PEERPIDFD`), `cgroups(7)`; RFC 6238 (TOTP); Web-Quellen zu GitHub-OAuth, WebAuthn und PRF siehe Abschnitt 10. Geprüft auf einem Ubuntu-24.04-Host: systemd 255, Kernel 6.8, Yama `ptrace_scope=1`, `python3-cryptography` 41 im Hauptarchiv, `age` als Paket verfügbar, kein TPM-Gerät auf der Test-VM.
 
 ## 1. Ist-Stand, der das Design bestimmt
@@ -119,6 +121,8 @@ Damit „benutzen“ das Token nicht doch preisgibt, gilt:
 
 ## 6. Schutz im Ruhezustand und Verhalten nach Reboot
 
+> **Abgelöst** durch die Entscheidung für OpenBao (Abschnitt 9 und 10 bis 12). Die Bewertung von K1 bis K4 bleibt als Begründung: OpenBao mit Shamir-Siegel entspricht K3 (Schlüssel nur beim Nutzer, versiegelt bis zum Entsperren), nur mit einem erprobten Tresor statt eigener Kryptografie und ohne Schutzklasse „normal“.
+
 Aufbau in allen Varianten: Jedes Geheimnis wird einzeln mit AES-256-GCM verschlüsselt (Zufalls-Nonce, ID und Version des Geheimnisses als zugehörige Daten, damit sich Zeilen nicht vertauschen lassen). Verschlüsselt wird mit einem Datenschlüssel je **Schutzklasse**; die Datenschlüssel liegen nur „eingewickelt“ (verschlüsselt mit einem Schlüssel-Schlüssel) in der Datenbank. Bibliothek: `cryptography` (AESGCM), weil WebAuthn sie ohnehin mitbringt; `age` oder libsodium (PyNaCl) wären gleichwertig, aber eine Abhängigkeit mehr.
 
 Der Anbieter hat keinen eigenen KMS, die VM kein TPM. Ein Schlüssel, der nicht auf derselben Platte liegt, kommt deshalb nur vom Nutzer (Passphrase, Passkey) oder von einem fremden Dienst.
@@ -141,6 +145,8 @@ Der Anbieter hat keinen eigenen KMS, die VM kein TPM. Ein Schlüssel, der nicht 
 Gegen root auf dem laufenden Host hilft keine Variante (Stufe F); entsperrte Schlüssel liegen im Speicher. Die Broker-Datenbank liegt nie in einem Git-Repo. Bei K2 ohne TPM ist der Host-Schlüssel nach einem Neuaufbau verloren; dann müssen normale Geheimnisse neu eingegeben werden, versiegelte lassen sich mit Passkey oder Passphrase aus einer Sicherung wiederherstellen.
 
 ## 7. Anmeldung an der Broker-Seite und Step-up
+
+> **Teilweise abgelöst:** Der GitHub-Login wandert vom Broker in die Frontdoor und gilt für alle Webseiten ([Spec 015](../015-frontdoor-github-login/spec.md)). Dort ist auch geklärt: eine **OAuth App** mit `read:user` (das 2FA-Feld ist nur dafür dokumentiert), und weil Funnel und Serve künftig beide auf Port 443 laufen, reicht **eine** Rückruf-URL. Die Annahme unten, eine OAuth App habe nur eine Rückruf-URL, ist überholt (inzwischen bis zu 10). Der Passkey-Step-up bleibt Sache des Brokers.
 
 Drei Schichten, jede mit eigenem Zweck:
 
@@ -173,36 +179,212 @@ Drei Schichten, jede mit eigenem Zweck:
 - **MCP-Server Dritter:** Der Broker startet sie als Kindprozesse unter seiner Kennung mit den Zugangsdaten in deren Umgebung und reicht ihre Tools über einen eigenen MCP-Endpunkt an die Rollen weiter, gefiltert nach Freigaben. Das ist der „eine MCP-Server je Rolle“ der ursprünglichen Spec. Selbst bauen oder ein bestehendes MCP-Gateway nutzen, entscheidet der Plan dieser Ausbaustufe.
 - **Bestätigung je Aufruf** für schreibende Tools (Mail senden, PR mergen) über Karten an die Geräte (Spec 004, 006) bleibt wie in der Fassung vom 2026-11-28 vorgesehen, als spätere Ausbaustufe.
 
-## 9. Empfehlung
 
-**Option 2** (eigener Dienst unter eigener Kennung), **Anmeldung** per GitHub-OAuth (`read:user`, genau ein Konto, 2FA-Prüfung) hinter dem Frontdoor-Login, **Step-up per Passkey** für alles, was Geheimnisse oder Rechte erweitert, **gestufte Schlüssel** (normal automatisch per systemd-creds, versiegelt per Passkey-PRF oder Passphrase), im MVP nur die Nutzungsart **benutzen**. Begründung: gleiche Bedienung wie Option 1 für rund 40 % Mehraufwand, aber die einzige Option, die mit der Härtung H1 ohne Umbau echten Schutz gegen eine kompromittierte Rolle bietet; Login und Step-up hängen nicht an der fälschbaren Sitzung von pocket-server. Option 3 ist ein guter Baustein für feste Dienste des Servers und kann später neben Option 2 bestehen; als Hauptweg fehlen ihr Freigaben, Widerruf und Audit. Ein externer Secret Manager bringt ohne KMS beim Anbieter keinen grundsätzlichen Gewinn.
+## 9. Entscheidungen des Nutzers (2026-11-30)
 
-Ehrlicher Vorbehalt: Solange die Rollen sudo ohne Passwort haben (H0), schützt auch Option 2 nur gegen Versehen, Prompt-Injection, das Internet und begrenzt gegen Datenträger-Abzug. Das steht ausdrücklich in der Spec; H1 ist eine eigene Entscheidung des Nutzers.
+| Nr. | Frage | Entscheidung |
+| --- | --- | --- |
+| Speicher (ersetzt E3) | Wo liegen die Geheimnisse, was passiert nach dem Reboot? | **OpenBao**, selbst gehostet unter eigenem Systemnutzer, nur lokal erreichbar. Nach jedem Neustart **versiegelt**. Entsperren über die Broker-Seite nach Login und Passkey-Step-up; der Broker reicht die Eingabe an `sys/unseal` durch und speichert oder protokolliert sie nicht. Auto-Unseal nur später und nur auf Wunsch (offener Punkt). |
+| E1 | Architektur und Härtung | **Option 2:** eigener Dienst `pocket-broker` unter eigenem Systemnutzer vor OpenBao. Rollen sprechen nur per Unix-Socket mit dem Broker, nie mit OpenBao. Der Broker führt HTTP-Zugriffe stellvertretend aus. **Härtung H1** folgt direkt danach als eigenes Vorhaben ([Spec 016](../016-haertung-h1/spec.md), Skizze). |
+| E2 | Anmeldung | Die **Frontdoor** meldet künftig über GitHub an (ein erlaubtes Konto, numerische ID, 2FA-Prüfung), für Tailnet und öffentlichen Eingang ([Spec 015](../015-frontdoor-github-login/spec.md)). Kein eigener GitHub-Login im Broker. Der **Passkey-Step-up** bleibt im Broker. |
+| E4 | Nutzungsart „lesen“ | Nicht entschieden, Empfehlung gilt: im MVP nur „benutzen“. |
+| Nachtrag | Privilegierte Aktionen nach H1 | Ohne allgemeines sudo laufen privilegierte Aktionen als Anfrage über den Broker, freigegeben per Passkey, ausgeführt von einem eng begrenzten root-Helfer; eine kleine Allowlist bleibt per sudoers ohne Rückfrage (Abschnitt 14, Spec 016). |
+
+## 10. OpenBao: Installation, Speicher, Erreichbarkeit, Härtung
+
+OpenBao ist der Community-Fork von HashiCorp Vault unter der Linux Foundation (OpenSSF), Lizenz **MPL-2.0** (GitHub-Metadaten des Repos `openbao/openbao`). Aktuelle Version bei Recherche: **v2.7.3** vom 2026-11-19.
+
+### Installation
+
+- **Paket von GitHub-Releases:** Für Linux gibt es je Release `openbao_<version>_linux_<arch>.deb` (auch `.rpm`, `.pkg.tar.zst`, `.tar.gz`), jeweils mit `.gpgsig`, `.sigstore.json` (cosign) und SBOM. Ein apt-Repository für Debian/Ubuntu bietet das Projekt laut Installationsseite nicht an (Pakete in den Distributionen gibt es für Arch und Fedora/EPEL).
+- **Prüfung:** `checksums.txt` per GPG (`gpg --verify checksums.txt.gpgsig checksums.txt` mit dem auf openbao.org veröffentlichten Schlüssel) oder per `cosign verify-blob` mit dem Sigstore-Bündel; danach `sha256sum --ignore-missing --check`.
+- **Vorschlag für den Plan:** `setup-host.sh` installiert eine **im Repo festgelegte Version** mit **im Repo festgelegter SHA-256** des `.deb` (`POCKET_OPENBAO_VERSION`, `POCKET_OPENBAO_SHA256`). Wer die Version anhebt, prüft Signatur und Prüfsumme einmal beim Pull Request (GPG oder cosign) und trägt die neue Prüfsumme ein. So braucht der Host weder `cosign` noch einen Schlüsselbund und installiert nie etwas Ungeprüftes; ein Update von OpenBao ist eine bewusste Änderung im Repo.
+- **Was das Paket mitbringt** (Quelltext `.release/linux/` zum Tag v2.7.3): Systemnutzer `openbao`, Unit `openbao.service` (`Type=notify`, `User=openbao`, `ProtectSystem=full`, `ProtectHome=read-only`, `PrivateTmp`, `PrivateDevices`, `NoNewPrivileges`, `CapabilityBoundingSet=CAP_SYSLOG`, `MemorySwapMax=0`), Beispielkonfiguration `/etc/openbao/openbao.hcl` mit **TCP-Listener auf `0.0.0.0:8200`** und selbst signiertem Zertifikat aus dem `postinst`. Das Paket startet den Dienst nicht selbst. Die Beispielkonfiguration wird vor dem ersten Start durch unsere ersetzt.
+
+### Speicher-Backend
+
+- **`file` ist entfernt** (veraltet seit Mitte 2026, entfernt in v2.7.0; das Linux-Paket nutzt seitdem `pebbledb`, CHANGELOG GH-2849 und GH-4088).
+- **`pebbledb`** (neu seit September 2026, GH-3879): eingebettet, dauerhaft, Transaktionen, **ohne Hochverfügbarkeit**, „für dauerhafte Einzelserver“. Braucht **keinen** Cluster-Port.
+- **`raft`** (Integrated Storage): erprobter, mit Snapshots (`bao operator raft snapshot save`), verlangt aber `cluster_addr`, also einen zusätzlichen TCP-Port (z. B. `127.0.0.1:8201`), auch bei einem Knoten.
+- **Empfehlung: `pebbledb`.** Ein Knoten genügt, kein TCP-Port, Standard des Pakets. Sicherung: Daten sind im Ruhezustand ohnehin verschlüsselt; gesichert wird das Datenverzeichnis bei gestopptem Dienst bzw. per Dateisystem-Snapshot. Wer Online-Snapshots will, nimmt `raft` mit Cluster-Port nur an `127.0.0.1` (Rückfall, im Plan zu entscheiden).
+
+### Erreichbarkeit nur lokal
+
+- **Unix-Socket-Listener** (`listener "unix"` mit `address`, `socket_mode`, `socket_user`, `socket_group`; Doku „unix listener“). Vorschlag: `/run/openbao/openbao.sock`, Eigentümer `openbao`, Gruppe `pocket-broker`, Modus `0660`. Damit erreichen nur der Broker und root OpenBao. TLS auf dem Socket ist nicht nötig, weil die Verbindung den Kernel nie verlässt; der Zugriff hängt an Dateirechten.
+- **Kein TCP-Listener**, `ui = false` (die eingebaute UI läuft sonst auf jedem Listener unter `/ui`). Damit ist OpenBao weder aus dem Tailnet noch über die Frontdoor erreichbar, und eine Rolle kommt nicht direkt an die API.
+- Rückfall, falls ein Werkzeug TCP verlangt: `127.0.0.1:8200` mit TLS (eigenes Zertifikat nur für `127.0.0.1`). Nicht empfohlen, weil Rollen jeden lokalen Port erreichen.
+
+### Härtung
+
+- **mlock gibt es nicht mehr:** OpenBao hat mlock mit 2.0.0 entfernt, `disable_mlock` ist wirkungslos (CHANGELOG GH-363). Ersatz: kein Auslagern in Swap. Das Paket setzt `MemorySwapMax=0`; der Host hat standardmäßig keine Swap-Datei (prüfen und in `pocket-status` melden). Dazu `LimitCORE=0` gegen Speicherabbilder.
+- **systemd-Drop-in** über die Paket-Unit hinaus (im Plan zu prüfen, ob OpenBao damit startet): `ProtectSystem=strict` mit `ReadWritePaths=` nur für das Datenverzeichnis, `ProtectHome=yes`, `RuntimeDirectory=openbao`, `PrivateNetwork=yes` (Unix-Sockets mit Pfad funktionieren über Netz-Namensräume hinweg; OpenBao braucht ohne TCP-Listener kein Netz), `RestrictAddressFamilies=AF_UNIX`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictNamespaces`, `LockPersonality`, `SystemCallArchitectures=native`, `UMask=0077`.
+- **Audit-Gerät** `file` von OpenBao zusätzlich zum Protokoll des Brokers: Es hasht Werte per HMAC, Klartext erscheint dort nicht. Pfad unter `/var/log/openbao/`, nur `openbao` lesbar.
+- **Keine Plugins**, keine weiteren Auth-Methoden als AppRole (Abschnitt 11).
+
+## 11. Unseal, Wiederherstellung, Root-Token und Zugang des Brokers
+
+### Was OpenBao vorgibt
+
+- Standard ist das **Shamir-Siegel**: Ein Unseal-Schlüssel schützt den Root-Schlüssel, der den Schlüsselbund verschlüsselt; er wird in Anteile zerlegt, eine Schwelle von Anteilen setzt ihn wieder zusammen. **Nach jedem Start ist OpenBao versiegelt** (Doku „Seal/Unseal“).
+- `bao operator init` hat als Standard **5 Anteile, Schwelle 3** (`-key-shares`, `-key-threshold`). Erlaubt ist **1 von 1**; **mehrere Anteile mit Schwelle 1 lehnt OpenBao ab** (Prüfung in `internal/vault/seal.go`), denn dann wäre jeder Anteil der ganze Schlüssel.
+- `POST /sys/unseal` nimmt **einen** Anteil je Aufruf (`key`), `reset` verwirft eingegebene Anteile; Antwort mit `sealed`, `t`, `n`, `progress`. Der Endpunkt braucht kein Token. `GET /sys/seal-status` ist ebenfalls ohne Anmeldung abfragbar.
+- **Recovery-Schlüssel gibt es nur bei Auto-Unseal** (HSM, KMS, Transit). Beim Shamir-Siegel sind die Unseal-Anteile zugleich der Weg zu einem neuen Root-Token (`bao operator generate-root` bzw. `/sys/generate-root-token`) und zum Wechsel des Schlüssels (`bao operator rotate-keys`).
+
+### Bewertung 1 von 1 gegen 2 von 3
+
+| | 1 von 1 | 2 von 3 |
+| --- | --- | --- |
+| Eingabe nach Neustart | ein Wert | zwei Werte |
+| Ein Nutzer, alle Anteile bei ihm | – | kein Gewinn an Trennung; nur Schutz, wenn die Anteile an **verschiedenen** Orten liegen |
+| Verlust eines Orts (Passwortmanager weg) | Ersatzkopie nötig, sonst alles verloren | ein Anteil darf fehlen |
+| Diebstahl eines Orts | reicht zum Entsperren (zusammen mit Zugriff auf die Broker-Seite und Passkey bzw. root) | reicht nicht |
+| Häufigkeit | nach jedem Reboot (Wartung, ADR 24: nur bei Bedarf, nicht jede Nacht) | dito, doppelte Arbeit |
+
+**Empfehlung: Shamir 1 von 1**, plus **eine Offline-Kopie** des Unseal-Schlüssels als Wiederherstellung. Begründung: Ein einzelner Nutzer hält ohnehin alle Anteile; 2 von 3 verdoppelt die Eingabe nach jedem Reboot und schützt nur, wenn die Anteile wirklich getrennt lagern. Der Unseal-Schlüssel allein öffnet nichts von außen: Wer ihn hat, braucht noch die Broker-Seite (GitHub-Login und Passkey) oder root auf dem Host. Ablage: im Passwortmanager des Nutzers (zum Einfügen auf der Broker-Seite) und als Ausdruck bzw. auf einem Datenträger an einem sicheren Ort. Wer stärkeren Schutz will, wählt 2 von 3 mit getrennten Orten (Passwortmanager, Papier, zweites Gerät) und nimmt die doppelte Eingabe in Kauf. Wechsel später jederzeit per `bao operator rotate-keys`, ohne Daten neu einzugeben.
+
+**Wiederherstellungsschlüssel:** Beim Shamir-Siegel ist die Offline-Kopie des Unseal-Schlüssels die Wiederherstellung (Root-Token neu erzeugen, Schlüssel wechseln, Server aus Sicherung wiederherstellen). Ist jede Kopie verloren, sind die Geheimnisse verloren; Freigaben und Protokoll im Broker bleiben, die Tokens müssen bei den Diensten neu erzeugt werden. Das ist gewollt (kein Hintertürschlüssel auf dem Server).
+
+### Einrichtung und Root-Token
+
+1. `sudo pocket-broker init` (am Terminal, root): startet OpenBao, ruft `operator init -key-shares=1 -key-threshold=1` auf und zeigt den Unseal-Schlüssel **einmal** am Terminal an (nie in Datei, Journal oder Inbox), mit der Bitte, ihn im Passwortmanager und offline abzulegen; Bestätigung durch erneute Eingabe.
+2. Mit dem Root-Token, nur im Speicher des Einrichtungsprozesses: KV-Version 2 unter `pocket/` einhängen, Audit-Gerät `file` anlegen, Auth-Methode AppRole aktivieren, Policy `pocket-broker` (nur `pocket/data/*`, `pocket/metadata/*` lesen, schreiben, löschen; `sys/seal-status` ohnehin offen; kein `sys/*`, kein `auth/*`), AppRole `pocket-broker` mit dieser Policy (Token-TTL 1 h, verlängerbar bis 24 h, `secret_id_num_uses=0`, `secret_id_ttl=0`, `token_type=service`).
+3. **Root-Token sofort widerrufen** (`bao token revoke -self`). Braucht man später wieder root in OpenBao (neue Policy, Version-Upgrade mit Migration), erzeugt `bao operator generate-root` mit dem Unseal-Schlüssel ein neues, das danach wieder widerrufen wird.
+
+### Zugang des Brokers zu OpenBao
+
+- **AppRole** (Pull-Modus): `role_id` und `secret_id` liegen als **verschlüsseltes systemd-Credential** (`systemd-creds encrypt`, Datei in `/etc/credstore.encrypted/`, nur root) und kommen per `LoadCredentialEncrypted=` nur in den Prozess von `pocket-broker`.
+- **Nach einem Reboot:** OpenBao ist versiegelt, das Credential ist da, aber nutzlos. Nach dem Entsperren meldet sich der Broker per AppRole an, bekommt ein kurzlebiges Token (1 h) und verlängert es; läuft es ab oder wird OpenBao neu versiegelt, meldet er sich erneut an. Das Token liegt nur im Speicher.
+- **Warum das reicht:** Der Kern des Schutzes ist der Unseal-Schlüssel, der nie auf dem Server liegt. Wer Platte oder Snapshot hat, hat auch das AppRole-Credential, aber die Daten bleiben ohne Unseal-Schlüssel verschlüsselt. Auf dem laufenden, entsperrten Host bleibt root außerhalb des Schutzes (Stufe F). Nach H1 erreicht eine Rolle weder das Credential noch den OpenBao-Socket.
+- **Verworfen:** periodisches Token als Datei (würde verfallen, wenn OpenBao länger versiegelt ist als die Periode), Root-Token im Broker (viel zu breit), TLS-Zertifikat als Auth (`cert`) über einen TCP-Listener (bräuchte TCP).
+- **Rotation:** `secret_id` lässt sich mit einem neu erzeugten Root-Token tauschen; im MVP nicht automatisiert.
+
+### Entsperren über die Webseite
+
+- Seite `/broker/unseal` hinter Frontdoor-Login; Formular erst nach **Passkey-Step-up** (WebAuthn mit Nutzerprüfung).
+- Das Feld ist ein Passwortfeld ohne Autovervollständigung durch den Browser-Verlauf; die Seite schickt den Wert per `POST` mit CSRF-Token. Der Broker reicht ihn **unverändert und sofort** an `POST /sys/unseal` über den OpenBao-Socket weiter und vergisst ihn (keine Variable länger als die Anfrage, kein Protokoll, kein Journal, keine Fehlermeldung mit Inhalt). Protokolliert wird nur „Entsperrversuch: ok/falsch, Fortschritt t/n“.
+- Bremse: nach 5 Fehlversuchen in 15 Minuten 15 Minuten Pause; jeder Fehlversuch im Protokoll und als Hinweis an den Concierge.
+- Die Frontdoor protokolliert keine Bodies (Spec 011, `log_format` ohne Body), nginx puffert den Body nur im Speicher bzw. in einem privaten Temp-Ordner (`client_body_temp_path`, Body unter 1 KB bleibt im Speicher). Im Plan prüfen: `client_body_buffer_size` groß genug, damit nichts auf Platte geht.
+- Später, nur auf Wunsch: Unseal-Schlüssel im Browser mit einem Passkey-PRF-Wert verschlüsselt ablegen, damit das Entsperren ein Fingerabdruck ist. Auto-Unseal (Transit eines zweiten Rechners, KMS) ebenfalls nur auf Wunsch; beides offener Punkt.
+
+## 12. Verhalten bei versiegeltem OpenBao
+
+- **Broker läuft weiter**, auch wenn OpenBao versiegelt ist. Die Webseite zeigt oben „Tresor versiegelt – entsperren“. Anfragen stellen, Freigaben ansehen, entziehen, ablehnen, „Alles sperren“ und das Protokoll gehen weiter, weil diese Daten im Broker (SQLite) liegen; nur Geheimnisse anlegen, ersetzen und benutzen geht nicht.
+- **Rolle ruft `pocket-secret http …` auf:** Der Broker antwortet sofort mit dem Fehler `sealed` (Text: „Tresor versiegelt, wartet auf Entsperren durch den Nutzer“); `pocket-secret` endet mit **Exit-Code 75** (`EX_TEMPFAIL`), damit Skripte „später wieder“ von „verboten“ (77, `EX_NOPERM`) unterscheiden. Mit `--wait <Dauer>` (höchstens 30 Minuten) wartet der Aufruf, bis entsperrt ist, und läuft dann normal weiter. Standard: nicht warten. Schreibende Requests werden nie gepuffert und später von selbst ausgeführt.
+- **Hinweis an den Concierge:** einmal je Versiegelungs-Episode (nach dem Start bzw. nach dem Neu-Versiegeln) und zusätzlich beim ersten abgelehnten Aufruf, wenn der erste Hinweis älter als 6 Stunden ist. Inhalt ohne Geheimnis: „Broker versiegelt seit <Zeit>; wartende Nutzungen: n“. Der Concierge schickt dem Nutzer eine Karte „Broker entsperren“ mit Verweis auf `/broker/unseal`. Weg: Der Broker schreibt nicht in Rollen-Verzeichnisse (andere Kennung); er legt seinen Zustand ohne Geheimnisse in `/run/pocket-broker/state.json` ab, und ein kleiner Dienst unter der Rollen-Kennung (Vorschlag: Teil von `pocket-watch` oder eigener Timer) liefert den Hinweis per `pocket-inbox`. Im Plan festzulegen.
+- **Nach dem Entsperren:** Broker meldet sich per AppRole an, Status „entsperrt“, Concierge bekommt „Broker entsperrt“ (damit er wartende Aufgaben anstoßen kann), wartende `--wait`-Aufrufe laufen weiter.
+- **`pocket-status`** zeigt: OpenBao läuft, versiegelt ja/nein (seit wann), Broker angemeldet ja/nein.
+- **Bewusst nicht:** automatisches Versiegeln nach Leerlauf (später möglich), Zwischenspeichern von Geheimnissen im Broker über das Versiegeln hinaus. Versiegelt der Nutzer über „Alles sperren + versiegeln“ (`PUT /sys/seal`, braucht ein Token mit `sys/seal`-Recht; im MVP nur am Terminal mit `sudo pocket-broker seal`), verwirft der Broker sein Token.
+
+## 13. Zusammenspiel mit dem Bilderrahmen-Upload (Spec 014)
+
+- Der Server zeichnet das Bild (`GET /internal/render/picpak`, Spec 014). Ein kleiner Upload-Dienst unter der Dienst- bzw. Rollen-Kennung holt es und ruft `pocket-secret http <rahmen> PUT '/api/push/v1/frames/{frame_id}/image' --body @bild.png --type image/png` auf. Identität für Freigaben: `dienst:<unit>`.
+- **Wann:** nach jeder neuen Tageskarte und zu festen Zeiten, aber nur, wenn sich die Prüfsumme des Bildes geändert hat (offener Punkt aus arc42 13 wird damit beantwortet; Zeiten im Plan).
+- **Versiegelt:** Der Upload endet mit 75; der Dienst merkt sich „ausstehend“ (nur das neueste Bild, kein Stau alter Bilder) und versucht es nach der Meldung „entsperrt“ bzw. beim nächsten Lauf erneut. Der Rahmen zeigt bis dahin das alte Bild; ein Hinweis „Stand <Zeit>“ auf dem Bild bleibt offener Punkt (arc42 13).
+- **Fehler des Dienstes** (4xx/5xx) gibt der Broker als Status zurück; 401/403 bedeutet „Token prüfen“ und erzeugt einen Hinweis an den Concierge.
+- Das Token je Rahmen liegt als Geheimnis vom Typ „HTTP-Zugang“ in OpenBao (`pocket/data/<name>`): Wert, dazu im Broker die Ziel-Bindung (Basis-URL, Methode `PUT`, Pfadmuster) und Attribute (Rahmen-ID). Ziel-Bindung und Attribute liegen im Broker, nicht in OpenBao, damit sie auch bei versiegeltem Tresor angezeigt werden; der Wert liegt nur in OpenBao.
+
+## 14. Privilegierte Aktionen nach Härtung H1 (Nachtrag des Nutzers)
+
+Nach H1 hat der Agenten-Nutzer kein allgemeines sudo mehr ([Spec 016](../016-haertung-h1/spec.md)). Privilegierte Arbeit läuft dann auf drei Wegen:
+
+1. **Allowlist per sudoers, ohne Rückfrage:** wenige bekannte, ungefährliche Befehle mit festem Argumentmuster.
+2. **Anfrage „privilegierte Aktion“ an den Broker:** vordefinierte Aktion mit Parametern (oder ausnahmsweise ein freier Befehl), Zweck, anfragende Rolle (cgroup). Der Nutzer sieht die Aktion wörtlich auf `/broker/` und gibt sie per Passkey frei, einmalig oder für eine Zeitspanne. Ein eng begrenzter root-Helfer führt sie aus; Ausgabe zurück an die Rolle, alles im Protokoll.
+3. **Immer nur einmalig freigebbar:** Paketinstallation, Netzwerk, Firewall, freie Befehle.
+
+### Allowlist: kritisch geprüft
+
+| Befehl | Bewertung |
+| --- | --- |
+| `pocket-site` | Unbedenklich, wenn das Werkzeug selbst Ziele prüft (Ordner nur unterhalb von `~/roles/<rolle>/`, Ports nur `127.0.0.1`, Namen nach Muster) und nginx die Konfiguration mit `nginx -t` prüft (Spec 011). Schreibt nur die Frontdoor-Konfiguration. |
+| `systemctl restart` für eigene Dienste | Nur über einen kleinen Wrapper (`pocket-restart <unit>`), **nicht** als sudoers-Zeile mit `*`: In sudoers passt `*` auch auf Leerzeichen, `systemctl restart pocket-role@*` erlaubte also `systemctl restart pocket-role@x ssh.service` bzw. weitere Argumente. Der Wrapper prüft den Namen gegen `pocket-role@[a-z0-9-]+.service`, `pocket-server.service`, `pocket-frontdoor.service`. Ein Neustart ist höchstens eine Störung, kein Weg zu root, solange die Units und die Programme, die sie starten, root gehören. |
+| `pocket-web-password --status` | Unbedenklich (nur Lesen, ohne Hash). Fester Argumentvektor in sudoers. |
+| `pocket-status` | Unbedenklich, wenn die Ausgabe keine Geheimnisse enthält (FR-033). |
+| **`pocket-update`** | **Bleibt ein Weg zu root**, so wie es heute ist: Es holt `origin/main` und führt `host/setup-host.sh` als root aus; die Bau-Rolle darf `main` pushen. Eine kompromittierte Rolle pusht also ein verändertes Setup-Skript und ruft `sudo pocket-update` auf. |
+
+**Absicherung für `pocket-update` (Empfehlung):** Freigabe nach Inhalt, an einen Commit gebunden.
+
+- `pocket-update` (root) holt `origin/main` in **sein eigenes**, root-eigenes Repo (nicht den Arbeitsklon der Rolle) und vergleicht mit dem zuletzt eingespielten Commit.
+- Berührt der Unterschied nur Pfade, die nichts als root ausführen oder installieren (Positivliste, z. B. `docs/`, `specs/`, `server/web/`), spielt es ohne Rückfrage ein. Berührt er **irgendetwas anderes** (vor allem `host/`, Abhängigkeitslisten, Vorlagen, die root kopiert), wird daraus eine **Anfrage „privilegierte Aktion“** mit Commit-Hash, Commit-Liste und Diffstat (der vollständige Diff ist auf der Broker-Seite einsehbar). Nach der Freigabe per Passkey spielt der Helfer **genau diesen Commit** ein (`git checkout <hash>`), nicht das, was `main` dann gerade ist.
+- Verworfen bzw. nur ergänzend: **Schutz von `main` mit Pflicht-Review** scheitert, weil die Rolle mit dem Token des Nutzers handelt und GitHub eigene Pull Requests nicht vom selben Konto freigeben lässt. **Signaturprüfung von Commits** hilft nur, wenn der Signierschlüssel nicht auf dem Server liegt; Commits über die GitHub-Weboberfläche und die API signiert GitHub selbst („web-flow“), auch die der Rolle. Taugt erst mit einem Schlüssel nur beim Nutzer (z. B. signierter Tag vom eigenen Rechner); höhere Hürde, deshalb nur als Option.
+
+### Ausführung durch den root-Helfer: damit eine Freigabe nicht mehr kann als angezeigt
+
+Einschätzung: Mit **vordefinierten Aktionen** lässt sich das gut beherrschen; ein **freier Befehl** als root ist dagegen grundsätzlich alles, was root kann (ein `apt install` führt Paket-Skripte aus, `bash -c …` jeden Code). Für freie Befehle bleibt deshalb nur „einmalig, deutlich markiert, wörtlich angezeigt“.
+
+| Regel | Umsetzung |
+| --- | --- |
+| Keine Shell | Ausführung per `execve` mit fester Argumentliste; nie `sh -c`, keine Umleitungen, keine Platzhalter-Expansion. |
+| Vordefinierte Aktionen | Katalog im root-eigenen Helfer (nicht im Broker, nicht im Repo-Klon der Rolle), jede Aktion mit festem Programm (absoluter Pfad) und **typisierten Parametern** (Aufzählung, Unit-Name nach Muster, Paketname nach Debian-Regel, Port als Zahl, Pfad nur aus erlaubtem Präfix). Der Helfer validiert selbst, auch wenn der Broker schon geprüft hat. |
+| Saubere Umgebung | Umgebung leer, nur `PATH=/usr/sbin:/usr/bin:/sbin:/bin`, `LANG=C.UTF-8`, `HOME=/root`; kein `LD_PRELOAD`, kein `PYTHONPATH`; `cwd=/`; `umask 022`; stdin `/dev/null`. |
+| Nichts Schreibbares | Programm, Skript, Unit und Konfiguration einer Aktion dürfen nicht für die Rollen-Kennung schreibbar sein (Prüfung von Eigentümer und Rechten der Datei und ihres Pfads beim Laden des Katalogs). |
+| Eingaben aus Rollen-Dateien | Nur als **Kopie** in ein root-eigenes Verzeichnis; die SHA-256 der Kopie steht in der Anzeige und in der Freigabe, ausgeführt wird die Kopie. |
+| Hash-Bindung | Der Broker zeigt die kanonische Form (Aktion, argv, Umgebung, Eingabe-Hashes) und bildet daraus eine SHA-256; die Freigabe gilt für genau diesen Hash. Der Helfer baut argv selbst aus Aktion und Parametern, bildet denselben Hash und führt nur bei Gleichheit aus. |
+| Grenzen | Zeitlimit je Aktion (Standard 5 Minuten), Ausgabe höchstens 64 KB, bereinigt um bekannte Geheimniswerte und -muster, bevor sie an die Rolle geht. Ausführung als kurzlebige systemd-Unit (`systemd-run --wait --pipe` mit `RuntimeMaxSec`, `ProtectHome=read-only`, `PrivateTmp`), damit Zeitlimit und Kindprozesse sicher enden. |
+| Freigabe für eine Zeitspanne | Nur für **exakt dieselbe** Aktion mit denselben Parametern (gleicher Hash), nie „Aktion X mit beliebigen Parametern“. Nicht für Klasse 3. |
+| Freie Befehle („raw“) | Nur einmalig, rot markiert („voller root-Zugriff“), argv wörtlich angezeigt, trotzdem ohne Shell ausgeführt. |
+| Erreichbarkeit | Helfer über Socket-Aktivierung (`pocket-privd.socket`), Socket nur für `pocket-broker` (Modus 0600 bzw. `SO_PEERCRED`-Prüfung auf dessen UID). Rollen sprechen nie direkt mit dem Helfer. |
+| Protokoll | Anfrage, Anzeige-Hash, Freigabe (wer, Passkey, Dauer), Ausführung (Exit-Code, Dauer, Größe der Ausgabe) im Broker-Protokoll; Zeile ohne Ausgabe im Journal. |
+
+Grenze: Auch eine vordefinierte Aktion kann über ihr Ziel mehr bewirken als ihr Name sagt (z. B. ein Dienst-Neustart, dessen Unit ein Programm aus einem schreibbaren Pfad startet). Darum prüft der Katalog nicht nur das Programm, sondern bei Aktionen auf Units auch, dass die Unit-Dateien und deren `ExecStart`-Programme root gehören.
+
+## 15. Empfehlung und MVP (nach den Entscheidungen)
+
+**Architektur:** `pocket-broker` (eigener Systemnutzer, FastAPI wie pocket-server) vor **OpenBao** (eigener Systemnutzer `openbao`, nur Unix-Socket, `pebbledb`, Shamir 1 von 1, Root-Token widerrufen, Broker per AppRole). Anmeldung an `/broker/` über die Frontdoor (GitHub, Spec 015), Step-up per Passkey im Broker. Im MVP nur „benutzen“.
 
 ### MVP-Umfang
 
 Muss rein:
 
-1. Dienst `pocket-broker` unter eigener Kennung, Rollen-Socket und Web-Socket, Setup idempotent über `setup-host.sh`, Status in `pocket-status`.
-2. Verschlüsselte Ablage (AES-256-GCM), Schutzklasse „normal“ mit Schlüssel per systemd-creds; Datenmodell mit Schutzklasse für die spätere Klasse „versiegelt“.
-3. Geheimnistyp „HTTP-Zugang“ (Token, Kopfzeilen-Vorlage, Ziel-Bindung, Attribute, Erkennungsmuster für das Entfernen aus Antworten, z. B. ein festes Präfix des Tokens).
-4. Webseite `/broker/` hinter der Frontdoor: Broker-Login per GitHub-OAuth, Passkey-Registrierung per Einmal-Link vom Terminal, Step-up per Passkey; Geheimnis anlegen bzw. ersetzen (nur schreiben, Anzeige nur Name und letzte 4 Zeichen), Anfragen freigeben oder ablehnen (Rolle, Geheimnis, Art, Dauer), Freigaben entziehen, „Alles sperren“, Protokoll mit Filter.
-5. `pocket-secret request | list | http`, Rollen-Erkennung per cgroup, Hinweis an den Concierge per Inbox.
-6. Proxy mit Ziel-Bindung, Größen- und Zeitlimits, Entfernen des Werts aus Antworten.
-7. Audit-Protokoll aller Ereignisse in der Broker-Datenbank, Einträge verkettet (Hash des Vorgängers), plus eine Zeile ohne Geheimnis im Journal.
-8. Ende-zu-Ende Bilderrahmen: Bild vorbereiten (Größe und Format mit Pillow, außerhalb des Brokers; der Broker transportiert nur Bytes) und per Push-Upload hochladen; Tests mit einem Attrappen-Dienst, der nur ein Test-Token annimmt, und einer Suche nach dem Test-Token in allem, was die Rolle erreicht.
+1. OpenBao installieren (Version und SHA-256 im Repo), Konfiguration (Unix-Socket, `pebbledb`, `ui = false`, Audit `file`), systemd-Drop-in mit Härtung; `sudo pocket-broker init` (Init 1 von 1, KV v2, Policy, AppRole, Root-Token widerrufen).
+2. Dienst `pocket-broker` unter eigener Kennung: Rollen-Socket, Web-Socket hinter der Frontdoor unter `/broker/`, AppRole-Credential per `LoadCredentialEncrypted=`, Status in `pocket-status`. Setup idempotent über `setup-host.sh`.
+3. Entsperren auf `/broker/unseal` mit Passkey-Step-up, Durchreichen an `sys/unseal`, ohne Speichern oder Protokollieren des Werts; Verhalten bei versiegeltem Tresor (Abschnitt 12) mit Hinweis an den Concierge.
+4. Passkey-Registrierung per Einmal-Link vom Terminal, Step-up 15 Minuten.
+5. Geheimnistyp „HTTP-Zugang“: Wert in OpenBao, Ziel-Bindung und Attribute im Broker; Anlegen und Ersetzen nur schreibend.
+6. Anfragen, Freigaben (Rolle, Geheimnis, „benutzen“, Dauer), Entziehen, „Alles sperren“; `pocket-secret request | list | http | status`, Rollen-Erkennung per cgroup, Hinweis an den Concierge.
+7. Proxy mit Ziel-Bindung, Limits, Entfernen des Werts aus Antworten.
+8. Verkettetes Protokoll im Broker, Audit-Gerät in OpenBao.
+9. Ende-zu-Ende Bilderrahmen (Abschnitt 13) mit Attrappen-Dienst und Attrappe für OpenBao bzw. einem echten OpenBao im Dev-Modus im Integrationstest.
 
-Kommt später: Schutzklasse „versiegelt“ mit Entsperren per Passkey-PRF und Passphrase (zusammen mit dem GitHub-PAT), „übergeben“ (`pocket-secret run`) und GitHub-PAT, MCP-Server Dritter und MCP-Endpunkt für Rollen, Bestätigung je Aufruf über Geräte-Karten, TOTP als Rückfall, Härtung H1 (falls nicht vorgezogen), H2 und Container, verschlüsselte Sicherung außerhalb des Servers.
+Kommt später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf, Unseal per Passkey-PRF, Auto-Unseal (nur auf Wunsch), automatisierte `secret_id`-Rotation, privilegierte Aktionen (mit Spec 016), Versiegeln über die Webseite.
 
-## 10. Quellen (Web, abgerufen 2026-11-30)
+**Voraussetzung:** Spec 015 (GitHub-Login der Frontdoor) ist für den MVP nicht zwingend; der Broker verlässt sich für Lesen auf die vorhandene Frontdoor-Sitzung und für alles Verändernde auf den eigenen Passkey. Reihenfolge-Vorschlag: 015 und 005 parallel planbar, 016 danach.
+
+## 16. Quellen (Web, abgerufen 2026-11-30)
+
+GitHub (Anmeldung, 2FA):
 
 - GitHub REST-Doku, „Get the authenticated user“: private Antwort mit `two_factor_authentication` für OAuth- und klassische Tokens mit `read:user` oder `user`: <https://docs.github.com/en/rest/users/users?apiVersion=2022-11-28#get-the-authenticated-user>
 - GitHub-Doku, Scopes für OAuth-Apps (`user` = Lesen und Schreiben des Profils, `read:user` = Lesen): <https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps>
 - GitHub-Blog, Pflicht zur 2FA für Beitragende ab 13. März 2023: <https://github.blog/news-insights/product-news/raising-the-bar-for-software-security-github-2fa-begins-march-13/>
+- Weitere GitHub-Quellen zur Wahl GitHub App gegen OAuth App: [Spec 015, research.md](../015-frontdoor-github-login/research.md).
+
+WebAuthn und PRF:
+
 - py_webauthn auf PyPI (Version, Lizenz, Abhängigkeiten aus den Paket-Metadaten): <https://pypi.org/project/webauthn/>
 - Corbado, „Passkeys & WebAuthn PRF for End-to-End Encryption“, Unterstützungsmatrix (Herstellerquelle, Stand Tests August 2026): <https://www.corbado.com/blog/passkeys-prf-webauthn>
 - Yubico, Leitfaden zur Schlüsselableitung mit PRF: <https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html>
 - Chromium „Intent to Ship: WebAuthn PRF extension“: <https://groups.google.com/a/chromium.org/g/blink-dev/c/iTNOgLwD2bI>
 - 1Password-Community zu einem früheren PRF-Fehler der Browser-Erweiterung: <https://www.1password.community/developers-69/browser-extension-webauthn-prf-extension-not-spec-compliant-24672>
 
-Die Angaben zu externen Secret Managern (Abschnitt 6, K4) sind eine grundsätzliche Bewertung des „Secret Zero“-Problems, keine Produktprüfung; vor einer Nutzung sind Funktionen und Standort beim jeweiligen Anbieter zu prüfen.
+OpenBao:
+
+- Installation, Prüfsummen, GPG und cosign: <https://openbao.org/docs/install/>
+- Releases (v2.7.3, Pakete mit `.gpgsig`, `.sigstore.json`, SBOM): <https://github.com/openbao/openbao/releases>
+- Lizenz MPL-2.0: <https://github.com/openbao/openbao/blob/main/LICENSE>
+- Paket-Unit und Beispielkonfiguration: <https://github.com/openbao/openbao/tree/v2.7.3/.release/linux>
+- CHANGELOG (mlock entfernt in 2.0.0, GH-363; `file` entfernt in 2.7.0, GH-2849, GH-4088; `pebbledb`, GH-3879): <https://github.com/openbao/openbao/blob/v2.7.3/CHANGELOG.md>
+- Seal/Unseal, Shamir, Recovery-Schlüssel nur bei Auto-Unseal: <https://openbao.org/docs/concepts/seal/>
+- `bao operator init` (Standard 5/3, `-recovery-shares` nur Auto-Unseal): <https://openbao.org/docs/commands/operator/init/>
+- `/sys/unseal`, `/sys/seal-status`, `/sys/generate-root-token`: <https://openbao.org/api-docs/system/unseal/>, <https://openbao.org/api-docs/system/seal-status/>, <https://openbao.org/api-docs/system/generate-root-token/>
+- Unix-Listener: <https://openbao.org/docs/configuration/listener/unix/>
+- Speicher `pebbledb` und `raft` (`cluster_addr` Pflicht): <https://openbao.org/docs/configuration/storage/pebbledb/>, <https://openbao.org/docs/configuration/storage/raft/>
+- Server-Konfiguration (`ui`, `api_addr`, `cluster_addr`): <https://openbao.org/docs/configuration/>
+- AppRole (Pull- und Push-Modus der SecretID): <https://openbao.org/docs/auth/approle/>
+- Prüfung „Schwelle 1 nur bei einem Anteil“: `internal/vault/seal.go` im Repo `openbao/openbao`
+
+systemd und sudo:
+
+- `systemd.exec(5)` (`LoadCredentialEncrypted=`, `PrivateNetwork=`, `RestrictAddressFamilies=`, `MemorySwapMax=` in `systemd.resource-control(5)`), `systemd-run(1)`, `systemd.socket(5)`
+- `sudoers(5)`, Abschnitt zu Platzhaltern: `*` passt auch auf Leerzeichen in Argumenten
+
+Die Angaben zu externen Secret Managern (Abschnitt 6, K4) sind eine grundsätzliche Bewertung des „Secret Zero“-Problems, keine Produktprüfung.

@@ -54,7 +54,7 @@ C4Container
 | Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf |
 | Intake-Agent | Transkribiert, bereinigt, erkennt Bezug und Dringlichkeit. Kein Tool-Zugriff außer der Queue |
 | Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
-| Rechte- und Tool-Broker | Hält alle externen Tokens, stellt dem Agenten genau einen MCP-Server mit den erlaubten Tools bereit |
+| Rechte- und Tool-Broker | Hält alle externen Tokens (Werte in OpenBao), Rollen fragen an und nutzen Geheimnisse nur über ihn; später MCP-Server mit den erlaubten Tools. Entschieden, nicht gebaut: siehe „Geplant: Rechte-Broker“ unten |
 | Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten. Umgesetzt als systemd-Timer: Wartungsfenster (Spec 001) und Erinnerungen (`pocket-remind.timer`, Spec 009) |
 
 ## Ebene 3: Main-Agent intern
@@ -180,3 +180,22 @@ stateDiagram-v2
 | `pocket-quota.timer` | Quota-Takt alle 5 Minuten: Limits nachlesen, Warnstufen, Budget der Nachtwartung, feste Quota-Karte (nur bei Änderung) |
 | `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), setzt die Identitäts-Kopfzeilen |
 | `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → Frontdoor 8081, im Rückfall 8001), nur öffentliche Seiten mit Login, ohne Identität |
+
+### Geplant: Rechte-Broker, OpenBao, Anmeldung, Härtung (entschieden, nicht gebaut)
+
+Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze). Nichts davon ist gebaut; Namen sind Vorschläge für den Plan.
+
+| Baustein | Aufgabe | Stand |
+| --- | --- | --- |
+| `pocket-broker` (Dienst, eigene Kennung) | Webseite `/broker/` hinter der Frontdoor (Geheimnisse anlegen und ersetzen, nur schreibend; Anfragen, Freigaben, Entziehen, „Alles sperren“, Protokoll, Entsperren); Rollen-Socket (Anfrage, eigene Freigaben, stellvertretender HTTP-Request); Passkey-Step-up (WebAuthn); Rollen-Erkennung per cgroup; verkettetes Protokoll; SQLite ohne Geheimniswerte | Spec 005, entschieden |
+| OpenBao (eigene Kennung) | Tresor für Geheimniswerte (KV v2 unter `pocket/`), nur Unix-Socket, `pebbledb`, Shamir 1 von 1, versiegelt nach Neustart, Audit-Gerät; Broker per AppRole | Spec 005, entschieden |
+| `pocket-secret` | Kommandozeile für Rollen und Dienste: `request`, `list`, `http`, `status`; Exit-Code 75 bei versiegeltem Tresor, `--wait`; später `run`, `priv` | Spec 005 (MVP), `priv` mit Spec 016 |
+| `pocket-broker` (CLI, root) | `init` (OpenBao einrichten, Unseal-Schlüssel einmal zeigen, Root-Token widerrufen), `passkey-add` (Einmal-Link), `lock`, `seal`, `status` | Spec 005 |
+| Hinweisdienst | Liest den Zustand des Brokers (ohne Geheimnisse) und legt „versiegelt“ bzw. „entsperrt“ einmal je Episode in die Inbox des Concierge | Spec 005, Weg im Plan |
+| Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005 |
+| Login (`webauth.py` + GitHub) | OAuth App mit `read:user`, `state` und PKCE, Vergleich der Konto-ID, 2FA-Pflicht, Token sofort widerrufen; Modi `password`, `password+github`, `github`; Einmal-Link als Notzugang | Spec 015, spezifiziert |
+| `pocket-web-login` | `check`, `switch github`, `emergency`, `logout-all` (nur root) | Spec 015 |
+| Frontdoor mit einem Eingang | Ein Listener für Serve und Funnel auf 443, Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Proxy je Zone an den passenden Socket von pocket-server; `/broker/` an den Web-Socket des Brokers | Spec 015 |
+| `pocket-privd` (root) | Führt freigegebene privilegierte Aktionen aus: Katalog mit typisierten Parametern, `execve` ohne Shell, Hash-Bindung, Limits | Spec 016, Skizze |
+| `pocket-restart`, sudoers-Allowlist | Eng gefasste Befehle ohne Rückfrage nach H1 | Spec 016, Skizze |
+

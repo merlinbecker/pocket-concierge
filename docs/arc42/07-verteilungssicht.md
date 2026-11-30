@@ -100,3 +100,52 @@ Erinnerungen (Spec 009): `pocket-remind.timer` und `pocket-remind.service` laufe
 Quota (Spec 003): `pocket-quota.timer` und `pocket-quota.service` laufen als Pocket-Benutzer alle 5 Minuten; `pocket-watch.service` liest zusätzlich `remind.env` und `quota.env`. Zustand unter `~/.local/state/pocket-concierge/quota/` (`state.json`, Lesestand der Verläufe, Statuszeilen-Werte je Rolle) und wie bisher `paused-until`. Einstellungen optional in `/etc/pocket-concierge/quota.env`. `setup-host.sh` trägt in `~/.claude/settings.json` die Statuszeile `/usr/local/bin/pocket-quota statusline` ein, wenn keine gesetzt ist.
 
 Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbst mit Pillow aus `server/requirements.txt` im venv des Servers; `setup-host.sh` installiert es bei geänderter Prüfsumme der Anforderungen (`sudo pocket-update`). Kein node und kein Browser auf dem Server. Fehlt Pillow, antwortet nur der Bild-Endpunkt mit 503.
+
+## Geplant: Broker, OpenBao, ein Eingang auf 443, Härtung H1
+
+> **Stand:** entschieden bzw. spezifiziert am 2026-11-30, **nicht gebaut**. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze).
+
+```mermaid
+flowchart LR
+    BX[Browser im Internet] -->|Funnel-Relay| TS
+    B[Gerät im Tailnet] -->|WireGuard| TS
+    subgraph Server
+        TS[tailscaled :443<br/>Serve + Funnel, ein Handler<br/>setzt Funnel-Kennung oder Identität]
+        FD[Frontdoor nginx 127.0.0.1:8080<br/>Zone aus Kopfzeilen]
+        PS[pocket-server<br/>:8000 Tailnet, :8001 öffentlich]
+        subgraph BRK[Kennung pocket-broker]
+            BR[pocket-broker<br/>/run/pocket-broker/web.sock<br/>/run/pocket-broker/roles.sock]
+            BD[(SQLite: Freigaben,<br/>Passkeys, Protokoll)]
+        end
+        subgraph OB[Kennung openbao]
+            OBS[OpenBao<br/>/run/openbao/openbao.sock<br/>pebbledb, kein TCP]
+        end
+        PV[pocket-privd<br/>root, Socket-Aktivierung<br/>nach H1]
+        R[Rollen<br/>pocket-secret]
+    end
+    GH[GitHub OAuth]
+    X[Externe Dienste<br/>z. B. Bilderrahmen-Dienst]
+    TS --> FD
+    FD -->|Zone öffentlich| PS
+    FD -->|Zone Tailnet| PS
+    FD -->|/broker/| BR
+    PS <-->|Anmeldung| GH
+    R -->|roles.sock| BR
+    BR -->|AppRole| OBS
+    BR -->|HTTPS mit Token| X
+    BR -.->|nach H1| PV
+    BR --- BD
+```
+
+| Bestandteil | Kennung | Erreichbar über | Daten |
+| --- | --- | --- | --- |
+| `tailscaled` | root | Port 443 (Serve und Funnel; Funnel kann nur 443, 8443, 10000) | – |
+| Frontdoor (nginx) | Pocket-Benutzer (nach H1: Dienst-Kennung) | `127.0.0.1:8080` (ein Listener statt 8080/8081) | erzeugte Konfiguration |
+| pocket-server | Pocket-Benutzer (nach H1 ggf. eigene Kennung) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`, GitHub-Zugang per `LoadCredential=` aus `/etc/pocket-concierge/github-oauth.env` (root, 0600) |
+| `pocket-broker` | `pocket-broker` (Systemnutzer, kein Login) | `/run/pocket-broker/web.sock` (Frontdoor, `/broker/`), `/run/pocket-broker/roles.sock` (Gruppe der Rollen, 0660) | SQLite im `StateDirectory` (0700), AppRole-Credential per `LoadCredentialEncrypted=` aus `/etc/credstore.encrypted/` |
+| OpenBao | `openbao` (aus dem Paket) | nur `/run/openbao/openbao.sock` (Gruppe `pocket-broker`, 0660), kein TCP, keine UI | Datenverzeichnis `pebbledb`, Audit-Log; versiegelt nach jedem Start |
+| `pocket-privd` (nach H1) | root | Socket nur für `pocket-broker` | Katalog der Aktionen (root-eigen) |
+| Rollen | Pocket-Benutzer, nach H1 ohne allgemeines sudo | – | Arbeitsverzeichnisse, Inboxen |
+| Admin-Kennung (nach H1) | Mensch, mit sudo | Tailscale SSH, Konsole | – |
+
+Ports: Von außen weiterhin keiner. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen mit Spec 015.

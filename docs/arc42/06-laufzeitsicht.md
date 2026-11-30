@@ -375,4 +375,104 @@ sequenceDiagram
     D-->>R: Bild beim nächsten Abruf des Rahmens
 ```
 
+**Geplant (Spec 005, entschieden, nicht gebaut):** Nicht der Broker holt das Bild, sondern ein kleiner Upload-Dienst (`dienst:<unit>`) holt das PNG und ruft `pocket-secret http <rahmen> PUT …` auf; der Broker setzt das Token aus OpenBao ein. Hochgeladen wird nur bei geänderter Prüfsumme. Ist der Tresor versiegelt, endet der Aufruf mit `sealed` (Exit-Code 75), der Dienst merkt sich nur das neueste Bild und lädt es nach dem Entsperren hoch (Szenario P).
+
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
+
+## Szenario N: Anmeldung über GitHub, eine Adresse auf 443 (Spec 015, geplant, nicht gebaut)
+
+[Spec 015](../../specs/015-frontdoor-github-login/spec.md): Funnel und Serve teilen sich Port 443; die Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist genau eine Konto-ID mit 2FA.
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser)
+    participant T as tailscaled :443 (Serve + Funnel)
+    participant F as Frontdoor (nginx)
+    participant S as pocket-server
+    participant G as GitHub
+    N->>T: GET https://<maschine>.<tailnet>.ts.net/concierge/
+    T->>F: löscht Tailscale-Kopfzeilen, setzt Funnel-Kennung oder Identität
+    F->>F: Zone: Funnel-Kennung → öffentlich, sonst Login → Tailnet, sonst öffentlich
+    F->>S: auth_request /auth/check (Socket der Zone)
+    S-->>F: 401
+    F-->>N: 302 /login?next=/concierge/
+    N->>S: GET /auth/github/start
+    S->>S: state, PKCE-Verifier, next speichern (10 min, Cookie)
+    S-->>N: 302 github.com/login/oauth/authorize (client_id, redirect_uri, read:user, state, S256)
+    N->>G: bestätigen (beim ersten Mal „Authorize“)
+    G-->>N: 302 /auth/github/callback?code&state
+    N->>S: GET /auth/github/callback
+    S->>G: POST access_token (code, Secret, Verifier)
+    S->>G: GET /user
+    S->>G: DELETE /applications/{client_id}/token
+    S->>S: id = erlaubte ID? two_factor_authentication = true?
+    S-->>N: Sitzung der Zone (7 Tage), 302 next
+```
+
+Notzugang: `sudo pocket-web-login emergency` erzeugt einen Einmal-Link (10 Minuten, nur Tailnet oder lokal).
+
+## Szenario O: Anfrage und Freigabe eines Geheimnisses (Spec 005, entschieden, nicht gebaut)
+
+```mermaid
+sequenceDiagram
+    participant R as Rolle (pocket-secret)
+    participant B as pocket-broker
+    participant C as Concierge
+    actor N as Nutzer (Browser)
+    participant O as OpenBao
+    participant X as Externer Dienst
+    R->>B: request <geheimnis> --use --for 30d --purpose "…" (Unix-Socket)
+    B->>B: Rolle aus cgroup, Anfrage speichern, Protokoll
+    B-->>R: offen
+    R->>C: pocket-inbox: Hinweis ohne Geheimnis
+    C-->>N: Karte „Anfrage im Broker“
+    N->>B: /broker/ (Frontdoor-Sitzung), Passkey-Step-up
+    N->>B: freigeben (Rolle, Geheimnis, benutzen, 7 Tage)
+    B->>B: Freigabe speichern, Protokoll
+    R->>B: http <geheimnis> PUT <pfad> --body @datei
+    B->>B: Freigabe, Ziel-Bindung, Limits prüfen
+    B->>O: Wert lesen (AppRole-Token)
+    B->>X: Request mit eingesetztem Token
+    X-->>B: Status
+    B-->>R: Status, Antwort ohne Token
+```
+
+## Szenario P: Tresor nach Neustart entsperren (Spec 005, entschieden, nicht gebaut)
+
+```mermaid
+sequenceDiagram
+    participant O as OpenBao (versiegelt)
+    participant B as pocket-broker
+    participant W as Hinweisdienst (Rollen-Kennung)
+    participant C as Concierge
+    actor N as Nutzer (Browser)
+    B->>O: GET sys/seal-status
+    O-->>B: sealed
+    B->>B: Zustand „versiegelt seit …“ (/run/pocket-broker/state.json)
+    W->>C: pocket-inbox: „Broker versiegelt“ (einmal je Episode)
+    C-->>N: Karte „Broker entsperren“
+    N->>B: /broker/unseal, Passkey-Step-up
+    N->>B: Unseal-Schlüssel (POST, CSRF)
+    B->>O: POST sys/unseal {key} (durchgereicht, nicht gespeichert)
+    O-->>B: sealed=false
+    B->>O: AppRole-Login (role_id, secret_id aus systemd-Credential)
+    O-->>B: Token (1 h, nur im Speicher)
+    W->>C: „Broker entsperrt“
+```
+
+## Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016, Skizze)
+
+```mermaid
+sequenceDiagram
+    participant R as Rolle (ohne sudo)
+    participant B as pocket-broker
+    actor N as Nutzer (Browser)
+    participant H as pocket-privd (root, Socket-Aktivierung)
+    R->>B: priv apt-install <paket> --purpose "…"
+    B->>B: Aktion aus Katalog, Parameter typisiert prüfen, kanonische Form und SHA-256
+    N->>B: sieht argv wörtlich und Hash, gibt per Passkey einmalig frei
+    B->>H: Aktion, Parameter, Hash der Freigabe
+    H->>H: argv selbst bauen, Hash vergleichen, execve ohne Shell, leere Umgebung, Zeitlimit
+    H-->>B: Exit-Code, Ausgabe (gekürzt, bereinigt)
+    B-->>R: Ergebnis; Protokoll
+```

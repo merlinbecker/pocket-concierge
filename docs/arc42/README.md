@@ -19,3 +19,4 @@ Ein Dokument pro Kapitel. Wird etwas gebaut oder entschieden, kommt es ins passe
 | 11 | [Risiken und technische Schulden](11-risiken.md) |
 | 12 | [Meilensteine](12-meilensteine.md) |
 | 13 | [Offene Fragen](13-offene-fragen.md) |
+| 14 | [Glossar](14-glossar.md) |

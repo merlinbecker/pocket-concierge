@@ -104,9 +104,21 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 - Erinnerungstexte stehen nur in den Zustandsdateien, im Auftrag an den Concierge und auf Karten, nie im Systemjournal (dort nur Kennung und Zeitpunkte) und nie im Repo. Werte `remind:…` aus Interaktionen prüft der Server per regulärem Ausdruck und übergibt sie ohne Shell an `pocket-remind`.
 - Keys von Drittanbietern (Mistral) nur in `/etc/pocket-concierge/server.env` (root), nie in Logs, Karten oder Fehlermeldungen. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.
 - V2 nur über HTTPS, Port 443, Rate-Limit am Reverse Proxy. Für die öffentliche Web-UI gilt bis dahin Passwort-Login mit Bremse (ADR 29); Passkey folgt, OAuth erst bei mehreren Nutzern.
-- Externe Tokens nur im Broker (Key Vault). Der Agent-Container enthält keine Zugangsdaten.
+- Externe Tokens nur im Broker; nach der Entscheidung vom 2026-11-30 liegen die Werte in OpenBao hinter dem Broker (siehe unten). Der Agent bzw. Agent-Container enthält keine Zugangsdaten.
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.
+
+### Geplant: Rechte-Broker, OpenBao, GitHub-Login, Härtung (entschieden, nicht gebaut)
+
+Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md) mit [research.md](../../specs/005-rechte-broker/research.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze).
+
+- **Bedrohungsmodell ehrlich:** Heute (H0) laufen alle Rollen unter dem Admin-Nutzer mit `sudo NOPASSWD:ALL`. Der Broker schützt dann gegen Versehen, Prompt-Injection, Angreifer aus dem Internet und Abzug von Platte oder Snapshot, **nicht** gegen eine kompromittierte Rolle mit Shell. Erst mit H1 (Rollen ohne allgemeines sudo, eigene Admin-Kennung) wird die eigene Kennung des Brokers zur Grenze. H2 (eigener Unix-Nutzer je Rolle) ist nicht geplant. root auf dem laufenden Host bleibt außerhalb des Schutzes.
+- **Geheimnisse nur benutzen, nicht sehen:** Rollen fragen mit Zweck an, der Nutzer gibt je Rolle, Geheimnis, Nutzungsart und Dauer frei; der Broker führt HTTP-Requests selbst aus (Ziel-Bindung an Host, Methode, Pfad; keine Weiterleitungen; Token aus Antworten entfernt). Protokoll verkettet, ohne Werte.
+- **Tresor:** OpenBao unter eigener Kennung, nur Unix-Socket für den Broker, nach jedem Neustart versiegelt (Shamir 1 von 1, Schlüssel nur beim Nutzer). Entsperren auf `/broker/unseal` nach Passkey-Step-up; der Wert wird nur durchgereicht. Root-Token nach der Einrichtung widerrufen, Broker per AppRole mit minimaler Policy. Versiegelt heißt: Nutzung scheitert sofort mit `sealed`, Hinweis an den Concierge, Karte an den Nutzer.
+- **Drei Faktoren mit getrennten Aufgaben:** Frontdoor-Login über GitHub (hält das Internet fern), Tailscale-Allowlist im Tailnet, Passkey-Step-up im Broker (prüft der Broker selbst; schützt vor gefälschten Sitzungen lokaler Prozesse und vor einem übernommenen GitHub-Konto). Ablehnen, Entziehen und „Alles sperren“ brauchen keinen Step-up.
+- **Zonen auf einem Port:** Mit Funnel auf 443 bedient ein Handler Tailnet und Internet. Die Zone kommt aus `Tailscale-Funnel-Request` bzw. `Tailscale-User-Login`, die `tailscaled` eingehend immer löscht (auch mit `_`) und selbst setzt; ohne eindeutige Tailnet-Identität gilt „öffentlich“. Die Frontdoor proxyt je Zone an den passenden Socket von pocket-server, dessen Port-Prüfung als zweite Linie bleibt.
+- **GitHub-Login:** OAuth App, `read:user`, `state` und PKCE (`S256`), Vergleich der numerischen Konto-ID, `two_factor_authentication` muss `true` sein, Token sofort widerrufen. Zugangsdaten nur in `/etc/pocket-concierge/github-oauth.env` (root, 0600) per `LoadCredential=`. Kein Passwort mehr; Notzugang per Einmal-Link vom Terminal.
+- **Privilegierte Aktionen nach H1:** Allowlist weniger Befehle per sudoers mit festen Argumenten bzw. prüfenden Wrappern; alles andere als Anfrage an den Broker, freigegeben per Passkey (Zeitspanne nur für exakt dieselbe Aktion; Pakete, Netz, Firewall und freie Befehle nur einmalig), ausgeführt von `pocket-privd` ohne Shell, mit fester argv, leerer Umgebung, Hash-Bindung zwischen Anzeige und Ausführung, Zeit- und Ausgabelimit. `pocket-update` mit Änderungen außerhalb einer Positivliste braucht eine Freigabe, gebunden an den Commit-Hash.
 
 ## Quota
 
