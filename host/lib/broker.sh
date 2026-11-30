@@ -161,9 +161,8 @@ PKB_ALLOWED_LOGINS=$logins
 PKB_ROLES=${POCKET_CONCIERGE_ROLES:-}
 PKB_CONCIERGE_ROLE=${POCKET_CONCIERGE_BROKER_CONCIERGE:-concierge}
 PKB_DELIVER_TARGETS=${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}
-PKB_SERVER_URL=http://127.0.0.1:${SERVER_PORT:-${POCKET_CONCIERGE_SERVER_PORT:-8000}}
 EOF
-  # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor, Ersteinrichtung nur mit Code.
+  # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor.
   # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
   if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then
     printf 'PKB_HARDENING=1\n'
@@ -259,10 +258,8 @@ broker_status_line() {
     "Broker:  läuft, OpenBao \($bao), Tresor " +
     ({"ready":"entsperrt","sealed":"VERSIEGELT seit \(.sealed_since | t) (entsperren auf /broker/)","uninitialized":"nicht eingerichtet (auf /broker/ initialisieren)","unavailable":"nicht erreichbar","no_login":"entsperrt, Broker nicht angemeldet"}[.vault] // .vault) +
     (if .locked then ", ALLES GESPERRT" else "" end) +
-    ", offene Anfragen \(.open_requests), Freigaben \(.active_grants), Bestätigung " +
-    (if .github_ready == true then "über GitHub" elif .github_ready == false then "einfach (GitHub fehlt)" else "unbekannt (pocket-server?)" end) +
+    ", offene Anfragen \(.open_requests), Freigaben \(.active_grants)" +
     (if .hardening then ", privilegierte Anfragen offen \(.priv_open // 0)" else "" end) +
-    (if .setup_open then " (Ersteinrichtung offen)" else "" end) +
     ", Protokoll " + (if .audit_ok then "unverändert" else "GESTÖRT" end)' "$file" 2>/dev/null \
     || printf 'Broker:  läuft (Status nicht lesbar)\n'
 }

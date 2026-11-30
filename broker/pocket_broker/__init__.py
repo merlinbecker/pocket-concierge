@@ -7,7 +7,7 @@ Eigener Dienst unter eigener Kennung vor OpenBao. Bausteine:
 - ``peer``: Erkennung der Rolle bzw. des Dienstes am Socket (SO_PEERCRED und cgroup)
 - ``proxy``: stellvertretender HTTP-Request mit Ziel-Bindung, Grenzen und Bereinigung
 - ``core``: die Regeln (wer darf was, wann, wie lange)
-- Step-up: frische GitHub-Anmeldung über pocket-server (``core.github_stepup``), keine Passkeys
+- Zugang: Tailscale-Identität im Tailnet (Akteur ``tailnet:<login>``), keine Passkeys, kein Step-up
 - ``web``: Seite ``/broker/`` hinter der Frontdoor (FastAPI)
 - ``roleapi``: Rollen-Schnittstelle am Unix-Socket (Standardbibliothek)
 - ``serve``: Start beider Sockets und der Hintergrundprüfung

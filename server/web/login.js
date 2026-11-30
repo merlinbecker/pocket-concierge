@@ -28,7 +28,6 @@
     abgebrochen: "Anmeldung bei GitHub abgebrochen.",
     gesperrt: "Zu viele Versuche, bitte später erneut.",
     aus: "Die Anmeldung über GitHub ist nicht eingerichtet.",
-    bestaetigung: "Bestätigen kann nur das Eigentümerkonto mit Zwei-Faktor-Anmeldung.",
   };
   const err = /[?&]fehler=([a-z0-9-]+)/.exec(location.search);
 

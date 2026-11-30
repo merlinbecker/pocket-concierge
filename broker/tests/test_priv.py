@@ -173,15 +173,6 @@ def test_helper_unreachable(hcfg, vault, clock):
     assert e.value.code == "unavailable"
 
 
-def test_setup_code(hb, clock):
-    code = hb.new_setup_code("admin")["code"]
-    assert not hb.take_setup_code("FALSCH")
-    assert hb.take_setup_code(code.lower()) and not hb.take_setup_code(code)
-    code = hb.new_setup_code("admin")["code"]
-    clock.advance(15 * 60 + 1)
-    assert not hb.take_setup_code(code)
-
-
 # ---------- Webseite ----------
 
 @pytest.fixture
@@ -192,45 +183,30 @@ def ui(hb, clock):
     return c
 
 
-def github_stepup(ui, pserver, clock, age=0):
-    url = post(ui, "stepup/github").json()["url"]
-    pserver.confirm(url.split("stepup=", 1)[1].split("&", 1)[0], clock() - age)
-    return post(ui, "stepup/github/check")
-
-
 def post(c, path, body=None):
     return c.post("/broker/api/" + path, json=body or {}, headers={"X-PKB-CSRF": c.token})
 
 
-def test_web_approve_needs_fresh_github_stepup(ui, hb, runner, clock, pserver):
+def test_web_approve_in_tailnet_bound_to_request(ui, hb, runner):
     r = hb.priv.request(ROLE, "systemctl", ["restart", "nginx.service"], "Konfiguration neu laden")
     hb.priv.client.helper.run_quiet = lambda argv, timeout=30: "LoadState=loaded\nFragmentPath=/lib/x\n"
     st = ui.get("/broker/api/state").json()
     assert st["priv"]["enabled"] and st["priv"]["requests"][0]["display"]["command"] == \
         "/usr/bin/systemctl restart -- nginx.service"
-    # ohne Step-up nichts
-    a = post(ui, f"priv/{r['id']}/approve", {"mode": "once"})
-    assert a.status_code == 401 and runner.calls == []
-    # zu alte GitHub-Anmeldung zählt nicht
-    assert github_stepup(ui, pserver, clock, age=6 * 60).status_code == 403
-    assert post(ui, f"priv/{r['id']}/approve", {"mode": "once"}).status_code == 401
-    assert github_stepup(ui, pserver, clock).status_code == 200
     # Bindung bleibt: Art und Dauer werden geprüft
     a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "99d"})
     assert a.status_code == 400 and runner.calls == []
     a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "1h"})
     assert a.status_code == 200, a.text
     assert runner.calls == [["/usr/bin/systemctl", "restart", "--", "nginx.service"]]
+    entry = ui.get("/broker/api/audit", params={"event": "priv-freigabe"}).json()["entries"][0]
+    assert entry["actor"] == f"tailnet:{LOGIN}"
     gid = ui.get("/broker/api/state").json()["priv"]["grants"][0]["id"]
     assert post(ui, f"priv/grants/{gid}/revoke").status_code == 200
     assert hb.priv.grants() == []
-    # die Bestätigung gilt 5 Minuten, danach nicht mehr
-    r2 = hb.priv.request(ROLE, "systemctl", ["restart", "nginx.service"], "noch einmal")
-    clock.advance(5 * 60 + 1)
-    assert post(ui, f"priv/{r2['id']}/approve", {"mode": "once"}).status_code == 401
 
 
-def test_web_deny_without_stepup(ui, hb):
+def test_web_deny(ui, hb):
     r = hb.priv.request(ROLE, "raw", ["/usr/bin/id"], "Test")
     assert ui.get("/broker/api/state").json()["priv"]["requests"][0]["display"]["raw"] is True
     assert post(ui, f"priv/{r['id']}/deny", {"reason": "nein"}).status_code == 200
@@ -322,11 +298,10 @@ def test_admin_endpoints_with_hardening(hb, role_socket):
         return r.status, json.loads(r.read())
     who["uid"] = 0                                  # Rolle mit sudo-Allowlist: uid 0, aber Rollen-cgroup
     assert post_admin("/v1/admin/passkey-reset")[0] == 404
-    assert post_admin("/v1/admin/setup-code")[0] == 403
+    assert post_admin("/v1/admin/setup-code")[0] == 404
     assert post_admin("/v1/admin/lock")[0] == 200
     who["identity"] = "admin"
-    status, data = post_admin("/v1/admin/setup-code")
-    assert status == 200 and len(data["code"]) == 10
+    assert post_admin("/v1/admin/setup-code")[0] == 404    # Einrichtungscode entfällt
 
 
 # ---------- Wächter am Web-Socket ----------
@@ -388,8 +363,7 @@ def _server_state():
 
 
 def test_config_from_env():
-    c = Config.from_env({"PKB_HARDENING": "1", "PKB_SERVER_URL": "http://127.0.0.1:18000"})
-    assert c.hardening and c.web_peer == "dienst:pocket-frontdoor" and c.server_url == "http://127.0.0.1:18000"
+    c = Config.from_env({"PKB_HARDENING": "1"})
+    assert c.hardening and c.web_peer == "dienst:pocket-frontdoor"
     c = Config.from_env({})
-    assert not c.hardening and c.web_peer == "" and c.server_url == "http://127.0.0.1:8000"
-    assert c.stepup_seconds == 300
+    assert not c.hardening and c.web_peer == ""

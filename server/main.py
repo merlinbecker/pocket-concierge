@@ -103,8 +103,6 @@ def env_number(name: str, default: float) -> float:
 # Anmeldung (Spec 015 mit Nachtrag vom 2026-11-30): Tailnet über die Tailscale-Identität, öffentlich nur GitHub.
 # PDC_WEB_LOGIN_MODE und PDC_WEB_PASSWORD_HASH gibt es nicht mehr; sie werden ignoriert.
 OLD_LOGIN_SETTINGS = [k for k in ("PDC_WEB_LOGIN_MODE", "PDC_WEB_PASSWORD_HASH") if os.environ.get(k, "").strip()]
-# Rücksprung nach einer Bestätigung für den Broker (Step-up per GitHub): Tailnet-Adresse der Broker-Seite
-BROKER_URL = os.environ.get("PDC_BROKER_URL", "").strip()
 # Zugangsdaten der GitHub-Anmeldung (Spec 015): austauschbare Quelle, heute eine Credential-Datei
 GITHUB = ghauth.source_from_env()
 WEB = webauth.WebAuth(q, env_number("PDC_WEB_SESSION_DAYS", 30), env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0),
@@ -157,8 +155,7 @@ def tailnet_session(login: str) -> tuple[str, dict]:
 # ---------- Zugang (Spec 007, Spec 008) ----------
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
-LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300",
-               "/internal/github-stepup"}
+LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
@@ -957,22 +954,6 @@ def continue_page(target: str) -> str:
             f'</head>\n<body>\n  <p>Angemeldet. <a href="{t}">Weiter</a></p>\n</body>\n</html>\n')
 
 
-def broker_url(cfg: ghauth.GitHubConfig) -> str:
-    """Tailnet-Adresse der Broker-Seite für den Rücksprung: PDC_BROKER_URL, sonst Host von PDC_WEB_ORIGIN ohne Port."""
-    if BROKER_URL:
-        return BROKER_URL
-    return f"https://{urlsplit(cfg.origin).hostname}/broker/"
-
-
-def stepup_page(cfg: ghauth.GitHubConfig) -> str:
-    """Nach der Bestätigung zurück zur Broker-Seite (Tailnet); dort prüft der Broker die Bestätigung."""
-    t = html.escape(broker_url(cfg) + "?bestaetigt=github", quote=True)
-    return ('<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
-            f'  <meta http-equiv="refresh" content="0;url={t}">\n  <title>Bestätigt</title>\n'
-            f'</head>\n<body>\n  <p>Über GitHub bestätigt. <a href="{t}">Zurück zum Rechte-Broker</a></p>\n'
-            '</body>\n</html>\n')
-
-
 def login_redirect(reason: str) -> RedirectResponse:
     resp = RedirectResponse(f"/login?fehler={reason}", status_code=302)
     resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
@@ -991,7 +972,7 @@ def auth_methods():
     return {"github": gh, "password": False, "github_missing": not gh}
 
 
-def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str, stepup: str = "") -> RedirectResponse | None:
+def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str) -> RedirectResponse | None:
     """Start über denselben Knoten, aber einen anderen Port als PDC_WEB_ORIGIN (z. B. Tailnet-Adresse ohne Port,
     Rückruf auf :8443): auf die Adresse des Rückrufs umleiten, damit Start und Rückruf in derselben Zone liegen.
     Ziel ist immer die feste Adresse aus der Konfiguration, nie der Host der Anfrage."""
@@ -1006,23 +987,16 @@ def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str, stepup
         return None
     if not same_node:
         return None
-    params = {"next": nxt, **({"stepup": stepup} if stepup else {})}
-    return RedirectResponse(f"{cfg.origin}/auth/github/start?{urlencode(params)}", status_code=302)
-
-
-STEPUP_NONCE = re.compile(r"[A-Za-z0-9_-]{32,64}")
+    return RedirectResponse(f"{cfg.origin}/auth/github/start?{urlencode({'next': nxt})}", status_code=302)
 
 
 @app.get("/auth/github/start")
-def github_start(request: Request, next: str = "/", stepup: str = ""):
-    """Anmeldung über GitHub starten. stepup: Kennung einer Bestätigung, die der Broker angefordert hat."""
+def github_start(request: Request, next: str = "/"):
     entrance = request.scope.get("pdc_entrance", "")
     cfg = github_config()
     if entrance not in ("public", "tailnet") or not cfg:
         raise HTTPException(404)
-    if stepup and not STEPUP_NONCE.fullmatch(stepup):
-        raise HTTPException(400, "stepup ungültig")
-    moved = origin_redirect(request, cfg, safe_next(next), stepup)
+    moved = origin_redirect(request, cfg, safe_next(next))
     if moved:
         return moved
     source = source_of(request, entrance)
@@ -1030,7 +1004,7 @@ def github_start(request: Request, next: str = "/", stepup: str = ""):
         log.warning("GitHub-Anmeldung gebremst: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance), source)
         return login_redirect("gesperrt")
     verifier, challenge = ghauth.pkce_pair()
-    secret, state = WEB.start_flow(entrance, source, safe_next(next), verifier, stepup)
+    secret, state = WEB.start_flow(entrance, source, safe_next(next), verifier)
     resp = RedirectResponse(ghauth.authorize_url(cfg, state, challenge), status_code=302)
     resp.set_cookie(OAUTH_COOKIE, secret, max_age=webauth.FLOW_TTL, path="/", secure=True, httponly=True,
                     samesite="lax")
@@ -1096,17 +1070,6 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
         log.warning("GitHub-Anmeldung abgelehnt: Zwei-Faktor-Anmeldung aus (eingang=%s)", label)
         return login_redirect("2fa")
     WEB.record_github_login(entrance, two_fa)
-    if flow["stepup"]:
-        # Bestätigung für den Broker: nur das Eigentümerkonto und nur mit 2FA (auch bei PDC_GITHUB_REQUIRE_2FA=0)
-        if not account.owner or two_fa is not True:
-            log.warning("Bestätigung für den Broker abgelehnt: konto=%s eigentümer=%s 2fa=%s", account.id,
-                        account.owner, two_fa)
-            return login_redirect("bestaetigung")
-        WEB.record_stepup(flow["stepup"], account.id)
-        log.info("Bestätigung für den Broker über GitHub: konto=%s eingang=%s", account.id, label)
-        resp = HTMLResponse(stepup_page(cfg))
-        resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
-        return resp
     old = request.scope.get("pdc_session")
     if old:
         WEB.delete_session(old[0])
@@ -1146,18 +1109,6 @@ def emergency(request: Request, t: str = ""):
     resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
                     secure=True, httponly=True, samesite="strict")
     return resp
-
-
-@app.get("/internal/github-stepup")
-def internal_github_stepup(nonce: str = ""):
-    """Für den Rechte-Broker (nur lokal): Ist GitHub eingerichtet, und wurde die Bestätigung mit dieser Kennung
-    in den letzten 5 Minuten vom Eigentümerkonto mit 2FA abgegeben? Die Bestätigung gilt nur einmal."""
-    cfg = github_config()
-    owner = next((a for a in cfg.accounts if a.owner), None) if cfg else None
-    confirmed = WEB.take_stepup(nonce) if nonce and cfg else None
-    if confirmed and (not owner or confirmed["account"] != owner.id):
-        confirmed = None
-    return {"ready": cfg is not None, "confirmed": confirmed}
 
 
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")

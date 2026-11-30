@@ -1,22 +1,20 @@
 """Seite ``/broker/`` hinter der Frontdoor (nur Tailnet).
 
-Zugang:
+Zugang (Korrektur des Nutzers vom 2026-11-30):
 1. Frontdoor: nginx fragt vor jeder Anfrage ``/auth/check`` bei pocket-server (auth_request); im Tailnet reicht
-   seit dem Nachtrag zu Spec 015 die Tailscale-Identität aus der Allowlist, ohne Web-Sitzung. Für verändernde
-   Anfragen prüft pocket-server dort die Herkunft (CSRF wie Spec 008).
+   die Tailscale-Identität aus der Allowlist, ohne Web-Sitzung. Für verändernde Anfragen prüft pocket-server dort
+   die Herkunft (CSRF wie Spec 008).
 2. Zone ``tailnet`` (Kopfzeile ``X-PDC-Zone`` der Frontdoor; der öffentliche Eingang kennt ``/broker/`` nicht)
-   und Tailscale-Login aus ``PKB_ALLOWED_LOGINS``. Damit ist Ansehen erlaubt.
-3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) mit CSRF-Token; alles, was Rechte erweitert oder den Tresor
-   öffnet (Einrichten, Entsperren, Eintragen, Freigeben, Verlängern, Sperre aufheben, privilegierte Aktionen),
-   braucht einen Step-up: eine frische GitHub-Anmeldung des Eigentümerkontos mit 2FA, höchstens 5 Minuten alt
-   (über pocket-server, ``/auth/github/start?stepup=…``). Passkeys gibt es nicht mehr (Nachtrag 2026-11-30).
-   Ersteinrichtung: Solange pocket-server keine gültigen GitHub-Werte hat, reicht im Tailnet eine einfache
-   Bestätigung ohne zweiten Faktor (im Protokoll vermerkt), mit Härtung H1 nur mit Einmal-Code vom Terminal.
+   und Tailscale-Login aus ``PKB_ALLOWED_LOGINS``. Das reicht für alles, auch Ändern (Eintragen, Freigeben,
+   Verlängern, Entsperren, privilegierte Aktionen): Der Tailscale-Login läuft selbst über GitHub. Im Protokoll
+   steht als Akteur ``tailnet:<login>``. Kein Step-up, keine Passkeys.
+3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) nur für das CSRF-Token.
 
-Grenze: Ein lokaler Prozess unter der Kennung der Rollen kann Kopfzeilen 1 und 2 fälschen (über die Frontdoor),
-eine GitHub-Anmeldung des Eigentümers nicht. In der Ersteinrichtung (ohne GitHub) fehlt dieser Schutz; darum
-ist sie mit H1 an den Einmal-Code gebunden. Mit H1 nimmt der Web-Socket nur Verbindungen aus der cgroup der
-Frontdoor an (``serve.py``), privilegierte Aktionen bleiben an Anfrage, Hash, Art und Dauer gebunden.
+Grenze: Ein lokaler Prozess kann die Kopfzeilen 1 und 2 über die Frontdoor (127.0.0.1) fälschen und hat dann
+dieselben Rechte. Ohne H1 ändert das nichts (Rollen haben sudo). Für H1 ist deshalb eine nicht fälschbare
+Zonenbindung Vorbedingung (``tailscale serve`` auf einen Unix-Socket der Frontdoor, ``hardening.sh``). Mit H1
+nimmt der Web-Socket nur Verbindungen aus der cgroup der Frontdoor an (``serve.py``), privilegierte Aktionen
+bleiben an Anfrage, Hash, Art und Dauer gebunden.
 """
 import hashlib
 import hmac
@@ -24,7 +22,6 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -36,7 +33,6 @@ log = logging.getLogger("pkb.web")
 PREFIX = "/broker"
 COOKIE = "__Host-pkb"
 SESSION_TTL = 12 * 3600
-NONCE_TTL = 600
 MAX_SESSIONS = 200
 STATIC = Path(__file__).resolve().parent / "static"
 HEADERS = {
@@ -74,8 +70,7 @@ class Sessions:
             oldest = min(self.items, key=lambda k: self.items[k]["created"])
             del self.items[oldest]
         secret = secrets.token_urlsafe(32)
-        s = {"created": now, "csrf": secrets.token_urlsafe(24), "stepup_until": 0.0, "stepup_kind": "",
-             "nonce": None}
+        s = {"created": now, "csrf": secrets.token_urlsafe(24)}
         self.items[self._key(secret)] = s
         return secret, s
 
@@ -115,6 +110,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             if not sent or not hmac.compare_digest(sent, sess["csrf"]):
                 return error("csrf", "CSRF-Token fehlt oder falsch, Seite neu laden", 403)
         request.state.session = sess
+        request.state.actor = f"tailnet:{login}"   # Akteur im Protokoll
         response = await call_next(request)
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)
@@ -125,12 +121,8 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     # ---------- Hilfen ----------
 
-    def stepup_left(request: Request) -> int:
-        return max(0, int(request.state.session["stepup_until"] - now()))
-
-    def need_stepup(request: Request) -> None:
-        if stepup_left(request) <= 0:
-            raise BrokerError("stepup", "Bitte zuerst über GitHub bestätigen (höchstens 5 Minuten alt)")
+    def who(request: Request) -> str:
+        return request.state.actor
 
     async def body(request: Request) -> dict:
         try:
@@ -167,8 +159,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def state(request: Request):
         st = broker.status()
         return ok(
-            csrf=request.state.session["csrf"], stepup=stepup_left(request),
-            stepup_kind=request.state.session["stepup_kind"] if stepup_left(request) else "", status=st,
+            csrf=request.state.session["csrf"], actor=who(request), status=st,
             secrets=broker.secrets(), requests=broker.requests(), grants=broker.grants(),
             priv={"enabled": broker.priv.enabled,
                   "requests": broker.priv.requests() if broker.priv.enabled else [],
@@ -180,69 +171,20 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         ok_, msg = broker.store.verify_audit()
         return ok(entries=broker.store.audit_entries(limit, actor, secret, event), chain_ok=ok_, chain=msg)
 
-    # ---------- Step-up: frische GitHub-Anmeldung, in der Ersteinrichtung einfache Bestätigung ----------
-
-    @app.post(PREFIX + "/api/stepup/github")
-    def stepup_github(request: Request):
-        """Neue Kennung für eine Bestätigung über GitHub; die Seite öffnet danach die Anmeldung bei GitHub."""
-        nonce = secrets.token_urlsafe(32)
-        request.state.session["nonce"] = (nonce, now() + NONCE_TTL)
-        return ok(url="/auth/github/start?" + urlencode({"stepup": nonce, "next": PREFIX + "/"}))
-
-    @app.post(PREFIX + "/api/stepup/github/check")
-    def stepup_github_check(request: Request):
-        sess = request.state.session
-        pending = sess.get("nonce")
-        if not pending or pending[1] < now():
-            raise BrokerError("bad_request", "Keine Bestätigung angefordert oder abgelaufen, bitte neu starten")
-        st = broker.github_stepup(pending[0])
-        if st is None:
-            raise BrokerError("unavailable", "pocket-server antwortet nicht")
-        got = st.get("confirmed")
-        if not got:
-            broker.store.audit("nutzer", "step-up", result="nicht bestätigt", detail="GitHub")
-            raise BrokerError("forbidden", "Keine frische Bestätigung über GitHub gefunden (Eigentümerkonto mit 2FA, "
-                                           "höchstens 5 Minuten)")
-        sess["nonce"] = None
-        until = min(float(got["ts"]) + cfg.stepup_seconds, now() + cfg.stepup_seconds)
-        if until <= now():
-            raise BrokerError("forbidden", "Bestätigung älter als 5 Minuten, bitte neu")
-        sess["stepup_until"], sess["stepup_kind"] = until, "github"
-        broker.store.audit("nutzer", "step-up", result="ok", detail=f"GitHub, Konto {int(got['account'])}")
-        return ok(stepup=int(until - now()))
-
-    @app.post(PREFIX + "/api/stepup/simple")
-    async def stepup_simple(request: Request):
-        """Ersteinrichtung (Henne-Ei): Ohne gültige GitHub-Werte gibt es keinen zweiten Faktor. Dann reicht im
-        Tailnet eine einfache Bestätigung, mit Härtung H1 nur mit Einmal-Code vom Terminal."""
-        data = await body(request)
-        if not broker.setup_open():
-            raise BrokerError("forbidden", "Einfache Bestätigung nur, solange GitHub nicht eingerichtet ist")
-        if cfg.hardening and not broker.take_setup_code(data.get("setup_code")):
-            broker.store.audit("nutzer", "step-up", result="Einrichtungscode falsch", detail="einfach")
-            raise BrokerError("setup_code", "Einrichtungscode fehlt oder falsch (sudo pocket-broker setup-code)")
-        sess = request.state.session
-        sess["stepup_until"], sess["stepup_kind"] = now() + cfg.stepup_seconds, "einfach"
-        broker.store.audit("nutzer", "step-up", result="ok",
-                           detail="einfache Bestätigung ohne zweiten Faktor (Ersteinrichtung, Tailnet)")
-        return ok(stepup=cfg.stepup_seconds)
-
     # ---------- Tresor ----------
 
     @app.post(PREFIX + "/api/init")
     def init(request: Request):
-        need_stepup(request)
-        key = broker.initialize("nutzer")
+        key = broker.initialize(who(request))
         # Der Schlüssel steht nur in dieser einen Antwort (no-store) und nirgends sonst.
         return JSONResponse({"ok": True, "unseal_key": key}, headers=HEADERS)
 
     @app.post(PREFIX + "/api/unseal")
     async def unseal(request: Request):
-        need_stepup(request)
         data = await body(request)
         key = data.pop("key", "")
         try:
-            return ok(**broker.unseal("nutzer", str(key)))
+            return ok(**broker.unseal(who(request), str(key)))
         finally:
             key = ""
             data.clear()
@@ -251,81 +193,74 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     @app.post(PREFIX + "/api/secrets")
     async def put_secret(request: Request):
-        need_stepup(request)
         data = await body(request)
         try:
-            return ok(secret=broker.put_secret("nutzer", data))
+            return ok(secret=broker.put_secret(who(request), data))
         finally:
             data.clear()
 
     @app.post(PREFIX + "/api/secrets/{name}/delete")
     def delete_secret(name: str, request: Request):
-        need_stepup(request)
-        broker.delete_secret("nutzer", name)
+        broker.delete_secret(who(request), name)
         return ok()
 
     # ---------- Anfragen und Freigaben ----------
 
     @app.post(PREFIX + "/api/requests/{rid}/approve")
     async def approve(rid: int, request: Request):
-        need_stepup(request)
         data = await body(request)
-        return ok(**broker.decide("nutzer", rid, True, data.get("duration")))
+        return ok(**broker.decide(who(request), rid, True, data.get("duration")))
 
     @app.post(PREFIX + "/api/requests/{rid}/deny")
     async def deny(rid: int, request: Request):
         data = await body(request)
-        return ok(**broker.decide("nutzer", rid, False, reason=str(data.get("reason") or "")))
+        return ok(**broker.decide(who(request), rid, False, reason=str(data.get("reason") or "")))
 
     @app.post(PREFIX + "/api/grants")
     async def grant(request: Request):
-        need_stepup(request)
         data = await body(request)
         s = broker.secret(str(data.get("secret") or ""))
         mode = "deliver" if s and s["kind"] == "service" else "use"
-        return ok(grant=broker.grant("nutzer", str(data.get("identity") or ""), str(data.get("secret") or ""),
+        return ok(grant=broker.grant(who(request), str(data.get("identity") or ""), str(data.get("secret") or ""),
                                      data.get("duration"), mode=mode))
 
     @app.post(PREFIX + "/api/grants/{gid}/revoke")
-    def revoke(gid: int):
-        broker.revoke("nutzer", gid)
+    def revoke(gid: int, request: Request):
+        broker.revoke(who(request), gid)
         return ok()
 
     @app.post(PREFIX + "/api/grants/{gid}/extend")
     async def extend(gid: int, request: Request):
-        need_stepup(request)
         data = await body(request)
-        return ok(grant=broker.extend("nutzer", gid, data.get("duration")))
+        return ok(grant=broker.extend(who(request), gid, data.get("duration")))
 
     # ---------- Privilegierte Aktionen (Spec 016, nur mit Härtung H1) ----------
 
     @app.post(PREFIX + "/api/priv/{rid}/approve")
     async def priv_approve(rid: int, request: Request):
-        """Freigabe mit frischem Step-up über GitHub; gebunden an Anfrage, Hash, Art und Dauer."""
-        need_stepup(request)
+        """Freigabe im Tailnet; gebunden an Anfrage, Hash, Art und Dauer."""
         data = await body(request)
         key = broker.priv.binding(rid, data.get("mode"), data.get("duration"))
-        return ok(**broker.priv.approve("nutzer", rid, data.get("mode"), data.get("duration"), key))
+        return ok(**broker.priv.approve(who(request), rid, data.get("mode"), data.get("duration"), key))
 
     @app.post(PREFIX + "/api/priv/{rid}/deny")
     async def priv_deny(rid: int, request: Request):
         data = await body(request)
-        return ok(**broker.priv.deny("nutzer", rid, str(data.get("reason") or "")))
+        return ok(**broker.priv.deny(who(request), rid, str(data.get("reason") or "")))
 
     @app.post(PREFIX + "/api/priv/grants/{gid}/revoke")
-    def priv_revoke(gid: int):
-        broker.priv.revoke("nutzer", gid)
+    def priv_revoke(gid: int, request: Request):
+        broker.priv.revoke(who(request), gid)
         return ok()
 
     @app.post(PREFIX + "/api/lock")
-    def lock():
-        broker.set_lock("nutzer", True)
+    def lock(request: Request):
+        broker.set_lock(who(request), True)
         return ok()
 
     @app.post(PREFIX + "/api/unlock")
     def unlock(request: Request):
-        need_stepup(request)
-        broker.set_lock("nutzer", False)
+        broker.set_lock(who(request), False)
         return ok()
 
     return app

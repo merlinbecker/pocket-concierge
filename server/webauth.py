@@ -1,5 +1,5 @@
 """Anmeldung der Web-UI (Spec 008, Spec 015 mit Nachtrag vom 2026-11-30): Sitzungen, CSRF-Token, Bremse gegen
-Durchprobieren, Zustand der GitHub-Anmeldung (Ablauf in ghauth.py), Notzugang und Bestätigungen für den Broker.
+Durchprobieren, Zustand der GitHub-Anmeldung (Ablauf in ghauth.py) und Notzugang.
 
 Wege hinein (Nachtrag 2026-11-30):
 - Tailnet: die Tailscale-Identität aus PDC_ALLOWED_LOGINS reicht, keine Web-Sitzung (main.py, tailnet_session).
@@ -35,7 +35,6 @@ EMERGENCY_TTL = 600         # Notzugang: Einmal-Link 10 Minuten gültig
 EMERGENCY_SESSION = 12 * 3600   # Sitzung über den Notzugang: 12 Stunden
 EMERGENCY_TAG = "emergency"     # Bindung: gilt immer
 STARTS_PER_MINUTE = 10      # Starts je Quelle und Minute
-STEPUP_TTL = 300            # Bestätigung für den Broker per GitHub: höchstens 5 Minuten alt
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS web_sessions (
@@ -50,7 +49,6 @@ CREATE TABLE IF NOT EXISTS web_oauth (
 CREATE INDEX IF NOT EXISTS web_oauth_created ON web_oauth (created);
 CREATE TABLE IF NOT EXISTS web_github_logins (ts REAL, entrance TEXT, two_fa INTEGER);
 CREATE TABLE IF NOT EXISTS web_emergency (hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL);
-CREATE TABLE IF NOT EXISTS web_stepup (hash TEXT PRIMARY KEY, account INTEGER, ts REAL);
 """
 
 
@@ -93,8 +91,6 @@ class WebAuth:
                 self.q(stmt)
         if "origin" not in {r["name"] for r in self.q("PRAGMA table_info(web_sessions)")}:
             self.q("ALTER TABLE web_sessions ADD COLUMN origin TEXT DEFAULT 'password'")
-        if "stepup" not in {r["name"] for r in self.q("PRAGMA table_info(web_oauth)")}:
-            self.q("ALTER TABLE web_oauth ADD COLUMN stepup TEXT")
 
     # --- Wege ---
 
@@ -112,7 +108,7 @@ class WebAuth:
         now = self.now()
         self.q("DELETE FROM web_sessions WHERE expires<=? OR created<?", (now, self.not_before))
         self.q("DELETE FROM web_sessions WHERE COALESCE(origin, 'password') NOT IN ('github', 'emergency')")
-        self.q("DELETE FROM web_stepup WHERE ts<?", (now - 3600,))
+        self.q("DROP TABLE IF EXISTS web_stepup")   # Bestätigung für den Broker per GitHub entfällt
         self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE origin='github'", (now + self.github_lifetime,))
         self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
         self.q("DELETE FROM web_emergency WHERE expires<?", (now - 86400,))
@@ -240,35 +236,14 @@ class WebAuth:
         return self.q("SELECT COUNT(*) AS n FROM web_oauth WHERE source=? AND created>?",
                       (source, self.now() - 60))[0]["n"]
 
-    def start_flow(self, entrance: str, source: str, nxt: str, verifier: str, stepup: str = "") -> tuple[str, str]:
-        """Neuer Anmeldeversuch: (Geheimnis für das Cookie, state). Gespeichert nur serverseitig.
-        stepup: Kennung einer Bestätigung, die der Broker angefordert hat (nur der SHA-256 wird gespeichert)."""
+    def start_flow(self, entrance: str, source: str, nxt: str, verifier: str) -> tuple[str, str]:
+        """Neuer Anmeldeversuch: (Geheimnis für das Cookie, state). Gespeichert nur serverseitig."""
         now = self.now()
         secret, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
-        self.q("INSERT INTO web_oauth (id_hash, state, verifier, next, entrance, source, created, used, stepup) "
-               "VALUES (?,?,?,?,?,?,?,NULL,?)",
-               (self._id(secret), state, verifier, nxt, entrance, source, now, self._id(stepup) if stepup else None))
+        self.q("INSERT INTO web_oauth (id_hash, state, verifier, next, entrance, source, created, used) "
+               "VALUES (?,?,?,?,?,?,?,NULL)", (self._id(secret), state, verifier, nxt, entrance, source, now))
         return secret, state
-
-    # --- Bestätigung für den Broker (Step-up per frischer GitHub-Anmeldung) ---
-
-    def record_stepup(self, stepup_hash: str, account_id: int):
-        self.q("DELETE FROM web_stepup WHERE ts<?", (self.now() - 3600,))
-        self.q("INSERT OR REPLACE INTO web_stepup VALUES (?,?,?)", (stepup_hash, account_id, self.now()))
-
-    def take_stepup(self, nonce: str | None):
-        """Bestätigung einlösen (einmal): {"account", "ts"} oder None; nur, wenn höchstens 5 Minuten alt."""
-        if not nonce or len(nonce) > 200:
-            return None
-        h = self._id(nonce)
-        rows = self.q("SELECT * FROM web_stepup WHERE hash=?", (h,))
-        if not rows:
-            return None
-        self.q("DELETE FROM web_stepup WHERE hash=?", (h,))
-        if rows[0]["ts"] < self.now() - STEPUP_TTL:
-            return None
-        return {"account": rows[0]["account"], "ts": rows[0]["ts"]}
 
     # --- Probe-Anmeldung (Bedingung für den gemeinsamen Eingang auf 443) ---
 

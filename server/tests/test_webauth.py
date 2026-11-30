@@ -1,6 +1,6 @@
 """Zugang zur Web-UI nach dem Nachtrag zu Spec 015 (2026-11-30): Tailnet über die Tailscale-Identität ohne
 Web-Sitzung, öffentlich nur GitHub, kein Passwort; CSRF, Trennung der Eingänge, Abmelden, Bestätigung für den
-Broker (Step-up per GitHub)."""
+Broker."""
 import time
 
 import pytest
@@ -13,7 +13,7 @@ import webauth
 DEVICE_PATHS = [("GET", "/inbox"), ("GET", "/events?once=1"), ("POST", "/task-text"), ("POST", "/interaction"),
                 ("PUT", "/rec/r1/chunk/0"), ("GET", "/rec/r1"), ("POST", "/rec/r1/done"), ("GET", "/assets/x.png")]
 INTERNAL_PATHS = [("GET", "/health"), ("POST", "/internal/cards"), ("GET", "/internal/anything"),
-                  ("GET", "/internal/github-stepup"), ("GET", "/docs"), ("GET", "/openapi.json")]
+("GET", "/docs"), ("GET", "/openapi.json")]
 SPOOF = {"Tailscale-User-Login": LOGIN, "Tailscale-User-Name": "x", "tailscale_user_login": LOGIN,
          "X-Token": TOKEN, "X-Card-Token": CARD_TOKEN, "Forwarded": "for=127.0.0.1", "Host": "127.0.0.1"}
 
@@ -214,39 +214,6 @@ def test_cli_password_commands_gone(capsys):
     assert webauth._cli(["webauth.py", "hash"]) == 1
     assert webauth._cli(["webauth.py", "new"]) == 1
     assert "entfällt" in capsys.readouterr().err
-
-
-# ---------- Bestätigung für den Broker (Step-up per GitHub) ----------
-
-NONCE = "N" * 40
-
-
-def test_internal_stepup_only_local(server):
-    main, _ = server()
-    assert tailnet_client(main).get("/internal/github-stepup").status_code == 403
-    assert public_client(main).get("/internal/github-stepup").status_code == 404
-    r = local_client(main).get("/internal/github-stepup", params={"nonce": NONCE})
-    assert r.json() == {"ready": True, "confirmed": None}
-    main, _ = server(PDC_GITHUB_CREDENTIAL_FILE=None)
-    assert local_client(main).get("/internal/github-stepup").json()["ready"] is False
-
-
-@pytest.mark.parametrize("age,ok", [(10, True), (webauth.STEPUP_TTL + 5, False)])
-def test_stepup_once_and_fresh(server, monkeypatch, age, ok):
-    main, _ = server()
-    t = [1_800_000_000.0]
-    monkeypatch.setattr(main.WEB, "now", lambda: t[0])
-    main.WEB.record_stepup(main.WEB._id(NONCE), OWNER_ID)
-    t[0] += age
-    first = local_client(main).get("/internal/github-stepup", params={"nonce": NONCE}).json()["confirmed"]
-    assert bool(first) is ok
-    assert local_client(main).get("/internal/github-stepup", params={"nonce": NONCE}).json()["confirmed"] is None
-
-
-def test_stepup_only_owner(server):
-    main, _ = server()
-    main.WEB.record_stepup(main.WEB._id(NONCE), OWNER_ID + 1)
-    assert local_client(main).get("/internal/github-stepup", params={"nonce": NONCE}).json()["confirmed"] is None
 
 
 def test_account_tag_stable():

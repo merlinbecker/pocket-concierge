@@ -90,7 +90,6 @@ chmod 600 "$W/cred/github-oauth"
 # --- Rechte-Broker (Spec 005): Web-Socket hinter der Frontdoor, OpenBao fehlt absichtlich ---------
 mkdir -p "$W/brun"
 (cd "$REPO/broker" && exec env PKB_DATA="$W/bdata" PKB_RUN="$W/brun" PKB_VAULT_SOCKET="$W/kein-bao.sock" \
-  PKB_SERVER_URL="http://127.0.0.1:$SP" \
   PKB_ALLOWED_LOGINS="$LOGIN" "$PYTHON" -m pocket_broker.serve >"$W/broker.log" 2>&1) & pids+=($!)
 
 # --- Frontdoor -----------------------------------------------------------------------
@@ -229,9 +228,9 @@ bcsrf="$(printf '%s\n' "$resp" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 has "Broker: Seite" "$(tsn /broker/ -H "Cookie: $TC; $BC")" "Rechte-Broker"
 expect "Broker: POST ohne CSRF → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 403
 expect "Broker: POST fremde Herkunft → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H 'Origin: https://evil.example' --data '{}')" 403
-expect "Broker: Entsperren ohne Bestätigung über GitHub → 401" "$(tsn /broker/api/unseal -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data "{\"key\":\"$UNSEAL\"}")" 401
-expect "Broker: einfache Bestätigung zu, sobald GitHub eingerichtet ist" "$(tsn /broker/api/stepup/simple -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 403
-has "Broker: Bestätigung über GitHub, Rücksprung nach /broker/" "$(tsn /broker/api/stepup/github -X POST -H "Cookie: $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" '/auth/github/start?stepup='
+expect "Broker: Entsperren im Tailnet ohne Step-up (Tresor fehlt hier → 503)" "$(tsn /broker/api/unseal -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data "{\"key\":\"$UNSEAL\"}")" 503
+expect "Broker: Step-up-Endpunkte gibt es nicht mehr" "$(tsn /broker/api/stepup/simple -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 404
+has "Broker: Akteur im Tailnet" "$(tsn /broker/api/state -H "Cookie: $BC")" "\"actor\":\"tailnet:$LOGIN\""
 expect "Broker: Alles sperren ohne Bestätigung" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
 has "Startseite im Tailnet mit Broker" "$(tsn / -H "Cookie: $TC")" 'href="/broker/"'
 hasnt "Startseite öffentlich ohne Broker" "$(pub / -H "Cookie: $PC")" 'href="/broker/"'

@@ -46,7 +46,7 @@ hardening_sudoers_agent() {
   valid_unix_name "$agent" || return 1
   cat <<EOF
 # Von Pocket Concierge verwaltet (Härtung H1, Spec 016). Nicht von Hand ändern: setup-host.sh überschreibt.
-# Die Agenten-Kennung hat kein allgemeines sudo mehr; alles andere läuft über pocket-priv (Broker, Bestätigung über GitHub).
+# Die Agenten-Kennung hat kein allgemeines sudo mehr; alles andere läuft über pocket-priv (Broker, Freigabe auf /broker/ im Tailnet).
 Defaults:$agent env_reset
 Defaults:$agent secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Cmnd_Alias POCKET_H1_FIXED = $b/pocket-update "", \\
@@ -155,15 +155,36 @@ hardening_tree_problems() {
 }
 
 hardening_broker_problems() {
-  local n
   if [[ ${BROKER_ENABLED:-${POCKET_CONCIERGE_BROKER:-1}} == 0 ]]; then
     warn "Härtung: Broker abgeschaltet, privilegierte Aktionen und pocket-update mit host/-Änderungen nur über die Admin-Kennung"
     return
   fi
-  # Step-up über GitHub muss stehen; sonst gilt die einfache Bestätigung der Ersteinrichtung (ohne zweiten Faktor)
-  n="$(jq -r '.github_ready // false' "$HARDENING_BROKER_STATUS" 2>/dev/null || echo false)"
-  [[ $n == true ]] ||
-    echo "Broker bestätigt noch nicht über GitHub (GitHub-Werte auf /broker/ eintragen; bis dahin gilt die einfache Bestätigung der Ersteinrichtung)"
+  hardening_zone_problems
+}
+
+# Zonenbindung (Korrektur 2026-11-30): Im Tailnet reicht die Tailscale-Identität, auch für Ändern im Broker.
+# Zeigt tailscale serve auf einen TCP-Port an 127.0.0.1, kann jeder lokale Prozess (also jede Rolle) die
+# Kopfzeilen von Tailscale nachahmen und hätte dieselben Rechte; dann schützt H1 nicht. Vorbedingung: Alle
+# Tailnet-Handler (ohne Funnel) zeigen auf einen Unix-Socket (unix:/…), den Rollen nicht öffnen können.
+# Quelle: HARDENING_SERVE_JSON (Tests) oder tailscale serve status --json.
+hardening_zone_problems() {
+  local json
+  if [[ -n ${HARDENING_SERVE_JSON:-} ]]; then
+    json="$(cat "$HARDENING_SERVE_JSON" 2>/dev/null)"
+  elif command -v tailscale >/dev/null 2>&1; then
+    json="$(timeout 10 tailscale serve status --json 2>/dev/null || true)"
+  fi
+  if [[ -z ${json:-} ]]; then
+    echo "tailscale serve nicht lesbar: Zonenbindung des Tailnets unbekannt"
+    return
+  fi
+  if ! printf '%s' "$json" | jq -e '
+      [(.AllowFunnel // {}) | to_entries[] | select(.value) | .key] as $open
+      | [(.Web // {}) | to_entries[] | select(.key as $k | ($open | index($k)) | not)
+         | (.value.Handlers // {})[] | (.Proxy // "")] as $p
+      | ($p | length) > 0 and ($p | all(startswith("unix:")))' >/dev/null 2>&1; then
+    echo "Tailnet-Zone über 127.0.0.1 fälschbar: tailscale serve zeigt auf einen TCP-Port statt auf einen Unix-Socket der Frontdoor (Folgeschritt, noch nicht gebaut; arc42 Kapitel 11 und 13)"
+  fi
 }
 
 # Setzt HARDENING_ACTIVE (0/1), HARDENING_PROBLEMS und FRONTDOOR_RUN_USER. Ändert nichts.

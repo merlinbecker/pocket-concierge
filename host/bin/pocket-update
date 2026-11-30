@@ -7,7 +7,7 @@
 # Mit Härtung H1 (POCKET_CONCIERGE_HARDENING=1, aktiv; Spec 016):
 #   - Ändern sich seit dem eingespielten Commit nur Doku, Specs oder Web-Oberfläche (docs/, specs/,
 #     server/web/, README.md), spielt root ohne Rückfrage ein.
-#   - Sonst (vor allem host/) braucht es eine Freigabe im Broker (frische Anmeldung über GitHub), gebunden an den Commit-Hash.
+#   - Sonst (vor allem host/) braucht es eine Freigabe im Broker (/broker/ im Tailnet), gebunden an den Commit-Hash.
 #     Ruft die Agenten-Kennung auf, stellt pocket-update die Anfrage (pocket-priv) und wartet
 #     (POCKET_CONCIERGE_UPDATE_WAIT, Standard 15m). Nach der Freigabe spielt der root-Helfer genau diesen
 #     Commit aus dem root-eigenen Klon ein (pocket-update --apply <commit>, eigene Unit).
@@ -93,7 +93,7 @@ fi
 
 log "Änderungen außerhalb von Doku, Specs und Web-Oberfläche, z. B.:"
 printf '%s\n' "$outside" | head -n 10 | sed 's/^/  /'
-log "Freigabe im Broker nötig (Bestätigung über GitHub), gebunden an Commit ${new:0:12} ($(git_c log -1 --format='%s' "$new"))."
+log "Freigabe im Broker nötig (/broker/ im Tailnet), gebunden an Commit ${new:0:12} ($(git_c log -1 --format='%s' "$new"))."
 wait="${POCKET_CONCIERGE_UPDATE_WAIT:-15m}"
 [[ $wait =~ ^[0-9]+[smh]?$ ]] || wait=15m
 rc=0

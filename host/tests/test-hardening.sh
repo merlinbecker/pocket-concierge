@@ -104,10 +104,14 @@ printf 'user=%s\n' "$ME" > "$HARDENING_DIR/admin-confirmed"
 check "Admin-Kennung vollständig" '[[ -z $(hardening_admin_problems) ]]'
 check "Klon, der nicht root gehört → Problem" 'hardening_tree_problems "$W" | grep -q "gehört nicht root"'
 check "root-eigener Ordner ohne Schreibrecht → kein Problem" '[[ -z $(hardening_tree_problems /usr/lib/os-release 2>/dev/null; hardening_tree_problems /etc/default) ]]'
-echo '{"github_ready": false}' > "$POCKET_BROKER_STATUS"
-check "Broker ohne GitHub-Bestätigung → Problem" 'hardening_broker_problems | grep -q "GitHub"'
-echo '{"github_ready": true}' > "$POCKET_BROKER_STATUS"
-check "Broker mit GitHub-Bestätigung → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
+export HARDENING_SERVE_JSON="$W/serve.json"
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' > "$HARDENING_SERVE_JSON"
+check "Tailnet über TCP 127.0.0.1 → Problem (fälschbar)" 'hardening_broker_problems | grep -q "fälschbar"'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailnet.sock"}}},"h:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8081"}}}},"AllowFunnel":{"h:8443":true}}' > "$HARDENING_SERVE_JSON"
+check "Tailnet über Unix-Socket, Funnel über TCP → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
+: > "$HARDENING_SERVE_JSON"
+check "serve nicht lesbar → Problem" 'hardening_broker_problems | grep -q "unbekannt"'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailnet.sock"}}}}}' > "$HARDENING_SERVE_JSON"
 hardening_preflight "$W"
 check "Klon nicht root-eigen: nicht aktiv" '[[ $HARDENING_ACTIVE == 0 ]]'
 hardening_tree_problems() { :; }    # Klon als root-eigen annehmen

@@ -16,9 +16,7 @@
   <section id="statusbar" class="bar">
     <span id="vault">Tresor: …</span>
     <span id="lockstate"></span>
-    <span id="stepup"></span>
-    <button id="btn-stepup" type="button">Über GitHub bestätigen</button>
-    <button id="btn-stepup-check" type="button" class="secondary" hidden>Bestätigung prüfen</button>
+    <span id="who"></span>
     <button id="btn-lock" type="button" class="danger">Alles sperren</button>
     <button id="btn-unlock" type="button" hidden>Sperre aufheben</button>
   </section>
@@ -26,14 +24,6 @@
 
   <section id="setup" hidden>
     <h2>Einrichtung</h2>
-    <div id="setup-simple" hidden>
-      <p class="warn">Ersteinrichtung: GitHub ist noch nicht eingerichtet, darum gibt es noch keinen zweiten Faktor.
-        Bis die GitHub-Werte eingetragen sind, reicht im Tailnet eine einfache Bestätigung (schwächer, im Protokoll
-        vermerkt). Danach geht jede Änderung nur mit einer frischen Anmeldung über GitHub.</p>
-      <label id="setup-code-field" hidden>Einrichtungscode (am Terminal der Admin-Kennung:
-        <code>sudo pocket-broker setup-code</code>) <input id="setup-code" autocomplete="off" spellcheck="false"></label>
-      <button id="btn-simple" type="button" class="danger">Einfach bestätigen (ohne zweiten Faktor)</button>
-    </div>
     <div id="setup-init" hidden>
       <p>OpenBao ist noch nicht eingerichtet. Beim Einrichten entsteht <strong>ein</strong> Unseal-Schlüssel
         (Shamir 1 von 1). Er wird genau einmal angezeigt und nirgends gespeichert.</p>
@@ -60,7 +50,7 @@
 
   <section id="priv" hidden>
     <h2>Privilegierte Aktionen</h2>
-    <p class="hint">Rollen haben kein allgemeines sudo (Härtung H1). Jede Freigabe braucht eine frische Bestätigung über GitHub.
+    <p class="hint">Rollen haben kein allgemeines sudo (Härtung H1). Freigeben geht nur hier im Tailnet.
       Freigegeben wird genau der angezeigte Befehl (Hash); der Zweck ist eine Angabe der Rolle.</p>
     <div id="priv-open"></div>
     <h3>Freigaben für eine Zeitspanne</h3>

@@ -20,41 +20,9 @@ async function call(path, body, method) {
   let data = {};
   try { data = await r.json(); } catch (e) { data = { message: "HTTP " + r.status }; }
   if (!r.ok) {
-    if (data.error === "stepup") {
-      say(state && state.status.setup_open ? "Bitte zuerst bestätigen (Ersteinrichtung: einfache Bestätigung)." : "Bitte zuerst über GitHub bestätigen (Knopf oben), dann noch einmal.", true);
-      const err = new Error(data.message || "Bestätigung nötig"); err.code = "stepup"; throw err;
-    }
     const err = new Error(data.message || ("HTTP " + r.status)); err.code = data.error; throw err;
   }
   return data;
-}
-
-// ---------- Step-up: frische GitHub-Anmeldung (höchstens 5 Minuten), Ersteinrichtung einfach ----------
-async function stepup() {
-  try {
-    const r = await call("stepup/github", {});
-    $("btn-stepup-check").hidden = false;
-    location.assign(r.url);   // zurück kommt die Seite mit ?bestaetigt=github
-  } catch (e) { say("Bestätigung nicht gestartet: " + e.message, true); }
-}
-
-async function stepupCheck(quiet) {
-  try {
-    await call("stepup/github/check", {});
-    say("Über GitHub bestätigt (5 Minuten).");
-    if (location.search) history.replaceState(null, "", location.pathname);
-    await load();
-  } catch (e) { if (!quiet || e.code !== "bad_request") say("Bestätigung: " + e.message, true); }
-}
-
-async function stepupSimple() {
-  if (!confirm("Einfach bestätigen, ohne zweiten Faktor? Das geht nur, solange GitHub nicht eingerichtet ist, und steht im Protokoll.")) return;
-  try {
-    await call("stepup/simple", { setup_code: $("setup-code").value.trim() });
-    $("setup-code").value = "";
-    say("Bestätigt (einfach, 5 Minuten).");
-    await load();
-  } catch (e) { say("Nicht bestätigt: " + e.message, true); }
 }
 
 // ---------- Anzeige ----------
@@ -76,13 +44,9 @@ function render() {
   const v = $("vault"); v.textContent = "Tresor: " + (labels[st.vault] || st.vault) + (st.sealed_since ? " seit " + fmt(st.sealed_since) : ""); v.className = "state-" + st.vault;
   const l = $("lockstate"); l.textContent = st.locked ? "ALLES GESPERRT" : ""; l.className = st.locked ? "state-locked" : "";
   $("btn-lock").hidden = st.locked; $("btn-unlock").hidden = !st.locked;
-  const kinds = { github: "über GitHub", einfach: "einfach, ohne zweiten Faktor" };
-  $("stepup").textContent = state.stepup > 0 ? "Bestätigt " + (kinds[state.stepup_kind] || "") + " (noch " + Math.ceil(state.stepup / 60) + " min)" : "";
-  $("btn-stepup").hidden = st.github_ready !== true;
+  $("who").textContent = "Angemeldet über Tailscale: " + (state.actor || "").replace(/^tailnet:/, "");
 
-  $("setup").hidden = !(st.setup_open || st.vault === "uninitialized") && $("init-key").hidden;
-  $("setup-simple").hidden = !st.setup_open;
-  $("setup-code-field").hidden = !st.setup_code_required;
+  $("setup").hidden = st.vault !== "uninitialized" && $("init-key").hidden;
   $("setup-init").hidden = st.vault !== "uninitialized";
   $("unseal").hidden = st.vault !== "sealed";
 
@@ -128,7 +92,7 @@ function render() {
 const PRIV_DURATIONS = [["1h", "1 Stunde"], ["1d", "1 Tag"], ["7d", "7 Tage"]];
 
 async function approvePriv(id, mode, duration) {
-  // Braucht eine frische Bestätigung über GitHub; die Freigabe gilt nur für diese Anfrage, Art und Dauer.
+  // Die Freigabe gilt nur für diese Anfrage (Hash), Art und Dauer.
   await call("priv/" + id + "/approve", { mode, duration });
 }
 
@@ -221,9 +185,6 @@ function svcPreset() {
   else svcField("");
 }
 
-$("btn-stepup").onclick = stepup;
-$("btn-stepup-check").onclick = () => stepupCheck(false);
-$("btn-simple").onclick = stepupSimple;
 $("btn-lock").onclick = action(() => call("lock", {}), "Alles gesperrt.");
 $("btn-unlock").onclick = action(() => call("unlock", {}), "Sperre aufgehoben.");
 $("svc-preset").onchange = svcPreset;
@@ -279,5 +240,5 @@ $("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) 
 
 durationSelect($("grant-duration"));
 svcPreset();
-load().then(() => { if (/[?&]bestaetigt=github/.test(location.search)) stepupCheck(true); });
+load();
 setInterval(() => { if (document.visibilityState === "visible" && $("init-key").hidden) load(); }, 30000);

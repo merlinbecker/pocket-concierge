@@ -8,6 +8,8 @@
 
 **Input**: Entscheidung E1 des Nutzers vom 2026-11-30 („Die Härtung H1 – sudo für den Agenten-Nutzer eng begrenzen, eigene Admin-Kennung – kommt direkt danach als eigenes Vorhaben“), Nachtrag zu privilegierten Aktionen ([research.md 005, Abschnitt 14](../005-rechte-broker/research.md)) und die Vorgaben vom 2026-11-30 zur Ausarbeitung:
 
+> **Korrektur vom 2026-11-30 (spät):** Im Tailnet darf der Nutzer allein über die Tailscale-Identität alles, auch privilegierte Aktionen freigeben ([Spec 005](../005-rechte-broker/spec.md)); Step-up und `setup-code` entfallen. Neue Vorbedingung für H1: eine nicht fälschbare Tailnet-Zone (`tailscale serve` auf einen Unix-Socket der Frontdoor), geprüft von `hardening_zone_problems`. Noch nicht gebaut; bis dahin lässt sich H1 nicht einschalten.
+
 > **Erratum vom 2026-11-30 (abends):** Passkeys entfallen ([Spec 005, Erratum](../005-rechte-broker/spec.md)). Privilegierte Freigaben brauchen einen frischen Step-up über GitHub (Eigentümerkonto mit 2FA, höchstens 5 Minuten) statt einer Passkey-Bestätigung je Freigabe; die Bindung an Anfrage, Hash, Art und Dauer bleibt. Der Einmal-Code `pocket-broker setup-code` öffnet nicht mehr „den ersten Passkey“, sondern die einfache Bestätigung der Ersteinrichtung (nur solange GitHub nicht eingerichtet ist). Vorbedingung für H1 ist „Broker bestätigt über GitHub“ statt „Passkey vorhanden“.
 
 - Die **Agenten-Kennung** (Unix-Nutzer der Rollen) verliert das allgemeine sudo. Es bleibt eine enge sudoers-Allowlist ohne Rückfrage, nur mit festen Argumentvektoren, keine Platzhalter mit Leerzeichen-Risiko; jede Zeile kritisch geprüft.

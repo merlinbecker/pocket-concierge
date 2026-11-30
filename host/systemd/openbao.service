@@ -1,6 +1,6 @@
 # OpenBao: Tresor des Rechte-Brokers (Spec 005). Eigener Systemnutzer, nur Unix-Socket
 # (/run/openbao/openbao.sock, Gruppe pocket-broker, 0660), kein Netz, keine UI, Speicher pebbledb.
-# Nach jedem Start versiegelt; entsperrt wird auf /broker/ (Bestätigung über GitHub) oder am Terminal mit bao operator unseal.
+# Nach jedem Start versiegelt; entsperrt wird auf /broker/ (Tailnet) oder am Terminal mit bao operator unseal.
 # Binärdatei: festgelegte Version, Signatur und SHA-256 geprüft (host/lib/broker.sh).
 
 [Unit]

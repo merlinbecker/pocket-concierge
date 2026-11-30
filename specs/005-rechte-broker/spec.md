@@ -8,6 +8,12 @@
 
 **Input**: `docs/vision.md` (3.7), ADR 9 und 22, Fassung dieser Spec vom 2026-11-28 und Wunsch des Nutzers vom 2026-11-30: „Der Broker wird der sichere Ort für Geheimnisse und Rechte. Anmeldung auf einer Frontdoor-Seite `/broker/` mit dem gemeinsamen Login. Dort hinterlege ich Tokens und Passwörter, später auch das GitHub-PAT und Zugangsdaten für MCP-Server Dritter. Rollen melden an, welche Geheimnisse oder Rechte sie brauchen, mit Zweck. Ich gebe frei oder lehne ab: welche Rolle, welches Geheimnis, lesen oder nur benutzen, wie lange. Jederzeit entziehbar. Geheimnisse erscheinen nie in Chats, Logs oder Inboxen; am besten nutzt die Rolle sie nur indirekt. Audit-Log für alles. Verschlüsselung im Ruhezustand, Verhalten nach Reboot durchdacht. Bedrohungsmodell ehrlich. Erster Anwendungsfall: Bilder an einen externen Bilderrahmen-Dienst hochladen, ohne das Token zu sehen.“
 
+## Korrektur des Nutzers vom 2026-11-30 (spät): Tailnet darf alles, kein Step-up
+
+Gilt vor dem Erratum darunter. **Im Tailnet volle Rechte inklusive Ändern** (Eintragen, Freigeben, Verlängern, Entsperren, privilegierte Aktionen) allein über die Tailscale-Identität aus der Allowlist, ohne zusätzlichen Step-up. Begründung des Nutzers: Der Tailscale-Login läuft selbst über GitHub. Im Protokoll steht der Akteur `tailnet:<login>` (vorher `nutzer`). `/broker/` bleibt nur im Tailnet erreichbar; damit gibt es öffentlich keine Rechteänderung, und der GitHub-Step-up samt einfacher Bestätigung und Einmal-Code (`setup-code`) entfällt (Code entfernt). Passkeys bleiben weg.
+
+**Folge für H1:** Ein lokaler Prozess (jede Rolle) kann die Kopfzeilen von Tailscale über `127.0.0.1` nachahmen und hätte im Broker dieselben Rechte. Ohne H1 ändert das nichts (Rollen haben sudo). Mit H1 ist das das Hauptproblem; deshalb ist eine nicht fälschbare Zonenbindung (`tailscale serve` auf einen Unix-Socket der Frontdoor) **Vorbedingung für H1** (`hardening_zone_problems` in `host/lib/hardening.sh`, `pocket-hardening check`). Der früher erwogene Umbau des GitHub-Step-ups (Broker tauscht den OAuth-Code selbst) ist damit gegenstandslos und wird nicht gebaut.
+
 ## Erratum vom 2026-11-30 (abends): Step-up über GitHub statt Passkeys
 
 Entscheidung des Nutzers: **keine Passkeys auf der Webseite**, auch nicht optional. Gilt vor allen älteren Aussagen dieser Spec zu Passkeys, WebAuthn, Einrichtungsmodus und `passkey-reset`.

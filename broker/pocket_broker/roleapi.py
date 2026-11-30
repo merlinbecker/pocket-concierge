@@ -12,7 +12,6 @@ Jede Verbindung beantwortet genau eine Anfrage. Endpunkte (contracts/role-api.md
     GET  /v1/priv                   eigene privilegierte Anfragen und Freigaben
     GET  /v1/priv/<id>              eine eigene Anfrage mit Ergebnis
     POST /v1/admin/lock             nur root (pocket-broker lock)
-    POST /v1/admin/setup-code       nur root außerhalb einer Rolle (pocket-broker setup-code, Härtung H1)
 
 Fehler: JSON ``{"error": code, "message": text}`` mit Kopfzeile ``X-PKB-Error``.
 """
@@ -150,17 +149,12 @@ class RoleHandler(BaseHTTPRequestHandler):
             if not rid.isdigit() or len(rid) > 12:
                 raise BrokerError("bad_request", "Nummer der Anfrage erwartet")
             return self._json(200, b.priv.get(who.identity, int(rid)))
-        if self.command == "POST" and path in ("/v1/admin/lock", "/v1/admin/setup-code"):
+        if self.command == "POST" and path == "/v1/admin/lock":
             self._body(MAX_JSON)     # Body erst lesen: sonst bricht der Client beim Senden ab (Broken pipe)
             if who.uid != 0:
                 raise BrokerError("forbidden", "nur root (sudo pocket-broker …)")
-            if path.endswith("lock"):
-                b.set_lock("admin", True)
-                return self._json(200, {"ok": True})
-            # Mit H1 kann eine Rolle per sudo-Allowlist uid 0 haben, bleibt aber in ihrer cgroup.
-            if (b.cfg.hardening or path.endswith("setup-code")) and who.identity != "admin":
-                raise BrokerError("forbidden", "nur root am Terminal (Admin-Kennung), nicht aus einer Rolle")
-            return self._json(200, {"ok": True, **b.new_setup_code("admin")})
+            b.set_lock("admin", True)
+            return self._json(200, {"ok": True})
         raise BrokerError("not_found", "unbekannter Endpunkt")
 
     def _http(self, who: peerlib.Peer) -> None:

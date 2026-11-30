@@ -7,7 +7,7 @@
     pocket-priv katalog
 
 Der Broker erkennt die Rolle selbst (cgroup). Der Nutzer sieht den Befehl wörtlich auf /broker/ und gibt ihn
-nach einer frischen Anmeldung über GitHub frei; ein root-Helfer führt ihn ohne Shell aus. Ausgabe der Aktion nach stdout, Meldungen nach stderr.
+im Tailnet frei; ein root-Helfer führt ihn ohne Shell aus. Ausgabe der Aktion nach stdout, Meldungen nach stderr.
 Parameter nur aus Buchstaben, Ziffern und @ % + = : , . / _ - (keine Leerzeichen, keine Shell-Zeichen).
 
 Exit-Codes: 0 ausgeführt mit Exit 0, 1 ausgeführt mit anderem Exit-Code oder fehlgeschlagen, 2 Aufruf falsch,
