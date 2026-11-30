@@ -25,10 +25,10 @@
 
 ## Phase 2: API-Eingang `gh.sock` (US1, US2, US6)
 
-- [ ] T012 `broker/pocket_broker/github/graphql.py` mit `graphql-core`: Operation, Felder der obersten Ebene (Aliase, Fragmente), Repo aus `repository(owner:, name:)` und Knoten-IDs, Positivliste
-- [ ] T013 `broker/pocket_broker/github/api.py`: Klartext-HTTP am Unix-Socket, Host-Liste (Token nur für `api.github.com`, `uploads.github.com`), Inhalts-Hosts ohne Token, Weiterleitungen nicht folgen, Bereinigung, Fehler im Format von GitHub, Bindung mit Live-Werten (Kopf-Commit beim Merge)
-- [ ] T014 `broker/requirements.txt`: `graphql-core` (festgelegt wie die übrigen Pakete)
-- [ ] T015 [P] `broker/tests/test_github_api.py`: REST und GraphQL mit Attrappe, Ablehnungen (fremdes Repo, Merge ohne Freigabe, unbekanntes Schreiben, nur lesen), Token nie in Antworten; Ende-zu-Ende mit echtem `gh`
+- [x] T012 `broker/pocket_broker/github/graphql.py` mit `graphql-core`: Operation, Felder der obersten Ebene (Aliase, Fragmente), Repo aus `repository(owner:, name:)` und Knoten-IDs, Positivliste
+- [x] T013 `broker/pocket_broker/github/api.py`: Klartext-HTTP am Unix-Socket, Host-Liste (Token nur für `api.github.com`, `uploads.github.com`), Inhalts-Hosts ohne Token, Weiterleitungen nicht folgen, Bereinigung, Fehler im Format von GitHub, Bindung mit Live-Werten (Kopf-Commit beim Merge)
+- [x] T014 `broker/requirements.txt`: `graphql-core` (festgelegt wie die übrigen Pakete)
+- [x] T015 [P] `broker/tests/test_github_api.py`: REST und GraphQL mit Attrappe, Ablehnungen (fremdes Repo, Merge ohne Freigabe, unbekanntes Schreiben, nur lesen), Token nie in Antworten; Ende-zu-Ende mit echtem `gh`
 
 ## Phase 3: Git-Gateway (US1, US2)
 

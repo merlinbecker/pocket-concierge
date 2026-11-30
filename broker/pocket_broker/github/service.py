@@ -443,7 +443,13 @@ class GitHub:
             if repo not in allowed:
                 return Decision("abgelehnt", f"Repo nicht in der Liste: pocket-github repo anfragen {repo} "
                                              "--zweck \"…\"", code="forbidden")
-        klass = action.klass if action.preset else rules.effective(action.op, self.overrides())
+        if action.preset:
+            klass = action.klass
+        else:
+            ov = self.overrides()
+            klass = rules.max_klass(*[rules.effective(o, ov) for o in (action.display.get("ops") or [action.op])])
+            if action.display.get("repo_unklar") and klass == ARBEITEN:
+                klass = FREIGABE     # Repo nicht bestimmbar: Liste nicht prüfbar, also Freigabe (sicher scheitern)
         if klass == LESEN:
             return Decision("frei")
         profiles = {allowed[r]["profile"] for r in action.repos} if action.repos else {e["profile"] for e in mine}

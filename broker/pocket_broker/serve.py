@@ -50,6 +50,32 @@ def guarded_http(allowed: str, identify=peer.from_socket):
     return Guarded
 
 
+def start_github(broker: Broker, cfg) -> list:
+    """Spec 022: API-Eingang gh.sock und Git-Gateway auf 127.0.0.1 (``PKB_GITHUB=0`` schaltet beide ab).
+
+    Beide nehmen nur Verbindungen bekannter Rollen und Dienste an; ohne Token im Broker antworten sie mit 503.
+    Am Alltag ändert das nichts, solange die Rollen direkt mit GitHub sprechen (``pocket-github-mode``).
+    """
+    if not cfg.github:
+        return []
+    from .github import api
+    servers = []
+    try:
+        srv = api.make_server(broker, str(cfg.gh_socket))
+        api.serve_in_thread(srv)
+        servers.append(srv)
+    except OSError as e:
+        log.error("gh.sock nicht gestartet: %s", e)
+    try:
+        from .github import gateway
+        gw = gateway.make_server(broker, "127.0.0.1", cfg.git_port)
+        gateway.serve_in_thread(gw)
+        servers.append(gw)
+    except (OSError, ImportError) as e:
+        log.error("Git-Gateway nicht gestartet: %s", e)
+    return servers
+
+
 def web_socket(path: str) -> socket.socket:
     try:
         os.unlink(path)
@@ -75,9 +101,11 @@ def main() -> None:
     stop = threading.Event()
     role = make_server(broker, str(cfg.role_socket))
     serve_in_thread(role)
+    extra_servers = start_github(broker, cfg)
     threading.Thread(target=background, args=(broker, stop), name="tick", daemon=True).start()
     sock = web_socket(str(cfg.web_socket))
-    log.info("Broker läuft: Rollen %s, Web %s", cfg.role_socket, cfg.web_socket)
+    log.info("Broker läuft: Rollen %s, Web %s%s", cfg.role_socket, cfg.web_socket,
+             f", GitHub {cfg.gh_socket} und 127.0.0.1:{cfg.git_port}" if cfg.github else "")
     try:
         extra = {"http": guarded_http(cfg.web_peer)} if cfg.web_peer else {}
         uvicorn.run(create_app(broker), fd=sock.fileno(), access_log=False, log_level="warning",
@@ -85,6 +113,8 @@ def main() -> None:
     finally:
         stop.set()
         role.shutdown()
+        for srv in extra_servers:
+            srv.shutdown()
 
 
 if __name__ == "__main__":
