@@ -81,6 +81,7 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 | Web-UI ohne Tailscale (z. B. am Rechner) | Funnel nur für die Web-UI einschalten: [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel) |
 | `journalctl -u pocket-server -f` | Was der Server der Web-UI gerade tut |
 | `sudo pocket-site add <name> --static <ordner>` | Webseite einer Rolle hinter der Frontdoor anmelden (unter `/<name>/`, gleicher Zugang wie die Web-UI); `list`, `remove`, `check` ([Details](poc-setup.md#7-frontdoor-und-weitere-webseiten)) |
+| `/architektur/` | Architektur-Seite: Specs und arc42 aller Repos der Bau-Rolle, Diagramme auf dem Server gerendert (Spec 019, standardmäßig an; Stand mit `pocket-status`, [Anleitung](anleitung-architektur.md)) |
 | `journalctl -u pocket-frontdoor -f` | Frontdoor (nginx): Zugriffe ohne Query-String und Cookies, Fehler |
 | `pocket-broker status` | Rechte-Broker: Tresor (entsperrt, versiegelt, nicht eingerichtet), Sperre, Anfragen; Einrichtung auf `/broker/` im Tailnet ([Anleitung](anleitung-broker.md)) |
 | `sudo pocket-broker lock` / `seal` | Notfall: alles sperren, Tresor versiegeln |

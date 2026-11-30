@@ -177,3 +177,16 @@ Alle Befehle der Allowlist zeigen über `/usr/local/bin` in den root-eigenen Klo
 Mit H1 (ADR 48, nicht gebaut) soll `tailscale serve` statt auf `127.0.0.1:8080` auf einen Unix-Socket der Frontdoor zeigen, den nur `tailscaled` und nginx öffnen dürfen; dann können lokale Prozesse die Tailnet-Zone nicht mehr nachahmen.
 
 Ports: Von außen weiterhin keiner; der Broker bringt keinen TCP-Port mit, nur Unix-Sockets. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen, sobald der Schalter für 443 gesetzt ist (Spec 015 Teil B, gebaut; erst mit gültigen GitHub-Werten und nach einer vermerkten Probe-Anmeldung).
+
+## Architektur-Seite (Spec 019)
+
+| Teil | Ort | Hinweis |
+| --- | --- | --- |
+| `pocket-architektur.service` (oneshot) + `.timer` (jede Minute) | systemd, Pocket-Benutzer | `PrivateNetwork=yes`, `ProtectSystem=strict`, `ProtectHome=read-only`, schreibt nur Ausgabe und Cache, `MemoryMax=1G`, `Nice=10`; Java mit 384 MB Heap |
+| Pakete `default-jre-headless`, `graphviz`, `fonts-dejavu-core`, `fontconfig`, `python3-markdown-it` | apt, ohne Recommends | etwa 230 MB |
+| `plantuml.jar` (MIT, Version und SHA-256 aus `tools/plantuml/plantuml.lock`) | `/usr/local/lib/pocket-concierge/plantuml/` | etwa 18 MB, wird nur ausgeführt |
+| Ausgabe | `~/sites/architektur/` des Pocket-Benutzers | statisch, über `pocket-site` als `/architektur/` (Zone `public`, ohne SPA-Rückfall) |
+| Cache | `~/.cache/pocket-architektur/` | gerenderte Diagramme je Prüfsumme, Fingerabdruck des letzten Baus |
+
+Ein/Aus: `POCKET_CONCIERGE_ARCHITEKTUR` (Standard `1`). Kein Port, kein Netz, kein Token.
+

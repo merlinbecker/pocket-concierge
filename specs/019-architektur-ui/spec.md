@@ -227,7 +227,7 @@ Details in [data-model.md](data-model.md).
 - **Seitenname**: `architektur`, Titel „Architektur“, Zone `public`; **standardmäßig an**, abschaltbar mit `POCKET_CONCIERGE_ARCHITEKTUR=0`. Begründung: Die Seite liest nur committete Repo-Inhalte, läuft ohne Netz und ohne Token und liegt hinter derselben Anmeldung wie `/concierge/`, das mehr zeigt. Konten mit „alle Seiten“ (Spec 017) sehen sie mit; wer das nicht will, gibt Gästen eine Auswahl ohne `architektur` oder setzt die Zone mit `sudo pocket-site zone architektur owner-only` (bleibt bei `pocket-update` erhalten, siehe plan.md).
 - **arc42 dieses Repos** wird erst nach Freigabe des Nutzers fortgeschrieben (ADR-Skizze im Plan).
 
-## Offene Fragen an den Nutzer
+## Offene Fragen an den Nutzer (beantwortet)
 
 Alle beantwortet am 2026-11-30 (siehe Clarifications): 1 zurückgestellt (kein Lese-Token), 2 nein (keine SVGs, nur PlantUML im Markdown), 3 ja (8–10 Abläufe), 4 ja (Java und Graphviz auf dem Server).
 

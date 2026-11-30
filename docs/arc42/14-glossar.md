@@ -8,8 +8,10 @@
 | Akteur | Wer im Protokoll des Brokers etwas getan hat: `tailnet:<login>` (Nutzer im Tailnet), `github:<login>` (Eigentümer von außen nach Step-up, Spec 018), `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`. |
 | Allowlist (sudo) | Mit H1: wenige Befehle mit festen Argumenten, die die Agenten-Kennung ohne Rückfrage per sudo ausführen darf (`/etc/sudoers.d/60-pocket-agent`). |
 | AppRole | Anmeldeverfahren von OpenBao für Dienste: `role_id` plus `secret_id` ergeben ein kurzlebiges Token mit fester Policy. Der Broker nutzt es nach dem Entsperren. |
+| Architektur-Seite | Statische Seite `/architektur/` (Spec 019) mit Specs und arc42 aller Repos der Bau-Rollen, gebaut auf dem Server aus dem committeten Stand. |
 | Bilderrahmen-Dienst | Externer Dienst, an den der Broker das Bild für einen E-Ink-Bilderrahmen hochlädt (Bearer-Token je Rahmen). |
 | Broker (Rechte-Broker) | Dienst `pocket-broker`: einzige Stelle, über die Rollen Geheimnisse externer Dienste nutzen. Verwaltet Anfragen, Freigaben und Protokoll; führt Requests stellvertretend aus; mit H1 auch privilegierte Aktionen. |
+| C4 | Modell für Architekturbilder in vier Ebenen (Kontext, Container, Komponente, Code); hier mit C4-PlantUML gezeichnet. |
 | Concierge | Rolle, mit der der Nutzer spricht: nimmt an, ordnet, verteilt, pflegt Lagebild und To-dos und schickt Karten an die Geräte. |
 | Dienst-Zugang | Geheimnis für einen Systemdienst (z. B. `github-oauth` für pocket-server), das der Broker als Credential-Datei 0600 nur an diesen Dienst ausliefert. Einziger Weg, auf dem Klartext den Broker verlässt. |
 | Eigentümer | Das eine GitHub-Konto mit allen Seiten und `/broker/`; nicht entfernbar, übertragbar (Spec 017). |
@@ -32,6 +34,7 @@
 | OAuth App | Bei GitHub registrierte Anwendung für „Mit GitHub anmelden“; liefert Client-ID und Client-Secret. |
 | OpenBao | Quelloffener Tresor für Geheimnisse (Fork von HashiCorp Vault, MPL-2.0), bei uns nur lokal über einen Unix-Socket. |
 | PKCE | Schutz des OAuth-Ablaufs: Der Server schickt einen Hash eines Zufallswerts mit und beweist beim Token-Tausch, dass er den Zufallswert kennt. |
+| PlantUML | Werkzeug, das Diagramme aus Text erzeugt. Hier in der MIT-Variante, lokal mit Java und Graphviz; einzige erlaubte Diagrammform (Prinzip VIII). |
 | Positivliste (`pocket-update`) | Pfade, deren Änderung mit H1 ohne Freigabe eingespielt wird: `docs/`, `specs/`, `server/web/`, `README.md`. |
 | Privilegierte Aktion | Mit H1: Aufgabe, die root braucht; eine Rolle fragt sie mit `pocket-priv request` an, der Nutzer gibt sie auf `/broker/` frei, `pocket-privd` führt sie aus. |
 | Probe-Anmeldung | Erste erfolgreiche GitHub-Anmeldung über die öffentliche Adresse; dauerhaft vermerkt (`/health` `web.github.probed`), Bedingung für den gemeinsamen Eingang auf 443. |

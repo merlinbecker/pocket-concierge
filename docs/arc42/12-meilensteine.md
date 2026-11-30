@@ -48,3 +48,12 @@
    - [ ] Nicht fälschbare Tailnet-Zone: `tailscale serve` auf einen Unix-Socket der Frontdoor, Vorbedingung für H1 (ADR 48)
    - [ ] Später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS. Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen ist umgesetzt ([Spec 014](../../specs/014-profil-picpak/spec.md)): PNG 1 Bit vom Server, Vorschau im Web; offen sind der Upload über den Broker und der Test auf dem echten Rahmen. Wiedervorlagen: Erinnerungen aus Spec 009 als erster Teil, später auch auf diesen Geräten.
+
+**Architektur-Seite und Diagramm-Regel (Spec 019):**
+
+- [x] Verfassung 1.2.0 mit Prinzip VIII, Vorlage der Bau-Rolle (ADR 56)
+- [x] Werkzeugkette `tools/plantuml/`, CI „Docs“; alle Mermaid-Diagramme umgestellt, Abläufe verdichtet
+- [x] Architektur-Seite `/architektur/` mit Generator, Timer, Paketen und Jar (ADR 55); wirksam nach `sudo pocket-update`
+- [ ] Diagramm-Regel in den anderen Repos der Bau-Rolle (je eigene kleine Spec)
+- [ ] Status aus GitHub über den Broker (nach Spec 022, ADR 57)
+

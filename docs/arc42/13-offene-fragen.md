@@ -33,3 +33,6 @@
 - Ersetzt das Profil `picpak-400x300` langfristig das Profil 400×240 im Web, oder bleiben beide? Bisher Standard 400×240, Vorschau per `?profile=picpak`.
 - Step-up von außen (Spec 018, ADR 52): Bietet GitHub für OAuth Apps künftig ein „erneut anmelden“ (wie `max_age`/`prompt=login` bei OpenID Connect)? Dann den Step-up auf eine echte Neuanmeldung umstellen. Bis dahin genügt eine aktuelle GitHub-Browsersitzung mit 2FA.
 - ~~Zonen der Seiten (Spec 018): Soll der Standard für neue Seiten künftig `tailnet-only` statt `public` sein?~~ *Geschlossen 30.11.2026 (Entscheidung des Nutzers, ADR 52 Nachtrag): Standard bleibt `public`, alle Seiten sind mit Login auch von außen erreichbar; `tailnet-only` nur noch als bewusste Ausnahme.*
+- Architektur-Seite (Spec 019): Woher kommen „Laufend“ und „Freigaben nötig“ aus GitHub (PRs, Deploys, Merges), sobald GitHub über den Broker läuft (Spec 022)? Und wie meldet die Bau-Rolle laufende Unteragenten (`pocket-activity`, Hooks)? Bis dahin nur lokale Quellen (ADR 57).
+- Sollen Gastkonten mit „alle Seiten“ die Architektur-Seite automatisch sehen, oder braucht es eine Liste „alle außer …“? Heute: ja, einschränken über Seitenauswahl bzw. Zone.
+

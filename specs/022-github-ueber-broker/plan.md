@@ -96,16 +96,16 @@ actor "Nutzer\n(/broker/)" as N
 participant "github.com" as GH
 
 R -> B : git push origin main\n(alt → neu)
-B -> B : Default-Branch, Regel „Freigabe“
+B -> B : Default-Branch:\nRegel „Freigabe“
 B -> B : Anfrage #N, Bindung =\nRepo, Ref, alt, neu
 B --> R : [remote rejected] main\n(Freigabe nötig: #N)
 B -> C : Hinweis: #N mit Zweck\n(als Angabe der Rolle)
 C -> N : Karte bzw. Nachricht
-N -> B : freigeben (einmalig, 60 min)
+N -> B : freigeben\n(einmalig, 60 min)
 R -> B : pocket-github warte N
 B --> R : freigegeben
 R -> B : git push origin main (gleich)
-B -> B : Bindung passt, Freigabe verbrauchen
+B -> B : Bindung passt,\nFreigabe verbrauchen
 B -> GH : receive-pack mit Token
 GH --> B : ok
 B --> R : ok

@@ -57,9 +57,11 @@ Alternative zur Kopie: PlantUML bringt C4-PlantUML in seiner Standardbibliothek 
 
 ### Sicherheit beim Rendern
 
-PlantUML kann Dateien und URLs einbinden. Aufruf mit `-DPLANTUML_SECURITY_PROFILE=ALLOWLIST` und `-Dplantuml.allowlist.path=<repo>/docs:<repo>/tools/plantuml`; kein `!includeurl`. Das Prüfskript lehnt zusätzlich `!include http…` und `!includeurl` vor dem Rendern ab. Auf dem Server läuft der Bau ohne Netz (`PrivateNetwork=yes`).
+PlantUML kann Dateien und URLs einbinden. Aufruf mit `-DPLANTUML_SECURITY_PROFILE=ALLOWLIST` und `-Dplantuml.allowlist.path=<repo>/docs:<repo>/tools/plantuml`; kein `!includeurl`. Das Prüfskript lehnt zusätzlich `!include http…` und `!includeurl` vor dem Rendern ab. Umgesetzt: Includes nur über Namen der lokalen Kopie (`!include C4_Container.puml`, `!include stil.puml`), aufgelöst über `-Dplantuml.include.path`; die C4-Dateien binden sich untereinander relativ ein (`-DRELATIVE_INCLUDE=.`), ihre URL-Zweige werden nie ausgewertet. Allowlist nur `tools/plantuml/`. Auf dem Server läuft der Bau ohne Netz (`PrivateNetwork=yes`).
 
 ### Aktualität eingecheckter SVGs
+
+*Entfällt nach Entscheidung 1 des Nutzers (2026-11-30): Es werden keine SVGs eingecheckt; Diagramme stehen nur als ```` ```plantuml ````-Block im Markdown und werden in der CI bzw. beim Bau gerendert. Der folgende Absatz bleibt als Begründung für den verworfenen Weg.*
 
 Graphviz-Versionen in CI und Server unterscheiden sich, also kein Byte-Vergleich der SVGs. Das Render-Skript schreibt stattdessen einen Kommentar `<!-- puml-sha256: <hash> -->` ins SVG; Hash über Quelle, `stil.puml` und C4-Version. Die CI rechnet nach (deterministisch) und rendert zusätzlich alles, um Syntaxfehler zu finden.
 

@@ -278,3 +278,40 @@ Quellen: [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), [plan.md](../.
 | `pocket-frame-push.service` (`server/framepush.py`, Pocket-Benutzer, Python der Server-Venv) | Dauerläufer: alle 5 s neueste gültige Karte aus `pdc.db` (nur lesend; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, neueste von `heute-T`/`abend-T`), rendert sie bei neuer `seq` mit `picpak.render_png`, vergleicht SHA-256 je Rahmen, lädt höchstens einmal je 60 s per `pocket-secret http <zugang> PUT …?dither=none -v` hoch; Sperrfristen aus `Retry-After` bzw. Backoff; bei 75/77 ein Hinweis per `pocket-inbox`, bei `no_grant` einmal eigene Anfrage. Broker-Identität `dienst:pocket-frame-push`. Zustand `~/.local/state/pocket-concierge/frame-push.json`; `framepush.py status` für `pocket-status` |
 | `host/lib/framepush.sh` | `frame_push_apply` (setup-host.sh: ein nur mit `POCKET_CONCIERGE_FRAME_PUSH`, sonst `disable --now`), `frame_push_status` (pocket-status) |
 
+### Architektur-Seite (Spec 019, gebaut, standardmäßig an)
+
+Quellen: [Spec 019](../../specs/019-architektur-ui/spec.md), [plan.md](../../specs/019-architektur-ui/plan.md), [Anleitung](../anleitung-architektur.md). Warum ein eigener Generator statt eines fertigen Doku-Werkzeugs: ADR 55.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Person(nutzer, "Nutzer", "liest und entscheidet")
+Container(fd, "Frontdoor", "nginx", "Anmeldung, /architektur/")
+Container_Boundary(arch, "Architektur-Seite (ohne Netz)") {
+  ComponentDb(out, "Statische Seite", "HTML, JSON", "Suche und Status im Browser")
+  Component(gen, "Generator", "Python", "Specs, arc42, Plaketten")
+  Component(status, "Lokaler Status", "Python", "pocket-update, Broker-Zahlen")
+  Component(puml, "pumldoc", "PlantUML lokal", "Diagramme, A4-Prüfung")
+}
+System_Ext(repos, "Repos der Bau-Rollen", "nur committeter Stand")
+Rel_D(nutzer, fd, "öffnet", "Login")
+Rel_D(fd, out, "liefert aus")
+Rel_U(gen, out, "schreibt bei neuem Commit")
+Rel_U(status, out, "jede Minute")
+Rel_R(gen, puml, "Diagramme")
+Rel_D(gen, repos, "liest HEAD", "git")
+@enduml
+```
+
+Das Bild zeigt, warum die Seite sicher bleibt: Der Generator liest nur Git, schreibt nur eine statische Ausgabe, und nur die Frontdoor spricht mit dem Browser.
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `host/lib/archsite/` (`discover`, `gitread`, `specs`, `markdown`, `build`, `status`, `cli`) | Repos der Rollen vom Typ `bauen` finden (eine Ebene tief, echte Checkouts, optional `architektur.conf`), nur `HEAD` lesen (`git ls-tree`, `git cat-file --batch`, Markdown unter `docs/arc42/` und `specs/`), Phase und offene Fragen je Spec ableiten, Markdown ohne rohes HTML rendern (Links umgeschrieben bzw. zu Text), Seiten, Menü, Suchindex, Plaketten; Ausgabe datei­weise abgleichen (keine Symlinks, weil die Frontdoor ihnen nicht folgt); `status.json` aus lokalen Quellen |
+| `host/lib/archsite/static/` | CSS hell und dunkel, ein Skript für Menü, Suche (`suche.json`) und Status (`status.json`), ohne Bibliothek; CSP ohne Inline-Skript und -Stil |
+| `host/bin/pocket-architektur` | `build [--force]`, `status`, `check` |
+| `tools/plantuml/` | `pumldoc.py` (Blöcke finden, Includes prüfen, rendern in einem JVM-Aufruf mit `ALLOWLIST`, Größe ≤ 800 × 1200, Cache nach Prüfsumme), `stil.puml`, C4-PlantUML v2.14.0 als Kopie (MIT), `plantuml.lock` |
+| `host/lib/architektur.sh` | Pakete, `plantuml.jar` mit SHA-256, Ordner, Seite `architektur` (Zone beim ersten Mal `public`, danach erhalten), Timer; Statuszeile |
+| CI „Docs“ (`.github/workflows/docs.yml`) | rendert alle Diagramme mit Java, Graphviz und derselben Jar, prüft A4 und „kein Mermaid“, Tests von Werkzeug und Generator |
+

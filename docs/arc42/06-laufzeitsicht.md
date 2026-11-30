@@ -542,3 +542,8 @@ end note
 ```
 
 Einzelheiten: `pocket-update` läuft als root über die sudo-Allowlist und arbeitet im root-eigenen Klon `/opt/pocket-concierge` (`git fetch`, Unterschied `HEAD..origin/main`). Liegen alle Änderungen in der Positivliste (`docs/`, `specs/`, `server/web/`, `README.md`), folgen `checkout --detach <neu>` und `setup-host.sh`. Sonst (z. B. `host/`, `server/*.py`) fragt es als Agent `pocket-priv request pocket-update <commit> --wait 15m`; `pocket-privd` prüft, dass der Commit auf `origin/main` liegt, und zeigt Commit-Liste, Diffstat, Pfade außerhalb der Positivliste und Hash. Nach der Freigabe (nur einmalig) startet es `systemd-run --no-block` mit `pocket-update --apply <commit>` als Unit `pocket-update-<commit>`, danach `setup-host.sh`. Abgelehnt, abgelaufen oder Broker nicht erreichbar: „NICHT eingespielt“. Die Admin-Kennung spielt ohne Freigabe ein.
+
+## Architektur-Seite neu bauen (Spec 019)
+
+Jede Minute startet `pocket-architektur.timer` den Bau-Dienst. Er liest nur `HEAD` und Zweig jedes Repos (billig) und vergleicht einen Fingerabdruck mit dem letzten Bau. Nur wenn sich ein Commit, die Repo-Liste, der Generator oder die Werkzeugkette geändert hat, liest er die Markdown-Dateien aus Git, rendert neue Diagramme in einem einzigen Java-Aufruf (bekannte kommen aus dem Cache) und gleicht die Ausgabe Datei für Datei ab. `status.json` schreibt er bei jedem Lauf. Warum so: Die Seite ist immer höchstens eine Minute alt, kostet ohne Commit fast nichts und braucht weder Netz noch Claude (keine Quota).
+

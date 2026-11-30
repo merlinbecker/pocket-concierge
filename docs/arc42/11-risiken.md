@@ -72,6 +72,15 @@
 | Bilderrahmen zeigt ein veraltetes Bild (Spec 020) | Nach versiegeltem Tresor, fehlender Freigabe, 429-Sperren oder Ausfall des Bilderrahmen-Dienstes bleibt das alte Bild stehen, ohne Hinweis auf dem Rahmen | Je ein Hinweis an den Concierge bei 75/77, `pocket-status` zeigt letzten Upload und Ergebnis, Backoff höchstens 30 min; Hinweis „Stand <Zeit>“ auf dem Bild bleibt offen (Kapitel 13) |
 | Dienst-Identität hängt an der cgroup (Spec 020) | Ein Prozess derselben Kennung mit root bzw. `sudo` (ohne H1) könnte eine Unit gleichen Namens starten und die Freigabe von `dienst:pocket-frame-push` nutzen | Freigabe gilt nur für den Bilderrahmen-Zugang mit fester Ziel-Bindung (`PUT` auf den Bild-Pfad); jederzeit entziehbar; mit H1 kein allgemeines sudo; Protokoll zeigt jede Nutzung |
 
+## Architektur-Seite (Spec 019)
+
+| Risiko | Wirkung | Gegenmaßnahme |
+| --- | --- | --- |
+| Private Repos auf der Seite für Konten mit „alle Seiten“ | Gäste sehen Specs und arc42 aller Repos | Seitenauswahl je Konto (Spec 017), `pocket-site zone architektur owner-only`; Hinweis in der Anleitung |
+| Inhalte aus Repos (Markdown, Bilder) als Angriff auf den Browser | Skript im Kontext der Webseite | kein rohes HTML, Link-Prüfung, SVG bereinigt und nur per `<img>`, CSP ohne Inline-Skript; Tests |
+| Java und Graphviz auf dem Server | Platte (etwa 250 MB), kurz bis 1 GB Speicher je Bau mit neuen Diagrammen | Bau nur bei neuem Commit, Cache je Diagramm, `MemoryMax`, `Nice`, ohne Netz; abschaltbar |
+| Diagramme nur als Quelltext auf GitHub | Wer das Repo auf GitHub liest, sieht keine Bilder | Entscheidung des Nutzers; Bilder auf `/architektur/` |
+
 ## Technische Schulden
 
 | Schuld | Folge | Abbau |

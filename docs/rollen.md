@@ -270,6 +270,12 @@ Alle Seiten sind für den angemeldeten Nutzer standardmäßig auch von außen er
 
 **Node.js zum Bauen:** Braucht eine Rolle Node (z. B. für einen Vite-Build), trägt man `POCKET_CONCIERGE_NODE_MAJOR=24` in `/etc/pocket-concierge/pocket-concierge.env` ein und führt `sudo pocket-update` aus. Das Setup lädt dann die neueste Version dieser Hauptversion von nodejs.org, prüft die SHA256-Summe und legt `node`, `npm` und `npx` unter `~/.local/bin` des Pocket-Benutzers ab. Ist die Hauptversion schon da, passiert nichts.
 
+## Architektur-Seite
+
+Unter `/architektur/` zeigt die Frontdoor die Specs und das arc42 aller Repos, die eine Rolle vom Typ `bauen` in ihrem Arbeitsverzeichnis hat ([Spec 019](../specs/019-architektur-ui/spec.md), [Anleitung](anleitung-architektur.md)). Neue Repos erscheinen von selbst, gezeigt wird nur der committete Stand von `docs/arc42/` und `specs/`. Offene Specs stehen mit Phase und offenen Fragen oben; der Kasten „Freigaben nötig“ zeigt offene Anfragen im Broker. Die Seite liegt hinter derselben Anmeldung wie alle Seiten (Zone `public`); Konten mit „alle Seiten“ sehen sie mit, auch private Repos. Abschalten: `POCKET_CONCIERGE_ARCHITEKTUR=0`.
+
+Diagramme in allen Repos nur als PlantUML mit C4-PlantUML im Markdown, A4 hochkant, kein Mermaid (Verfassung, Prinzip VIII); die Vorlage der Bau-Rolle nennt die Regel.
+
 ## Geheimnisse und Zugänge (Rechte-Broker)
 
 Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (im Tailnet ohne weitere Anmeldung; von außen nur das Eigentümerkonto, Ändern mit GitHub-Bestätigung). Rollen sehen sie nie:

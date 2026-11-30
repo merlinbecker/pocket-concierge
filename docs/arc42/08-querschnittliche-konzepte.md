@@ -315,6 +315,19 @@ root auf dem laufenden Host und der Anbieter bleiben außerhalb jedes Schutzes.
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.
 
+## Doku und Diagramme (Verfassung Prinzip VIII, Spec 019)
+
+- Jedes Repo der Bau-Rolle: Spec Kit, arc42 unter `docs/arc42/` mit einem Kapitel je Datei.
+- Diagramme nur als ```` ```plantuml ````-Block im Markdown, keine Bilddateien im Repo (Entscheidung des Nutzers). Strukturen mit C4-PlantUML (Kontext, Container, Komponente, Verteilung), Abläufe als Sequenz. Includes nur über Namen der lokalen Kopie (`!include C4_Container.puml`, `!include stil.puml`), keine URLs, keine Standardbibliothek.
+- DIN A4 hochkant: höchstens 800 × 1200 px (gedruckt nicht unter 8 pt), eher vertikal, wenige Elemente, Fokus auf das Warum; Details gehören in den Text.
+- Gerendert wird nur lokal: CI „Docs“ und der Bau der Architektur-Seite, mit PlantUML (MIT-Variante), Java und Graphviz, Sicherheitsprofil `ALLOWLIST`. Kein fremder Renderer. Mermaid ist verboten; die CI prüft das.
+
+### Datenschutz der Architektur-Seite
+
+- Sichtbar ist nur committeter Inhalt unter `docs/arc42/` und `specs/` (und dort eingebundene Bilder) sowie lokale Statuszahlen; nie Code, `README.md`, Inbox, `stand.md`, `projekte.md`, Pfade des Servers oder Rollennamen.
+- Markdown ohne rohes HTML, Links nur `http(s)`, `mailto` und relativ; Links aus dem Repo heraus werden zu Text. SVGs werden bereinigt und nur per `<img>` eingebunden. CSP je Seite ohne Inline-Skript und -Stil; `frame-ancestors` liefert die Frontdoor.
+- Private Repos erscheinen mit, nur hinter der Anmeldung (Zone `public`). Konten mit „alle Seiten“ sehen sie; einschränken über die Seitenauswahl der Konten oder `pocket-site zone architektur owner-only`.
+
 ## Quota
 
 Alle Rollen teilen sich eine Abo-Quota (Spec 003). Grundsätze:
