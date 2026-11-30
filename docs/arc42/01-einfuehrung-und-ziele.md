@@ -23,9 +23,13 @@ Nicht vorgesehen: dienstliche Daten, Mehrbenutzerbetrieb, Sprachausgabe. Weitere
 | --- | --- | --- |
 | 1 | Ablegen geht immer | Eingabe ist < 2 s nach Upload-Ende quittiert, auch wenn der Agent pausiert |
 | 2 | Bedienbar ohne Sprache | Jede Ausgabe enthält auswählbare nächste Schritte |
-| 3 | Kontrollierte Werkzeuge | Kein Token im Agenten; jeder Tool-Aufruf ist erlaubt, protokolliert und widerrufbar |
+| 3 | Kontrollierte Werkzeuge | Kein Token im Agenten; jeder Tool-Aufruf ist erlaubt, protokolliert und widerrufbar (heute erfüllt für Dienste über den Broker; GitHub erst nach der Umstellung, ADR 58) |
 | 4 | Anpassbar | Neues Gerät, neues Tool oder neuer Anwendungsfall ohne Änderung am Kern |
 | 5 | Offline-Robustheit der Clients | Keine Eingabe geht verloren; Upload setzt nach Abbruch fort |
+
+## Stand (2026-11-30)
+
+Gebaut und standardmäßig an: Concierge und Rollen, Web-UI im Playdate-Format, Quota-Management, Erinnerungen, Wartungsfenster, Frontdoor mit Anmeldung über die Tailnet-Identität, Rechte-Broker mit OpenBao, Architektur-Seite. Die GitHub-Anmeldung von außen wirkt, sobald der Nutzer die Werte der OAuth App im Broker einträgt. Gebaut, aber standardmäßig aus bzw. parallel zum Bestand: öffentlicher Eingang auf 443, Härtung H1, GitHub über den Broker, Kartenverteiler, Eingangs-Queue mit Triage, Bilderrahmen-Upload. Noch nicht gebaut: Playdate auf echter Hardware, Brille G1, Lagebild-Subagent, Broker als MCP-Server. Einzelheiten: [Kapitel 12](12-meilensteine.md), Schalter: [Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte).
 
 ## Stakeholder
 

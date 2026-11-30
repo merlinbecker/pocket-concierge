@@ -8,7 +8,7 @@ Jede Entscheidung steht als ADR mit Datum, Kontext, Entscheidung, Begründung un
 
 ## Nummerierung
 
-Die Nummern 1–62 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurchgang 2026-11-30:
+Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurchgang 2026-11-30:
 
 | Stelle | Problem | Bereinigt |
 | --- | --- | --- |
@@ -80,9 +80,10 @@ Die Nummern 1–62 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [57](#adr-57--status-der-architektur-seite-ohne-token) | Status der Architektur-Seite ohne Token | 2026-11-30 | gilt; GitHub-Teil offen (Spec 022, Phase 6) |
 | [58](#adr-58--github-nur-über-den-broker) | GitHub nur über den Broker | 2026-11-30 | gebaut, Umstellung durch den Nutzer |
 | [59](#adr-59--kartenverteiler-als-eigener-dienst) | Kartenverteiler als eigener Dienst | 2026-11-30 | gebaut, parallel zum Bestand |
-| [60](#adr-60--matrix-vertraulichkeit-und-geräteschlüssel) | Matrix, Vertraulichkeit und Geräteschlüssel | 2026-11-30 | gebaut |
+| [60](#adr-60--matrix-vertraulichkeit-und-geräteschlüssel) | Matrix, Vertraulichkeit und Geräteschlüssel | 2026-11-30 | gebaut; Ausnahme Typ `eingang` durch 63 |
 | [61](#adr-61--rechte-auf-karten) | Rechte auf `/karten/` | 2026-11-30 | gebaut |
-| [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer |
+| [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer; ergänzt durch 63 |
+| [63](#adr-63--quittung-nur-am-herkunftsgerät-rückkanal-zur-queue) | Quittung nur am Herkunftsgerät, Rückkanal zur Queue | 2026-11-30 | gebaut, wirkt mit `queue` bzw. gekoppelten Geräten |
 
 ## Grundlagen (ADR 1–21)
 
@@ -523,7 +524,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** jede Seite außer der Geräte-API automatisch öffentlich (Upstream-Dienste können APIs ohne eigene Anmeldung sein); Tailnet-only-Seiten von außen verstecken (der Nutzer will die Übersicht); verlinken und 404 (irreführend); Step-up über pocket-server (ADR 46); `/broker/` weiter nur im Tailnet; rechte-mindernde Aktionen ohne Step-up (einfacher: ein Akteur aus einer Quelle); eigener Rückruf-Unterpfad `/auth/github/callback/broker` (GitHub nimmt Unterpfade nur mit *wildcard matching* der App an).
 - **Preis:** Von außen ist das GitHub-Konto mit 2FA der einzige Faktor, und GitHub fragt bei erlaubter App nicht erneut nach dem Passwort; größere Angriffsfläche (Kapitel 11).
 
-## Neue Dienste und Doku (ADR 53–62)
+## Neue Dienste und Doku (ADR 53–63)
 
 ### ADR 53 – Bilderrahmen-Upload als eigene Unit
 
@@ -614,6 +615,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** Tabelle in `pdc.db` (keine Identität für CLI-Aufrufe, Triage im Webprozess); Concierge ordnet selbst ein (teuer, wartet auf Quota); reine Regeln (schlechte Themen, bleiben Rückfall); Anthropic-API direkt (eigener Schlüssel außerhalb des Abos); Transkription im neuen Dienst (zweiter Ort für den STT-Schlüssel); Schattenbetrieb (doppelte Karten und Kosten).
 - **Preis:** Ein weiterer Dienst, Haiku-Aufrufe je Eingabe, Fehl-Einordnungen möglich.
 
+### ADR 63 – Quittung nur am Herkunftsgerät, Rückkanal zur Queue
+
+*2026-11-30 · gebaut ([Spec 025](../../specs/025-quittung-am-geraet/spec.md)); ohne Außenwirkung, solange `PDC_KARTEN_MODE=parallel` und `PDC_EINGANG_MODE=inbox` gelten; ergänzt ADR 60 und 62*
+
+- **Kontext:** Die Quittung der Eingangs-Queue ging an alle Geräte mit Typ `antwort`, das Herkunftsgerät war unbekannt, und Knöpfe auf der Quittung wären beim Concierge gelandet (Wünsche W1, W3, W4 aus Spec 024).
+- **Entscheidung:** (1) **Zielgerät:** Ausgewählte Dienste (`PKK_ZIEL_QUELLEN`, Standard `dienst:pocket-eingang`, `dienst:pocket-server`) dürfen eine Karte an genau ein Gerät richten (`an_geraet`, Geräte-ID); das Ziel schränkt nur ein, Matrix, Sperre und Freigabe gelten weiter, und es gilt für alle weiteren Fassungen. Rollen dürfen es nicht. (2) **Typ `eingang`**, bei interaktiven Geräten von Anfang an AN (Ausnahme von „neue Typen zunächst AUS“), bei Anzeige-Geräten AUS. (3) **Rückkanal:** Antworten auf Karten von Quellen aus `PKK_ANTWORT_ZIELE` gehen an deren Socket (`POST /v1/karten/antwort`) statt an den Concierge, einmal je Fassung. (4) pocket-server legt Name und ID des Geräts in den Request-Scope, die Queue speichert sie.
+- **Begründung:** Die Quittung ist die einzige Rückmeldung auf eine eigene Eingabe und gehört nur auf das Gerät, von dem sie kam; die Regel „zunächst AUS“ schützt vor Rollen, die Geräte fluten, nicht vor der eigenen Quittung. Knöpfe wie „Parken“ sind Sache der Queue und sollen weder Auftrag noch Quota kosten.
+- **Verworfen:** Zielgerät per Name (nicht eindeutig, änderbar); Zielgerät für Rollen (sollen nach Matrix verteilen); Antworten über den Concierge (kostet Quota, wartet bei Pause); Typ `eingang` zunächst AUS (nach dem Umschalten sähe der Nutzer keine Quittung mehr).
+- **Preis:** Ohne bekanntes Gerät (Bestandstoken, Browser ohne Gerätecookie) geht die Quittung weiter an alle Geräte mit Typ `eingang` AN.
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
@@ -657,3 +668,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Gemeinsames Geräte-Token hart abschalten | 2026-11-30 | Playdate fiele bis zum Neukoppeln aus | 60 |
 | Rechte-erweiternde Änderungen auf `/karten/` von außen mit normaler Sitzung | 2026-11-30 | gestohlene Sitzung könnte koppeln und vertrauliche Karten abziehen | 61 |
 | Queue als Tabelle in `pdc.db`; Concierge ordnet selbst ein; Anthropic-API direkt; Schattenbetrieb | 2026-11-30 | keine Identität für CLI-Aufrufe; teuer; eigener Schlüssel; doppelte Karten | 62 |
+| Zielgerät per Name; Zielgerät für Rollen; Knöpfe der Quittung über den Concierge | 2026-11-30 | nicht eindeutig; Rollen verteilen nach Matrix; kostet Quota | 63 |
