@@ -197,16 +197,22 @@ Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [plan.md](../../spec
 | `host/lib/broker.sh` | Download und Prüfung von OpenBao (GPG-Signatur, Fingerabdruck, SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, Start, Statuszeile für `pocket-status` |
 | Frontdoor | `/broker/` nur im Tailnet-Block an den Web-Socket (Body nur im Speicher), öffentlich 404; Eintrag „Rechte-Broker“ auf der Startseite |
 
-### Geplant: Upload-Dienst, Anmeldung über GitHub (Teil B), Härtung H1
+### Gebaut: Anmeldung über GitHub, Teil B (Spec 015)
+
+| Baustein | Aufgabe | Stand |
+| --- | --- | --- |
+| Login (`webauth.py` + GitHub) | Zugangsdaten der OAuth App aus der Credential-Datei, die der Broker liefert (`PDC_GITHUB_CREDENTIAL_FILE` in der Unit, bei Änderung neu gelesen); Rückruf-Adresse `PDC_WEB_ORIGIN` aus `web-origin.env`; Notzugang `/auth/emergency` (Einmal-Link, nur Tailnet/lokal, 12 h); Start über anderen Port derselben Maschine wird auf die Rückruf-Adresse umgeleitet | gebaut 2026-11-30 |
+| `pocket-web-login` (`host/bin`, `host/lib/weblogin.sh`) | `status`, `check`, `switch password\|both\|github [--force]`, `emergency`, `logout-all` (root); `switch github` nur nach Probe-Anmeldung mit 2FA (24 h) und mit nutzbarem Notzugang | gebaut 2026-11-30 |
+| Frontdoor mit gemeinsamem Eingang (`frontdoor.py --entrance shared`) | Verteiler an 8080: Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Weitergabe an die unveränderten Zonen-Blöcke an Unix-Sockets; Kennzeichen `# pdc-entry: shared`; hinter dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur im Modus `github` | gebaut 2026-11-30, Standard aus |
+| `host/lib/funnel.sh` | `funnel_risky` (Stopp bei Funnel auf pocket-server oder auf 8080 ohne Kennzeichen), Abbau alter Funnel-Einträge, `serve_tailnet` ohne Flattern | gebaut 2026-11-30 |
+
+### Geplant: Upload-Dienst, Härtung H1
 
 Quellen: [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze), [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
 
 | Baustein | Aufgabe | Stand |
 | --- | --- | --- |
 | Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005, Weg gebaut, Dienst offen |
-| Login (`webauth.py` + GitHub) | Zugangsdaten der OAuth App aus der Credential-Datei, die der Broker liefert (`/etc/pocket-concierge/credentials/pocket-server/github-oauth`); Einmal-Link als Notzugang (Ablauf und Modi sind gebaut, siehe oben) | Spec 015, Teil B (Broker-Seite gebaut) |
-| `pocket-web-login` | `status`, `check`, `switch github\|both\|password`, `emergency`, `logout-all` (nur root) | Spec 015, Teil B |
-| Frontdoor mit einem Eingang | Ein Listener für Serve und Funnel auf 443, Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Proxy je Zone an den passenden Socket von pocket-server; `/broker/` an den Web-Socket des Brokers | Spec 015, Teil B (nach erfolgreicher Probe-Anmeldung) |
 | `pocket-privd` (root) | Führt freigegebene privilegierte Aktionen aus: Katalog mit typisierten Parametern, `execve` ohne Shell, Hash-Bindung, Limits | Spec 016, Skizze |
 | `pocket-restart`, sudoers-Allowlist | Eng gefasste Befehle ohne Rückfrage nach H1 | Spec 016, Skizze |
 

@@ -383,7 +383,7 @@ Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Brows
 
 ## Szenario N: Anmeldung über GitHub, eine Adresse auf 443 (Spec 015: Anmeldung gebaut, 443 geplant)
 
-[Spec 015](../../specs/015-frontdoor-github-login/spec.md). **Stand:** Der Ablauf ab `/auth/github/start` ist gebaut (Teil A, eingeschaltet nur mit `PDC_WEB_LOGIN_MODE=both|github` und Zugangsdaten); nach dem Rückruf leitet eine kleine Seite der eigenen Herkunft weiter, damit das Cookie mit `SameSite=Strict` mitkommt. Eingang auf 443 und Zone aus Kopfzeilen folgen nach einer erfolgreichen Probe-Anmeldung (Teil B); bis dahin gelten die Listener aus Spec 011. Geplant: Funnel und Serve teilen sich Port 443; die Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist genau eine Konto-ID mit 2FA.
+[Spec 015](../../specs/015-frontdoor-github-login/spec.md). **Stand:** Der Ablauf ab `/auth/github/start` ist gebaut (Teil A, eingeschaltet nur mit `PDC_WEB_LOGIN_MODE=both|github` und Zugangsdaten); nach dem Rückruf leitet eine kleine Seite der eigenen Herkunft weiter, damit das Cookie mit `SameSite=Strict` mitkommt. Eingang auf 443 und Zone aus Kopfzeilen sind gebaut (Teil B), aber nur mit dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` im Modus `github` aktiv; sonst gelten die Listener aus Spec 011. Dann teilen sich Funnel und Serve Port 443; der Verteiler der Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Notzugang: Einmal-Link von `pocket-web-login emergency`, nur Tailnet oder lokal. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist genau eine Konto-ID mit 2FA.
 
 ```mermaid
 sequenceDiagram
@@ -485,7 +485,7 @@ sequenceDiagram
     N->>N: Passwortmanager und Papier; zur Kontrolle erneut einfügen
 ```
 
-## Szenario S: Systemdienst-Freigabe (GitHub-Anmeldung für pocket-server, Spec 005 gebaut, Spec 015 Teil B offen)
+## Szenario S: Systemdienst-Freigabe (GitHub-Anmeldung für pocket-server, Spec 005 und Spec 015 Teil B gebaut)
 
 ```mermaid
 sequenceDiagram
@@ -499,7 +499,7 @@ sequenceDiagram
     B->>B: Freigabe „ausliefern“ an dienst:pocket-server (bis Widerruf), Protokoll
     B->>SP: outbox/pocket-server--github-oauth (0600)
     SP->>S: /etc/pocket-concierge/credentials/pocket-server/github-oauth (0600, Dienstnutzer)
-    S->>S: FileCredentialSource liest bei Änderung neu (nach Teil B)
+    S->>S: FileCredentialSource liest bei Änderung neu (PDC_GITHUB_CREDENTIAL_FILE)
 ```
 
 Entziehen oder Löschen schreibt eine Entfernen-Marke; der Spool löscht die Datei.

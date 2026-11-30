@@ -36,7 +36,8 @@
    - [x] MVP: `pocket-broker` vor OpenBao (Einrichtung und Entsperren per Webseite mit Passkey, versiegelt nach Neustart), Anfragen und Freigaben, stellvertretender HTTP-Request, verkettetes Protokoll, Systemdienst-Freigaben; Ende-zu-Ende gegen eine Attrappe des Bilderrahmen-Dienstes getestet
    - [ ] Upload-Dienst für den Bilderrahmen (PNG holen, nur bei geänderter Prüfsumme hochladen) und echtes Token im Broker
    - [x] Anmeldung über GitHub im Server: OAuth-Ablauf, Modi, Tests ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Teil A; standardmäßig aus)
-   - [ ] GitHub-Zugangsdaten aus dem Broker an pocket-server anschließen (Broker-Seite gebaut), `pocket-web-login`, Notzugang, danach eine Adresse auf 443 für Tailnet und Internet (Spec 015, Teil B, nach dem Broker-MVP)
+   - [x] GitHub-Zugangsdaten aus dem Broker an pocket-server angeschlossen, `pocket-web-login`, Notzugang, gemeinsamer Eingang auf 443 hinter einem Schalter (Spec 015, Teil B)
+   - [ ] Probe-Anmeldung, `switch github`, Schalter für 443 auf dem Server (Nutzer)
    - [ ] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), Skizze)
    - [ ] Später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS. Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen ist umgesetzt ([Spec 014](../../specs/014-profil-picpak/spec.md)): PNG 1 Bit vom Server, Vorschau im Web; offen sind der Upload über den Broker und der Test auf dem echten Rahmen. Wiedervorlagen: Erinnerungen aus Spec 009 als erster Teil, später auch auf diesen Geräten.

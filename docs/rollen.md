@@ -202,15 +202,18 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 
 1. Der Server lauscht nur an `127.0.0.1`. Davor steht seit [Spec 011](../specs/011-frontdoor/spec.md) die Frontdoor (siehe „Webseiten von Rollen“); sie ist das Ziel von `tailscale serve` und Funnel. Ins Tailnet kommt er über `tailscale serve` (HTTPS, solange HTTPS-Zertifikate im Tailnet fehlen per HTTP). Auf Wunsch zusätzlich öffentlich über `tailscale funnel`, aber nur die Web-UI und nur über einen eigenen Socket ([Spec 008](../specs/008-zugang-von-aussen/spec.md), Abschnitt „Zugang von außen“ in [`poc-setup.md`](poc-setup.md#6-zugang-von-außen-funnel)). Zeigt Funnel auf den privaten Port, hält `setup-host.sh` den Dienst an.
 2. `tailscale serve` setzt bei Anfragen aus dem Tailnet `Tailscale-User-Login` und entfernt gefälschte Werte. Der Server lässt im Tailnet nur Logins aus `PDC_ALLOWED_LOGINS` durch. Leere Liste heißt: im Tailnet alles gesperrt. Getaggte Geräte haben keinen Login und kommen nicht hinein.
-3. Die Web-UI verlangt in beiden Eingängen das Passwort (`sudo pocket-web-password`); ohne Passwort ist sie gesperrt. Die Geräte-API (Playdate) nutzt weiter das Geräte-Token `PDC_TOKEN`.
+3. Die Web-UI verlangt in beiden Eingängen eine Anmeldung: je nach Modus das Passwort (`sudo pocket-web-password`, Standard), Passwort oder GitHub (`both`) oder nur GitHub (`github`), umgeschaltet mit `sudo pocket-web-login` ([Spec 015](../specs/015-frontdoor-github-login/spec.md), [Anleitung](anleitung-github-login.md)). Die Zugangsdaten der OAuth App liefert der Rechte-Broker als Datei, die nur pocket-server lesen kann. Notzugang: `sudo pocket-web-login emergency` (Einmal-Link, nur Tailnet). Die Geräte-API (Playdate) nutzt weiter das Geräte-Token `PDC_TOKEN`.
+4. Mit `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` (nur im Modus `github`) teilen sich Tailnet und Internet eine Adresse ohne Port; die Frontdoor bestimmt die Zone aus den Kopfzeilen von Tailscale. Standard bleibt der öffentliche Eingang auf `:8443`.
 
 **Konfiguration** (legt `setup-host.sh` an, Werte bleiben bei jedem `pocket-update` erhalten):
 
 | Datei | Inhalt | Wer pflegt |
 | --- | --- | --- |
-| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_SESSIONS_NOT_BEFORE`, `PDC_WEB_UNLOCK_AT` (pflegt `pocket-web-password`), optional `PDC_WEB_SESSION_DAYS` | Nutzer |
+| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_SESSIONS_NOT_BEFORE`, `PDC_WEB_UNLOCK_AT` (pflegt `pocket-web-password`), `PDC_WEB_LOGIN_MODE` (pflegt `pocket-web-login`), optional `PDC_WEB_SESSION_DAYS`, `PDC_WEB_GITHUB_SESSION_DAYS` | Nutzer |
+| `/etc/pocket-concierge/web-origin.env` (root, 0644) | `PDC_WEB_ORIGIN`: Adresse für den Rückruf von GitHub, aus dem Tailscale-Namen und dem öffentlichen Eingang | `setup-host.sh` |
+| `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (0600, Dienstnutzer) | Client-ID, Client-Secret, erlaubte Konto-ID der OAuth App | Rechte-Broker |
 | `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
-| `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443 oder 10000) | Nutzer |
+| `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443, 10000 oder 443 für den gemeinsamen Eingang, nur im Anmeldemodus `github`), optional `POCKET_CONCIERGE_WEB_ORIGIN` (Rückruf-Adresse von Hand) | Nutzer |
 
 Spracherkennung mit Voxtral einschalten:
 
@@ -225,6 +228,7 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 | --- | --- |
 | `tailscale serve status` | Adresse der Web-UI im Tailnet |
 | `sudo pocket-web-password` | Passwort der Web-UI erzeugen (einmal angezeigt); `--own`, `--logout-all`, `--unlock`, `--status` |
+| `sudo pocket-web-login` | Anmeldung über GitHub: `status`, `check`, `switch password\|both\|github`, `emergency` (Einmal-Link), `logout-all` |
 | `sudo grep PDC_TOKEN /etc/pocket-concierge/server.env` | Geräte-Token für Geräte wie den Playdate |
 | `pocket-card --job <id> < karte.json` / `--text "…"` | Antwort des Concierge an das Gerät |
 | `pocket-card --check` | Server erreichbar? |

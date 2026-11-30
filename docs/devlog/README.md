@@ -26,4 +26,4 @@ summary: "Ein Satz, worum es heute ging."
 | --- | --- |
 | [2026-11-28](2026-11-28.md) | Vom Playdate-Client zum Always-on-Agenten |
 | [2026-11-29](2026-11-29.md) | Eine Haustür für viele Webseiten |
-| [2026-11-30](2026-11-30.md) | Eine Karte für den Tag und ein Tresor |
+| [2026-11-30](2026-11-30.md) | Eine Karte für den Tag, ein Tresor und die GitHub-Anmeldung |

@@ -99,6 +99,19 @@ Im Alltag:
 
 Im Tailnet (Handy) gilt dasselbe Passwort, dazu wie bisher die Allowlist. Öffentliche und Tailnet-Adresse haben getrennte Sitzungen.
 
+**Anmeldung über GitHub und eine Adresse ohne Port ([Spec 015](../specs/015-frontdoor-github-login/spec.md)):** Statt Passwort meldet man sich mit genau einem GitHub-Konto an. Ablauf Schritt für Schritt in [anleitung-github-login.md](anleitung-github-login.md):
+
+1. OAuth App anlegen, Werte im Rechte-Broker hinterlegen (der Broker liefert sie als Datei an pocket-server), `sudo pocket-update`.
+2. `sudo pocket-web-login switch both`, Probe-Anmeldung über die öffentliche Adresse mit `:8443`, `sudo pocket-web-login check`.
+3. `sudo pocket-web-login switch github` (nur nach erfolgreicher Probe-Anmeldung und mit Notzugang).
+4. `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` in `pocket-concierge.env`, `sudo pocket-update`: Tailnet und Internet teilen sich dann `https://<maschine>.<tailnet>.ts.net/`; die Frontdoor trennt die Zonen an den Kopfzeilen von Tailscale. Ohne Modus `github` verweigert `pocket-update` den Wechsel und bleibt bei `:8443`.
+
+| Befehl | Zweck |
+| --- | --- |
+| `sudo pocket-web-login status` | Modus, Zugangsdaten, Rückruf-Adresse, letzte GitHub-Anmeldung je Zone |
+| `sudo pocket-web-login check` | Zugangsdaten da? Probe-Anmeldung geklappt? Notzugang nutzbar? |
+| `sudo pocket-web-login emergency` | Einmal-Link (10 Minuten, nur Tailnet), wenn GitHub ausfällt |
+
 ## 7. Frontdoor und weitere Webseiten
 
 Seit [Spec 011](../specs/011-frontdoor/spec.md) steht vor pocket-server eine **Frontdoor** (eigene nginx-Instanz, `pocket-frontdoor.service`). Sie ist der einzige Eingang: `tailscale serve` (443 → 127.0.0.1:8080) und Funnel (8443 → 127.0.0.1:8081) zeigen auf sie. Dahinter liegen alle Webseiten unter Unterpfaden, geschützt durch denselben Login:

@@ -2,7 +2,7 @@
 
 Diese Anleitung richtet die Anmeldung an den Webseiten von Pocket Concierge über das eigene GitHub-Konto ein ([Spec 015](../specs/015-frontdoor-github-login/spec.md)). Sie braucht kein Vorwissen. Rechne mit etwa 15 Minuten.
 
-> **Stand (2026-11-30, abends):** Der Server kann die Anmeldung über GitHub (Teil A der Spec), sie ist aber aus, bis du sie einschaltest. Die Zugangsdaten der App trägst du im **Rechte-Broker** ein ([Spec 005](../specs/005-rechte-broker/spec.md), gebaut), **nicht** per SSH in eine Datei. Schritte 1 bis 5 gehen jetzt. Der Broker legt die Werte als Datei ab, die nur pocket-server lesen kann; das Einschalten der Anmeldung (Schritt 6) kommt mit Teil B von Spec 015. Die Adresse ohne Port (Port 443) kommt erst nach einer erfolgreichen Probe-Anmeldung. Bis du umschaltest, gilt das bisherige Passwort weiter; du kannst dich also nicht aussperren.
+> **Stand (2026-11-30, nachts):** Spec 015 ist gebaut (Teil A und B). Die Anmeldung über GitHub ist aus, bis du sie mit `pocket-web-login` einschaltest; der öffentliche Eingang bleibt auf `:8443`, bis du den Schalter für 443 setzt. Die Zugangsdaten der App trägst du im **Rechte-Broker** ein ([Spec 005](../specs/005-rechte-broker/spec.md)), **nicht** per SSH in eine Datei. Bis du auf `github` umschaltest, gilt das bisherige Passwort weiter; umschalten geht nur nach einer erfolgreichen Probe-Anmeldung und mit funktionierendem Notzugang, du kannst dich also nicht aussperren.
 
 Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte nie in ein Repo, einen Chat oder eine Inbox ein.
 
@@ -95,13 +95,77 @@ sudo ls -l /etc/pocket-concierge/credentials/pocket-server/
 
 Werte ändern (z. B. neues Client-Secret): dasselbe Formular mit „vorhandenes ersetzen“; der Broker liefert sofort neu aus. **Entziehen** der Freigabe löscht die Datei auf dem Server.
 
-## Schritt 6: Ausprobieren, dann umschalten
+## Schritt 6: Server aktualisieren und Zugangsdaten prüfen
 
-1. Anmeldung über GitHub einschalten, während das Passwort weiter gilt (Modus „beides“). Den Befehl dafür liefert der nächste Bauschritt; bis dahin übernimmt das die Bau-Rolle für dich.
-2. Die Anmeldeseite zeigt jetzt **Mit GitHub anmelden** und weiterhin das Passwort.
-3. **Mit GitHub anmelden** klicken, bei GitHub **Authorize** bestätigen. Du landest auf der Startseite.
-4. Am besten einmal im Tailnet und einmal von einem Gerät ohne Tailscale (z. B. Handy im Mobilfunk) ausprobieren.
-5. Erst wenn das geklappt hat: öffentlicher Eingang auf die Adresse ohne Port (443) und danach das Passwort abschalten. Beides geht nur nach einer erfolgreichen GitHub-Anmeldung in den letzten 24 Stunden.
+Alle Befehle auf dem Server, als Admin (`ssh <benutzer>@<maschine>`).
+
+```bash
+sudo pocket-update            # liest die Datei des Brokers, setzt die Adresse für den Rückruf; ändert sonst nichts
+sudo pocket-web-login status  # Modus password, Zugangsdaten „vorhanden“, Rückruf-Basis https://<maschine>.<tailnet>.ts.net:8443
+sudo pocket-web-login check   # meldet noch: Probe-Anmeldung fehlt
+```
+
+Die **Rückruf-Basis** ist die Adresse, an die GitHub nach der Anmeldung zurückschickt. Solange der öffentliche Eingang auf `:8443` läuft, ist sie `https://<maschine>.<tailnet>.ts.net:8443`; ohne Funnel die Tailnet-Adresse ohne Port. Sie muss zu einer Rückruf-URL aus Schritt 2 passen. `pocket-update` setzt sie selbst aus dem Namen in Tailscale (Datei `/etc/pocket-concierge/web-origin.env`).
+
+## Schritt 7: Probe-Anmeldung über die heutige Adresse
+
+1. Anmeldung über GitHub zusätzlich einschalten; das Passwort gilt weiter:
+
+   ```bash
+   sudo pocket-web-login switch both
+   ```
+
+2. Im Browser `https://<maschine>.<tailnet>.ts.net:8443/login` öffnen (am besten vom Handy im Mobilfunk, ohne Tailscale). Die Seite zeigt **Mit GitHub anmelden** und weiterhin das Passwort.
+3. **Mit GitHub anmelden** klicken, bei GitHub **Authorize** bestätigen. Du landest auf der Startseite. Klickst du den Knopf auf der Tailnet-Adresse ohne Port, schickt dich der Server zuerst auf die Adresse mit `:8443`; die Anmeldung gilt dann dort.
+4. Prüfen:
+
+   ```bash
+   sudo pocket-web-login check
+   ```
+
+   Alles `ok`, am Ende „Bereit für: sudo pocket-web-login switch github“. Der Notzugang braucht einen freigegebenen Tailscale-Login in `PDC_ALLOWED_LOGINS` (`/etc/pocket-concierge/server.env`).
+
+## Schritt 8: Passwort abschalten (Modus github)
+
+```bash
+sudo pocket-web-login switch github
+```
+
+Geht nur, wenn in den letzten 24 Stunden eine Anmeldung über GitHub mit Zwei-Faktor-Anmeldung geklappt hat und der Notzugang nutzbar ist. Danach lehnt der Server Passwort-Anmeldungen ab; der Passwort-Hash bleibt gespeichert, zurück geht es mit `sudo pocket-web-login switch both`. Ein neues Passwort (`sudo pocket-web-password`) schaltet ebenfalls auf `both` zurück.
+
+## Schritt 9: Eine Adresse ohne Port (443)
+
+1. In `/etc/pocket-concierge/pocket-concierge.env` die Zeile ergänzen bzw. ändern:
+
+   ```bash
+   POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443
+   ```
+
+   (`POCKET_CONCIERGE_SERVER_FUNNEL=1` muss schon gesetzt sein.)
+2. `sudo pocket-update`. Das richtet 443 nur ein, wenn der Modus `github` ist und die Zugangsdaten gültig sind; sonst sagt es, was fehlt, und lässt den Eingang auf `:8443`. Danach zeigen Tailnet und Funnel auf denselben Eingang; die Frontdoor erkennt an den Kennzeichen von Tailscale, ob eine Anfrage aus dem Tailnet oder dem Internet kommt. Der alte Eingang `:8443` wird abgebaut, die Rückruf-Basis wird `https://<maschine>.<tailnet>.ts.net`.
+3. `sudo pocket-status` zeigt „Funnel: an, gemeinsamer Eingang …: https://<maschine>.<tailnet>.ts.net/“ und „Anmeldung github, GitHub aktiv“.
+4. Von außen prüfen (Handy im Mobilfunk oder ein Rechner ohne Tailscale):
+
+   | Aufruf | Erwartung |
+   | --- | --- |
+   | `https://<maschine>.<tailnet>.ts.net/` | Anmeldeseite nur mit **Mit GitHub anmelden**; Anmeldung klappt |
+   | `…/inbox`, `…/health`, `…/internal/cards`, `…/broker/`, `…/auth/emergency` | 404 |
+   | `https://<maschine>.<tailnet>.ts.net:8443/` | nicht mehr erreichbar |
+
+   Im Tailnet funktionieren unter derselben Adresse weiter Geräte-API, `/broker/` und Seiten „nur Tailnet“.
+5. In der OAuth App (Schritt 2) die Rückruf-URL mit `:8443` löschen.
+
+Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo pocket-update`.
+
+## Notzugang
+
+Falls GitHub ausfällt oder die App kaputt ist, gibt es einen Einmal-Link vom Terminal:
+
+```bash
+sudo pocket-web-login emergency
+```
+
+Er gilt 10 Minuten, nur einmal und nur im Tailnet (oder lokal über einen SSH-Tunnel, der Befehl nennt beide Wege). Die Sitzung gilt 12 Stunden, in jedem Modus. Den Link nicht weitergeben oder speichern; aus dem Internet liefert `/auth/emergency` immer 404. Alle Sitzungen beenden: `sudo pocket-web-login logout-all`.
 
 ## Wenn etwas nicht klappt
 
@@ -111,7 +175,9 @@ Werte ändern (z. B. neues Client-Secret): dasselbe Formular mit „vorhandenes 
 | „Dieses Konto ist nicht freigegeben“ | Falsche Konto-ID in Schritt 5 oder im Browser ist ein anderes GitHub-Konto angemeldet. |
 | „Bitte bei GitHub die Zwei-Faktor-Anmeldung einschalten“ | Schritt 1. |
 | „GitHub hat keine Angabe zur Zwei-Faktor-Anmeldung geliefert“ | GitHub liefert das Feld nicht; ohne diese Angabe lässt der Server niemanden herein. Melde das; Spec 015, „Offene Punkte“. |
-| GitHub nicht erreichbar oder App kaputt | Solange das Passwort gilt: mit Passwort anmelden. Einen Notzugang per Einmal-Link gibt es, bevor das Passwort abgeschaltet werden kann. |
+| GitHub nicht erreichbar oder App kaputt | Im Modus `both` mit Passwort anmelden, sonst Notzugang: `sudo pocket-web-login emergency`. |
+| „Anmeldung abgelaufen“ direkt nach GitHub | Start und Rückruf liefen über verschiedene Adressen. Die Rückruf-Basis (`sudo pocket-web-login status`) und die URLs in Schritt 2 vergleichen; nach dem Wechsel auf 443 `sudo pocket-update` ausführen. |
+| `pocket-update` meldet „Öffentlicher Eingang auf 443 verweigert“ | Modus ist nicht `github` oder die Zugangsdaten fehlen: Schritte 6 bis 8. |
 | Secret versehentlich irgendwo eingefügt (Chat, Datei) | Bei GitHub unter **Client secrets** ein neues erzeugen, das alte löschen, Schritt 5 wiederholen („vorhandenes ersetzen“). |
 | Broker meldet „Tresor versiegelt“ | Erst entsperren ([anleitung-broker.md](anleitung-broker.md), Schritt 6). Die schon ausgelieferte Datei bleibt auch bei versiegeltem Tresor erhalten. |
 

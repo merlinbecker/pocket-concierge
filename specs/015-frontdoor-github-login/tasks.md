@@ -38,7 +38,7 @@
 ## Phase 5: Doku
 
 - [x] T018 arc42 (5, 6, 7, 8, 9, 11, 12, 13: Stand Teil A), `docs/anleitung-github-login.md` (ohne Eintragen per SSH), `CLAUDE.md`, Devlog, Backlog, Spec-Status
-- [ ] T019 Teil B: `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, `docs/bootstrap.md` beim Umstellen auf 443
+- [x] T019 Teil B: `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, `docs/bootstrap.md` beim Umstellen auf 443
 
 ## Phase 6: Teil B, neu gefasst (Convergence 2026-11-30)
 
@@ -54,4 +54,4 @@ Ersetzt T001–T008 und T014–T017 (Entwurf siehe [plan.md](plan.md), „Teil B
 - [x] T027 [P] [US3] `host/tests/test_frontdoor_generator.py` und `frontdoor_integration.sh`: gemeinsamer Eingang mit gefälschten Kopfzeilen (Funnel + Login, ohne beide, `_`, `X-PDC-Zone`), Geräte-API, `/internal`, tailnet-only, `/broker/`, `/auth/emergency` öffentlich 404
 - [x] T028 [US3] `host/lib/funnel.sh` (`funnel_risky`, `serve_configured`, Abbau alter Einträge, Ziel 443) und `setup-host.sh` (Schalter 443, Regel Modus `github`, Reihenfolge beim Rückweg); `pocket-status`
 - [x] T029 [P] [US3] `host/tests/test-funnel.sh`: Attrappe mit Zustand; 8443 → 443, zweiter Lauf ohne Änderung, Rückweg, unsichere Ziele
-- [ ] T030 Doku: `docs/anleitung-github-login.md`, `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, arc42, Devlog, Backlog, Spec-Status
+- [x] T030 Doku: `docs/anleitung-github-login.md`, `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, arc42, Devlog, Backlog, Spec-Status

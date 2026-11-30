@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Teil A gebaut (2026-11-30): OAuth-Ablauf, Anmeldemodi, Tests im Server; ohne Konfiguration ändert sich nichts. Teil B zurückgestellt bis nach Spec 005 (siehe „Umplanung“). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md).
+**Status**: Gebaut (2026-11-30). Teil A: OAuth-Ablauf, Anmeldemodi, Tests im Server. Teil B: Zugangsdaten aus dem Broker, `pocket-web-login`, Notzugang, gemeinsamer Eingang auf 443 hinter dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` (nur im Modus `github`). Ohne Umschalten ändert sich nichts; Umsetzung siehe [plan.md](plan.md), „Teil B: Umsetzung“. Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md).
 
 **Input**: Entscheidung des Nutzers vom 2026-11-30: „Die Frontdoor-Anmeldung (Spec 008/011, `server/webauth.py`, nginx `auth_request`) wird auf GitHub-Login umgebaut, für Tailnet und für den öffentlichen Eingang. Nur ein erlaubtes GitHub-Konto, geprüft über die numerische Konto-ID. 2FA-Prüfung. Das Master-Passwort entfällt, höchstens als lokaler Notzugang. Der Passkey als Step-up bleibt für den Broker. Client-ID und Client-Secret trägt der Nutzer einmal per SSH in eine root-eigene Datei ein, nie über Chat oder Inbox. Die Umstellung darf den Nutzer nicht aussperren.“ Nachtrag: „Die öffentliche Webseite soll ohne Port erreichbar sein, also Funnel auf 443: `https://<maschine>.<tailnet>.ts.net/` von überall. Dahinter wie bisher die Frontdoor, der Broker ist `/broker/`.“
 
