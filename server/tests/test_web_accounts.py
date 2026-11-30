@@ -34,7 +34,7 @@ def acc_server(server, tmp_path):
     accounts = tmp_path / "github-accounts"
 
     def make(**env):
-        base = {"PDC_WEB_LOGIN_MODE": "both", "PDC_GITHUB_CREDENTIAL_FILE": str(creds), "PDC_WEB_ORIGIN": ORIGIN,
+        base = {"PDC_GITHUB_CREDENTIAL_FILE": str(creds), "PDC_WEB_ORIGIN": ORIGIN,
                 "PDC_SITES_FILE": str(tmp_path / "sites.json")}
         base.update(env)
         return server(**base)
@@ -150,9 +150,9 @@ def test_broken_list_fails_closed(acc_server, github, content):
     os.chmod(acc_server.accounts, 0o600)
     main, _ = acc_server()
     assert main.github_config() is None
-    m = public_client(main).get("/auth/methods").json()
-    assert m["github"] is False and m["password"] is True   # Passwort bleibt
-    assert login(public_client(main)).status_code == 200
+    assert public_client(main).get("/auth/methods").json()["github"] is False
+    assert public_client(main).get("/").status_code == 404           # öffentlich zu
+    assert tailnet_client(main).get("/concierge/api/inbox").status_code == 200   # Tailnet bleibt
 
 
 def test_list_readable_by_others_rejected(acc_server, github):
@@ -224,7 +224,7 @@ def test_home_lists_only_allowed(guest_session):
                                  "/BROKER/", "/./broker/x"])
 def test_broker_never_for_guests(guest_session, uri):
     """Auch ein Konto mit „alle Seiten“ bekommt /broker/ nicht, egal wie der Pfad geschrieben ist."""
-    c = guest_session(OTHER, client=tailnet_client)
+    c = guest_session(OTHER)
     assert check(c, uri) == 403
     assert check(c, "/palast/", "broker") == 403   # Kopfzeile der Frontdoor zählt ebenfalls
     assert check(c, "/testseite/", "testseite") == 204
@@ -242,10 +242,9 @@ def test_owner_gets_everything(guest_session):
     assert 'href="/broker/"' in c.get("/").text
 
 
-def test_password_and_emergency_sessions_are_owner(guest_session):
-    c = tailnet_client(guest_session.main)
-    assert login(c).status_code == 200
-    assert check(c, "/broker/", "broker") == 204
+def test_tailnet_identity_is_owner(guest_session):
+    """Tailnet: die Tailscale-Identität aus der Allowlist reicht für alle Seiten, auch /broker/."""
+    assert check(tailnet_client(guest_session.main), "/broker/", "broker") == 204
 
 
 def test_site_change_applies_immediately(guest_session, acc_server):

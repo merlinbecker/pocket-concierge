@@ -2,7 +2,5 @@
 fastapi>=0.110
 uvicorn>=0.29
 httpx>=0.27
-# Passwort-Hash der Web-UI (argon2id, Spec 008)
-argon2-cffi>=23.1
 # Kartenprofil picpak-400x300: Karte als PNG, 1 Bit (Spec 014)
 pillow>=11.0

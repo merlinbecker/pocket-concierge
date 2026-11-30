@@ -89,7 +89,7 @@ def gh_server(server, tmp_path):
     creds = write_creds(tmp_path / "github-oauth")
 
     def make(**env):
-        base = {"PDC_WEB_LOGIN_MODE": "both", "PDC_GITHUB_CREDENTIAL_FILE": str(creds), "PDC_WEB_ORIGIN": ORIGIN}
+        base = {"PDC_GITHUB_CREDENTIAL_FILE": str(creds), "PDC_WEB_ORIGIN": ORIGIN}
         base.update(env)
         return server(**base)
     make.creds = creds
@@ -160,7 +160,7 @@ def test_login_public_ok_token_revoked(gh_server, github, caplog):
     assert 'id="screen"' in c.get("/concierge/").text
     assert c.get("/login", follow_redirects=False).status_code == 302   # schon angemeldet
     health = local_client(main).get("/health").json()["web"]
-    assert health["mode"] == "both" and health["github"]["active"] is True
+    assert health["github"]["active"] is True and health["github"]["probed"] > 0
     assert health["github"]["logins"]["public"]["two_fa"] is True
     assert "Login über GitHub" in caplog.text
 
@@ -401,71 +401,44 @@ def test_failed_callbacks_count_for_brake(gh_server, github):
                         follow_redirects=False)) == "gesperrt"
 
 
-# ---------- Modi und Übergang ----------
+# ---------- Nur GitHub öffentlich, kein Passwort (Nachtrag Spec 015 vom 2026-11-30) ----------
 
-def test_default_mode_password_ignores_credentials(gh_server, github):
-    """Ohne PDC_WEB_LOGIN_MODE bleibt alles wie bisher, auch wenn Zugangsdaten vorliegen."""
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE=None)
-    c = public_client(main)
-    assert c.get("/auth/methods").json() == {"mode": "password", "password": True, "github": False,
-                                             "github_missing": False}
-    assert c.get("/auth/github/start", follow_redirects=False).status_code == 404
-    assert fehler(c.get("/auth/github/callback", params={"code": "a", "state": "b"}, follow_redirects=False)) == "aus"
-    assert login(c).status_code == 200
-
-
-def test_mode_both_shows_both(gh_server, github):
+def test_methods_github_only(gh_server, github):
     main, _ = gh_server()
-    m = public_client(main).get("/auth/methods").json()
-    assert m == {"mode": "both", "password": True, "github": True, "github_missing": False}
-    assert login(public_client(main)).status_code == 200
+    assert public_client(main).get("/auth/methods").json() == {"github": True, "password": False,
+                                                               "github_missing": False}
 
 
-def test_mode_both_without_credentials(gh_server, github):
+def test_password_login_gone(gh_server, github):
+    main, _ = gh_server(PDC_WEB_PASSWORD_HASH="$argon2id$v=19$m=8,t=1,p=1$x$y", PDC_WEB_LOGIN_MODE="password")
+    for c in (public_client(main), tailnet_client(main)):
+        r = c.post("/auth/login", json={"password": "x" * 30}, headers={"X-PDC-CSRF": "login"})
+        assert r.status_code == 410
+    assert main.OLD_LOGIN_SETTINGS == ["PDC_WEB_LOGIN_MODE", "PDC_WEB_PASSWORD_HASH"]
+    assert main.github_config() is not None   # alter Modus „password“ schaltet GitHub nicht mehr ab
+
+
+def test_old_password_sessions_dropped(gh_server, github, tmp_path):
+    main, _ = gh_server()
+    main.q("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
+           "VALUES ('alt', 1, 9e12, 1, 'public', 'x', 'password')")
+    main, _ = gh_server()
+    assert not main.q("SELECT 1 FROM web_sessions WHERE origin='password'")
+
+
+def test_without_credentials_public_closed(gh_server, github):
+    """Ohne gültige GitHub-Zugangsdaten ist der öffentliche Eingang zu: 404, nur die Anmeldeseite sagt es."""
     main, _ = gh_server(PDC_GITHUB_CREDENTIAL_FILE="/nicht/da")
     c = public_client(main)
-    assert c.get("/auth/methods").json()["github_missing"] is True
-    assert c.get("/auth/github/start", follow_redirects=False).status_code == 404
-    assert login(c).status_code == 200   # Passwort geht weiter
-
-
-def test_mode_github_password_gone_and_old_sessions_end(gh_server, github):
-    main, _ = gh_server()
-    pw = public_client(main)
-    assert login(pw).status_code == 200
-    gh = public_client(main, ip="203.0.113.9")
-    full_login(gh, github)
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE="github")
-    for c in (pw, gh):
-        c.app = main.app
-    assert login(public_client(main)).status_code == 410
-    assert pw.get("/auth/session").status_code == 401          # Passwort-Sitzung endet
-    assert gh.get("/auth/session").status_code == 200          # GitHub-Sitzung bleibt
-    assert public_client(main).get("/auth/methods").json()["password"] is False
-
-
-def test_mode_github_without_credentials_no_fallback(gh_server, github):
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE="github", PDC_GITHUB_CREDENTIAL_FILE="/nicht/da")
-    c = public_client(main)
-    assert c.get("/auth/methods").json() == {"mode": "github", "password": False, "github": False,
-                                             "github_missing": True}
-    assert login(c).status_code == 410
-
-
-def test_mode_password_ends_github_sessions(gh_server, github):
-    main, _ = gh_server()
-    c = public_client(main)
-    full_login(c, github)
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE="password")
-    c.app = main.app
-    assert c.get("/auth/session").status_code == 401
-
-
-def test_mode_alias_and_unknown(gh_server, github):
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE="password+github")
-    assert main.LOGIN_MODE == "both"
-    main, _ = gh_server(PDC_WEB_LOGIN_MODE="gihtub")
-    assert main.LOGIN_MODE == "password"
+    assert c.get("/auth/methods").json() == {"github": False, "password": False, "github_missing": True}
+    assert c.get("/login").status_code == 200
+    for path in ("/", "/concierge/", "/concierge/api/inbox", "/auth/session", "/auth/github/start",
+                 "/auth/github/callback", "/web/inbox"):
+        assert c.get(path, follow_redirects=False).status_code == 404, path
+    assert c.get("/auth/check").status_code == 401
+    assert c.post("/auth/login", json={"password": "x"}, headers={"X-PDC-CSRF": "login"}).status_code == 404
+    # im Tailnet geht es ohne GitHub weiter (Tailscale-Identität)
+    assert tailnet_client(main).get("/concierge/api/inbox").status_code == 200
 
 
 def test_allowed_id_change_ends_sessions_without_restart(gh_server, github):
@@ -489,7 +462,7 @@ def test_credentials_from_systemd_directory(server, tmp_path, github):
     d = tmp_path / "creds"
     d.mkdir()
     write_creds(d / "github-oauth", extra=f"PDC_WEB_ORIGIN={ORIGIN}\n", mode=0o400)
-    main, _ = server(PDC_WEB_LOGIN_MODE="both", CREDENTIALS_DIRECTORY=str(d))
+    main, _ = server(PDC_GITHUB_CREDENTIAL_FILE=None, CREDENTIALS_DIRECTORY=str(d))
     c = public_client(main)
     assert full_login(c, github).status_code == 200
 
@@ -510,12 +483,6 @@ def test_github_session_7_days_absolute(gh_server, github, monkeypatch):
     assert c.get("/auth/session").status_code == 200
     t[0] += 120
     assert c.get("/auth/session").status_code == 401
-
-
-def test_password_session_lifetime_unchanged(gh_server, github):
-    main, _ = gh_server()
-    r = login(public_client(main))
-    assert "max-age=2592000" in r.headers["set-cookie"].lower()   # 30 Tage wie bisher
 
 
 def test_logout_needs_csrf(gh_server, github):
@@ -544,3 +511,50 @@ def test_github_endpoints_not_on_local_entrance(gh_server, github):
     main, _ = gh_server(PDC_ALLOW_LOCAL="1")
     c = local_client(main)
     assert c.get("/auth/github/start", follow_redirects=False).status_code == 404
+
+
+# ---------- Bestätigung für den Broker (Nachtrag 2026-11-30) ----------
+
+STEPUP = "S" * 40
+
+
+def stepup_login(c, github):
+    r = c.get("/auth/github/start", params={"stepup": STEPUP, "next": "/broker/"}, follow_redirects=False)
+    assert r.status_code == 302, r.text
+    code, state = github.authorize(r.headers["location"])
+    return c.get("/auth/github/callback", params={"code": code, "state": state}, follow_redirects=False)
+
+
+def test_stepup_flow_owner_with_2fa(gh_server, github):
+    main, _ = gh_server()
+    r = stepup_login(public_client(main), github)
+    assert r.status_code == 200 and "https://knoten.example.invalid/broker/?bestaetigt=github" in r.text
+    got = local_client(main).get("/internal/github-stepup", params={"nonce": STEPUP}).json()
+    assert got["ready"] is True and got["confirmed"]["account"] == ALLOWED
+
+
+def test_stepup_needs_2fa_even_if_not_required(gh_server, github):
+    write_creds(gh_server.creds, extra="PDC_GITHUB_REQUIRE_2FA=0\n")
+    main, _ = gh_server()
+    github.user = {"id": ALLOWED, "login": "erlaubt", "two_factor_authentication": False}
+    assert fehler(stepup_login(public_client(main), github)) == "bestaetigung"
+    assert local_client(main).get("/internal/github-stepup", params={"nonce": STEPUP}).json()["confirmed"] is None
+
+
+def test_stepup_bad_nonce(gh_server, github):
+    main, _ = gh_server()
+    c = public_client(main)
+    assert c.get("/auth/github/start", params={"stepup": "kurz"}, follow_redirects=False).status_code == 400
+
+
+def test_stepup_return_url_configurable(gh_server, github):
+    main, _ = gh_server(PDC_BROKER_URL="https://anders.example.invalid/broker/")
+    assert "https://anders.example.invalid/broker/?bestaetigt=github" in stepup_login(public_client(main), github).text
+
+
+def test_stepup_start_forwarded_to_origin(gh_server, github):
+    main, _ = gh_server(PDC_WEB_ORIGIN="https://testserver:8001")
+    r = tailnet_client(main).get("/auth/github/start", params={"stepup": STEPUP, "next": "/broker/"},
+                                 follow_redirects=False)
+    assert r.headers["location"].startswith("https://testserver:8001/auth/github/start?")
+    assert f"stepup={STEPUP}" in r.headers["location"]

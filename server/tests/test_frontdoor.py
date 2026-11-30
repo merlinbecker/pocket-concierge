@@ -11,28 +11,23 @@ def check(c, **headers):
 
 
 def test_auth_check_needs_session_per_zone(server):
+    """Öffentlich braucht es eine Sitzung (GitHub); im Tailnet reicht die Tailscale-Identität (Nachtrag Spec 015)."""
     main, _ = server()
     p, t = public_client(main), tailnet_client(main)
-    assert check(p) == 401 and check(t) == 401
+    assert check(p) == 401 and check(t) == 204
     login(p)
     assert check(p) == 204
-    assert check(t) == 401                      # Sitzung gilt nur in ihrer Zone
-    t.cookies.set("__Host-pdc-ts", p.cookies["__Host-pdc-pub"])
-    assert check(t) == 401
-    login(t)
-    assert check(t) == 204
+    q = public_client(main)
+    q.cookies.set("__Host-pdc-pub", "erfunden")
+    assert check(q) == 401
 
 
 def test_auth_check_allowlist_in_tailnet(server):
     main, _ = server()
-    t = tailnet_client(main)
-    login(t)
     stranger = tailnet_client(main, "fremd@example.org")
-    stranger.cookies.set("__Host-pdc-ts", t.cookies["__Host-pdc-ts"])
     assert check(stranger) == 403
     tagged = tailnet_client(main)
     del tagged.headers["Tailscale-User-Login"]
-    tagged.cookies.set("__Host-pdc-ts", t.cookies["__Host-pdc-ts"])
     assert check(tagged) == 403
 
 

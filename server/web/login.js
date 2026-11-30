@@ -1,15 +1,11 @@
-// Gemeinsame Anmeldeseite der Frontdoor (Spec 008, Spec 011): Passwort an /auth/login, Sitzung als
-// HttpOnly-Cookie für alle Seiten; danach zurück zu ?next=<pfad> (nur Pfade dieser Adresse).
-// Spec 015: Welche Wege gelten (Passwort, GitHub), sagt /auth/methods; GitHub über /auth/github/start.
+// Gemeinsame Anmeldeseite der Frontdoor (Spec 011, Spec 015 mit Nachtrag vom 2026-11-30): öffentlich nur über
+// GitHub (/auth/github/start), danach zurück zu ?next=<pfad> (nur Pfade dieser Adresse). Im Tailnet braucht es
+// keine Anmeldung (Tailscale-Identität); ein Web-Passwort gibt es nicht mehr.
 "use strict";
 
 (() => {
   const $ = (id) => document.getElementById(id);
-  const msg = (text) => { $("login-msg").textContent = text; };
-
-  if (!window.isSecureContext) {
-    msg("Die Anmeldung braucht HTTPS. Bitte HTTPS-Zertifikate im Tailnet aktivieren oder die öffentliche Adresse nutzen.");
-  }
+  const msg = (text) => { $("github-msg").textContent = text; };
 
   // Nur eigene Pfade: beginnt mit genau einem „/“, kein Backslash, kein Leerraum (kein offener Redirect).
   function target() {
@@ -22,15 +18,6 @@
     return q;
   }
 
-  const answers = {
-    400: "Die Anmeldung braucht HTTPS.",
-    401: "Anmeldung fehlgeschlagen.",
-    403: "Anmeldung abgelehnt.",
-    429: "Zu viele Versuche, bitte später erneut.",
-    410: "Die Anmeldung mit Passwort ist abgeschaltet.",
-    503: "Zugang nicht eingerichtet. Auf dem Server: sudo pocket-web-password",
-  };
-
   // Meldungen nach einem Rückruf von GitHub (/login?fehler=…)
   const githubErrors = {
     abgelaufen: "Die Anmeldung ist abgelaufen oder kam aus einem anderen Browser. Bitte erneut.",
@@ -41,60 +28,24 @@
     abgebrochen: "Anmeldung bei GitHub abgebrochen.",
     gesperrt: "Zu viele Versuche, bitte später erneut.",
     aus: "Die Anmeldung über GitHub ist nicht eingerichtet.",
+    bestaetigung: "Bestätigen kann nur das Eigentümerkonto mit Zwei-Faktor-Anmeldung.",
   };
   const err = /[?&]fehler=([a-z0-9-]+)/.exec(location.search);
 
   async function methods() {
-    let m = { password: true, github: false, github_missing: false };
+    let m = { github: false, github_missing: true };
     try {
       const r = await fetch("/auth/methods", { credentials: "same-origin" });
       if (r.ok) m = await r.json();
-    } catch (_) { /* Standard: nur Passwort */ }
+    } catch (_) { /* ohne Antwort: nicht eingerichtet */ }
     if (m.github) {
-      $("github-box").hidden = false;
       const next = target();
       $("github-login").href = "/auth/github/start" + (next !== "/" ? `?next=${next}` : "");
-      $("login-title").textContent = "Mit Passwort";
+      $("github-login").hidden = false;
+    } else {
+      msg("Der öffentliche Zugang ist noch nicht eingerichtet (Anmeldung über GitHub fehlt).");
     }
-    if (!m.password) $("login-form").hidden = true;
-    if (m.github_missing) {
-      $("github-box").hidden = false;
-      $("github-login").hidden = true;
-      $("github-msg").textContent = "GitHub-Anmeldung nicht eingerichtet.";
-    }
-    if (err) ($("github-box").hidden ? msg : (t) => { $("github-msg").textContent = t; })(
-      githubErrors[err[1]] || "Anmeldung fehlgeschlagen.");
+    if (err) msg(githubErrors[err[1]] || "Anmeldung fehlgeschlagen.");
   }
   methods();
-
-  $("login-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const password = $("password").value;
-    if (!password) return;
-    $("login-submit").disabled = true;
-    msg("prüfe …");
-    try {
-      const r = await fetch("/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-PDC-CSRF": "login" },
-        body: JSON.stringify({ password }),
-        credentials: "same-origin",
-      });
-      if (r.ok) { location.replace(target()); return; }
-      let text = answers[r.status] || `Fehler (HTTP ${r.status}).`;
-      if (r.status === 429) {
-        const wait = parseInt(r.headers.get("Retry-After") || "0", 10);
-        if (wait > 0) text += ` Frühestens in ${wait < 120 ? `${wait} s` : `${Math.ceil(wait / 60)} min`}.`;
-      }
-      msg(text);
-      $("password").value = "";
-    } catch (_) {
-      msg("Keine Verbindung zum Server.");
-    } finally {
-      $("login-submit").disabled = false;
-      $("password").focus();
-    }
-  });
-
-  $("password").focus();
 })();

@@ -11,11 +11,11 @@ FILES = {
 }
 
 
-def test_without_session_401_on_both_entrances(server):
+def test_without_session_401_public_tailnet_by_identity(server):
     main, _ = server()
-    for c in (public_client(main), tailnet_client(main)):
-        for path in FILES:
-            assert c.get(path).status_code == 401, path
+    for path in FILES:
+        assert public_client(main).get(path).status_code == 401, path
+        assert tailnet_client(main).get(path).status_code == 200, path   # Tailscale-Identität reicht
 
 
 def test_foreign_login_in_tailnet_403(server):
@@ -83,4 +83,6 @@ def test_other_web_paths_stay_no_store(server):
 
 def test_device_api_not_affected(server):
     _, c = server()
-    assert c.get("/concierge/gfx/fonts/pocket-8x16.fnt", headers={"Tailscale-User-Login": LOGIN}).status_code == 401
+    # Tailnet: die Identität reicht auch für Grafiken; das Geräte-Token ändert daran nichts
+    assert c.get("/concierge/gfx/fonts/pocket-8x16.fnt", headers={"Tailscale-User-Login": LOGIN}).status_code == 200
+    assert c.get("/concierge/gfx/fonts/pocket-8x16.fnt", headers={"Tailscale-User-Login": "fremd@example.org"}).status_code == 403

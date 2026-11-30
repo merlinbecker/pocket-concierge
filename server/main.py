@@ -100,19 +100,22 @@ def env_number(name: str, default: float) -> float:
         return default
 
 
-LOGIN_MODE, LOGIN_MODE_VALID = webauth.normalize_mode(os.environ.get("PDC_WEB_LOGIN_MODE"))
+# Anmeldung (Spec 015 mit Nachtrag vom 2026-11-30): Tailnet über die Tailscale-Identität, öffentlich nur GitHub.
+# PDC_WEB_LOGIN_MODE und PDC_WEB_PASSWORD_HASH gibt es nicht mehr; sie werden ignoriert.
+OLD_LOGIN_SETTINGS = [k for k in ("PDC_WEB_LOGIN_MODE", "PDC_WEB_PASSWORD_HASH") if os.environ.get(k, "").strip()]
+# Rücksprung nach einer Bestätigung für den Broker (Step-up per GitHub): Tailnet-Adresse der Broker-Seite
+BROKER_URL = os.environ.get("PDC_BROKER_URL", "").strip()
 # Zugangsdaten der GitHub-Anmeldung (Spec 015): austauschbare Quelle, heute eine Credential-Datei
 GITHUB = ghauth.source_from_env()
-WEB = webauth.WebAuth(q, os.environ.get("PDC_WEB_PASSWORD_HASH", ""), env_number("PDC_WEB_SESSION_DAYS", 30),
-                      env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0), env_number("PDC_WEB_UNLOCK_AT", 0),
-                      mode=LOGIN_MODE, github_days=env_number("PDC_WEB_GITHUB_SESSION_DAYS", 7))
+WEB = webauth.WebAuth(q, env_number("PDC_WEB_SESSION_DAYS", 30), env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0),
+                      env_number("PDC_WEB_UNLOCK_AT", 0), github_days=env_number("PDC_WEB_GITHUB_SESSION_DAYS", 7))
 
 
 def github_config() -> ghauth.GitHubConfig | None:
-    """Aktuelle GitHub-Konfiguration, nur in den Modi both und github; hält WEB.github_tags aktuell.
+    """Aktuelle GitHub-Konfiguration (None = nicht eingerichtet); hält WEB.github_tags aktuell.
 
     Ändert sich die Kontenliste (Spec 017), enden die Sitzungen entfernter Konten sofort."""
-    cfg = GITHUB.load() if LOGIN_MODE in ("both", "github") else None
+    cfg = GITHUB.load()
     tags = cfg.tags if cfg else {}
     if cfg and tags.keys() != WEB.github_tags.keys():
         WEB.drop_github_sessions(tags)
@@ -129,10 +132,33 @@ github_config()
 WEB.startup()
 
 
+def _tailnet_key() -> bytes:
+    """Schlüssel für die CSRF-Token der Tailnet-Zugänge (ohne Sitzung); einmal erzeugt, in SQLite."""
+    rows = q("SELECT v FROM state WHERE k='tailnet_key'")
+    if rows:
+        return bytes.fromhex(rows[0]["v"])
+    key = os.urandom(32)
+    q("INSERT OR REPLACE INTO state VALUES ('tailnet_key', ?)", (key.hex(),))
+    return key
+
+
+TAILNET_KEY = _tailnet_key()
+
+
+def tailnet_session(login: str) -> tuple[str, dict]:
+    """Tailnet (Nachtrag Spec 015): Die Tailscale-Identität aus PDC_ALLOWED_LOGINS reicht, ohne Web-Sitzung.
+    Liefert dieselbe Form wie eine Sitzung: (Kennung für das CSRF-Token, Zeile)."""
+    ident = hmac.new(TAILNET_KEY, f"tailnet:{login}".encode(), hashlib.sha256).hexdigest()
+    now = time.time()
+    return ident, {"id_hash": "", "created": now, "expires": now + 86400, "last_used": now, "entrance": "tailnet",
+                   "pw_tag": "", "origin": "tailscale"}
+
+
 # ---------- Zugang (Spec 007, Spec 008) ----------
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
-LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300"}
+LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300",
+               "/internal/github-stepup"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
@@ -146,6 +172,8 @@ WEB_FILES = {
     "/auth/style.css": "style.css", "/auth/home.js": "home.js",
 }
 WEB_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/login", "/auth/check"}
+# Öffentlich ohne GitHub-Zugangsdaten: nur die Anmeldeseite („nicht eingerichtet“) und ihre Teile, sonst 404
+PUBLIC_CLOSED_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/methods", "/auth/check"}
 WEB_PAGES = {"/", UI, UI + "index.html"}   # ohne Sitzung: Weiterleitung zur Anmeldung
 # Alte Pfade (Spec 007/008/010) → neue (Spec 011); /web/… nach Präfix, siehe legacy_target()
 LEGACY = {"/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", "/render.js": UI + "render.js",
@@ -271,10 +299,17 @@ class AccessMiddleware:
         if zone_of(path) != "web":
             return await self.app(scope, receive, send)
 
-        secret = cookie_parser(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE.get(entrance, ""))
-        if secret and LOGIN_MODE != "password":
-            github_config()
-        row = WEB.session(secret, entrance) if secret else None
+        if entrance == "tailnet":
+            # check_access hat die Identität schon gegen PDC_ALLOWED_LOGINS geprüft
+            login = headers[b"tailscale-user-login"].decode("latin-1").strip().lower()
+            secret, row = tailnet_session(login)
+        else:
+            secret = cookie_parser(headers.get(b"cookie", b"").decode("latin-1")).get(COOKIE.get(entrance, ""))
+            gh = github_config()
+            if entrance == "public" and not gh and path not in PUBLIC_CLOSED_OPEN:
+                # Öffentlich nur GitHub: ohne gültige Zugangsdaten ist der öffentliche Eingang zu.
+                return await JSONResponse({"detail": "Not Found"}, status_code=404)(scope, receive, send)
+            row = WEB.session(secret, entrance) if secret else None
         scope["pdc_session"] = (secret, row) if row else None
 
         # Grafik-Assets (Spec 010) behalten ihr „private, no-cache“ mit ETag, alles andere no-store
@@ -632,12 +667,11 @@ async def lifespan(_app):
         log.warning("Zugang gesperrt: PDC_ALLOWED_LOGINS ist leer. Über tailscale serve gibt es nur 403.")
     if TOKEN in ("change-me", "bitte-aendern"):
         log.warning("PDC_TOKEN ist ein Beispielwert. Bitte ein eigenes Token setzen.")
-    if not LOGIN_MODE_VALID:
-        log.warning("PDC_WEB_LOGIN_MODE unbekannt (password, both, github), nehme password")
-    if LOGIN_MODE != "password" and not github_config():
-        log.warning("Anmeldemodus %s, aber GitHub-Anmeldung nicht eingerichtet: %s", LOGIN_MODE, GITHUB.problem)
-    if LOGIN_MODE != "github" and not WEB.configured:
-        log.warning("Web-UI gesperrt: PDC_WEB_PASSWORD_HASH fehlt oder ist ungültig. Passwort setzen: sudo pocket-web-password")
+    if OLD_LOGIN_SETTINGS:
+        log.warning("%s ignoriert: Das Web-Passwort entfällt (Tailnet über Tailscale, öffentlich nur GitHub)",
+                    ", ".join(OLD_LOGIN_SETTINGS))
+    if not github_config():
+        log.warning("Öffentlicher Eingang zu, GitHub-Anmeldung nicht eingerichtet: %s", GITHUB.problem)
     if AGENT == "concierge" and not CARD_TOKEN:
         log.warning("PDC_CARD_TOKEN fehlt: pocket-card kann keine Karten liefern.")
     if WORKER:
@@ -655,9 +689,10 @@ api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/ap
 @app.get("/health")
 def health():
     return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed",
-            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "mode": LOGIN_MODE, "emergency": True,
+            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "tailnet": "tailscale", "emergency": True,
                     "github": {"active": bool(github_config()), "ready": github_ready(),
-                               "problem": "" if github_ready() else GITHUB.problem, "logins": WEB.github_logins()}}}
+                               "problem": "" if github_ready() else GITHUB.problem, "logins": WEB.github_logins(),
+                               "probed": int(WEB.probed())}}}
 
 
 @api.put("/rec/{rec_id}/chunk/{n}")
@@ -880,44 +915,9 @@ def asset(name: str):
 # ---------- Web-UI: Login und Sitzung (Spec 008, gemeinsam für alle Seiten seit Spec 011) ----------
 
 @app.post("/auth/login")
-async def web_login(request: Request):
-    entrance = request.scope.get("pdc_entrance", "")
-    if request.headers.get("x-pdc-csrf") != "login" or not same_origin(request):
-        raise HTTPException(403, "Herkunft abgelehnt")
-    if LOGIN_MODE == "github":
-        raise HTTPException(410, "Passwort-Anmeldung abgeschaltet")
-    if not WEB.configured:
-        raise HTTPException(503, "Zugang nicht eingerichtet")
-    if entrance == "tailnet" and request.headers.get("x-forwarded-proto") != "https":
-        raise HTTPException(400, "HTTPS nötig")
-    body = await request.body()
-    if len(body) > 4096:
-        raise HTTPException(413)
-    try:
-        password = json.loads(body).get("password")
-        assert isinstance(password, str) and password
-    except (ValueError, AttributeError, AssertionError):
-        raise HTTPException(400, "bad json") from None
-    source = webauth.source_key(entrance, request.headers.get("x-forwarded-for"),
-                                request.headers.get("tailscale-user-login"))
-    result, wait = await run_in_threadpool(WEB.attempt, source, entrance, password)
-    del password
-    if result == "blocked":
-        log.warning("Login abgelehnt (gesperrt): eingang=%s quelle=%s noch=%ds",
-                    webauth.ENTRANCE_LABEL.get(entrance, entrance), source, wait)
-        return JSONResponse({"detail": "Zu viele Versuche, bitte später erneut"}, status_code=429,
-                            headers={"Retry-After": str(wait)})
-    if result != "ok":
-        raise HTTPException(401, "Anmeldung fehlgeschlagen")
-    old = request.scope.get("pdc_session")
-    if old:
-        WEB.delete_session(old[0])   # nach dem Login nie die alte Kennung weiterverwenden
-    secret, expires = WEB.create_session(entrance)
-    log.info("Login: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance, entrance), source)
-    resp = JSONResponse({"ok": True})
-    resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
-                    secure=True, httponly=True, samesite="strict")
-    return resp
+async def web_login():
+    """Passwort-Anmeldung (Spec 008) entfällt: Tailnet über Tailscale, öffentlich nur GitHub."""
+    raise HTTPException(410, "Passwort-Anmeldung entfällt")
 
 
 @app.post("/auth/logout", dependencies=[Depends(require_session)])
@@ -957,6 +957,22 @@ def continue_page(target: str) -> str:
             f'</head>\n<body>\n  <p>Angemeldet. <a href="{t}">Weiter</a></p>\n</body>\n</html>\n')
 
 
+def broker_url(cfg: ghauth.GitHubConfig) -> str:
+    """Tailnet-Adresse der Broker-Seite für den Rücksprung: PDC_BROKER_URL, sonst Host von PDC_WEB_ORIGIN ohne Port."""
+    if BROKER_URL:
+        return BROKER_URL
+    return f"https://{urlsplit(cfg.origin).hostname}/broker/"
+
+
+def stepup_page(cfg: ghauth.GitHubConfig) -> str:
+    """Nach der Bestätigung zurück zur Broker-Seite (Tailnet); dort prüft der Broker die Bestätigung."""
+    t = html.escape(broker_url(cfg) + "?bestaetigt=github", quote=True)
+    return ('<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
+            f'  <meta http-equiv="refresh" content="0;url={t}">\n  <title>Bestätigt</title>\n'
+            f'</head>\n<body>\n  <p>Über GitHub bestätigt. <a href="{t}">Zurück zum Rechte-Broker</a></p>\n'
+            '</body>\n</html>\n')
+
+
 def login_redirect(reason: str) -> RedirectResponse:
     resp = RedirectResponse(f"/login?fehler={reason}", status_code=302)
     resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
@@ -972,11 +988,10 @@ def source_of(request: Request, entrance: str) -> str:
 def auth_methods():
     """Für die Anmeldeseite: welche Wege gerade gelten."""
     gh = github_config() is not None
-    return {"mode": LOGIN_MODE, "password": WEB.password_allowed, "github": gh and WEB.github_allowed,
-            "github_missing": LOGIN_MODE != "password" and not gh}
+    return {"github": gh, "password": False, "github_missing": not gh}
 
 
-def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str) -> RedirectResponse | None:
+def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str, stepup: str = "") -> RedirectResponse | None:
     """Start über denselben Knoten, aber einen anderen Port als PDC_WEB_ORIGIN (z. B. Tailnet-Adresse ohne Port,
     Rückruf auf :8443): auf die Adresse des Rückrufs umleiten, damit Start und Rückruf in derselben Zone liegen.
     Ziel ist immer die feste Adresse aus der Konfiguration, nie der Host der Anfrage."""
@@ -991,16 +1006,23 @@ def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str) -> Red
         return None
     if not same_node:
         return None
-    return RedirectResponse(f"{cfg.origin}/auth/github/start?{urlencode({'next': nxt})}", status_code=302)
+    params = {"next": nxt, **({"stepup": stepup} if stepup else {})}
+    return RedirectResponse(f"{cfg.origin}/auth/github/start?{urlencode(params)}", status_code=302)
+
+
+STEPUP_NONCE = re.compile(r"[A-Za-z0-9_-]{32,64}")
 
 
 @app.get("/auth/github/start")
-def github_start(request: Request, next: str = "/"):
+def github_start(request: Request, next: str = "/", stepup: str = ""):
+    """Anmeldung über GitHub starten. stepup: Kennung einer Bestätigung, die der Broker angefordert hat."""
     entrance = request.scope.get("pdc_entrance", "")
     cfg = github_config()
     if entrance not in ("public", "tailnet") or not cfg:
         raise HTTPException(404)
-    moved = origin_redirect(request, cfg, safe_next(next))
+    if stepup and not STEPUP_NONCE.fullmatch(stepup):
+        raise HTTPException(400, "stepup ungültig")
+    moved = origin_redirect(request, cfg, safe_next(next), stepup)
     if moved:
         return moved
     source = source_of(request, entrance)
@@ -1008,7 +1030,7 @@ def github_start(request: Request, next: str = "/"):
         log.warning("GitHub-Anmeldung gebremst: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance), source)
         return login_redirect("gesperrt")
     verifier, challenge = ghauth.pkce_pair()
-    secret, state = WEB.start_flow(entrance, source, safe_next(next), verifier)
+    secret, state = WEB.start_flow(entrance, source, safe_next(next), verifier, stepup)
     resp = RedirectResponse(ghauth.authorize_url(cfg, state, challenge), status_code=302)
     resp.set_cookie(OAUTH_COOKIE, secret, max_age=webauth.FLOW_TTL, path="/", secure=True, httponly=True,
                     samesite="lax")
@@ -1074,6 +1096,17 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
         log.warning("GitHub-Anmeldung abgelehnt: Zwei-Faktor-Anmeldung aus (eingang=%s)", label)
         return login_redirect("2fa")
     WEB.record_github_login(entrance, two_fa)
+    if flow["stepup"]:
+        # Bestätigung für den Broker: nur das Eigentümerkonto und nur mit 2FA (auch bei PDC_GITHUB_REQUIRE_2FA=0)
+        if not account.owner or two_fa is not True:
+            log.warning("Bestätigung für den Broker abgelehnt: konto=%s eigentümer=%s 2fa=%s", account.id,
+                        account.owner, two_fa)
+            return login_redirect("bestaetigung")
+        WEB.record_stepup(flow["stepup"], account.id)
+        log.info("Bestätigung für den Broker über GitHub: konto=%s eingang=%s", account.id, label)
+        resp = HTMLResponse(stepup_page(cfg))
+        resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return resp
     old = request.scope.get("pdc_session")
     if old:
         WEB.delete_session(old[0])
@@ -1091,9 +1124,10 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
 
 @app.get("/auth/emergency")
 def emergency(request: Request, t: str = ""):
-    """Einmal-Link von `pocket-web-login emergency`: nur Tailnet oder lokal, 10 Minuten, einmal; Sitzung 12 h."""
+    """Einmal-Link von `pocket-web-login emergency`: nur lokal (SSH-Tunnel), 10 Minuten, einmal; Sitzung 12 h.
+    Im Tailnet braucht es ihn nicht mehr (Tailscale-Identität reicht), öffentlich gibt es ihn nie."""
     entrance = request.scope.get("pdc_entrance", "")
-    if entrance not in ("tailnet", "local"):
+    if entrance != "local":
         raise HTTPException(404)
     label = webauth.ENTRANCE_LABEL.get(entrance, entrance)
     source = source_of(request, entrance)
@@ -1112,6 +1146,18 @@ def emergency(request: Request, t: str = ""):
     resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
                     secure=True, httponly=True, samesite="strict")
     return resp
+
+
+@app.get("/internal/github-stepup")
+def internal_github_stepup(nonce: str = ""):
+    """Für den Rechte-Broker (nur lokal): Ist GitHub eingerichtet, und wurde die Bestätigung mit dieser Kennung
+    in den letzten 5 Minuten vom Eigentümerkonto mit 2FA abgegeben? Die Bestätigung gilt nur einmal."""
+    cfg = github_config()
+    owner = next((a for a in cfg.accounts if a.owner), None) if cfg else None
+    confirmed = WEB.take_stepup(nonce) if nonce and cfg else None
+    if confirmed and (not owner or confirmed["account"] != owner.id):
+        confirmed = None
+    return {"ready": cfg is not None, "confirmed": confirmed}
 
 
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")

@@ -15,8 +15,8 @@ import webauth  # noqa: E402
 LOGIN = "nutzer@example.org"
 TOKEN = "geraet-test"
 CARD_TOKEN = "karte-test"
-PASSWORD = "richtiges-langes-test-passwort"
-HASH = webauth.hash_password(PASSWORD, fast=True)   # gleiches Format, nur schnelle Parameter
+OWNER_ID = 4242                       # Platzhalter-Konto (Eigentümer) der GitHub-Anmeldung
+GH_ORIGIN = "https://knoten.example.invalid"
 PUBLIC_PORT = 8001
 PUBLIC_URL = f"https://testserver:{PUBLIC_PORT}"
 PRIVATE_URL = "https://testserver"
@@ -26,6 +26,11 @@ PRIVATE_URL = "https://testserver"
 def server(tmp_path, monkeypatch):
     """Liefert eine Funktion, die den Server mit eigener Umgebung neu lädt."""
     from fastapi.testclient import TestClient
+
+    gh_creds = tmp_path / "github-oauth-default"
+    gh_creds.write_text(f"PDC_GITHUB_CLIENT_ID=Ov23liDEFAULT\nPDC_GITHUB_CLIENT_SECRET=TEST-DEFAULT-SECRET\n"
+                        f"PDC_GITHUB_ALLOWED_ID={OWNER_ID}\n")
+    os.chmod(gh_creds, 0o600)
 
     def make(**env):
         base = {
@@ -37,7 +42,8 @@ def server(tmp_path, monkeypatch):
             "PDC_AGENT": "echo",
             "PDC_STT": "none",
             "PDC_WORKER": "0",
-            "PDC_WEB_PASSWORD_HASH": HASH,
+            "PDC_GITHUB_CREDENTIAL_FILE": str(gh_creds),
+            "PDC_WEB_ORIGIN": GH_ORIGIN,
             "PDC_PUBLIC_PORT": str(PUBLIC_PORT),
         }
         base.update(env)
@@ -101,8 +107,20 @@ def tailnet_client(main, login=LOGIN):
     return c
 
 
-def login(c, password=PASSWORD, **headers):
-    return c.post("/auth/login", json={"password": password}, headers={"X-PDC-CSRF": "login", **headers})
+def login(c, account_id=OWNER_ID):
+    """Sitzung wie nach einer GitHub-Anmeldung (ohne den OAuth-Ablauf, der steht in test_github_login).
+    Im Tailnet braucht es keine Anmeldung (Tailscale-Identität); dort ändert login() nichts."""
+    from types import SimpleNamespace
+    import ghauth
+    main = sys.modules["main"]
+    entrance = "public" if str(c.base_url).startswith(PUBLIC_URL) else (
+        "tailnet" if "tailscale-user-login" in {k.lower() for k in c.headers} else "local")
+    if entrance == "tailnet":
+        return SimpleNamespace(status_code=200)
+    main.github_config()
+    secret, _ = main.WEB.create_session(entrance, "github", tag=ghauth.account_tag(account_id))
+    c.cookies.set(main.COOKIE[entrance], secret)
+    return SimpleNamespace(status_code=200)
 
 
 def csrf(c):

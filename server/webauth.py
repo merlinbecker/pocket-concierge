@@ -1,34 +1,28 @@
-"""Login der Web-UI: Passwort-Hash, Sitzungen, CSRF-Token und Bremse gegen Durchprobieren (Spec 008),
-Anmeldemodi und Zustand der GitHub-Anmeldung (Spec 015, Ablauf in ghauth.py).
+"""Anmeldung der Web-UI (Spec 008, Spec 015 mit Nachtrag vom 2026-11-30): Sitzungen, CSRF-Token, Bremse gegen
+Durchprobieren, Zustand der GitHub-Anmeldung (Ablauf in ghauth.py), Notzugang und Bestätigungen für den Broker.
 
-Bibliothek für main.py und kleines Kommandozeilenwerkzeug für pocket-web-password:
+Wege hinein (Nachtrag 2026-11-30):
+- Tailnet: die Tailscale-Identität aus PDC_ALLOWED_LOGINS reicht, keine Web-Sitzung (main.py, tailnet_session).
+- öffentlich (Funnel): nur GitHub-OAuth; ohne gültige GitHub-Zugangsdaten ist der öffentliche Eingang zu.
+- lokal: Notzugang per Einmal-Link von ``pocket-web-login emergency`` (SSH-Tunnel).
+Das Web-Passwort (Spec 008) entfällt; alte Passwort-Sitzungen gelten nicht mehr.
 
-    printf '%s' "$pw" | python -I webauth.py hash     # Hash zu einem Passwort (stdin)
-    python -I webauth.py new                           # Zeile 1: Zufallspasswort, Zeile 2: Hash
-    python -I webauth.py emergency --db <pdc.db>       # Einmalwert für den Notzugang (Spec 015)
+Kommandozeile (pocket-web-login):
 
-Das Passwort kommt nie über Argumente oder Umgebung. Gespeichert wird nur der argon2id-Hash
-(server.env) und von Sitzungen nur der SHA-256 ihres Geheimnisses (SQLite).
+    python -I webauth.py emergency --db <pdc.db>       # Einmalwert für den Notzugang
+
+Von Sitzungen und Einmalwerten wird nur der SHA-256 gespeichert (SQLite).
 """
 import hashlib
 import hmac
 import ipaddress
 import logging
 import secrets
-import string
 import sys
-import threading
 import time
-
-try:
-    import argon2
-    from argon2.exceptions import InvalidHashError, VerificationError
-except ImportError:  # fail-closed: ohne argon2 gibt es keinen Login
-    argon2 = None
 
 log = logging.getLogger("pdc.web")
 
-MIN_PASSWORD = 20
 FAILS_PER_MINUTE = 5        # je Quelle
 GLOBAL_PER_MINUTE = 30      # öffentlicher Eingang insgesamt
 LOCK_BASE = 60              # erste Sperre: 1 Minute
@@ -36,14 +30,12 @@ LOCK_MAX = 24 * 3600        # längste Sperre: 24 Stunden
 LEVEL_MAX = 12              # 60 s · 2^11 > 24 h
 LEVEL_RESET = 24 * 3600     # so lange ohne Fehlversuch nach Sperrende: Stufe zurück auf 0
 ENTRANCE_LABEL = {"public": "öffentlich", "tailnet": "tailnet", "local": "lokal"}
-# Anmeldemodi (Spec 015): Standard password, GitHub nur auf ausdrücklichen Wunsch
-MODES = ("password", "both", "github")
-MODE_ALIASES = {"password+github": "both", "github+password": "both"}
 FLOW_TTL = 600              # Anmeldeversuch über GitHub: 10 Minuten, einmal
-EMERGENCY_TTL = 600         # Notzugang (Teil B): Einmal-Link 10 Minuten gültig
+EMERGENCY_TTL = 600         # Notzugang: Einmal-Link 10 Minuten gültig
 EMERGENCY_SESSION = 12 * 3600   # Sitzung über den Notzugang: 12 Stunden
-EMERGENCY_TAG = "emergency"     # Bindung: gilt in jedem Modus
+EMERGENCY_TAG = "emergency"     # Bindung: gilt immer
 STARTS_PER_MINUTE = 10      # Starts je Quelle und Minute
+STEPUP_TTL = 300            # Bestätigung für den Broker per GitHub: höchstens 5 Minuten alt
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS web_sessions (
@@ -58,51 +50,8 @@ CREATE TABLE IF NOT EXISTS web_oauth (
 CREATE INDEX IF NOT EXISTS web_oauth_created ON web_oauth (created);
 CREATE TABLE IF NOT EXISTS web_github_logins (ts REAL, entrance TEXT, two_fa INTEGER);
 CREATE TABLE IF NOT EXISTS web_emergency (hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL);
+CREATE TABLE IF NOT EXISTS web_stepup (hash TEXT PRIMARY KEY, account INTEGER, ts REAL);
 """
-
-
-def normalize_mode(value: str | None) -> tuple[str, bool]:
-    """(Modus, gültig). Leer = password; Unbekanntes ebenfalls password (gültig=False)."""
-    v = (value or "").strip().strip("'\"").lower()
-    v = MODE_ALIASES.get(v, v)
-    if not v:
-        return "password", True
-    return (v, True) if v in MODES else ("password", False)
-
-
-# ---------- Passwort ----------
-
-def clean_hash(value: str | None) -> str:
-    """Wert aus server.env: Leerraum und ein umschließendes Paar Anführungszeichen entfernen."""
-    v = (value or "").strip()
-    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
-        v = v[1:-1].strip()
-    return v
-
-
-def hash_is_valid(value: str) -> bool:
-    if argon2 is None or not value.startswith("$argon2"):
-        return False
-    try:
-        argon2.extract_parameters(value)
-    except (InvalidHashError, ValueError):
-        return False
-    return True
-
-
-def hash_password(password: str, fast: bool = False) -> str:
-    """argon2id mit den Standardparametern von argon2-cffi (RFC 9106); fast nur für Tests."""
-    if argon2 is None:
-        raise RuntimeError("argon2-cffi fehlt")
-    hasher = argon2.PasswordHasher(time_cost=1, memory_cost=8, parallelism=1) if fast else argon2.PasswordHasher()
-    return hasher.hash(password)
-
-
-def generate_password() -> str:
-    """24 Zufallszeichen (A–Z, a–z, 0–9, rund 143 Bit) in vier Sechsergruppen."""
-    alphabet = string.ascii_letters + string.digits
-    chars = "".join(secrets.choice(alphabet) for _ in range(24))
-    return "-".join(chars[i:i + 6] for i in range(0, 24, 6))
 
 
 # ---------- Quelle ----------
@@ -130,54 +79,40 @@ def source_key(entrance: str, forwarded_for: str | None, login: str | None) -> s
 class WebAuth:
     """Zustand in SQLite über q(sql, args); Uhr über self.now (in Tests ersetzbar)."""
 
-    def __init__(self, q, password_hash: str = "", session_days: float = 30, not_before: float = 0,
-                 unlock_at: float = 0, now=time.time, mode: str = "password", github_days: float = 7):
+    def __init__(self, q, session_days: float = 30, not_before: float = 0, unlock_at: float = 0, now=time.time,
+                 github_days: float = 7):
         self.q = q
-        self.password_hash = clean_hash(password_hash)
-        self.configured = hash_is_valid(self.password_hash)   # Passwort gesetzt (Spec 008)
-        self.pw_tag = hashlib.sha256(self.password_hash.encode()).hexdigest()[:16] if self.configured else ""
-        self.mode = mode if mode in MODES else "password"
         self.github_tags: dict = {}   # Tag → Konto (ghauth.Account); setzt main.py aus der aktuellen Kontenliste
         self.lifetime = max(1.0, min(float(session_days), 365.0)) * 86400
         self.github_lifetime = max(1.0, min(float(github_days), 365.0)) * 86400
         self.not_before = float(not_before or 0)
         self.unlock_at = float(unlock_at or 0)
         self.now = now
-        self._verify = threading.Lock()
-        self._hasher = argon2.PasswordHasher() if argon2 else None
         for stmt in SCHEMA.strip().split(";"):
             if stmt.strip():
                 self.q(stmt)
         if "origin" not in {r["name"] for r in self.q("PRAGMA table_info(web_sessions)")}:
             self.q("ALTER TABLE web_sessions ADD COLUMN origin TEXT DEFAULT 'password'")
+        if "stepup" not in {r["name"] for r in self.q("PRAGMA table_info(web_oauth)")}:
+            self.q("ALTER TABLE web_oauth ADD COLUMN stepup TEXT")
 
-    # --- Modus ---
-
-    @property
-    def password_allowed(self) -> bool:
-        return self.configured and self.mode in ("password", "both")
+    # --- Wege ---
 
     @property
     def github_allowed(self) -> bool:
-        return bool(self.github_tags) and self.mode in ("both", "github")
+        return bool(self.github_tags)
 
     def _tag_for(self, origin: str) -> str:
-        """Erwartete Bindung einer Sitzung dieser Herkunft im aktuellen Zustand, '' = ungültig.
-        GitHub-Sitzungen sind je Konto gebunden (siehe account_of)."""
-        if origin == "github":
-            return ""
-        if origin in (None, "", "password"):
-            return self.pw_tag if self.password_allowed else ""
-        if origin == "emergency":
-            return EMERGENCY_TAG
-        return ""
+        """Erwartete Bindung einer Sitzung dieser Herkunft, '' = ungültig. GitHub: je Konto (account_of);
+        Passwort-Sitzungen (Spec 008) gibt es nicht mehr."""
+        return EMERGENCY_TAG if origin == "emergency" else ""
 
     def startup(self):
         """Beim Start: widerrufene und abgelaufene Sitzungen löschen, Laufzeit kürzen, Sperren ggf. aufheben."""
         now = self.now()
         self.q("DELETE FROM web_sessions WHERE expires<=? OR created<?", (now, self.not_before))
-        self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE COALESCE(origin, 'password')<>'github'",
-               (now + self.lifetime,))
+        self.q("DELETE FROM web_sessions WHERE COALESCE(origin, 'password') NOT IN ('github', 'emergency')")
+        self.q("DELETE FROM web_stepup WHERE ts<?", (now - 3600,))
         self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE origin='github'", (now + self.github_lifetime,))
         self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
         self.q("DELETE FROM web_emergency WHERE expires<?", (now - 86400,))
@@ -202,11 +137,11 @@ class WebAuth:
     def csrf_for(secret: str) -> str:
         return hmac.new(secret.encode(), b"csrf", hashlib.sha256).hexdigest()
 
-    def create_session(self, entrance: str, origin: str = "password", tag: str = "") -> tuple[str, float]:
+    def create_session(self, entrance: str, origin: str = "github", tag: str = "") -> tuple[str, float]:
         """Neue Sitzung; bei origin='github' ist tag die Bindung an das Konto (ghauth.Account.tag)."""
         now = self.now()
         secret = secrets.token_urlsafe(32)
-        expires = now + {"github": self.github_lifetime, "emergency": EMERGENCY_SESSION}.get(origin, self.lifetime)
+        expires = now + (EMERGENCY_SESSION if origin == "emergency" else self.github_lifetime)
         self.q("DELETE FROM web_sessions WHERE expires<=?", (now,))
         self.q("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
                "VALUES (?,?,?,?,?,?,?)", (self._id(secret), now, expires, now, entrance,
@@ -299,42 +234,47 @@ class WebAuth:
         log.warning("Login fehlgeschlagen: eingang=%s quelle=%s versuche=%d stufe=%d",
                     ENTRANCE_LABEL.get(entrance, entrance), source, n, level)
 
-    def attempt(self, source: str, entrance: str, password: str) -> tuple[str, int]:
-        """Ein Login-Versuch: ("ok", 0), ("fail", 0) oder ("blocked", Sekunden). Prüfungen nacheinander."""
-        wait = self.blocked(source, entrance)
-        if wait:
-            return "blocked", wait
-        with self._verify:
-            wait = self.blocked(source, entrance)   # während des Wartens kann eine Sperre entstanden sein
-            if wait:
-                return "blocked", wait
-            ok = False
-            if self.configured and self._hasher:
-                try:
-                    ok = self._hasher.verify(self.password_hash, password)
-                except (VerificationError, InvalidHashError):
-                    ok = False
-            if not ok:
-                self._failure(source, entrance)
-                return "fail", 0
-        self.q("DELETE FROM web_locks WHERE source=?", (source,))
-        self.q("DELETE FROM web_failures WHERE source=?", (source,))
-        return "ok", 0
-
     # --- GitHub: Anmeldeversuche (state, PKCE-Verifier, Ziel) ---
 
     def starts_last_minute(self, source: str) -> int:
         return self.q("SELECT COUNT(*) AS n FROM web_oauth WHERE source=? AND created>?",
                       (source, self.now() - 60))[0]["n"]
 
-    def start_flow(self, entrance: str, source: str, nxt: str, verifier: str) -> tuple[str, str]:
-        """Neuer Anmeldeversuch: (Geheimnis für das Cookie, state). Gespeichert nur serverseitig."""
+    def start_flow(self, entrance: str, source: str, nxt: str, verifier: str, stepup: str = "") -> tuple[str, str]:
+        """Neuer Anmeldeversuch: (Geheimnis für das Cookie, state). Gespeichert nur serverseitig.
+        stepup: Kennung einer Bestätigung, die der Broker angefordert hat (nur der SHA-256 wird gespeichert)."""
         now = self.now()
         secret, state = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
-        self.q("INSERT INTO web_oauth VALUES (?,?,?,?,?,?,?,NULL)",
-               (self._id(secret), state, verifier, nxt, entrance, source, now))
+        self.q("INSERT INTO web_oauth (id_hash, state, verifier, next, entrance, source, created, used, stepup) "
+               "VALUES (?,?,?,?,?,?,?,NULL,?)",
+               (self._id(secret), state, verifier, nxt, entrance, source, now, self._id(stepup) if stepup else None))
         return secret, state
+
+    # --- Bestätigung für den Broker (Step-up per frischer GitHub-Anmeldung) ---
+
+    def record_stepup(self, stepup_hash: str, account_id: int):
+        self.q("DELETE FROM web_stepup WHERE ts<?", (self.now() - 3600,))
+        self.q("INSERT OR REPLACE INTO web_stepup VALUES (?,?,?)", (stepup_hash, account_id, self.now()))
+
+    def take_stepup(self, nonce: str | None):
+        """Bestätigung einlösen (einmal): {"account", "ts"} oder None; nur, wenn höchstens 5 Minuten alt."""
+        if not nonce or len(nonce) > 200:
+            return None
+        h = self._id(nonce)
+        rows = self.q("SELECT * FROM web_stepup WHERE hash=?", (h,))
+        if not rows:
+            return None
+        self.q("DELETE FROM web_stepup WHERE hash=?", (h,))
+        if rows[0]["ts"] < self.now() - STEPUP_TTL:
+            return None
+        return {"account": rows[0]["account"], "ts": rows[0]["ts"]}
+
+    # --- Probe-Anmeldung (Bedingung für den gemeinsamen Eingang auf 443) ---
+
+    def probed(self) -> float:
+        rows = self.q("SELECT v FROM state WHERE k='web_github_probe'")
+        return float(rows[0]["v"]) if rows else 0.0
 
     def take_flow(self, secret: str | None):
         """Anmeldeversuch zum Cookie, höchstens einmal und höchstens FLOW_TTL alt; sonst None."""
@@ -347,6 +287,8 @@ class WebAuth:
         return rows[0] if rows else None
 
     def record_github_login(self, entrance: str, two_fa):
+        if two_fa and not self.probed():   # erste erfolgreiche Anmeldung mit 2FA: bleibt dauerhaft vermerkt
+            self.q("INSERT OR REPLACE INTO state VALUES ('web_github_probe', ?)", (str(self.now()),))
         self.q("DELETE FROM web_github_logins WHERE ts<?", (self.now() - 90 * 86400,))
         self.q("INSERT INTO web_github_logins VALUES (?,?,?)",
                (self.now(), entrance, None if two_fa is None else int(bool(two_fa))))
@@ -373,18 +315,18 @@ class WebAuth:
 
     def stats(self) -> dict:
         now = self.now()
-        tags = [t for t in (self._tag_for("password"), EMERGENCY_TAG) if t]
+        tags = [EMERGENCY_TAG]
         if self.github_allowed:
             tags += list(self.github_tags)
         sessions = self.q(f"SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag IN "
                           f"({','.join('?' * len(tags))})", (now, self.not_before, *tags))[0]["n"] if tags else 0
         locks = self.q("SELECT COUNT(*) AS n FROM web_locks WHERE until>?", (now,))[0]["n"]
         brake = self.q("SELECT v FROM state WHERE k='web_brake_at'")
-        return {"password": self.configured, "sessions": sessions, "locks": locks,
+        return {"sessions": sessions, "locks": locks,
                 "brake_last_hour": bool(brake and now - float(brake[0]["v"]) < 3600)}
 
 
-# ---------- Kommandozeile (pocket-web-password, pocket-web-login) ----------
+# ---------- Kommandozeile (pocket-web-login) ----------
 
 def new_emergency(db_path: str, now: float | None = None) -> str:
     """Legt einen Einmalwert für den Notzugang an (nur der SHA-256 wird gespeichert) und gibt ihn zurück.
@@ -408,26 +350,14 @@ def new_emergency(db_path: str, now: float | None = None) -> str:
 
 def _cli(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ""
-    try:
-        if cmd == "hash":
-            password = sys.stdin.read().removesuffix("\n")
-            if len(password) < MIN_PASSWORD:
-                print(f"Passwort zu kurz: mindestens {MIN_PASSWORD} Zeichen.", file=sys.stderr)
-                return 1
-            print(hash_password(password))
-            return 0
-        if cmd == "emergency" and len(argv) == 4 and argv[2] == "--db":
-            print(new_emergency(argv[3]))
-            return 0
-        if cmd == "new":
-            password = generate_password()
-            print(password)
-            print(hash_password(password))
-            return 0
-    except RuntimeError as e:
-        print(str(e), file=sys.stderr)
+    if cmd == "emergency" and len(argv) == 4 and argv[2] == "--db":
+        print(new_emergency(argv[3]))
+        return 0
+    if cmd in ("hash", "new"):
+        print("Das Web-Passwort entfällt (Spec 015, Nachtrag): im Tailnet reicht die Tailscale-Identität, "
+              "öffentlich gilt nur GitHub.", file=sys.stderr)
         return 1
-    print("Aufruf: webauth.py hash|new|emergency --db <pdc.db>", file=sys.stderr)
+    print("Aufruf: webauth.py emergency --db <pdc.db>", file=sys.stderr)
     return 2
 
 
