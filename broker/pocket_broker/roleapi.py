@@ -152,6 +152,7 @@ class RoleHandler(BaseHTTPRequestHandler):
                 raise BrokerError("bad_request", "Nummer der Anfrage erwartet")
             return self._json(200, b.priv.get(who.identity, int(rid)))
         if self.command == "POST" and path in ("/v1/admin/lock", "/v1/admin/passkey-reset", "/v1/admin/setup-code"):
+            self._body(MAX_JSON)     # Body erst lesen: sonst bricht der Client beim Senden ab (Broken pipe)
             if who.uid != 0:
                 raise BrokerError("forbidden", "nur root (sudo pocket-broker …)")
             if path.endswith("lock"):
