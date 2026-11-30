@@ -26,7 +26,7 @@ import uuid
 import wave
 from pathlib import Path
 
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -112,6 +112,11 @@ def github_config() -> ghauth.GitHubConfig | None:
     cfg = GITHUB.load() if LOGIN_MODE in ("both", "github") else None
     WEB.github_tag = cfg.tag if cfg else ""
     return cfg
+
+
+def github_ready() -> bool:
+    """Zugangsdaten gültig, unabhängig vom Modus (für pocket-web-login check)."""
+    return GITHUB.load() is not None
 
 
 github_config()
@@ -201,7 +206,8 @@ def check_access(path: str, entrance: str, headers: dict[bytes, bytes]) -> tuple
 
     öffentlich: nur die Web-UI-Zone, alles andere 404 (als gäbe es es nicht).
     Tailnet: Login aus PDC_ALLOWED_LOGINS; /internal/* nie.
-    lokal (ohne Weiterleitungs-Kopfzeilen): /health und /internal/cards, mit PDC_ALLOW_LOCAL=1 alles.
+    lokal (ohne Weiterleitungs-Kopfzeilen): /health, /internal/cards und die Web-Zone (mit Sitzung, z. B. nach
+    dem Notzugang über einen SSH-Tunnel, Spec 015), mit PDC_ALLOW_LOCAL=1 alles.
     Sitzung bzw. Geräte-Token prüfen danach die Endpunkte selbst.
     """
     zone = zone_of(path)
@@ -217,7 +223,7 @@ def check_access(path: str, entrance: str, headers: dict[bytes, bytes]) -> tuple
         if headers[b"tailscale-user-login"].decode("latin-1").strip().lower() in ALLOWED_LOGINS:
             return None
         return 403, "Login nicht freigegeben"
-    if entrance == "local" and (path in LOCAL_PATHS or ALLOW_LOCAL):
+    if entrance == "local" and (path in LOCAL_PATHS or zone == "web" or ALLOW_LOCAL):
         return None
     return 403, "Zugang nur über tailscale serve"
 
@@ -640,8 +646,9 @@ api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/ap
 @app.get("/health")
 def health():
     return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed",
-            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "mode": LOGIN_MODE,
-                    "github": {"active": bool(github_config()), "logins": WEB.github_logins()}}}
+            "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "mode": LOGIN_MODE, "emergency": True,
+                    "github": {"active": bool(github_config()), "ready": github_ready(),
+                               "problem": "" if github_ready() else GITHUB.problem, "logins": WEB.github_logins()}}}
 
 
 @api.put("/rec/{rec_id}/chunk/{n}")
@@ -960,12 +967,33 @@ def auth_methods():
             "github_missing": LOGIN_MODE != "password" and not gh}
 
 
+def origin_redirect(request: Request, cfg: ghauth.GitHubConfig, nxt: str) -> RedirectResponse | None:
+    """Start über denselben Knoten, aber einen anderen Port als PDC_WEB_ORIGIN (z. B. Tailnet-Adresse ohne Port,
+    Rückruf auf :8443): auf die Adresse des Rückrufs umleiten, damit Start und Rückruf in derselben Zone liegen.
+    Ziel ist immer die feste Adresse aus der Konfiguration, nie der Host der Anfrage."""
+    host = (request.headers.get("host") or "").strip().lower()
+    want = urlsplit(cfg.origin)
+    if not host or host == want.netloc:
+        return None
+    try:
+        got = urlsplit("https://" + host)
+        same_node = got.hostname == want.hostname and (got.port or 443) != (want.port or 443)
+    except ValueError:
+        return None
+    if not same_node:
+        return None
+    return RedirectResponse(f"{cfg.origin}/auth/github/start?{urlencode({'next': nxt})}", status_code=302)
+
+
 @app.get("/auth/github/start")
 def github_start(request: Request, next: str = "/"):
     entrance = request.scope.get("pdc_entrance", "")
     cfg = github_config()
     if entrance not in ("public", "tailnet") or not cfg:
         raise HTTPException(404)
+    moved = origin_redirect(request, cfg, safe_next(next))
+    if moved:
+        return moved
     source = source_of(request, entrance)
     if WEB.blocked(source, entrance) or WEB.starts_last_minute(source) >= webauth.STARTS_PER_MINUTE:
         log.warning("GitHub-Anmeldung gebremst: eingang=%s quelle=%s", webauth.ENTRANCE_LABEL.get(entrance), source)
@@ -1043,6 +1071,33 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
     log.info("Login über GitHub: eingang=%s quelle=%s 2fa=%s", label, source, two_fa)
     resp = HTMLResponse(continue_page(safe_next(flow["next"])))
     resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
+                    secure=True, httponly=True, samesite="strict")
+    return resp
+
+
+# ---------- Notzugang (Spec 015, Teil B) ----------
+
+@app.get("/auth/emergency")
+def emergency(request: Request, t: str = ""):
+    """Einmal-Link von `pocket-web-login emergency`: nur Tailnet oder lokal, 10 Minuten, einmal; Sitzung 12 h."""
+    entrance = request.scope.get("pdc_entrance", "")
+    if entrance not in ("tailnet", "local"):
+        raise HTTPException(404)
+    label = webauth.ENTRANCE_LABEL.get(entrance, entrance)
+    source = source_of(request, entrance)
+    if WEB.blocked(source, entrance):
+        raise HTTPException(429, "Zu viele Versuche, bitte später erneut")
+    if not WEB.take_emergency(t):
+        WEB.failure(source, entrance)
+        log.warning("Notzugang abgelehnt: ungültig, benutzt oder abgelaufen (eingang=%s quelle=%s)", label, source)
+        raise HTTPException(403, "Link ungültig, schon benutzt oder abgelaufen")
+    old = request.scope.get("pdc_session")
+    if old:
+        WEB.delete_session(old[0])
+    secret, expires = WEB.create_session(entrance, origin="emergency")
+    log.warning("Anmeldung über den Notzugang: eingang=%s quelle=%s", label, source)
+    resp = RedirectResponse("/", status_code=302)
     resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
                     secure=True, httponly=True, samesite="strict")
     return resp

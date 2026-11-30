@@ -25,7 +25,9 @@ def test_missing_header_forbidden(server):
     main, _ = server()
     c = local_client(main)
     assert c.get("/inbox", headers={"X-Token": TOKEN}).status_code == 403
-    assert c.get("/").status_code == 403
+    # Web-Zone lokal erreichbar (Notzugang über SSH-Tunnel, Spec 015), aber nur mit Sitzung
+    assert c.get("/", follow_redirects=False).status_code == 302
+    assert c.get("/concierge/api/inbox").status_code == 401
     assert c.post("/task-text", content="x", headers={"X-Token": TOKEN}).status_code == 403
 
 

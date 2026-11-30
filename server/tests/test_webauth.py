@@ -460,7 +460,9 @@ def test_health_web_stats(server):
     login(c)
     web = local_client(main).get("/health").json()["web"]
     assert web == {"password": True, "public": True, "sessions": 1, "locks": 0, "brake_last_hour": False,
-                   "mode": "password", "github": {"active": False, "logins": {}}}
+                   "mode": "password", "emergency": True,
+                   "github": {"active": False, "ready": False,
+                              "problem": "keine Zugangsdaten (Credential github-oauth fehlt)", "logins": {}}}
     assert HASH not in json.dumps(web)
 
 

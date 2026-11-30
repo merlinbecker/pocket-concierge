@@ -44,8 +44,8 @@
 
 Ersetzt T001–T008 und T014–T017 (Entwurf siehe [plan.md](plan.md), „Teil B: Umsetzung“). Standard bleibt der heutige Zustand.
 
-- [ ] T020 [US4] `server/webauth.py`, `server/main.py`: `web_emergency`, `GET /auth/emergency` (nur Tailnet/lokal, 12 h, einmal), Web-Zone am lokalen Eingang, `/health` mit `github.ready`, `github.problem`, `emergency`; Umleitung von `/auth/github/start` auf `PDC_WEB_ORIGIN` bei gleichem Knoten und anderem Port; `webauth.py emergency --db`
-- [ ] T021 [P] [US4] `server/tests/test_github_login.py` bzw. `test_emergency.py`: Notzugang je Zone, einmal, Ablauf, öffentlich 404, Modus github; Umleitung beim Start; `/health`
+- [x] T020 [US4] `server/webauth.py`, `server/main.py`: `web_emergency`, `GET /auth/emergency` (nur Tailnet/lokal, 12 h, einmal), Web-Zone am lokalen Eingang, `/health` mit `github.ready`, `github.problem`, `emergency`; Umleitung von `/auth/github/start` auf `PDC_WEB_ORIGIN` bei gleichem Knoten und anderem Port; `webauth.py emergency --db`
+- [x] T021 [P] [US4] `server/tests/test_github_login.py` bzw. `test_emergency.py`: Notzugang je Zone, einmal, Ablauf, öffentlich 404, Modus github; Umleitung beim Start; `/health`
 - [ ] T022 [US4] `host/lib/weblogin.sh` (set_env, Modus, Credential-Datei prüfen, Adresse), `pocket-web-password` nutzt sie und schaltet `github` → `both`
 - [ ] T023 [US4] `host/bin/pocket-web-login`: `status`, `check`, `switch`, `emergency`, `logout-all`
 - [ ] T024 [US4] `pocket-server.service`: `PDC_GITHUB_CREDENTIAL_FILE`, `web-origin.env`; `setup-host.sh` schreibt `PDC_WEB_ORIGIN` aus dem DNS-Namen und dem eingerichteten Eingang

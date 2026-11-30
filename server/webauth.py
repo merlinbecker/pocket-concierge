@@ -5,6 +5,7 @@ Bibliothek für main.py und kleines Kommandozeilenwerkzeug für pocket-web-passw
 
     printf '%s' "$pw" | python -I webauth.py hash     # Hash zu einem Passwort (stdin)
     python -I webauth.py new                           # Zeile 1: Zufallspasswort, Zeile 2: Hash
+    python -I webauth.py emergency --db <pdc.db>       # Einmalwert für den Notzugang (Spec 015)
 
 Das Passwort kommt nie über Argumente oder Umgebung. Gespeichert wird nur der argon2id-Hash
 (server.env) und von Sitzungen nur der SHA-256 ihres Geheimnisses (SQLite).
@@ -39,6 +40,9 @@ ENTRANCE_LABEL = {"public": "öffentlich", "tailnet": "tailnet", "local": "lokal
 MODES = ("password", "both", "github")
 MODE_ALIASES = {"password+github": "both", "github+password": "both"}
 FLOW_TTL = 600              # Anmeldeversuch über GitHub: 10 Minuten, einmal
+EMERGENCY_TTL = 600         # Notzugang (Teil B): Einmal-Link 10 Minuten gültig
+EMERGENCY_SESSION = 12 * 3600   # Sitzung über den Notzugang: 12 Stunden
+EMERGENCY_TAG = "emergency"     # Bindung: gilt in jedem Modus
 STARTS_PER_MINUTE = 10      # Starts je Quelle und Minute
 
 SCHEMA = """
@@ -53,6 +57,7 @@ CREATE TABLE IF NOT EXISTS web_oauth (
   used TEXT);
 CREATE INDEX IF NOT EXISTS web_oauth_created ON web_oauth (created);
 CREATE TABLE IF NOT EXISTS web_github_logins (ts REAL, entrance TEXT, two_fa INTEGER);
+CREATE TABLE IF NOT EXISTS web_emergency (hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL);
 """
 
 
@@ -162,6 +167,8 @@ class WebAuth:
             return self.github_tag if self.github_allowed else ""
         if origin in (None, "", "password"):
             return self.pw_tag if self.password_allowed else ""
+        if origin == "emergency":
+            return EMERGENCY_TAG
         return ""
 
     def startup(self):
@@ -172,6 +179,7 @@ class WebAuth:
                (now + self.lifetime,))
         self.q("UPDATE web_sessions SET expires=MIN(expires, ?) WHERE origin='github'", (now + self.github_lifetime,))
         self.q("DELETE FROM web_oauth WHERE created<?", (now - 3600,))
+        self.q("DELETE FROM web_emergency WHERE expires<?", (now - 86400,))
         done = self.q("SELECT v FROM state WHERE k='web_unlock_done'")
         if self.unlock_at and (not done or float(done[0]["v"]) < self.unlock_at):
             self.unlock()
@@ -196,7 +204,7 @@ class WebAuth:
     def create_session(self, entrance: str, origin: str = "password") -> tuple[str, float]:
         now = self.now()
         secret = secrets.token_urlsafe(32)
-        expires = now + (self.github_lifetime if origin == "github" else self.lifetime)
+        expires = now + {"github": self.github_lifetime, "emergency": EMERGENCY_SESSION}.get(origin, self.lifetime)
         self.q("DELETE FROM web_sessions WHERE expires<=?", (now,))
         self.q("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
                "VALUES (?,?,?,?,?,?,?)", (self._id(secret), now, expires, now, entrance, self._tag_for(origin), origin))
@@ -327,9 +335,21 @@ class WebAuth:
             out[r["entrance"]] = {"ts": int(r["ts"]), "two_fa": None if two[0]["two_fa"] is None else bool(two[0]["two_fa"])}
         return out
 
+    # --- Notzugang (Teil B): Einmal-Link vom Terminal ---
+
+    def take_emergency(self, value: str | None) -> bool:
+        """Einmalwert einlösen: True genau einmal, solange nicht abgelaufen."""
+        if not value or len(value) > 200:
+            return False
+        now = self.now()
+        h = self._id(value)
+        mark = now + secrets.randbelow(10**6) / 1e9   # eindeutige Marke: bei gleichzeitigen Anfragen gewinnt eine
+        self.q("UPDATE web_emergency SET used=? WHERE hash=? AND used IS NULL AND expires>?", (mark, h, now))
+        return bool(self.q("SELECT 1 FROM web_emergency WHERE hash=? AND used=?", (h, mark)))
+
     def stats(self) -> dict:
         now = self.now()
-        tags = [t for t in (self._tag_for("password"), self._tag_for("github")) if t]
+        tags = [t for t in (self._tag_for("password"), self._tag_for("github"), EMERGENCY_TAG) if t]
         sessions = self.q(f"SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag IN "
                           f"({','.join('?' * len(tags))})", (now, self.not_before, *tags))[0]["n"] if tags else 0
         locks = self.q("SELECT COUNT(*) AS n FROM web_locks WHERE until>?", (now,))[0]["n"]
@@ -338,7 +358,27 @@ class WebAuth:
                 "brake_last_hour": bool(brake and now - float(brake[0]["v"]) < 3600)}
 
 
-# ---------- Kommandozeile (pocket-web-password) ----------
+# ---------- Kommandozeile (pocket-web-password, pocket-web-login) ----------
+
+def new_emergency(db_path: str, now: float | None = None) -> str:
+    """Legt einen Einmalwert für den Notzugang an (nur der SHA-256 wird gespeichert) und gibt ihn zurück.
+
+    Läuft als Dienstnutzer (pocket-web-login), damit die Datenbank dessen Eigentum bleibt."""
+    import sqlite3
+    now = time.time() if now is None else now
+    value = secrets.token_urlsafe(32)
+    con = sqlite3.connect(db_path, timeout=10)
+    try:
+        con.execute("CREATE TABLE IF NOT EXISTS web_emergency "
+                    "(hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL)")
+        con.execute("DELETE FROM web_emergency WHERE expires<?", (now - 86400,))
+        con.execute("INSERT INTO web_emergency VALUES (?,?,?,NULL)",
+                    (hashlib.sha256(value.encode()).hexdigest(), now, now + EMERGENCY_TTL))
+        con.commit()
+    finally:
+        con.close()
+    return value
+
 
 def _cli(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ""
@@ -350,6 +390,9 @@ def _cli(argv: list[str]) -> int:
                 return 1
             print(hash_password(password))
             return 0
+        if cmd == "emergency" and len(argv) == 4 and argv[2] == "--db":
+            print(new_emergency(argv[3]))
+            return 0
         if cmd == "new":
             password = generate_password()
             print(password)
@@ -358,7 +401,7 @@ def _cli(argv: list[str]) -> int:
     except RuntimeError as e:
         print(str(e), file=sys.stderr)
         return 1
-    print("Aufruf: webauth.py hash|new", file=sys.stderr)
+    print("Aufruf: webauth.py hash|new|emergency --db <pdc.db>", file=sys.stderr)
     return 2
 
 
