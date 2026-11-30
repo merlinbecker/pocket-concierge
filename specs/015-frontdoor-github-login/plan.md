@@ -107,3 +107,34 @@ server { listen 127.0.0.1:8080; if ($pdc_deny) { return 404; } … }
 ## Complexity Tracking
 
 Keine Abweichung von der Verfassung.
+
+## Teil B: Umsetzung (neu gefasst 2026-11-30, nach Spec 005)
+
+Gilt vor den Abschnitten 1, 2 und 4 oben, wo es abweicht.
+
+### B1. Quelle und Adresse
+
+- **Quelle:** Die Unit `pocket-server.service` setzt `PDC_GITHUB_CREDENTIAL_FILE=/etc/pocket-concierge/credentials/pocket-server/github-oauth`. Der Broker liefert die Datei (0600, Dienstnutzer, Ordner 0700). Kein `LoadCredential=`: systemd kopiert ein Credential nur beim Start, die Datei dagegen liest `FileCredentialSource(strict=True)` bei jeder Änderung neu (Austausch oder Widerruf im Broker gilt ohne Neustart), und die Prüfung „nicht für andere lesbar, Eigentümer root oder Dienst“ passt zur Lieferung des Brokers. Fehlt die Datei, bleibt alles wie heute.
+- **Adresse für den Rückruf:** `setup-host.sh` schreibt `/etc/pocket-concierge/web-origin.env` (`PDC_WEB_ORIGIN=…`, root, 0644, von der Unit nach `server.env` gelesen) aus dem Tailscale-DNS-Namen des Knotens (`tailscale status --json`, `.Self.DNSName`) und dem **tatsächlich eingerichteten** öffentlichen Eingang: Funnel auf 8443 bzw. 10000 → `https://<knoten>:<port>`, gemeinsamer Eingang auf 443 oder kein Funnel → `https://<knoten>`. Ändert sich die Adresse, startet pocket-server neu. Vorrang hat `POCKET_CONCIERGE_WEB_ORIGIN` aus `pocket-concierge.env`. Nichts davon steht im Repo.
+- **Eine Rückruf-URL:** Eine OAuth App hat genau eine „Authorization callback URL“; Host und Port von `redirect_uri` müssen dazu passen. Vor der Umstellung ist das `https://<knoten>:8443/auth/github/callback`, danach `https://<knoten>/auth/github/callback` (in der OAuth App ändern, sobald 443 aktiv ist).
+- **Start aus der anderen Zone:** Kommt `/auth/github/start` über denselben Knoten, aber einen anderen Port als `PDC_WEB_ORIGIN` (Tailnet-Adresse ohne Port, Rückruf auf `:8443`), leitet der Server auf `<origin>/auth/github/start` um. So landen Start und Rückruf in derselben Zone; der Rückruf prüft die Zone weiter streng. Andere Hosts werden nie umgeleitet.
+
+### B2. `pocket-web-login` und Notzugang
+
+- `host/lib/weblogin.sh`: `set_env` (aus `pocket-web-password` übernommen), Modus aus `server.env`, Prüfung der Credential-Datei ohne Werte (vorhanden, Eigentümer, Rechte ohne Gruppe/Andere, drei Schlüssel), Adresse.
+- `pocket-web-login status | check | switch password|both|github [--force] | emergency | logout-all` (root außer `status`). Zustand der Anmeldungen liest das Werkzeug lokal aus `/health` (`web.github`: `ready`, `problem`, letzte Anmeldung je Zone mit 2FA, `emergency`).
+  - `check`: Exit 0 nur, wenn die Datei gültig ist, der Server sie geladen hat und eine erfolgreiche GitHub-Anmeldung der letzten 24 Stunden protokolliert ist; sonst nennt es den nächsten Schritt.
+  - `switch both`: Datei gültig. `switch github`: Datei gültig, erfolgreiche Anmeldung der letzten 24 Stunden **und** Notzugang nutzbar (Server meldet `emergency`, `PDC_ALLOWED_LOGINS` gesetzt, damit der Einmal-Link im Tailnet funktioniert). Der Passwort-Hash bleibt in `server.env` (gilt im Modus `github` nicht), damit `switch both` ohne neues Passwort zurückführt. `switch password|both` bei aktivem gemeinsamem Eingang (443) nur mit `--force`.
+  - `emergency`: Einmalwert (256 Bit) nur als SHA-256 in `web_emergency` (als Dienstnutzer geschrieben), 10 Minuten, einmal, Ausgabe nur auf dem Terminal: `https://<knoten>/auth/emergency?t=…` (Tailnet) und lokal über einen SSH-Tunnel.
+  - Jede Änderung: `PDC_WEB_LOGIN_MODE` in `server.env`, dann `systemctl try-restart pocket-server`.
+- Server: `GET /auth/emergency?t=` nur Zone `tailnet` oder `local` (öffentlich 404, auch in der Frontdoor), Sitzung `origin=emergency`, 12 Stunden, unabhängig vom Modus. Die Web-Zone ist am lokalen Eingang (127.0.0.1 ohne Weiterleitungs-Kopfzeilen) erreichbar, Sitzung bleibt Pflicht.
+- `pocket-web-password` schaltet im Modus `github` auf `both` zurück.
+
+### B3. Gemeinsamer Eingang auf 443 (Schalter, Standard aus)
+
+- **Schalter:** `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` in `pocket-concierge.env` (zusammen mit `POCKET_CONCIERGE_SERVER_FUNNEL=1`). Standard bleibt 8443, ein `pocket-update` ändert ohne Schalter nichts.
+- **Regel:** `setup-host.sh` richtet 443 nur ein, wenn Frontdoor aktiv, Anmeldemodus `github` und die Credential-Datei gültig ist. Sonst Warnung und weiter wie bisher (8443, getrennte Eingänge). Damit ist ein öffentlicher Eingang auf 443 mit Passwort ausgeschlossen; Rückweg auf 8443 durch Entfernen des Schalters oder Moduswechsel (`pocket-web-login switch both --force`, dann `pocket-update`).
+- **Frontdoor (`frontdoor.py --entrance shared`):** Statt eines `server`-Blocks mit Variablen (Abschnitt 1) ein **Verteiler** auf `127.0.0.1:8080`, der die Zone aus den Kopfzeilen bestimmt (`map`: `Tailscale-Funnel-Request` gesetzt → öffentlich; sonst `Tailscale-User-Login` nicht leer → Tailnet; sonst öffentlich) und an die zwei bisherigen, unveränderten Zonen-Blöcke weiterreicht. Diese lauschen nur noch an Unix-Sockets im Laufzeitordner (0700) statt an 8080/8081. Vorteil: Sperren je Zone (`location`), Seiten, Broker und Kopfzeilen bleiben genau die getesteten; kein TCP-Port 8081 mehr, also kein Funnel-Ziel ohne Zonentrennung. Der Verteiler leert im öffentlichen Fall die Tailscale-Identität; nginx verwirft Kopfzeilen mit `_` (`underscores_in_headers off`, `ignore_invalid_headers on`). Kennzeichen `# pdc-entry: shared` in der erzeugten Datei; `pocket-site` übernimmt den aktiven Modus aus dieser Datei.
+- **Funnel und Serve:** Bei 443 setzt `tailscale funnel --bg --https=443 http://127.0.0.1:8080` Handler und Funnel zugleich; `serve_tailnet` lässt einen vorhandenen Handler 443 → 8080 unverändert (ein `tailscale serve` auf 443 würde Funnel dort abschalten). Alte Funnel-Einträge auf anderen Ports, die auf unsere Ziele zeigen (8080, 8081, 8001), werden entfernt. Beim Rückweg wird Funnel 443 vor dem Neuerzeugen der Frontdoor abgeschaltet, damit 8080 nie mit Tailnet-Block öffentlich ist.
+- **Sicherheitsprüfung (`funnel_risky`):** Stopp wie bisher, wenn Funnel auf pocket-server 8000 zeigt; Funnel auf 8080 nur erlaubt, wenn die aktive Frontdoor-Konfiguration das Kennzeichen trägt, sonst Stopp.
+- **pocket-server:** öffentlicher Socket (8001) wie bisher, sobald Funnel an ist.

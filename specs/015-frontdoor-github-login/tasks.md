@@ -39,3 +39,19 @@
 
 - [x] T018 arc42 (5, 6, 7, 8, 9, 11, 12, 13: Stand Teil A), `docs/anleitung-github-login.md` (ohne Eintragen per SSH), `CLAUDE.md`, Devlog, Backlog, Spec-Status
 - [ ] T019 Teil B: `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, `docs/bootstrap.md` beim Umstellen auf 443
+
+## Phase 6: Teil B, neu gefasst (Convergence 2026-11-30)
+
+Ersetzt T001–T008 und T014–T017 (Entwurf siehe [plan.md](plan.md), „Teil B: Umsetzung“). Standard bleibt der heutige Zustand.
+
+- [ ] T020 [US4] `server/webauth.py`, `server/main.py`: `web_emergency`, `GET /auth/emergency` (nur Tailnet/lokal, 12 h, einmal), Web-Zone am lokalen Eingang, `/health` mit `github.ready`, `github.problem`, `emergency`; Umleitung von `/auth/github/start` auf `PDC_WEB_ORIGIN` bei gleichem Knoten und anderem Port; `webauth.py emergency --db`
+- [ ] T021 [P] [US4] `server/tests/test_github_login.py` bzw. `test_emergency.py`: Notzugang je Zone, einmal, Ablauf, öffentlich 404, Modus github; Umleitung beim Start; `/health`
+- [ ] T022 [US4] `host/lib/weblogin.sh` (set_env, Modus, Credential-Datei prüfen, Adresse), `pocket-web-password` nutzt sie und schaltet `github` → `both`
+- [ ] T023 [US4] `host/bin/pocket-web-login`: `status`, `check`, `switch`, `emergency`, `logout-all`
+- [ ] T024 [US4] `pocket-server.service`: `PDC_GITHUB_CREDENTIAL_FILE`, `web-origin.env`; `setup-host.sh` schreibt `PDC_WEB_ORIGIN` aus dem DNS-Namen und dem eingerichteten Eingang
+- [ ] T025 [P] [US4] `host/tests/test-web-login.sh` mit Attrappen (systemctl, curl, runuser), CI `host.yml`
+- [ ] T026 [US3] `host/lib/frontdoor.py` `--entrance shared` (Verteiler, Zonen-Blöcke an Unix-Sockets, Kennzeichen), `frontdoor.sh` übernimmt den aktiven Modus
+- [ ] T027 [P] [US3] `host/tests/test_frontdoor_generator.py` und `frontdoor_integration.sh`: gemeinsamer Eingang mit gefälschten Kopfzeilen (Funnel + Login, ohne beide, `_`, `X-PDC-Zone`), Geräte-API, `/internal`, tailnet-only, `/broker/`, `/auth/emergency` öffentlich 404
+- [ ] T028 [US3] `host/lib/funnel.sh` (`funnel_risky`, `serve_configured`, Abbau alter Einträge, Ziel 443) und `setup-host.sh` (Schalter 443, Regel Modus `github`, Reihenfolge beim Rückweg); `pocket-status`
+- [ ] T029 [P] [US3] `host/tests/test-funnel.sh`: Attrappe mit Zustand; 8443 → 443, zweiter Lauf ohne Änderung, Rückweg, unsichere Ziele
+- [ ] T030 Doku: `docs/anleitung-github-login.md`, `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, arc42, Devlog, Backlog, Spec-Status
