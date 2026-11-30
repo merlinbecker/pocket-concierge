@@ -1,14 +1,37 @@
 # Feature Specification: Frontdoor-Anmeldung über GitHub und ein Eingang auf 443
 
-**Feature Branch**: `005-broker-design` (Spec entsteht zusammen mit der Neufassung von Spec 005; Umsetzung später auf eigenem Branch)
+**Feature Branch**: `main`
 
 **Created**: 2026-11-30
 
-**Status**: Spec, Entscheidungen des Nutzers eingearbeitet. Nächster Schritt `/speckit-plan` nach Rückmeldung zu den offenen Punkten (Abschnitt „Offene Punkte“).
+**Status**: Teil A gebaut (2026-11-30): OAuth-Ablauf, Anmeldemodi, Tests im Server; ohne Konfiguration ändert sich nichts. Teil B zurückgestellt bis nach Spec 005 (siehe „Umplanung“). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md).
 
 **Input**: Entscheidung des Nutzers vom 2026-11-30: „Die Frontdoor-Anmeldung (Spec 008/011, `server/webauth.py`, nginx `auth_request`) wird auf GitHub-Login umgebaut, für Tailnet und für den öffentlichen Eingang. Nur ein erlaubtes GitHub-Konto, geprüft über die numerische Konto-ID. 2FA-Prüfung. Das Master-Passwort entfällt, höchstens als lokaler Notzugang. Der Passkey als Step-up bleibt für den Broker. Client-ID und Client-Secret trägt der Nutzer einmal per SSH in eine root-eigene Datei ein, nie über Chat oder Inbox. Die Umstellung darf den Nutzer nicht aussperren.“ Nachtrag: „Die öffentliche Webseite soll ohne Port erreichbar sein, also Funnel auf 443: `https://<maschine>.<tailnet>.ts.net/` von überall. Dahinter wie bisher die Frontdoor, der Broker ist `/broker/`.“
 
 Recherche mit Quellen: [research.md](research.md). Anleitung für den Nutzer: [`docs/anleitung-github-login.md`](../../docs/anleitung-github-login.md).
+
+## Umplanung vom 2026-11-30 (Vorgabe des Nutzers, gilt vor dem Rest dieser Spec)
+
+- **Reihenfolge:** Zuerst Spec 005 (Broker), danach der Rest von Spec 015.
+- **Quelle der Zugangsdaten:** Client-ID, Client-Secret und erlaubte Konto-ID kommen später **aus dem Broker**, nicht aus einer Datei, die der Nutzer per SSH anlegt. pocket-server liest sie über eine austauschbare Schnittstelle aus einer **Credential-Datei** (`ghauth.CredentialSource`), die der Broker-Dienst bereitstellt (systemd-Credential `github-oauth` bzw. `PDC_GITHUB_CREDENTIAL_FILE`). Eine Anleitung zum Eintragen per SSH gibt es nicht mehr; FR-014 und FR-015 gelten sinngemäß für die vom Broker gelieferte Datei.
+- **Port 443:** Der öffentliche Eingang wird erst **nach einer erfolgreichen Probe-Anmeldung** über GitHub auf 443 umgestellt. Bis dahin bleiben Funnel-Port (8443), Frontdoor-Listener (8080/8081) und Zonen unverändert; ein `pocket-update` ändert daran nichts.
+- **Vorgaben:** GitHub-Sitzungen gelten **7 Tage** absolut (`PDC_WEB_GITHUB_SESSION_DAYS`). Fehlt die Angabe `two_factor_authentication`, wird die Anmeldung **immer** abgelehnt (auch mit `PDC_GITHUB_REQUIRE_2FA=0`, das nur ein ausdrückliches `false` zulässt).
+- **Standardmodus `password`:** GitHub gilt nur, wenn `PDC_WEB_LOGIN_MODE` auf `both` oder `github` steht **und** gültige Zugangsdaten vorliegen. Die Modi heißen `password`, `both` (Alias `password+github`) und `github`.
+
+### Teil A: gebaut
+
+OAuth-Ablauf (`state`, PKCE S256, Vergleich der numerischen Konto-ID, 2FA-Prüfung, Token sofort widerrufen, Rückruf `/auth/github/callback`), Anmeldemodi, Anmeldeseite mit „Mit GitHub anmelden“, Bindung der Sitzungen an die Konto-ID, Protokoll erfolgreicher Anmeldungen je Zone, Bremse, Tests mit GitHub-Attrappe. Erfüllt FR-005 bis FR-013, FR-016, FR-017 (Modi), FR-019, FR-022, FR-023 sowie User Story 1, 2 und 6.1–6.2, 6.4.
+
+### Teil B: zurückgestellt (nach Spec 005)
+
+| Teil | Inhalt | Auslöser |
+| --- | --- | --- |
+| Quelle Broker | Broker-Dienst stellt die Credential-Datei `github-oauth` für pocket-server bereit (Format siehe `server/ghauth.py`), inkl. `PDC_WEB_ORIGIN` | Spec 005 gebaut |
+| `pocket-web-login` | `status`, `check`, `switch github\|both\|password` (github nur nach gespeicherter erfolgreicher Anmeldung der letzten 24 h), `emergency` (Einmal-Link, nur Tailnet/lokal), `logout-all`; `pocket-web-password` schaltet `github` → `both` | Quelle Broker |
+| Eingang auf 443 | Ein Frontdoor-Listener, Zone aus Kopfzeilen, Funnel 443 statt 8443, Prüfungen in `host/lib/funnel.sh`, Abbau von 8443/8081 (Entwurf in [plan.md](plan.md), Abschnitte 1 und 2) | nach erfolgreicher Probe-Anmeldung |
+| Notzugang | `/auth/emergency` (User Story 5, FR-020) | mit `pocket-web-login` |
+
+Bis Teil B steht, ist die Rückruf-URL die heutige öffentliche Adresse (mit `:8443`, falls Funnel darauf läuft) oder die Tailnet-Adresse; sie kommt aus `PDC_WEB_ORIGIN`, nie aus der Anfrage. GitHub erlaubt bis zu zehn Rückruf-URLs, die spätere Adresse ohne Port kann also schon mit eingetragen werden.
 
 ## Überblick
 
@@ -34,7 +57,7 @@ flowchart LR
 - Eingänge? → Eine Adresse ohne Port: Funnel und Serve teilen sich Port 443. Tailnet-Zone und öffentliche Zone bleiben getrennt; Geräte-API und Seiten „nur Tailnet“ bleiben nur aus dem Tailnet erreichbar.
 - Passwort? → Entfällt. Höchstens lokaler Notzugang.
 - Passkey? → Bleibt als Step-up im Broker (Spec 005), nicht Teil dieser Spec.
-- Zugangsdaten der App? → Einmal per SSH in eine root-eigene Datei mit Modus 0600, an den Dienst per systemd `LoadCredential=`. Nie über Chat oder Inbox.
+- Zugangsdaten der App? → Einmal per SSH in eine root-eigene Datei mit Modus 0600, an den Dienst per systemd `LoadCredential=`. Nie über Chat oder Inbox. **Abgelöst durch die Umplanung: Quelle ist der Broker.**
 - Übergang? → Ohne Aussperren: Probe-Anmeldung vor dem Abschalten des Passworts, Rückfall dokumentiert.
 
 ### Entscheidungen dieser Spec (Annahmen, begründet in research.md)
@@ -101,7 +124,7 @@ Der Nutzer öffnet `https://<maschine>.<tailnet>.ts.net/` (im Tailnet oder von e
 
 ### User Story 4 - Umstellung ohne Aussperren (Priority: P1)
 
-Der Nutzer legt die OAuth App an, trägt die Werte per SSH ein und probiert die Anmeldung, **während das Passwort noch gilt**. Erst wenn eine GitHub-Anmeldung geklappt hat, schaltet er das Passwort ab.
+Der Nutzer legt die OAuth App an, hinterlegt die Werte im Broker (Umplanung; früher: per SSH) und probiert die Anmeldung, **während das Passwort noch gilt**. Erst wenn eine GitHub-Anmeldung geklappt hat, schaltet er das Passwort ab.
 
 **Why this priority**: Ausdrücklich gefordert.
 
@@ -172,10 +195,10 @@ Ist GitHub nicht erreichbar oder die App kaputt, erzeugt der Nutzer per SSH am S
 - **FR-005**: Die Anmeldung MUSS den Web-Application-Flow einer OAuth App nutzen: `GET /login/oauth/authorize` mit `client_id`, fester `redirect_uri` `https://<host>/auth/github/callback`, `scope=read:user`, `state` (mindestens 128 Bit Zufall) und PKCE (`code_challenge_method=S256`); Token-Tausch per `POST /login/oauth/access_token` mit `code_verifier`.
 - **FR-006**: Der Host der `redirect_uri` MUSS aus der Konfiguration des Servers stammen (beim Setup aus dem MagicDNS-Namen ermittelt), nie aus der `Host`-Kopfzeile der Anfrage.
 - **FR-007**: Der Server MUSS nach `GET /user` die numerische `id` mit `PDC_GITHUB_ALLOWED_ID` vergleichen; Login-Namen DÜRFEN nicht zur Zulassung dienen.
-- **FR-008**: Der Server MUSS `two_factor_authentication == true` verlangen. Fehlt das Feld, MUSS er ablehnen, außer `PDC_GITHUB_REQUIRE_2FA=0` ist gesetzt (dann Warnung in `pocket-status`).
+- **FR-008**: Der Server MUSS `two_factor_authentication == true` verlangen. Fehlt das Feld, MUSS er immer ablehnen. `PDC_GITHUB_REQUIRE_2FA=0` lässt nur ein ausdrückliches `false` zu (Umplanung 2026-11-30).
 - **FR-009**: Der Server MUSS das GitHub-Token unmittelbar nach `GET /user` widerrufen (`DELETE /applications/{client_id}/token`) und DARF es nie speichern, protokollieren oder an den Browser geben. Das Client-Secret DARF nie in Antworten, Protokollen oder Fehlermeldungen erscheinen.
 - **FR-010**: `state`, PKCE-Verifier und `next` MÜSSEN serverseitig liegen, an ein eigenes, kurzlebiges Cookie gebunden (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Lax`, damit es den Rückruf von GitHub übersteht), höchstens 10 Minuten gültig und einmal verwendbar sein.
-- **FR-011**: Nach Erfolg MUSS eine neue Sitzung der Zone entstehen (Sitzungs-ID neu, Cookie wie Spec 008/011, `SameSite=Strict`), Gültigkeit 7 Tage absolut (`PDC_WEB_SESSION_DAYS`, Standard neu 7).
+- **FR-011**: Nach Erfolg MUSS eine neue Sitzung der Zone entstehen (Sitzungs-ID neu, Cookie wie Spec 008/011, `SameSite=Strict`), Gültigkeit 7 Tage absolut (`PDC_WEB_GITHUB_SESSION_DAYS`, Standard 7).
 - **FR-012**: Jeder Anmeldeversuch MUSS protokolliert werden: Zone, Quelle, Ergebnis, GitHub-ID und Login (nur bei Ablehnung des Kontos), 2FA-Angabe; nie Code, Token, Secret.
 - **FR-013**: Die Bremse aus Spec 008 MUSS für `/auth/github/start` und `/auth/github/callback` gelten.
 
@@ -216,8 +239,9 @@ Ist GitHub nicht erreichbar oder die App kaputt, erzeugt der Nutzer per SSH am S
 
 ## Offene Punkte
 
-- **2FA-Feld:** Falls GitHub das Feld trotz `read:user` nicht liefert, zeigt `pocket-web-login check` das nach der Probe-Anmeldung; dann entscheidet der Nutzer: `PDC_GITHUB_REQUIRE_2FA=0` (GitHub verlangt 2FA seit 2023 ohnehin für Beitragende, der Passkey im Broker bleibt) oder Abbruch.
-- **Sitzungsdauer:** 7 Tage für beide Zonen als Vorschlag; im Tailnet wären auch 30 Tage vertretbar.
+- **Sitzungsdauer:** entschieden für GitHub-Sitzungen: 7 Tage in beiden Zonen. Passwort-Sitzungen behalten bis zum Umschalten ihre bisherige Dauer (`PDC_WEB_SESSION_DAYS`, Standard 30), damit ohne Konfiguration nichts anders wird (Annahme).
+- **2FA-Feld:** entschieden: fehlt es, wird abgelehnt. Liefert GitHub es im Betrieb nicht, ist die Anmeldung über GitHub nicht nutzbar; dann neu entscheiden.
+- **Broker als Quelle:** Wie der Broker die Credential-Datei bereitstellt (eigener Dienst, `LoadCredential=` aus seinem Laufzeitordner, Aktualisierung bei Rotation), legt Spec 005 im Plan fest. pocket-server liest die Datei bei jeder Änderung neu (mtime), ein Neustart ist nicht nötig.
 
 ## Assumptions
 
@@ -226,6 +250,8 @@ Ist GitHub nicht erreichbar oder die App kaputt, erzeugt der Nutzer per SSH am S
 - `tailscaled` löscht eingehende Identitäts- und Funnel-Kopfzeilen (auch Schreibweisen mit `_`) und setzt sie selbst (Quellcode `ipn/ipnlocal/serve.go`, Doku „Serve“); lokale Prozesse auf dem Server können die Frontdoor direkt ansprechen und Kopfzeilen fälschen, das ist dieselbe Grenze wie heute (H0, Spec 005/016).
 - Der Broker (Spec 005) nutzt die Frontdoor-Sitzung nur zum Lesen; alles Verändernde verlangt seinen eigenen Passkey-Step-up.
 - Der Passwort-Login aus Spec 008 bleibt im Code, bis der Modus `github` sich im Betrieb bewährt hat; ein späterer Aufräum-Schritt entfernt ihn.
+- Teil A: Den Anmeldemodus setzt bis zum Bau von `pocket-web-login` nur der Mensch in `server.env` (`PDC_WEB_LOGIN_MODE`); Standard ist `password`. Ohne Zugangsdaten zeigt `both` nur das Passwort, `github` sperrt (kein stiller Rückfall, FR-019) – deshalb erst mit Notzugang (Teil B) auf `github` umschalten.
+- Teil A: Den Anmeldeversuch bindet der Server an die Zone beim Start; ein Rückruf aus der anderen Zone wird abgelehnt. Nach dem Rückruf leitet eine kleine Seite (Meta-Refresh, gleiche Herkunft) zum Ziel weiter, weil das Sitzungs-Cookie mit `SameSite=Strict` nach einer Weiterleitungskette von github.com aus erst bei einer Navigation von der eigenen Seite mitkommt.
 
 ## Betroffene arc42-Kapitel
 
