@@ -1,0 +1,6 @@
+# Rechte-Broker (Spec 005): eigener Dienst, eigene Python-Umgebung (broker/.venv, root-eigen)
+fastapi>=0.110
+uvicorn>=0.29
+httpx>=0.27
+# Passkeys (WebAuthn): py_webauthn, BSD-3-Clause; bringt cryptography, cbor2, pyOpenSSL, pyasn1 mit
+webauthn>=3.0,<4

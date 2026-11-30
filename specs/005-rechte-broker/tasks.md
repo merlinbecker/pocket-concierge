@@ -12,53 +12,53 @@ description: "Aufgaben für den Rechte-Broker (MVP)"
 
 ## Phase 1: Setup
 
-- [ ] T001 Ordner `broker/` mit Paket `pocket_broker`, `requirements.txt` (FastAPI, uvicorn, httpx, webauthn), `requirements-dev.txt`, `.gitignore` für `broker/.venv/`
-- [ ] T002 [P] CI-Workflow `.github/workflows/broker.yml` (pytest, OpenBao laden und wie der Host prüfen); `host.yml` um `test-broker.sh` und Broker-Pakete erweitern
+- [X] T001 Ordner `broker/` mit Paket `pocket_broker`, `requirements.txt` (FastAPI, uvicorn, httpx, webauthn), `requirements-dev.txt`, `.gitignore` für `broker/.venv/`
+- [X] T002 [P] CI-Workflow `.github/workflows/broker.yml` (pytest, OpenBao laden und wie der Host prüfen); `host.yml` um `test-broker.sh` und Broker-Pakete erweitern
 
 ## Phase 2: Grundlagen (blockiert alle Stories)
 
-- [ ] T003 `broker/pocket_broker/config.py`: Einstellungen aus `broker.env`, Pfade, Grenzen
-- [ ] T004 `broker/pocket_broker/store.py`: SQLite-Schema (secrets, requests, grants, passkeys, state, audit), Hash-Kette, Prüfung, Kürzen mit Anker
-- [ ] T005 `broker/pocket_broker/vault.py`: OpenBao über Unix-Socket (Siegel, Init mit Einrichtung und Widerruf des Root-Tokens, AppRole, KV v2), Fehlerarten ohne Werte
-- [ ] T006 [P] `broker/pocket_broker/peer.py`: `SO_PEERCRED`, cgroup → Identität, PID-Wiederverwendung
-- [ ] T007 [P] `broker/pocket_broker/proxy.py`: Ziel-Bindung, Muster, verbotene Kopfzeilen, Ausführung ohne Weiterleitungen, Grenzen, Bereinigung
-- [ ] T008 `broker/tests/conftest.py`: `FakeVault`, Uhr, Konfiguration, Hilfen; `test_store.py`, `test_proxy.py`, `test_peer.py`
+- [X] T003 `broker/pocket_broker/config.py`: Einstellungen aus `broker.env`, Pfade, Grenzen
+- [X] T004 `broker/pocket_broker/store.py`: SQLite-Schema (secrets, requests, grants, passkeys, state, audit), Hash-Kette, Prüfung, Kürzen mit Anker
+- [X] T005 `broker/pocket_broker/vault.py`: OpenBao über Unix-Socket (Siegel, Init mit Einrichtung und Widerruf des Root-Tokens, AppRole, KV v2), Fehlerarten ohne Werte
+- [X] T006 [P] `broker/pocket_broker/peer.py`: `SO_PEERCRED`, cgroup → Identität, PID-Wiederverwendung
+- [X] T007 [P] `broker/pocket_broker/proxy.py`: Ziel-Bindung, Muster, verbotene Kopfzeilen, Ausführung ohne Weiterleitungen, Grenzen, Bereinigung
+- [X] T008 `broker/tests/conftest.py`: `FakeVault`, Uhr, Konfiguration, Hilfen; `test_store.py`, `test_proxy.py`, `test_peer.py`
 
 ## Phase 3: User Story 1 – Geheimnis hinterlegen (P1)
 
-- [ ] T009 [US1] `core.Broker.put_secret/delete_secret` (HTTP-Zugang, Werte nur nach OpenBao, Hinweis auf letzte vier Zeichen)
-- [ ] T010 [US1] Seite: Formular HTTP-Zugang, Liste ohne Werte (`static/index.html`, `app.js`)
-- [ ] T011 [US1] Tests: Wert nie in Antworten, DB, Protokoll (`test_core.py`, `test_web.py`)
+- [X] T009 [US1] `core.Broker.put_secret/delete_secret` (HTTP-Zugang, Werte nur nach OpenBao, Hinweis auf letzte vier Zeichen)
+- [X] T010 [US1] Seite: Formular HTTP-Zugang, Liste ohne Werte (`static/index.html`, `app.js`)
+- [X] T011 [US1] Tests: Wert nie in Antworten, DB, Protokoll (`test_core.py`, `test_web.py`)
 
 ## Phase 4: User Story 2 – Anfrage und Freigabe (P1)
 
-- [ ] T012 [US2] `core`: Anfragen (≤ 10 offen, Aktualisieren, 7 Tage), Freigaben mit Dauer, Ablauf, Entziehen, Verlängern, „Alles sperren“, Hinweis an den Concierge über den Spool
-- [ ] T013 [US2] `roleapi.py`: `/v1/status`, `/v1/list`, `/v1/request`; `host/lib/pocket_secret.py` und `host/bin/pocket-secret` (`request`, `list`, `status`)
-- [ ] T014 [US2] Seite: Anfragen, Freigaben, Sperre; Tests (Freigabe, Ablauf, Entziehen, andere Rolle, Limits)
+- [X] T012 [US2] `core`: Anfragen (≤ 10 offen, Aktualisieren, 7 Tage), Freigaben mit Dauer, Ablauf, Entziehen, Verlängern, „Alles sperren“, Hinweis an den Concierge über den Spool
+- [X] T013 [US2] `roleapi.py`: `/v1/status`, `/v1/list`, `/v1/request`; `host/lib/pocket_secret.py` und `host/bin/pocket-secret` (`request`, `list`, `status`)
+- [X] T014 [US2] Seite: Anfragen, Freigaben, Sperre; Tests (Freigabe, Ablauf, Entziehen, andere Rolle, Limits)
 
 ## Phase 5: User Story 3 – Bild hochladen ohne Token (MVP, P1)
 
-- [ ] T015 [US3] `core.use_http` und `/v1/http`, `pocket-secret http` mit `--data-file`, `--header`, `-o`, `--wait`, Exit-Codes
-- [ ] T016 [US3] Ende-zu-Ende-Test `broker/tests/test_e2e.py` gegen eine Attrappe des Bilderrahmen-Dienstes (`PUT /api/push/v1/frames/{id}/image` mit Bearer, spiegelt das Token); Suche nach dem Token in allem, was die Rolle sieht
+- [X] T015 [US3] `core.use_http` und `/v1/http`, `pocket-secret http` mit `--data-file`, `--header`, `-o`, `--wait`, Exit-Codes
+- [X] T016 [US3] Ende-zu-Ende-Test `broker/tests/test_e2e.py` gegen eine Attrappe des Bilderrahmen-Dienstes (`PUT /api/push/v1/frames/{id}/image` mit Bearer, spiegelt das Token); Suche nach dem Token in allem, was die Rolle sieht
 
 ## Phase 6: User Story 4 – Protokoll (P1)
 
-- [ ] T017 [US4] Protokoll für alle Ereignisse, Ansicht mit Filter und Prüfung der Kette auf der Seite, `pocket-status`
+- [X] T017 [US4] Protokoll für alle Ereignisse, Ansicht mit Filter und Prüfung der Kette auf der Seite, `pocket-status`
 
 ## Phase 7: User Story 5 – Entsperren nach Neustart (P1)
 
-- [ ] T018 [US5] `core.unseal` (durchreichen, Bremse 5/15 min), Siegel-Episoden je Boot mit Hinweis „Broker entsperren“, „entsperrt“; `vault_state` mit AppRole aus `$CREDENTIALS_DIRECTORY`
-- [ ] T019 [US5] `core.initialize` + `/broker/api/init` (Schlüssel einmal), Auslieferung der AppRole an den Spool
-- [ ] T020 [US5] Integrationstest mit echtem OpenBao `broker/tests/test_openbao.py` (Init, KV, Neustart, falscher Schlüssel, Entsperren, kein Klartext auf Platte)
+- [X] T018 [US5] `core.unseal` (durchreichen, Bremse 5/15 min), Siegel-Episoden je Boot mit Hinweis „Broker entsperren“, „entsperrt“; `vault_state` mit AppRole aus `$CREDENTIALS_DIRECTORY`
+- [X] T019 [US5] `core.initialize` + `/broker/api/init` (Schlüssel einmal), Auslieferung der AppRole an den Spool
+- [X] T020 [US5] Integrationstest mit echtem OpenBao `broker/tests/test_openbao.py` (Init, KV, Neustart, falscher Schlüssel, Entsperren, kein Klartext auf Platte)
 
 ## Phase 8: User Story 6 – Passkey-Step-up und Einrichtungsmodus (P2)
 
-- [ ] T021 [US6] `passkey.py` (py_webauthn, Nutzerprüfung), `web.py` Gate (Zone, Allowlist, Cookie, CSRF), Step-up 15 min, Einrichtungsmodus, RP-ID festhalten, letzter Passkey bleibt
-- [ ] T022 [US6] Tests mit gemocktem WebAuthn (`test_web.py`): Step-up nötig für Eintragen, Freigeben, Verlängern, Entsperren, Aufheben; nicht für Entziehen, Sperren, Ablehnen
+- [X] T021 [US6] `passkey.py` (py_webauthn, Nutzerprüfung), `web.py` Gate (Zone, Allowlist, Cookie, CSRF), Step-up 15 min, Einrichtungsmodus, RP-ID festhalten, letzter Passkey bleibt
+- [X] T022 [US6] Tests mit gemocktem WebAuthn (`test_web.py`): Step-up nötig für Eintragen, Freigeben, Verlängern, Entsperren, Aufheben; nicht für Entziehen, Sperren, Ablehnen
 
 ## Phase 9: Systemdienst-Freigaben (FR-044 bis FR-046)
 
-- [ ] T023 Dienst-Zugang (`kind: service`), Freigabe `deliver` an `dienst:<service>`, Auslieferung, Neu-Auslieferung beim Ersetzen, Entfernen beim Entziehen; Test im Format der `CredentialSource`
+- [X] T023 Dienst-Zugang (`kind: service`), Freigabe `deliver` an `dienst:<service>`, Auslieferung, Neu-Auslieferung beim Ersetzen, Entfernen beim Entziehen; Test im Format der `CredentialSource`
 
 ## Phase 10: Host
 

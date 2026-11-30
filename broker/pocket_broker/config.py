@@ -1,0 +1,84 @@
+"""Einstellungen aus der Umgebung (``/etc/pocket-concierge/broker.env``, von setup-host.sh erzeugt).
+
+Keine Geheimnisse in der Umgebung: Die Zugangsdaten zu OpenBao (AppRole) kommen als systemd-Credential
+(``$CREDENTIALS_DIRECTORY/pocket-broker.openbao-approle``), Geheimniswerte nur aus OpenBao.
+"""
+import os
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROLE_NAME = re.compile(r"[a-z][a-z0-9-]{0,30}")
+SERVICE_NAME = re.compile(r"[a-z][a-z0-9-]{0,40}")
+APPROLE_CREDENTIAL = "pocket-broker.openbao-approle"
+
+
+def _list(value: str) -> list[str]:
+    return [v.strip() for v in re.split(r"[,\s]+", value or "") if v.strip()]
+
+
+@dataclass
+class Config:
+    data_dir: Path
+    run_dir: Path
+    vault_socket: str = "/run/openbao/openbao.sock"
+    audit_file: str = "/var/log/openbao/audit.log"
+    allowed_logins: set[str] = field(default_factory=set)
+    roles: list[str] = field(default_factory=list)
+    deliver_targets: list[str] = field(default_factory=lambda: ["pocket-server"])
+    concierge: str = "concierge"
+    setup_mode: bool = True            # erster Passkey ohne Step-up, solange keiner existiert
+    allow_http_local: bool = False     # nur Tests: http://127.0.0.1 als Ziel
+    credentials_dir: str = ""
+    stepup_seconds: int = 15 * 60
+    request_timeout: float = 60.0
+    max_upload: int = 20 * 1024 * 1024
+    max_response: int = 5 * 1024 * 1024
+    rate_per_minute: int = 60
+    max_open_requests: int = 10
+    request_ttl_days: int = 7
+    audit_days: int = 90
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "broker.db"
+
+    @property
+    def outbox(self) -> Path:
+        return self.data_dir / "outbox"
+
+    @property
+    def notify_dir(self) -> Path:
+        return self.data_dir / "notify"
+
+    @property
+    def role_socket(self) -> Path:
+        return self.run_dir / "role.sock"
+
+    @property
+    def web_socket(self) -> Path:
+        return self.run_dir / "web.sock"
+
+    @property
+    def status_file(self) -> Path:
+        return self.run_dir / "status.json"
+
+    @classmethod
+    def from_env(cls, env=os.environ) -> "Config":
+        def flag(name, default):
+            return (env.get(name, default) or default).strip() == "1"
+
+        return cls(
+            data_dir=Path(env.get("PKB_DATA", "/var/lib/pocket-broker")),
+            run_dir=Path(env.get("PKB_RUN", "/run/pocket-broker")),
+            vault_socket=env.get("PKB_VAULT_SOCKET", "/run/openbao/openbao.sock"),
+            audit_file=env.get("PKB_VAULT_AUDIT_FILE", "/var/log/openbao/audit.log"),
+            allowed_logins={x.lower() for x in _list(env.get("PKB_ALLOWED_LOGINS", ""))},
+            roles=[r for r in _list(env.get("PKB_ROLES", "")) if ROLE_NAME.fullmatch(r)],
+            deliver_targets=[s for s in _list(env.get("PKB_DELIVER_TARGETS", "pocket-server"))
+                             if SERVICE_NAME.fullmatch(s)],
+            concierge=env.get("PKB_CONCIERGE_ROLE", "concierge") or "concierge",
+            setup_mode=flag("PKB_SETUP_MODE", "1"),
+            allow_http_local=flag("PKB_ALLOW_HTTP_LOCAL", "0"),
+            credentials_dir=env.get("CREDENTIALS_DIRECTORY", ""),
+        )

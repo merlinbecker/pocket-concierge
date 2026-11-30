@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Rechte-Broker – Pocket Concierge</title>
+  <link rel="stylesheet" href="/broker/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Rechte-Broker</h1>
+    <a href="/" class="home">Startseite</a>
+  </header>
+
+  <section id="statusbar" class="bar">
+    <span id="vault">Tresor: …</span>
+    <span id="lockstate"></span>
+    <span id="stepup"></span>
+    <button id="btn-stepup" type="button">Mit Passkey bestätigen</button>
+    <button id="btn-lock" type="button" class="danger">Alles sperren</button>
+    <button id="btn-unlock" type="button" hidden>Sperre aufheben</button>
+  </section>
+  <p id="msg" role="status" aria-live="polite"></p>
+
+  <section id="setup" hidden>
+    <h2>Einrichtung</h2>
+    <div id="setup-passkey" hidden>
+      <p>Noch kein Passkey. Der erste Passkey lässt sich nur jetzt im Einrichtungsmodus anlegen (nur im Tailnet,
+        nur solange es keinen gibt). Danach braucht jede heikle Aktion diesen Passkey.</p>
+      <label>Name <input id="pk-first-name" value="Passkey 1" maxlength="40"></label>
+      <button id="btn-pk-first" type="button">Ersten Passkey anlegen</button>
+    </div>
+    <div id="setup-init" hidden>
+      <p>OpenBao ist noch nicht eingerichtet. Beim Einrichten entsteht <strong>ein</strong> Unseal-Schlüssel
+        (Shamir 1 von 1). Er wird genau einmal angezeigt und nirgends gespeichert.</p>
+      <button id="btn-init" type="button">OpenBao initialisieren</button>
+    </div>
+    <div id="init-key" hidden>
+      <p class="warn">Unseal-Schlüssel – jetzt im Passwortmanager speichern <em>und</em> auf Papier notieren.
+        Ohne ihn sind die Geheimnisse nach einem Neustart verloren. Er wird nie wieder angezeigt.</p>
+      <code id="init-key-value" class="key"></code>
+      <label>Zur Kontrolle noch einmal einfügen <input id="init-key-check" type="password" autocomplete="off"></label>
+      <button id="btn-init-done" type="button">Gesichert</button>
+    </div>
+  </section>
+
+  <section id="unseal" hidden>
+    <h2>Tresor entsperren</h2>
+    <p>Nach einem Neustart ist der Tresor versiegelt. Unseal-Schlüssel aus dem Passwortmanager einfügen.
+      Er geht unverändert an OpenBao und wird weder gespeichert noch protokolliert.</p>
+    <form id="form-unseal" autocomplete="off">
+      <input id="unseal-key" type="password" autocomplete="off" spellcheck="false" aria-label="Unseal-Schlüssel">
+      <button type="submit">Entsperren</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Offene Anfragen</h2>
+    <table id="requests"><thead><tr><th>#</th><th>Von</th><th>Geheimnis</th><th>Zweck</th><th>Dauer</th><th></th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section>
+    <h2>Aktive Freigaben</h2>
+    <table id="grants"><thead><tr><th>#</th><th>Für</th><th>Geheimnis</th><th>Art</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
+    <details>
+      <summary>Freigabe direkt anlegen</summary>
+      <form id="form-grant">
+        <label>Für <input id="grant-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+        <datalist id="identities"></datalist>
+        <label>Geheimnis <select id="grant-secret"></select></label>
+        <label>Dauer <select id="grant-duration" class="duration"></select></label>
+        <button type="submit">Freigeben</button>
+      </form>
+    </details>
+  </section>
+
+  <section>
+    <h2>Geheimnisse</h2>
+    <p class="hint">Werte lassen sich nur eintragen, nie anzeigen.</p>
+    <table id="secrets"><thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th>Stand</th><th></th></tr></thead><tbody></tbody></table>
+    <details id="details-http">
+      <summary>HTTP-Zugang anlegen oder ersetzen</summary>
+      <form id="form-http" autocomplete="off">
+        <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
+        <label>Basis-URL <input id="http-base" placeholder="https://dienst.example" required></label>
+        <label>Methoden <input id="http-methods" value="PUT" placeholder="GET, PUT"></label>
+        <label>Pfadmuster (eins je Zeile) <textarea id="http-paths" rows="2" placeholder="/api/push/v1/frames/{frame_id}/image"></textarea></label>
+        <label>Kopfzeile <input id="http-header" value="Authorization: Bearer {secret}"></label>
+        <label>Attribute (name=wert je Zeile, nicht geheim) <textarea id="http-attrs" rows="2" placeholder="frame_id=…"></textarea></label>
+        <label>Token-Präfix für die Bereinigung (optional) <input id="http-prefix" maxlength="12"></label>
+        <label>Wert (Token) <input id="http-value" type="password" autocomplete="new-password" spellcheck="false"></label>
+        <label class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
+        <button type="submit">Speichern</button>
+      </form>
+    </details>
+    <details id="details-service">
+      <summary>Dienst-Zugang anlegen (z. B. GitHub-Anmeldung für pocket-server)</summary>
+      <form id="form-service" autocomplete="off">
+        <label>Vorlage <select id="svc-preset"><option value="github">GitHub-Anmeldung (pocket-server, github-oauth)</option><option value="">frei</option></select></label>
+        <label>Name <input id="svc-name" value="github-oauth" required></label>
+        <label>Dienst <select id="svc-service"></select></label>
+        <label>Credential <input id="svc-credential" value="github-oauth" required></label>
+        <div id="svc-fields"></div>
+        <button id="svc-add" type="button" class="small">Feld hinzufügen</button>
+        <label class="inline"><input id="svc-replace" type="checkbox"> vorhandenes ersetzen</label>
+        <button type="submit">Speichern und ausliefern</button>
+      </form>
+    </details>
+  </section>
+
+  <section>
+    <h2>Passkeys</h2>
+    <ul id="passkeys"></ul>
+    <label>Name <input id="pk-name" value="Passkey 2" maxlength="40"></label>
+    <button id="btn-pk-add" type="button">Weiteren Passkey anlegen</button>
+  </section>
+
+  <section>
+    <h2>Protokoll</h2>
+    <p id="chain"></p>
+    <form id="form-audit" class="row">
+      <input id="audit-actor" placeholder="wer (z. B. rolle:name)">
+      <input id="audit-secret" placeholder="Geheimnis">
+      <input id="audit-event" placeholder="Ereignis">
+      <button type="submit">Filtern</button>
+    </form>
+    <table id="audit"><thead><tr><th>Zeit</th><th>Wer</th><th>Ereignis</th><th>Geheimnis</th><th>Ziel</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <script src="/broker/static/app.js"></script>
+</body>
+</html>

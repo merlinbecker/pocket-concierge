@@ -2,6 +2,7 @@
 server/.env
 server/data/
 server/.venv/
+broker/.venv/
 playdate/source/config.lua
 build/
 *.pdx/

@@ -1,0 +1,51 @@
+# Prüft den Rechte-Broker (Spec 005): pytest mit Attrappen (Tresor, Passkeys, Bilderrahmen-Dienst) und
+# zusätzlich gegen ein echtes OpenBao. Die im Repo festgelegte Version wird geladen und wie auf dem Host
+# geprüft (GPG-Signatur von checksums.txt mit dem Schlüssel aus dem Repo, festgelegte SHA-256), dann im
+# Server-Modus mit der Konfiguration aus host/lib/broker.sh gestartet (nur Unix-Socket, pebbledb).
+
+name: Broker
+
+on:
+  push:
+    paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
+            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml"]
+  pull_request:
+    paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
+            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pakete
+        run: pip install -r broker/requirements.txt -r broker/requirements-dev.txt
+      - name: OpenBao laden und prüfen (wie setup-host.sh)
+        run: |
+          set -euo pipefail
+          log() { echo "$*"; }
+          warn() { echo "WARNUNG: $*" >&2; }
+          CONF_DIR=/tmp REPO_DIR="$PWD"
+          source host/lib/broker.sh
+          broker_settings
+          v="$OPENBAO_DEFAULT_VERSION" f="openbao_${OPENBAO_DEFAULT_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/openbao/x"
+          cd "$RUNNER_TEMP/openbao"
+          for n in "$f" checksums.txt checksums.txt.gpgsig; do curl -fsSL --retry 3 -o "$n" "$OPENBAO_URL/v$v/$n"; done
+          openbao_verify "$PWD" "$f" "${OPENBAO_DEFAULT_SHA256[amd64]}"
+          tar -xzf "$f" -C x bao
+          echo "PKB_TEST_BAO=$PWD/x/bao" >> "$GITHUB_ENV"
+          echo "PKB_TEST_OPENBAO_DIR=$PWD" >> "$GITHUB_ENV"
+      - name: pytest (mit echtem OpenBao)
+        run: python -m pytest -q broker/tests
+      - name: Host-Test Broker (mit echtem Release)
+        run: bash host/tests/test-broker.sh
+      - name: JavaScript-Syntax der Seite
+        run: node --check broker/pocket_broker/static/app.js
