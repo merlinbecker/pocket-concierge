@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Eingang</title>
+  <link rel="stylesheet" href="/eingang/style.css">
+</head>
+<body>
+  <header>
+    <h1>Eingang</h1>
+    <nav><a href="/">Start</a></nav>
+  </header>
+  <p id="info" class="info" role="status"></p>
+  <section id="quota" class="quota" aria-label="Quota"></section>
+  <main>
+    <section aria-labelledby="h-eingang">
+      <h2 id="h-eingang">Eingang <small id="zahl"></small></h2>
+      <p class="hilfe">Ziehen zum Umordnen (auch in ein anderes Thema), oder die Knöpfe. Zusammenlegen: Einträge anhaken, dann „Zusammenlegen“ beim Ziel.</p>
+      <div id="themen"></div>
+      <details id="erledigt-box"><summary>Zuletzt erledigt</summary><ul id="erledigt" class="liste"></ul></details>
+    </section>
+    <section aria-labelledby="h-ausgang">
+      <h2 id="h-ausgang">Ausgang <small id="ausgang-zahl"></small></h2>
+      <p class="hilfe">Rückmeldungen und Fragen der Rollen an dich.</p>
+      <ul id="ausgang" class="liste"></ul>
+    </section>
+  </main>
+  <dialog id="detail"><article id="detail-inhalt"></article><form method="dialog"><button>Schließen</button></form></dialog>
+  <script src="/eingang/app.js"></script>
+</body>
+</html>

@@ -20,11 +20,11 @@ Format: `[ID] [P?] [Story] Beschreibung`
 
 ## Phase 2: Dienst und CLI (US2, US3, US5)
 
-- [ ] T010 `app.py`: Rollen-Socket mit Rechten nach Identität, Web-API mit Zone und CSRF
-- [ ] T011 `worker.py`: Takt (Triage, Karte, Benachrichtigung, Zeitgrenze, Aufräumen), Quota-Modus mit Zwischenspeicher; `serve.py`
-- [ ] T012 `client.py`: `pocket-queue`, `pocket-ausgang` (Standardbibliothek)
-- [ ] T013 `host/lib/quota.py`: Triage-Verbrauch als Rolle `triage`, Auftragsart `eingang`
-- [ ] T014 [P] Tests: Rechte, CLI gegen echten Socket mit Attrappen, Worker, Quota-Statistik
+- [x] T010 `app.py`: Rollen-Socket mit Rechten nach Identität, Web-API mit Zone und CSRF
+- [x] T011 `worker.py`: Takt (Triage, Karte, Benachrichtigung, Zeitgrenze, Aufräumen), Quota-Modus mit Zwischenspeicher; `serve.py`
+- [x] T012 `client.py`: `pocket-queue`, `pocket-ausgang` (Standardbibliothek)
+- [x] T013 `host/lib/quota.py`: Triage-Verbrauch als Rolle `triage`, Auftragsart `eingang`
+- [x] T014 [P] Tests: Rechte, CLI gegen echten Socket mit Attrappen, Worker, Quota-Statistik
 
 ## Phase 3: Weiche in pocket-server (US1, US6)
 
@@ -33,7 +33,7 @@ Format: `[ID] [P?] [Story] Beschreibung`
 
 ## Phase 4: UI und Host (US4, US6)
 
-- [ ] T017 UI `static/`: Themen, Einträge, Ziehen, Knöpfe, Quota, Ausgang
+- [x] T017 UI `static/`: Themen, Einträge, Ziehen, Knöpfe, Quota, Ausgang
 - [ ] T018 Frontdoor `--eingang-socket` (Ort `/eingang/`, Zone `public`, Name reserviert, `sites.json`); Tests
 - [ ] T019 Unit `pocket-eingang.service`, `host/lib/eingang.sh`, `host/bin/pocket-queue`, `pocket-ausgang`, `pocket-eingang-mode`, `setup-host.sh`, `pocket-status`, pocket-server-Unit; `host/tests/test-eingang.sh`; CI `eingang.yml`, `host.yml`
 

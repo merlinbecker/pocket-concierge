@@ -329,6 +329,22 @@ def test_stats_days_filter_and_subagents(w, capsys):
     assert w.run(capsys, "stats", "--days", "0")[0] == 2
 
 
+def test_stats_triage_separat(w, capsys):
+    """Spec 024: Verbrauch der Eingangs-Triage als eigene Rolle „triage“, Auftragsart „eingang“."""
+    state = w.home / ".local" / "state" / "pocket-concierge"
+    state.mkdir(parents=True, exist_ok=True)
+    lines = [{"ts": T0 - 100, "model": "claude-haiku-5-5", "usage": {"input_tokens": 1000, "output_tokens": 100}},
+             {"ts": T0 - 3 * 86400, "model": "claude-haiku-5-5", "usage": {"input_tokens": 1}}, "kaputt"]
+    (state / "eingang-triage.jsonl").write_text("\n".join(json.dumps(x) if isinstance(x, dict) else x
+                                                          for x in lines) + "\n")
+    s = json.loads(w.run(capsys, "stats", "--json", "--days", "1")[1])
+    roles = {r["role"]: r for r in s["roles"]}
+    assert roles["triage"]["weight"] == pytest.approx(0.2 * (1000 + 5 * 100))
+    assert {k["kind"] for k in s["kinds"]} == {"eingang"}
+    _, out, _ = w.run(capsys, "stats", "--days", "1")
+    assert "Eingangs-Triage" in out
+
+
 def test_stats_no_data(w, capsys):
     _, out, _ = w.run(capsys, "stats")
     assert "keine Daten" in out and "nicht verfügbar" in out

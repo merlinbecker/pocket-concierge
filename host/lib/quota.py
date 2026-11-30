@@ -32,7 +32,7 @@ except ImportError:  # pragma: no cover
 
 KINDS = ("inbox", "web", "nightly", "remind", "quota")
 KIND_LABEL = {"inbox": "Inbox", "web": "Web-Job", "nightly": "Nachtwartung", "remind": "Erinnerung",
-              "quota": "Quota-Warnung", "direct": "ohne Auftrag"}
+              "quota": "Quota-Warnung", "direct": "ohne Auftrag", "eingang": "Eingangs-Triage"}
 LIMIT_LABEL = {"five_hour": "5-Stunden-Fenster", "seven_day": "Wochenlimit", "unknown": "Limit unbekannter Art",
                "manual": "von Hand"}
 SOURCE_LABEL = {"transcript": "Zeit aus dem Verlauf", "text": "Zeit aus der Meldung", "fallback": "pauschal",
@@ -96,6 +96,9 @@ class Config:
                                   or r"hit your [^\n]*limit|usage limit|limit reached", re.I)
         self.inbox_cmd = os.environ.get("POCKET_QUOTA_INBOX_CMD", "pocket-inbox")
         self.card_cmd = os.environ.get("POCKET_QUOTA_CARD_CMD", "pocket-card")
+        # Triage der Eingangs-Queue (Spec 024): eigener Verbrauch ohne Gesprächsverlauf, als Rolle „triage“
+        self.triage_usage = (os.environ.get("POCKET_QUOTA_TRIAGE_USAGE")
+                             or os.path.join(self.state, "eingang-triage.jsonl"))
         tz = os.environ.get("POCKET_CONCIERGE_TZ") or "Europe/Berlin"
         self.tzname = tz
         self.tz = get_tz(tz) or get_tz("UTC") or dt.timezone.utc
@@ -564,6 +567,29 @@ def assign(job_list, ts):
     return best["kind"] if best else "direct"
 
 
+def triage_rows(cfg, since):
+    """Verbrauch der Eingangs-Triage (Spec 024): JSON-Zeilen {ts, model, usage}, keine Inhalte."""
+    rows = []
+    try:
+        f = open(cfg.triage_usage, encoding="utf-8")
+    except OSError:
+        return rows
+    with f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(obj, dict) or not isinstance(obj.get("usage"), dict):
+                continue
+            ts = obj.get("ts")
+            if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts < since:
+                continue
+            rows.append(("triage", float(ts), weight(cfg, str(obj.get("model") or "haiku"), obj["usage"]), False,
+                         "eingang"))
+    return rows
+
+
 def collect(cfg, t_now, days):
     since = t_now - days * 86400
     rows = []
@@ -571,6 +597,7 @@ def collect(cfg, t_now, days):
         jl = jobs(cfg, role)
         for ts, w, sub in replies(cfg, role, since).values():
             rows.append((role, ts, w, sub, assign(jl, ts)))
+    rows += triage_rows(cfg, since)
     return rows, since
 
 

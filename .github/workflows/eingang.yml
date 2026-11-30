@@ -1,0 +1,31 @@
+# Prüft die Eingangs-Queue (Spec 024): pytest mit Attrappen (claude, pocket-card, pocket-inbox, pocket-quota,
+# Peer-Identität), kein Netz, kein Modell. Dazu die Weiche in pocket-server.
+
+name: Eingang
+
+on:
+  push:
+    paths: ["eingang/**", "server/main.py", "server/eingang_client.py", "server/tests/test_eingang_weiche.py",
+            "host/lib/quota.py", ".github/workflows/eingang.yml"]
+  pull_request:
+    paths: ["eingang/**", "server/main.py", "server/eingang_client.py", "server/tests/test_eingang_weiche.py",
+            "host/lib/quota.py", ".github/workflows/eingang.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Pakete
+        run: pip install -r server/requirements.txt -r server/requirements-dev.txt
+      - name: pytest
+        run: python -m pytest -q eingang/tests
+      - name: JavaScript-Syntax
+        run: for f in eingang/pocket_eingang/static/*.js; do node --check "$f"; done
