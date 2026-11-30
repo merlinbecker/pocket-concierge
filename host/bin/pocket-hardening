@@ -70,7 +70,7 @@ cmd_check() {
   fi
   echo "ok    Admin-Kennung $ADMIN_USER mit sudo, Login bestätigt"
   echo "ok    Klon $REPO_DIR gehört root und ist nicht schreibbar"
-  echo "ok    Broker mit Passkey"
+  echo "ok    Broker bestätigt über GitHub"
   echo "Bereit: sudo pocket-hardening on (oder POCKET_CONCIERGE_HARDENING=1 und sudo pocket-update)"
 }
 

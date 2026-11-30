@@ -1,4 +1,4 @@
-# Prüft den Rechte-Broker (Spec 005): pytest mit Attrappen (Tresor, Passkeys, Bilderrahmen-Dienst) und
+# Prüft den Rechte-Broker (Spec 005): pytest mit Attrappen (Tresor, pocket-server für die Bestätigung, Bilderrahmen-Dienst) und
 # zusätzlich gegen ein echtes OpenBao. Die im Repo festgelegte Version wird geladen und wie auf dem Host
 # geprüft (GPG-Signatur von checksums.txt mit dem Schlüssel aus dem Repo, festgelegte SHA-256), dann im
 # Server-Modus mit der Konfiguration aus host/lib/broker.sh gestartet (nur Unix-Socket, pebbledb).

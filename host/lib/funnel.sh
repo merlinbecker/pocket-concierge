@@ -5,7 +5,7 @@
 # serve_handler_is lesen JSON von stdin.
 # setup_funnel braucht log, warn und SERVER_FUNNEL, SERVER_SERVE, SERVER_ENV, FUNNEL_PORT,
 # SERVER_PUBLIC_PORT und optional FUNNEL_TARGET_PORT, FRONTDOOR_PORT, FRONTDOOR_PUBLIC_PORT, FRONTDOOR_DIR,
-# WEB_GITHUB_OK (setzt setup-host.sh). Ziel ist seit Spec 011 der öffentliche Eingang der Frontdoor
+# Ziel ist seit Spec 011 der öffentliche Eingang der Frontdoor
 # (FUNNEL_TARGET_PORT), im Rückfall der öffentliche Port von pocket-server. Mit dem gemeinsamen Eingang
 # (Spec 015, Teil B) ist FUNNEL_PORT 443 und das Ziel der Verteiler der Frontdoor (FRONTDOOR_PORT); das ist
 # nur erlaubt, solange die aktive Frontdoor-Konfiguration das Kennzeichen „# pdc-entry: shared“ trägt.
@@ -53,10 +53,6 @@ node_can_funnel() {
 serve_json() {
   command -v tailscale >/dev/null 2>&1 || return 0
   timeout 10 tailscale serve status --json 2>/dev/null || true
-}
-
-has_web_password() {
-  grep -Eqs "^PDC_WEB_PASSWORD_HASH=['\"]?[\$]argon2" "$SERVER_ENV"
 }
 
 # Exit 0, wenn die aktive Frontdoor-Konfiguration den gemeinsamen Eingang hat (Zone aus Kopfzeilen).
@@ -172,7 +168,9 @@ serve_tailnet() {
 }
 
 # Öffentlicher Eingang (Spec 008, 011, 015): Funnel <FUNNEL_PORT> → 127.0.0.1:<FUNNEL_TARGET_PORT>.
-# Nur wenn eingeschaltet, Anmeldung möglich (Passwort-Hash oder GitHub), HTTPS aktiv und Funnel erlaubt.
+# Nur wenn eingeschaltet, HTTPS aktiv und Funnel erlaubt. Ohne gültige GitHub-Zugangsdaten hält pocket-server den
+# öffentlichen Eingang selbst geschlossen (404, Anmeldeseite „nicht eingerichtet“), es gibt also nichts zum
+# Anmelden; die Adresse (Port 8443) bleibt dafür stabil für den Rückruf von GitHub.
 # Ziel Frontdoor-Port (gemeinsamer Eingang) nur mit Kennzeichen in der aktiven Konfiguration.
 # Danach werden alte Funnel-Einträge auf anderen Ports entfernt, die auf unsere Ziele zeigen.
 setup_funnel() {
@@ -187,8 +185,6 @@ setup_funnel() {
     lacking="POCKET_CONCIERGE_SERVER_SERVE=tailscale"
   elif ! tailscale status >/dev/null 2>&1; then
     lacking="eine Verbindung zu Tailscale"
-  elif ! has_web_password && [[ ${WEB_GITHUB_OK:-0} != 1 ]]; then
-    lacking="ein Passwort für die Web-UI (sudo pocket-web-password) oder die Anmeldung über GitHub"
   elif [[ $target == "${FRONTDOOR_PORT:-}" ]] && ! funnel_frontdoor_shared; then
     lacking="eine Frontdoor mit gemeinsamem Eingang (Konfiguration ohne Kennzeichen pdc-entry: shared)"
   else

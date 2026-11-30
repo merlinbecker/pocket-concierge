@@ -36,10 +36,8 @@ jobs:
         run: bash host/tests/test-pocket-card.sh
       - name: Test Funnel
         run: bash host/tests/test-funnel.sh
-      - name: Test pocket-web-password
-        run: |
-          python -m pip install --quiet argon2-cffi
-          POCKET_WEB_PYTHON="$(command -v python)" bash host/tests/test-web-password.sh
+      - name: Test pocket-web-password (abgekündigt)
+        run: bash host/tests/test-web-password.sh
       - name: Test pocket-web-login
         run: POCKET_WEB_PYTHON="$(command -v python)" bash host/tests/test-web-login.sh
       - name: Test pocket-site

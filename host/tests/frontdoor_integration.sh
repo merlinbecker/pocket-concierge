@@ -34,7 +34,7 @@ hasnt() { if [[ $2 != *"$3"* ]]; then ok "$1"; else fail "$1 (enthält: $3)"; fi
 
 SP=18000 SPP=18001 FP=18080 FPP=18081 UP=18123
 LOGIN=nutzer@example.org
-PASSWORD=ein-langes-test-passwort-fuer-ci
+GHSECRET=TEST-INTEGRATION-CLIENT-SECRET-0123
 TS=(-H "Tailscale-User-Login: $LOGIN" -H "X-Forwarded-For: 100.64.0.5" -H "X-Forwarded-Proto: https")
 PUB=(-H "X-Forwarded-For: 203.0.113.7" -H "X-Forwarded-Proto: https" -H "Tailscale-Funnel-Request: ?1")
 
@@ -77,14 +77,20 @@ EOF
 "$PYTHON" -I "$W/echo.py" "$UP" & pids+=($!)
 
 # --- pocket-server -------------------------------------------------------------------
-HASH="$(printf '%s' "$PASSWORD" | "$PYTHON" -I "$REPO/server/webauth.py" hash)"
+# GitHub-Zugangsdaten wie vom Rechte-Broker (Platzhalter); öffentlich gilt nur GitHub (Nachtrag Spec 015)
+mkdir -p "$W/cred"
+printf 'PDC_GITHUB_CLIENT_ID=Ov23liINTEGRATION\nPDC_GITHUB_CLIENT_SECRET=%s\nPDC_GITHUB_ALLOWED_ID=4242\n' "$GHSECRET" \
+  > "$W/cred/github-oauth"
+chmod 600 "$W/cred/github-oauth"
 (cd "$REPO/server" && exec env PDC_DATA="$W/data" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo PDC_STT=none \
-  PDC_ALLOWED_LOGINS="$LOGIN" PDC_WEB_PASSWORD_HASH="$HASH" PDC_SITES_FILE="$W/out/sites.json" \
+  PDC_ALLOWED_LOGINS="$LOGIN" PDC_GITHUB_CREDENTIAL_FILE="$W/cred/github-oauth" \
+  PDC_WEB_ORIGIN=https://knoten.example.invalid PDC_SITES_FILE="$W/out/sites.json" \
   PDC_PORT=$SP PDC_PUBLIC_PORT=$SPP "$PYTHON" serve.py >"$W/server.log" 2>&1) & pids+=($!)
 
 # --- Rechte-Broker (Spec 005): Web-Socket hinter der Frontdoor, OpenBao fehlt absichtlich ---------
 mkdir -p "$W/brun"
 (cd "$REPO/broker" && exec env PKB_DATA="$W/bdata" PKB_RUN="$W/brun" PKB_VAULT_SOCKET="$W/kein-bao.sock" \
+  PKB_SERVER_URL="http://127.0.0.1:$SP" \
   PKB_ALLOWED_LOGINS="$LOGIN" "$PYTHON" -m pocket_broker.serve >"$W/broker.log" 2>&1) & pids+=($!)
 
 # --- Frontdoor -----------------------------------------------------------------------
@@ -104,6 +110,19 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 pub() { local p="$1"; shift; curl -s "${PUB[@]}" "$@" "http://127.0.0.1:$FPP$p"; }
 tsn() { local p="$1"; shift; curl -s "${TS[@]}" "$@" "http://127.0.0.1:$FP$p"; }
 cookie_of() { sed -n 's/^set-cookie: \(__Host-pdc-[a-z]*=[^;]*\).*/\1/Ip' | tr -d '\r' | head -1; }
+# Öffentliche Sitzung wie nach einer GitHub-Anmeldung des Kontos 4242 (der OAuth-Ablauf steht in den pytest-Tests)
+gh_session() {
+  "$PYTHON" -I - "$W/data/pdc.db" <<'PY'
+import hashlib, secrets, sqlite3, sys, time
+s, now = secrets.token_urlsafe(32), time.time()
+db = sqlite3.connect(sys.argv[1])
+db.execute("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
+           "VALUES (?,?,?,?,?,?,?)", (hashlib.sha256(s.encode()).hexdigest(), now, now + 3600, now, "public",
+                                      hashlib.sha256(b"github:4242").hexdigest()[:16], "github"))
+db.commit()
+print("__Host-pdc-pub=" + s)
+PY
+}
 
 # --- ohne Sitzung ----------------------------------------------------------------------
 loc="$(pub /testseite/ -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html,*/*')"
@@ -121,10 +140,10 @@ expect "Tailnet /internal/cards → 404" "$(tsn /internal/cards -o /dev/null -w 
 expect "Tailnet /health → 404" "$(tsn /health -o /dev/null -w '%{http_code}')" 404
 
 # --- Login öffentlich -------------------------------------------------------------------------
-resp="$(pub /auth/login -i -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
-PC="$(printf '%s\n' "$resp" | cookie_of)"
-has "öffentlich: Login setzt Cookie" "$PC" "__Host-pdc-pub="
-has "Cookie gilt für alle Seiten (Path=/)" "$resp" "Path=/"
+expect "öffentlich: Passwort-Anmeldung entfällt (410)" "$(pub /auth/login -o /dev/null -w '%{http_code}' -X POST -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data '{"password":"x"}')" 410
+has "öffentlich: Anmeldeseite nur mit GitHub" "$(pub /auth/methods)" '"github":true,"password":false'
+PC="$(gh_session)"
+has "öffentlich: Sitzung (GitHub)" "$PC" "__Host-pdc-pub="
 
 expect "öffentlich: Testseite mit Sitzung" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 200
 has "Testseite liefert index.html" "$(pub /testseite/ -H "Cookie: $PC")" "Testseite"
@@ -174,10 +193,12 @@ hasnt "öffentlicher Dienst: keine Tailscale-Identität" "$echo_pub" "tailscale-
 has "öffentlicher Dienst: Zone public" "$echo_pub" '"x-pdc-zone": "public"'
 
 # --- Tailnet ------------------------------------------------------------------------------------
-resp="$(tsn /auth/login -i -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
-TC="$(printf '%s\n' "$resp" | cookie_of)"
-has "Tailnet: Login setzt eigenes Cookie" "$TC" "__Host-pdc-ts="
-expect "Tailnet: öffentliche Sitzung gilt nicht" "$(tsn /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: ${PC/pub/ts}")" 401
+# Tailnet: die Tailscale-Identität aus der Allowlist reicht, keine Web-Sitzung (Nachtrag Spec 015)
+TC="unbenutzt=1"
+expect "Tailnet: ohne Sitzung Testseite" "$(tsn /testseite/ -o /dev/null -w '%{http_code}')" 200
+expect "Tailnet: ohne Sitzung Web-UI-API" "$(tsn /concierge/api/inbox -o /dev/null -w '%{http_code}')" 200
+expect "Tailnet: Passwort-Anmeldung entfällt (410)" "$(tsn /auth/login -o /dev/null -w '%{http_code}' -X POST -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data '{"password":"x"}')" 410
+expect "Tailnet ohne Identität (nur Kopfzeilen der Weiterleitung) → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: 100.64.0.5" "http://127.0.0.1:$FP/testseite/")" 403
 expect "Tailnet: Testseite" "$(tsn /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $TC")" 200
 hasnt "Tailnet: kein HSTS" "$(tsn /testseite/ -D - -o /dev/null -H "Cookie: $TC")" "Strict-Transport-Security"
 echo_ts="$(tsn /dienst/x?a=1 -H "Cookie: andere=2; $TC" -H 'Connection: Upgrade' -H 'Upgrade: websocket')"
@@ -198,7 +219,7 @@ for _ in $(seq 50); do [[ -S $W/brun/web.sock ]] && break; sleep 0.2; done
 UNSEAL='UNSEAL-INTEGRATION-TESTSCHLUESSEL-0123456789'
 expect "Broker öffentlich mit Sitzung → 404" "$(pub /broker/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
 expect "Broker öffentlich API → 404" "$(pub /broker/api/state -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
-expect "Broker Tailnet ohne Sitzung → 401" "$(tsn /broker/api/state -o /dev/null -w '%{http_code}')" 401
+expect "Broker Tailnet ohne Web-Sitzung: Ansehen erlaubt" "$(tsn /broker/api/state -o /dev/null -w '%{http_code}')" 200
 expect "Broker fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: fremd@example.org' -H "Cookie: $TC" "http://127.0.0.1:$FP/broker/")" 403
 resp="$(tsn /broker/api/state -i -H "Cookie: $TC")"
 has "Broker: Zustand über die Frontdoor" "$resp" '"vault":"unavailable"'
@@ -208,8 +229,10 @@ bcsrf="$(printf '%s\n' "$resp" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 has "Broker: Seite" "$(tsn /broker/ -H "Cookie: $TC; $BC")" "Rechte-Broker"
 expect "Broker: POST ohne CSRF → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 403
 expect "Broker: POST fremde Herkunft → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H 'Origin: https://evil.example' --data '{}')" 403
-expect "Broker: Entsperren ohne Passkey → 401" "$(tsn /broker/api/unseal -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data "{\"key\":\"$UNSEAL\"}")" 401
-expect "Broker: Alles sperren ohne Passkey" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
+expect "Broker: Entsperren ohne Bestätigung über GitHub → 401" "$(tsn /broker/api/unseal -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data "{\"key\":\"$UNSEAL\"}")" 401
+expect "Broker: einfache Bestätigung zu, sobald GitHub eingerichtet ist" "$(tsn /broker/api/stepup/simple -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 403
+has "Broker: Bestätigung über GitHub, Rücksprung nach /broker/" "$(tsn /broker/api/stepup/github -X POST -H "Cookie: $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" '/auth/github/start?stepup='
+expect "Broker: Alles sperren ohne Bestätigung" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
 has "Startseite im Tailnet mit Broker" "$(tsn / -H "Cookie: $TC")" 'href="/broker/"'
 hasnt "Startseite öffentlich ohne Broker" "$(pub / -H "Cookie: $PC")" 'href="/broker/"'
 
@@ -246,23 +269,23 @@ hasnt "gemeinsam Tailnet: kein HSTS" "$(gx /testseite/ -D - -o /dev/null "${TS[@
 echo_g="$(gx /dienst/x "${TS[@]}" -H "Cookie: $TC")"
 has "gemeinsam Tailnet: Identität beim Dienst" "$echo_g" "\"tailscale-user-login\": \"$LOGIN\""
 has "gemeinsam Tailnet: Zone tailnet" "$echo_g" '"x-pdc-zone": "tailnet"'
-resp="$(gx /auth/login -i "${FUN[@]}" -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
-GC="$(printf '%s\n' "$resp" | cookie_of)"
-has "gemeinsam öffentlich: Login setzt __Host-pdc-pub" "$GC" "__Host-pdc-pub="
+expect "gemeinsam öffentlich: Passwort-Anmeldung entfällt" "$(gx /auth/login -o /dev/null -w '%{http_code}' "${FUN[@]}" -X POST -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data '{"password":"x"}')" 410
+GC="$(gh_session)"
 expect "gemeinsam öffentlich: Testseite" "$(gx /testseite/ -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Cookie: $GC")" 200
 has "gemeinsam öffentlich: HSTS" "$(gx /testseite/ -D - -o /dev/null "${FUN[@]}" -H "Cookie: $GC")" "Strict-Transport-Security"
 echo_p="$(gx /offen/x "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $GC")"
 hasnt "gemeinsam öffentlich: keine Tailscale-Identität beim Dienst" "$echo_p" "tailscale-user-login"
 has "gemeinsam öffentlich: Zone public" "$echo_p" '"x-pdc-zone": "public"'
-expect "gemeinsam: öffentliche Sitzung gilt im Tailnet nicht" "$(gx /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H "Cookie: ${GC/pub/ts}")" 401
+expect "gemeinsam Tailnet: ohne Sitzung über die Identität" "$(gx /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}")" 200
 hasnt "gemeinsam öffentlich: Startseite ohne tailnet-only" "$(gx / "${FUN[@]}" -H "Cookie: $GC")" 'href="/dienst/"'
-# Notzugang: Einmal-Link nur im Tailnet
+# Notzugang: Einmal-Link nur lokal (SSH-Tunnel direkt auf pocket-server), nie über die Frontdoor
 ET="$("$PYTHON" -I "$REPO/server/webauth.py" emergency --db "$W/data/pdc.db")"
 expect "Notzugang öffentlich → 404" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${FUN[@]}")" 404
-resp="$(gx "/auth/emergency?t=$ET" -i "${TS[@]}")"
-has "Notzugang im Tailnet → 302" "$resp" "HTTP/1.1 302"
-has "Notzugang: Tailnet-Sitzung" "$(printf '%s\n' "$resp" | cookie_of)" "__Host-pdc-ts="
-expect "Notzugang: nur einmal" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${TS[@]}")" 403
+expect "Notzugang im Tailnet → 404" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${TS[@]}")" 404
+resp="$(curl -s -i "http://127.0.0.1:$SP/auth/emergency?t=$ET")"
+has "Notzugang lokal → 302" "$resp" "HTTP/1.1 302"
+has "Notzugang: lokale Sitzung" "$(printf '%s\n' "$resp" | cookie_of)" "__Host-pdc-local="
+expect "Notzugang: nur einmal" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SP/auth/emergency?t=$ET")" 403
 hasnt "Notzugang: Einmalwert nicht im Protokoll" "$(cat "$W/access2.log" "$W/error2.log" "$W/server.log" 2>/dev/null)" "$ET"
 rm -rf "$RT2"
 
@@ -270,7 +293,7 @@ rm -rf "$RT2"
 log="$(cat "$W/access.log" "$W/error.log" 2>/dev/null)"
 has "Zugriffsprotokoll geschrieben" "$log" "/testseite/"
 hasnt "Protokoll ohne Cookie" "$log" "${PC#*=}"
-hasnt "Protokoll ohne Passwort" "$log" "$PASSWORD"
+hasnt "Protokoll ohne Client-Secret" "$log $(cat "$W/server.log" 2>/dev/null)" "$GHSECRET"
 hasnt "Protokoll ohne Query-String" "$log" "a=1"
 blog="$log $(cat "$W/broker.log" 2>/dev/null) $(find "$W/rt" "$W/bdata" "$W/brun" -type f -exec cat {} + 2>/dev/null | tr -d '\0')"
 hasnt "Unseal-Schlüssel nirgends (Protokoll, Temp, Broker-Daten)" "$blog" "$UNSEAL"

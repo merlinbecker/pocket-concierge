@@ -104,10 +104,10 @@ printf 'user=%s\n' "$ME" > "$HARDENING_DIR/admin-confirmed"
 check "Admin-Kennung vollständig" '[[ -z $(hardening_admin_problems) ]]'
 check "Klon, der nicht root gehört → Problem" 'hardening_tree_problems "$W" | grep -q "gehört nicht root"'
 check "root-eigener Ordner ohne Schreibrecht → kein Problem" '[[ -z $(hardening_tree_problems /usr/lib/os-release 2>/dev/null; hardening_tree_problems /etc/default) ]]'
-echo '{"passkeys": 0}' > "$POCKET_BROKER_STATUS"
-check "Broker ohne Passkey → Problem" 'hardening_broker_problems | grep -q "Passkey"'
-echo '{"passkeys": 1}' > "$POCKET_BROKER_STATUS"
-check "Broker mit Passkey → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
+echo '{"github_ready": false}' > "$POCKET_BROKER_STATUS"
+check "Broker ohne GitHub-Bestätigung → Problem" 'hardening_broker_problems | grep -q "GitHub"'
+echo '{"github_ready": true}' > "$POCKET_BROKER_STATUS"
+check "Broker mit GitHub-Bestätigung → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
 hardening_preflight "$W"
 check "Klon nicht root-eigen: nicht aktiv" '[[ $HARDENING_ACTIVE == 0 ]]'
 hardening_tree_problems() { :; }    # Klon als root-eigen annehmen

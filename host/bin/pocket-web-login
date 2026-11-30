@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Anmeldung der Web-UI über GitHub umstellen (Spec 015 Teil B). Als root (außer status).
+# Anmeldung der Web-UI (Spec 015 mit Nachtrag vom 2026-11-30). Als root (außer status).
 #
-#   pocket-web-login status                        Modus, Zugangsdaten, letzte GitHub-Anmeldung, Eingang
-#   pocket-web-login check                         Zugangsdaten da? Probe-Anmeldung über GitHub geklappt?
-#   pocket-web-login switch password|both|github [--force]
-#   pocket-web-login emergency                     Einmal-Link für den Notzugang (10 Minuten, nur Tailnet/lokal)
-#   pocket-web-login logout-all                    alle Sitzungen beenden
+#   pocket-web-login status       Zugangsdaten, letzte GitHub-Anmeldung, Probe-Anmeldung, Eingang
+#   pocket-web-login check        Zugangsdaten da? Probe-Anmeldung über GitHub geklappt? (Bedingung für 443)
+#   pocket-web-login emergency    Einmal-Link für den Notzugang (10 Minuten, nur lokal über einen SSH-Tunnel)
+#   pocket-web-login logout-all   alle Sitzungen beenden
 #
-# Der Modus steht in /etc/pocket-concierge/server.env (PDC_WEB_LOGIN_MODE); jede Änderung startet pocket-server neu.
-# Client-ID, Secret und Konto-ID gibt das Werkzeug nie aus; die Datei liefert der Rechte-Broker.
+# Im Tailnet reicht die Tailscale-Identität (PDC_ALLOWED_LOGINS), öffentlich gilt nur GitHub. Ein Web-Passwort
+# und Anmeldemodi gibt es nicht mehr. Client-ID, Secret und Konto-ID gibt das Werkzeug nie aus; die Datei
+# liefert der Rechte-Broker.
 
 set -uo pipefail
 
@@ -18,18 +18,18 @@ ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.en
 # shellcheck source=/dev/null
 [[ -r $ENV_FILE ]] && source "$ENV_FILE"
 CONF_DIR="$(dirname "$ENV_FILE")"
+# shellcheck disable=SC2034  # liest set_env (host/lib/weblogin.sh)
 SERVER_ENV="${POCKET_CONCIERGE_SERVER_ENV:-$CONF_DIR/server.env}"
 CARD_ENV="${POCKET_CARD_ENV:-$CONF_DIR/card.env}"
 PY="${POCKET_WEB_PYTHON:-$REPO_DIR/server/.venv/bin/python}"
 WEBAUTH="$REPO_DIR/server/webauth.py"
 SVC_USER="${POCKET_CONCIERGE_USER:-}"
-FRESH=$((24 * 3600))   # so alt darf die Probe-Anmeldung für switch github höchstens sein
 # shellcheck source=/dev/null  # host/lib/weblogin.sh
 source "$REPO_DIR/host/lib/weblogin.sh"
 weblogin_settings
 
 die() { printf 'pocket-web-login: %s\n' "$*" >&2; exit 1; }
-usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 need_root() {
   [[ $EUID -eq 0 || ${POCKET_WEB_LOGIN_ROOT_OK:-0} == 1 ]] || die "Bitte als root ausführen: sudo pocket-web-login $*"
@@ -57,9 +57,9 @@ last_github_login() {
     | if . == null then "0 -" else "\(.ts) \(.two_fa)" end' 2>/dev/null || echo "0 -"
 }
 
-# Notzugang nutzbar: Server kennt /auth/emergency und im Tailnet ist mindestens ein Login freigegeben.
+# Notzugang nutzbar: Server kennt /auth/emergency (lokal).
 emergency_ready() {
-  printf '%s' "$1" | jq -e '.web.emergency == true and .access == "open"' >/dev/null 2>&1
+  printf '%s' "$1" | jq -e '.web.emergency == true' >/dev/null 2>&1
 }
 
 origin_hint() {
@@ -71,12 +71,12 @@ origin_hint() {
 when() { date -d "@$1" '+%F %T' 2>/dev/null || echo "$1"; }
 
 cmd_status() {
-  local mode="unbekannt (nur als root lesbar)" cred="unbekannt (nur als root prüfbar)" health
-  if [[ -r $SERVER_ENV ]]; then mode="$(web_login_mode)"; fi
+  local cred="unbekannt (nur als root prüfbar)" health
   if [[ $EUID -eq 0 || ${POCKET_WEB_LOGIN_ROOT_OK:-0} == 1 ]]; then
     if github_cred_ok; then cred="vorhanden, Rechte in Ordnung"; else cred="$WEB_CRED_PROBLEM"; fi
   fi
-  echo "Modus:          $mode"
+  echo "Tailnet:        Tailscale-Identität aus PDC_ALLOWED_LOGINS, keine Anmeldung"
+  echo "Öffentlich:     nur GitHub"
   echo "Zugangsdaten:   $cred"
   echo "Rückruf-Basis:  $(origin_hint)"
   if shared_entrance; then
@@ -90,14 +90,15 @@ cmd_status() {
     return 0
   fi
   printf '%s' "$health" | jq -r '.web // empty
-    | "Server:         Modus \(.mode), GitHub \(if .github.active then "aktiv" elif .github.ready then "bereit (Modus erlaubt es nicht)" else "aus: \(.github.problem)" end), Sitzungen \(.sessions)",
+    | "Server:         GitHub \(if .github.active then "aktiv" else "aus (öffentlicher Eingang zu): \(.github.problem)" end), Sitzungen \(.sessions)",
+      "Probe-Login:    \(if (.github.probed // 0) > 0 then (.github.probed | todate) else "noch keine" end)",
       (.github.logins // {} | to_entries[] | "GitHub-Login:   \(.key): \(.value.ts | todate) (2FA \(if .value.two_fa then "an" else "unbekannt" end))")' \
     2>/dev/null || echo "Server:         keine Angaben zur Anmeldung"
 }
 
 cmd_check() {
   need_root check
-  local health ts two rc=0 mode
+  local health rc=0
   if github_cred_ok; then
     echo "ok    Zugangsdaten: Credential-Datei vorhanden, Rechte in Ordnung"
   else
@@ -111,83 +112,38 @@ cmd_check() {
     return 1
   fi
   if printf '%s' "$health" | jq -e '.web.github.ready == true' >/dev/null 2>&1; then
-    echo "ok    Server hat die Zugangsdaten geladen"
+    echo "ok    Server hat die Zugangsdaten geladen (öffentlicher Eingang: Anmeldung über GitHub)"
   else
     echo "FEHLT Server lehnt die Zugangsdaten ab: $(printf '%s' "$health" | jq -r '.web.github.problem // "?"')"
     echo "      (PDC_WEB_ORIGIN fehlt? Dann: sudo pocket-update)"
     return 1
   fi
-  mode="$(web_login_mode)"
-  read -r ts two < <(last_github_login "$health")
-  if ((ts > 0 && $(date +%s) - ts <= FRESH)) && [[ $two == true ]]; then
-    echo "ok    Probe-Anmeldung über GitHub: $(when "$ts") (mit 2FA)"
+  if printf '%s' "$health" | github_probed; then
+    echo "ok    Probe-Anmeldung über GitHub (mit 2FA): $(when "$(printf '%s' "$health" | jq -r '.web.github.probed')")"
   else
     rc=1
-    if ((ts > 0)); then
-      echo "FEHLT Probe-Anmeldung: letzte am $(when "$ts"), älter als 24 Stunden"
-    else
-      echo "FEHLT Probe-Anmeldung über GitHub: noch keine protokolliert"
-    fi
-    if [[ $mode == password ]]; then
-      echo "      Erst: sudo pocket-web-login switch both  (Passwort bleibt gültig)"
-    fi
-    echo "      Dann im Browser: $(current_web_origin || true)/login → Mit GitHub anmelden, danach erneut: sudo pocket-web-login check"
+    echo "FEHLT Probe-Anmeldung über GitHub: noch keine protokolliert"
+    echo "      Im Browser: $(current_web_origin || true)/login → Mit GitHub anmelden, danach erneut: sudo pocket-web-login check"
   fi
   if emergency_ready "$health"; then
-    echo "ok    Notzugang: sudo pocket-web-login emergency (Einmal-Link im Tailnet)"
+    echo "ok    Notzugang: sudo pocket-web-login emergency (Einmal-Link, lokal über SSH-Tunnel)"
   else
-    rc=1
-    echo "FEHLT Notzugang: PDC_ALLOWED_LOGINS in $SERVER_ENV leer oder Server zu alt (sudo pocket-update)"
+    echo "Hinweis Notzugang: Server zu alt (sudo pocket-update)"
   fi
-  echo "Modus jetzt: $mode"
-  if ((rc == 0)) && [[ $mode != github ]]; then
-    echo "Bereit für: sudo pocket-web-login switch github"
+  if ((rc == 0)); then
+    echo "Bereit für den gemeinsamen Eingang auf 443: POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443, dann sudo pocket-update"
   fi
   return "$rc"
 }
 
 cmd_switch() {
-  local mode="${1:-}" force="${2:-}" health ts two
-  need_root switch "$mode"
-  [[ $mode == password || $mode == both || $mode == github ]] || usage
-  [[ -z $force || $force == --force ]] || usage
-  if [[ $mode != github ]] && shared_entrance && [[ $force != --force ]]; then
-    die "Öffentlicher Eingang auf 443 ist eingeschaltet (POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443); dort gilt nur GitHub.
-Mit --force geht es trotzdem, der nächste pocket-update stellt den öffentlichen Eingang dann zurück auf 8443.
-Besser für einen Ausfall von GitHub: sudo pocket-web-login emergency"
-  fi
-  case $mode in
-    password)
-      has_web_password || die "Kein Passwort gesetzt. Erst: sudo pocket-web-password"
-      ;;
-    both)
-      github_cred_ok || die "$WEB_CRED_PROBLEM"
-      ;;
-    github)
-      github_cred_ok || die "$WEB_CRED_PROBLEM"
-      health="$(health_json)"
-      [[ -n $health ]] || die "Server antwortet nicht; ohne Nachweis der Probe-Anmeldung kein Wechsel."
-      read -r ts two < <(last_github_login "$health")
-      if ! ((ts > 0 && $(date +%s) - ts <= FRESH)) || [[ $two != true ]]; then
-        die "Keine erfolgreiche GitHub-Anmeldung (mit 2FA) in den letzten 24 Stunden protokolliert. Erst: sudo pocket-web-login check"
-      fi
-      emergency_ready "$health" ||
-        die "Notzugang nicht nutzbar (PDC_ALLOWED_LOGINS leer oder Server zu alt). Ohne Notzugang kein Modus github."
-      ;;
-  esac
-  set_env "PDC_WEB_LOGIN_MODE=$mode" || exit 1
-  echo "Anmeldemodus: $mode"
-  restart_server
-  case $mode in
-    github) echo "Passwort-Anmeldung ist abgeschaltet (der Hash bleibt in server.env; zurück: sudo pocket-web-login switch both)."
-            echo "Notzugang: sudo pocket-web-login emergency. Gemeinsamer Eingang auf 443: docs/anleitung-github-login.md" ;;
-    password) echo "GitHub-Sitzungen gelten nicht mehr." ;;
-  esac
+  die "switch entfällt: Es gibt keine Anmeldemodi mehr. Tailnet über Tailscale, öffentlich nur GitHub (sobald die
+Zugangsdaten gültig sind). Status: pocket-web-login status"
 }
 
 cmd_emergency() {
   need_root emergency
-  local db="${POCKET_WEB_DB:-}" home value host origin
+  local db="${POCKET_WEB_DB:-}" home value
   if [[ -z $db ]]; then
     [[ -n $SVC_USER ]] || die "POCKET_CONCIERGE_USER fehlt in $ENV_FILE"
     home="$(getent passwd "$SVC_USER" | cut -d: -f6)"
@@ -199,16 +155,9 @@ cmd_emergency() {
   else
     value="$("$PY" -I "$WEBAUTH" emergency --db "$db")" || die "Einmal-Link konnte nicht angelegt werden."
   fi
-  origin="$(current_web_origin)"
-  host="${origin#https://}"
-  host="${host%%:*}"
-  printf '\nNotzugang: gilt 10 Minuten, nur einmal, nur aus dem Tailnet oder lokal. Nicht weitergeben, nicht speichern.\n\n'
-  if [[ -n $host ]]; then
-    printf '  Im Tailnet:  https://%s/auth/emergency?t=%s\n' "$host" "$value"
-  else
-    printf '  Im Tailnet:  https://<tailnet-adresse>/auth/emergency?t=%s\n' "$value"
-  fi
-  printf '  Lokal:       ssh -L 8000:127.0.0.1:%s <server>, dann http://localhost:8000/auth/emergency?t=%s\n\n' \
+  printf '\nNotzugang: gilt 10 Minuten, nur einmal, nur lokal. Nicht weitergeben, nicht speichern.\n'
+  printf '(Im Tailnet braucht es ihn nicht: dort reicht die Tailscale-Identität.)\n\n'
+  printf '  ssh -L 8000:127.0.0.1:%s <server>, dann im Browser: http://localhost:8000/auth/emergency?t=%s\n\n' \
     "${POCKET_CONCIERGE_SERVER_PORT:-8000}" "$value"
   echo "Die Sitzung gilt 12 Stunden. Danach z. B.: sudo pocket-web-login check"
   unset value
@@ -218,7 +167,7 @@ cmd_logout_all() {
   need_root logout-all
   set_env "PDC_WEB_SESSIONS_NOT_BEFORE=$(date +%s)" || exit 1
   restart_server
-  echo "Alle Sitzungen der Web-UI sind beendet (Passwort, GitHub, Notzugang)."
+  echo "Alle Sitzungen der Web-UI sind beendet (GitHub, Notzugang). Im Tailnet gilt weiter die Tailscale-Identität."
 }
 
 case "${1:-}" in

@@ -429,7 +429,8 @@ write_server_env() {
   cat <<EOF
 # Konfiguration des POC-Servers (pocket-server). Nur root lesbar. Nach Änderungen:
 #   sudo systemctl restart pocket-server
-# Geräte-Token für Geräte wie den Playdate (die Web-UI meldet sich mit Passwort an).
+# Geräte-Token für Geräte wie den Playdate. Die Web-UI braucht im Tailnet keine Anmeldung (Tailscale-Identität),
+# öffentlich nur GitHub (Zugangsdaten vom Rechte-Broker).
 PDC_TOKEN=$(random_token)
 # Tailscale-Logins mit Zugang, kommagetrennt (z. B. du@example.org). Leer = alles gesperrt.
 PDC_ALLOWED_LOGINS=
@@ -439,10 +440,6 @@ PDC_AGENT=concierge
 PDC_STT=none
 #MISTRAL_API_KEY=
 PDC_LANG=de
-# Passwort der Web-UI: nur der argon2id-Hash, gesetzt von: sudo pocket-web-password
-# Leer = Web-UI gesperrt. Sitzungslaufzeit in Tagen (Standard 30).
-PDC_WEB_PASSWORD_HASH=
-#PDC_WEB_SESSION_DAYS=30
 EOF
 }
 
@@ -462,9 +459,10 @@ server_venv() {
   echo "$sum" > "$venv/.requirements.sha256"
 }
 
-# Gemeinsamer Eingang auf 443 (Spec 015, Teil B): nur mit Funnel, Frontdoor, Anmeldemodus github und gültiger
-# GitHub-Credential-Datei. Ein öffentlicher Eingang auf 443 mit Passwort wäre ein Rückschritt; sonst bleibt
-# alles wie bisher (Funnel auf 8443, getrennte Eingänge). Setzt ENTRANCE und ggf. FUNNEL_PORT zurück.
+# Gemeinsamer Eingang auf 443 (Spec 015, Teil B, Nachtrag 2026-11-30): nur mit Funnel, Frontdoor, gültiger
+# GitHub-Credential-Datei und einer erfolgreichen Probe-Anmeldung über GitHub (dauerhaft in pocket-server
+# vermerkt, /health). Sonst bleibt alles wie bisher (Funnel auf 8443, getrennte Eingänge).
+# Setzt ENTRANCE und ggf. FUNNEL_PORT zurück.
 ENTRANCE=separate
 choose_entrance() {
   [[ $FUNNEL_PORT == 443 ]] || return 0
@@ -473,10 +471,10 @@ choose_entrance() {
     why="POCKET_CONCIERGE_SERVER_FUNNEL=1 fehlt"
   elif [[ $FRONTDOOR_ENABLED != 1 ]]; then
     why="die Frontdoor ist abgeschaltet"
-  elif [[ $(web_login_mode) != github ]]; then
-    why="der Anmeldemodus ist $(web_login_mode), nötig ist github (sudo pocket-web-login check, dann switch github)"
   elif ! github_cred_ok; then
     why="$WEB_CRED_PROBLEM"
+  elif ! web_health_wait | github_probed; then
+    why="noch keine Probe-Anmeldung über GitHub (sudo pocket-web-login check)"
   fi
   if [[ -n $why ]]; then
     warn "Öffentlicher Eingang auf 443 verweigert: $why. Er bleibt auf 8443 (getrennte Eingänge)."
@@ -543,14 +541,14 @@ else
     warn "pocket-server: Python-Pakete konnten nicht installiert werden, Dienst nicht gestartet."
   fi
   weblogin_settings
-  WEB_GITHUB_OK=0
-  if github_cred_ok && [[ $(web_login_mode) != password ]]; then WEB_GITHUB_OK=1; fi
-  export WEB_GITHUB_OK
+  export WEB_HEALTH_URL="$SERVER_URL/health"
   choose_entrance
   grep -qs '^PDC_ALLOWED_LOGINS=..*' "$SERVER_ENV" ||
     warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, im Tailnet ist alles gesperrt (403)."
-  has_web_password || ((WEB_GITHUB_OK)) ||
-    warn "pocket-server: kein Passwort für die Web-UI gesetzt, sie ist gesperrt. Setzen: sudo pocket-web-password"
+  grep -qs '^PDC_WEB_PASSWORD_HASH=..*\|^PDC_WEB_LOGIN_MODE=' "$SERVER_ENV" &&
+    log "pocket-server: PDC_WEB_PASSWORD_HASH und PDC_WEB_LOGIN_MODE in $SERVER_ENV werden nicht mehr genutzt (Web-Passwort entfällt)."
+  github_cred_ok ||
+    log "pocket-server: öffentlicher Eingang zu, bis die GitHub-Werte im Rechte-Broker eingetragen sind (docs/anleitung-github-login.md)."
   # Rückweg vom gemeinsamen Eingang: Funnel auf die Frontdoor abschalten, bevor 8080 wieder der Tailnet-Block ist
   [[ $ENTRANCE == shared ]] || funnel_release_frontdoor
   export FRONTDOOR_ENTRANCE="$ENTRANCE"
@@ -595,13 +593,12 @@ Nächste Schritte (einmalig):
        tmux -L pocket-<rolle> attach      (Abmelden vom Fenster: Strg+b, dann d)
      In der Sitzung /login ausführen und die Rückfrage für Remote Control bestätigen.
   2. In der Claude-App die Sitzung "concierge" öffnen.
-  3. Web-UI: Passwort setzen: sudo pocket-web-password. Für das Tailnet zusätzlich deinen
-     Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS) eintragen, dann:
-     sudo systemctl restart pocket-server. Adresse: tailscale serve status
-     Öffentlich ohne Tailscale (nur mit Passwort): docs/poc-setup.md, Abschnitt „Zugang von außen“
+  3. Web-UI im Tailnet: deinen Tailscale-Login in /etc/pocket-concierge/server.env (PDC_ALLOWED_LOGINS)
+     eintragen, dann: sudo pocket-update. Eine Anmeldung braucht es im Tailnet nicht. Adresse: tailscale serve status
+     Öffentlich ohne Tailscale (nur über GitHub): docs/anleitung-github-login.md
   4. Webseiten von Rollen hinter der Frontdoor: sudo pocket-site add <name> --static <ordner>
      (docs/rollen.md, Abschnitt „Webseiten von Rollen“)
-  5. Rechte-Broker: im Tailnet /broker/ öffnen, ersten Passkey anlegen, OpenBao initialisieren und den
-     Unseal-Schlüssel sichern (docs/anleitung-broker.md). Status: pocket-broker status
+  5. Rechte-Broker: im Tailnet /broker/ öffnen, einfach bestätigen (Ersteinrichtung), OpenBao initialisieren,
+     Unseal-Schlüssel sichern, GitHub-Werte eintragen (docs/anleitung-broker.md). Status: pocket-broker status
   Status:  pocket-status
 EOF

@@ -46,7 +46,7 @@ hardening_sudoers_agent() {
   valid_unix_name "$agent" || return 1
   cat <<EOF
 # Von Pocket Concierge verwaltet (Härtung H1, Spec 016). Nicht von Hand ändern: setup-host.sh überschreibt.
-# Die Agenten-Kennung hat kein allgemeines sudo mehr; alles andere läuft über pocket-priv (Broker, Passkey).
+# Die Agenten-Kennung hat kein allgemeines sudo mehr; alles andere läuft über pocket-priv (Broker, Bestätigung über GitHub).
 Defaults:$agent env_reset
 Defaults:$agent secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 Cmnd_Alias POCKET_H1_FIXED = $b/pocket-update "", \\
@@ -160,9 +160,10 @@ hardening_broker_problems() {
     warn "Härtung: Broker abgeschaltet, privilegierte Aktionen und pocket-update mit host/-Änderungen nur über die Admin-Kennung"
     return
   fi
-  n="$(jq -r '.passkeys // 0' "$HARDENING_BROKER_STATUS" 2>/dev/null || echo 0)"
-  [[ $n =~ ^[0-9]+$ && $n -gt 0 ]] ||
-    echo "Broker hat noch keinen Passkey (auf /broker/ anlegen; sonst könnte eine Rolle im Einrichtungsmodus den ersten anlegen)"
+  # Step-up über GitHub muss stehen; sonst gilt die einfache Bestätigung der Ersteinrichtung (ohne zweiten Faktor)
+  n="$(jq -r '.github_ready // false' "$HARDENING_BROKER_STATUS" 2>/dev/null || echo false)"
+  [[ $n == true ]] ||
+    echo "Broker bestätigt noch nicht über GitHub (GitHub-Werte auf /broker/ eintragen; bis dahin gilt die einfache Bestätigung der Ersteinrichtung)"
 }
 
 # Setzt HARDENING_ACTIVE (0/1), HARDENING_PROBLEMS und FRONTDOOR_RUN_USER. Ändert nichts.

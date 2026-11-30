@@ -50,9 +50,9 @@ if [[ $server_state == active ]]; then
 fi
 [[ -n $server_state ]] && printf 'Server:  %s\n' "$server_state"
 
-# Web-UI (Spec 008): Passwort, Sitzungen, Sperren aus /health; Funnel aus tailscale serve status.
+# Web-UI (Spec 015 mit Nachtrag): Tailnet über Tailscale, öffentlich GitHub; Sitzungen, Sperren aus /health.
 if [[ ${health:-} == *'"web"'* ]]; then
-  printf '%s' "$health" | jq -r '.web | "Web-UI:  Anmeldung \(.mode // "password")\(if (.mode // "password") != "github" then ", Passwort \(if .password then "gesetzt" else "FEHLT, Web-UI gesperrt (sudo pocket-web-password)" end)" else "" end)\(if .github.active then ", GitHub aktiv" elif (.mode // "password") != "password" then ", GitHub FEHLT (sudo pocket-web-login check)" else "" end), Sitzungen \(.sessions), Sperren \(.locks)\(if .brake_last_hour then ", Gesamtbremse in der letzten Stunde aktiv" else "" end)"' 2>/dev/null
+  printf '%s' "$health" | jq -r '.web | "Web-UI:  Tailnet über Tailscale-Identität, öffentlich \(if .github.active then "GitHub aktiv" else "zu (GitHub fehlt: sudo pocket-web-login check)" end), Sitzungen \(.sessions), Sperren \(.locks)\(if .brake_last_hour then ", Gesamtbremse in der letzten Stunde aktiv" else "" end)"' 2>/dev/null
 fi
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 if [[ -n $server_state && -r $here/../lib/funnel.sh ]] && command -v tailscale >/dev/null 2>&1; then

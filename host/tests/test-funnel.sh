@@ -106,12 +106,10 @@ if [[ $(calls) == "funnel --bg --yes --https=8443 http://127.0.0.1:8001" ]]; the
 out="$(setup_funnel 2>&1)"
 if [[ -z $(calls) && $out == *unverändert* ]]; then ok "an: zweiter Lauf ändert nichts"; else fail "an: zweiter Lauf ändert nichts ($(calls))"; fi
 
+# Ohne Passwort und ohne GitHub: Funnel trotzdem (Adresse bleibt stabil); pocket-server hält den Eingang zu.
 reset "$serve_only" "$caps" nein
-out="$(setup_funnel 2>&1)"
-if [[ -z $(calls) && $out == *"pocket-web-password"* ]]; then ok "ohne Hash: nichts öffentlich, Befehl genannt"; else fail "ohne Hash ($(calls)) $out"; fi
-reset "$good" "$caps" nein
 setup_funnel >/dev/null 2>&1
-if [[ $(calls) == *"--https=8443 off"* ]]; then ok "ohne Hash: vorhandener Funnel entfernt"; else fail "ohne Hash: vorhandener Funnel entfernt"; fi
+if [[ $(calls) == "funnel --bg --yes --https=8443 http://127.0.0.1:8001" ]]; then ok "ohne Anmeldung: Funnel bleibt eingerichtet (Server hält zu)"; else fail "ohne Anmeldung ($(calls))"; fi
 
 reset "$serve_only" '{"CertDomains":["x"],"Self":{"CapMap":{"https":null}}}' ja
 out="$(setup_funnel 2>&1)"
@@ -170,7 +168,7 @@ yes_ "Funnel → pocket-server privat: Stopp, auch mit Kennzeichen" "$shared_srv
 no_  "nur Serve: in Ordnung" "$serve_only" funnel_risky
 
 state() { cat "$W/serve.json"; }
-FRONTDOOR_ACTIVE=1 SERVER_FUNNEL=1 WEB_GITHUB_OK=1
+FRONTDOOR_ACTIVE=1 SERVER_FUNNEL=1
 # Umstellung 8443 → 443: Frontdoor schon mit Kennzeichen, Passwort fehlt (Modus github)
 reset "$good_fd" "$caps" nein
 FUNNEL_PORT=443 FUNNEL_TARGET_PORT=8080

@@ -1,13 +1,15 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # WEB_* lesen die einbindenden Skripte
-# Anmeldung der Web-UI (Spec 008, Spec 015 Teil B): server.env pflegen, Anmeldemodus, Credential-Datei für
-# GitHub (vom Rechte-Broker geliefert) ohne ihre Werte prüfen, Adresse für den Rückruf.
-# Von setup-host.sh, pocket-web-login, pocket-web-password und den Tests eingebunden.
+# Anmeldung der Web-UI (Spec 015 mit Nachtrag vom 2026-11-30): server.env pflegen, Credential-Datei für GitHub
+# (vom Rechte-Broker geliefert) ohne ihre Werte prüfen, Probe-Anmeldung, Adresse für den Rückruf.
+# Im Tailnet reicht die Tailscale-Identität, öffentlich gilt nur GitHub; ein Web-Passwort gibt es nicht mehr.
+# Von setup-host.sh, pocket-web-login und den Tests eingebunden.
 # Braucht SERVER_ENV; optional CONF_DIR und POCKET_CONCIERGE_USER.
 
 weblogin_settings() {
   local conf="${CONF_DIR:-/etc/pocket-concierge}"
   WEB_CRED_FILE="${POCKET_WEB_CRED_FILE:-$conf/credentials/pocket-server/github-oauth}"
+  WEB_ACCOUNTS_FILE="${POCKET_WEB_ACCOUNTS_FILE:-$(dirname "$WEB_CRED_FILE")/github-accounts}"
   WEB_ORIGIN_FILE="${POCKET_WEB_ORIGIN_FILE:-$conf/web-origin.env}"
 }
 
@@ -42,21 +44,6 @@ set_env() {
   mv "$tmp" "$SERVER_ENV" || { rm -f "$tmp"; printf 'Kann %s nicht ersetzen\n' "$SERVER_ENV" >&2; return 1; }
 }
 
-# Anmeldemodus aus server.env wie im Server (webauth.normalize_mode): password, both oder github.
-web_login_mode() {
-  local v
-  v="$(sed -n 's/^PDC_WEB_LOGIN_MODE=//p' "$SERVER_ENV" 2>/dev/null | tail -1 | tr -d "\"' \r" | tr '[:upper:]' '[:lower:]')"
-  case $v in
-    both|password+github|github+password) echo both ;;
-    github) echo github ;;
-    *) echo password ;;
-  esac
-}
-
-has_web_password() {
-  grep -Eqs "^PDC_WEB_PASSWORD_HASH=['\"]?[\$]argon2" "$SERVER_ENV"
-}
-
 # Credential-Datei prüfen, ohne Werte auszugeben. Exit 0 = brauchbar; sonst steht der Grund in WEB_CRED_PROBLEM.
 # Erlaubte Eigentümer: root oder der Dienstnutzer (POCKET_CONCIERGE_USER), keine Rechte für Gruppe und Andere.
 github_cred_ok() {
@@ -81,10 +68,36 @@ github_cred_ok() {
       return 1
     fi
   done
-  if ! grep -Eqs "^[[:space:]]*(export[[:space:]]+)?PDC_GITHUB_ALLOWED_ID=[\"']?[1-9][0-9]*[\"']?[[:space:]]*$" "$f"; then
-    WEB_CRED_PROBLEM="PDC_GITHUB_ALLOWED_ID fehlt oder ist keine Zahl"
+  # Erlaubte Konten: PDC_GITHUB_ALLOWED_ID oder die Kontenliste des Brokers (Spec 017) daneben
+  if grep -Eqs "^[[:space:]]*(export[[:space:]]+)?PDC_GITHUB_ALLOWED_ID=" "$f" &&
+      ! grep -Eqs "^[[:space:]]*(export[[:space:]]+)?PDC_GITHUB_ALLOWED_ID=[\"']?[1-9][0-9]*[\"']?[[:space:]]*$" "$f"; then
+    WEB_CRED_PROBLEM="PDC_GITHUB_ALLOWED_ID ist keine Zahl"
     return 1
   fi
+  if ! grep -Eqs "^[[:space:]]*(export[[:space:]]+)?PDC_GITHUB_ALLOWED_ID=" "$f" && [[ ! -s ${WEB_ACCOUNTS_FILE:-} ]]; then
+    WEB_CRED_PROBLEM="PDC_GITHUB_ALLOWED_ID fehlt (und keine Kontenliste github-accounts)"
+    return 1
+  fi
+}
+
+# /health von pocket-server (leer, wenn er nicht antwortet). URL: WEB_HEALTH_URL oder Port aus der Umgebung.
+web_health() {
+  curl -fsS --max-time 5 "${WEB_HEALTH_URL:-http://127.0.0.1:${POCKET_CONCIERGE_SERVER_PORT:-8000}/health}" 2>/dev/null || true
+}
+
+# /health, nach einem Neustart von pocket-server bis zu 15 Sekunden warten.
+web_health_wait() {
+  local i out
+  for ((i = 0; i < 15; i++)); do
+    out="$(web_health)"
+    [[ -n $out ]] && { printf '%s' "$out"; return 0; }
+    sleep 1
+  done
+}
+
+# stdin: /health. Exit 0, wenn eine Probe-Anmeldung über GitHub (mit 2FA) dauerhaft vermerkt ist.
+github_probed() {
+  jq -e '(.web.github.probed // 0) > 0 and .web.github.ready == true' >/dev/null 2>&1
 }
 
 # stdin: tailscale status --json. DNS-Name des Knotens ohne Punkt am Ende, klein geschrieben.
