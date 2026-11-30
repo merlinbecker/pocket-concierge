@@ -46,5 +46,5 @@ Format: `[ID] [P?] [Story] Beschreibung`
 ## Später
 
 - [ ] T023 Step-up von außen (offene Frage 2)
-- [ ] T024 Knöpfe auf Quittungskarten (Wunsch W4 an 023)
+- [x] T024 Knöpfe auf Quittungskarten (Wunsch W4 an 023, umgesetzt mit [Spec 025](../025-quittung-am-geraet/tasks.md))
 - [ ] T025 Rollen-Inboxen in die Queue (Spec 002, FR-023)

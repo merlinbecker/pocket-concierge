@@ -353,9 +353,9 @@ Rel_U(ui, wahl, "")
 
 | Baustein | Aufgabe |
 | --- | --- |
-| `pocket-karten.service` (`karten/pocket_karten/`, Pocket-Benutzer, Python der Server-Venv) | `core`: Einliefern (Quelle aus `SO_PEERCRED`/cgroup, Typ-Ableitung, Vertraulichkeit = max(Vorgabe, Angabe), Geheimnis-Prüfung, Fassungen je Schlüssel), Auswahl je Gerät mit Grund, Geräte und Schlüssel (`pkd_…`, nur SHA-256), Kopplung, Abruf und SSE (`card`, `entfernt`), Interaktion mit Vormerkung, Präsenz und Aktivieren (fehlende Karten bei der Quelle anfordern), Bestandsübernahme, 30 Tage Aufbewahrung, Protokoll mit Hash-Kette. `picpak_adapter`: Regeln aus Spec 020, Zeitplan und Rotation, Schatten oder Upload. `app`: Rollen-Socket (Geräte-Pfade nur für `dienst:pocket-server`) und UI. `cli`: `status`, `geraet`, `matrix`, `pruefen` |
-| Weiche in pocket-server (`PDC_KARTEN_MODE`) | `parallel` (Standard): `PDC_TOKEN` und ungekoppelte Browser wie bisher, `pkd_…`-Schlüssel und Gerätecookie `__Host-pdc-geraet` an den Kartenverteiler; `karten`: alles dorthin. Weiterleitung von `/inbox`, `/events`, `/interaction`, `/geraet/v1/kopplung*`; Schlüsselprüfung für Ingest (5 s); `/internal/karten/interaktion` für Antworten an den Concierge |
-| `pocket-card` | liefert zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`) |
+| `pocket-karten.service` (`karten/pocket_karten/`, Pocket-Benutzer, Python der Server-Venv) | `core`: Einliefern (Quelle aus `SO_PEERCRED`/cgroup, Typ-Ableitung, Vertraulichkeit = max(Vorgabe, Angabe), Geheimnis-Prüfung, Fassungen je Schlüssel), Auswahl je Gerät mit Grund, Geräte und Schlüssel (`pkd_…`, nur SHA-256), Kopplung, Abruf und SSE (`card`, `entfernt`), Interaktion mit Vormerkung, Präsenz und Aktivieren (fehlende Karten bei der Quelle anfordern), Bestandsübernahme, 30 Tage Aufbewahrung, Protokoll mit Hash-Kette; Zielgerät `an_geraet` je Karte für ausgewählte Dienste und Rückkanal je Quelle (Spec 025). `picpak_adapter`: Regeln aus Spec 020, Zeitplan und Rotation, Schatten oder Upload. `app`: Rollen-Socket (Geräte-Pfade nur für `dienst:pocket-server`) und UI. `cli`: `status`, `geraet`, `matrix`, `pruefen` |
+| Weiche in pocket-server (`PDC_KARTEN_MODE`) | `parallel` (Standard): `PDC_TOKEN` und ungekoppelte Browser wie bisher, `pkd_…`-Schlüssel und Gerätecookie `__Host-pdc-geraet` an den Kartenverteiler; `karten`: alles dorthin. Weiterleitung von `/inbox`, `/events`, `/interaction`, `/geraet/v1/kopplung*`; Schlüsselprüfung für Ingest (5 s, Name und ID des Geräts im Request-Scope, Spec 025); `/internal/karten/interaktion` für Antworten an den Concierge |
+| `pocket-card` | liefert zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`, `--an-geraet`) |
 | `host/lib/karten.sh` | Unit an/aus (`POCKET_CONCIERGE_KARTEN`), PicPak-Übergabe (`POCKET_CONCIERGE_KARTEN_PICPAK=upload` schaltet `pocket-frame-push` ab), Status |
 | Frontdoor | `/karten/` (`owner-only`, Web-Socket), `/geraet/` in der Geräte-Zone (öffentlich 404) |
 
@@ -363,7 +363,7 @@ Rel_U(ui, wahl, "")
 
 Quellen: [Spec 024](../../specs/024-eingangs-queue-triage/spec.md), [plan.md](../../specs/024-eingangs-queue-triage/plan.md), [data-model.md](../../specs/024-eingangs-queue-triage/data-model.md), Verträge unter [contracts/](../../specs/024-eingangs-queue-triage/contracts/), [Anleitung](../anleitung-eingang.md). Setzt Spec 002 um (mit `triaged` statt `prepared`).
 
-Das Bild zeigt, warum Ablegen nie auf ein Modell wartet: Ablage und Quittung sind eine Transaktion, Triage, Benachrichtigung und Aufräumen laufen getrennt im Takt, und gesteuert wird nur mit der Identität am Socket.
+Das Bild zeigt, warum Ablegen nie auf ein Modell wartet: Ablage und Quittung sind eine Transaktion, Triage, Benachrichtigung und Aufräumen laufen getrennt im Takt, und gesteuert wird nur mit der Identität am Socket. Seit Spec 025 geht die Karte nur an das Herkunftsgerät, und ihre Knöpfe kommen über den Kartenverteiler direkt zur Ordnung zurück, nicht über den Concierge.
 
 ```plantuml
 @startuml
@@ -395,6 +395,7 @@ Rel_U(ui, ordnung, "")
 | `pocket-eingang.service` (`eingang/pocket_eingang/`, Pocket-Benutzer, Python der Server-Venv, SQLite `eingang.db`) | `core`: Ablegen (Idempotenz über ID und Inhalt-Hash, Maskierung von Token-Mustern), Übergänge mit Verlauf, Themen und Positionen, Platz, Claim (dringend zuerst, sonst ein Thema, Quota-Modus), Eingriffe (umordnen, Thema, Priorität, parken, zusammenlegen, Notiz), Zeitgrenze, Aufbewahrung 90 Tage, Benachrichtigung mit Sammelfenster. `triage`: Aufruf, Prüfung, Rückfall, Regeln für Interaktionen, Verbrauch in `eingang-triage.jsonl`. `ausgang`: Meldungen, Fragen, Status, Zeile, Import. `worker`: Takt, Quota-Modus aus `pocket-quota`. `app`: Rollen-Socket mit Rechten je Identität, Web-API mit Zone und CSRF |
 | Weiche in pocket-server (`PDC_EINGANG_MODE`, `server/eingang_client.py`) | `inbox` (Standard): wie bisher. `queue`: `submit_input` für Text, Sprache (sofort ablegen, dann transkribieren, Ergebnis nachmelden, Wiederaufnahme nach 2 min), Interaktionen (auch vom Kartenverteiler) und Erinnerungs-Nachträge; Statuskarte „Abgelegt“ mit Schlüssel `eingang-<id>`; Rückfall auf den heutigen Weg, wenn die Queue fehlt |
 | `pocket-queue`, `pocket-ausgang` (`client.py`, Standardbibliothek) | CLI über den Rollen-Socket, Exit 75 bei Quota-Pause |
+| Quittung am Gerät ([Spec 025](../../specs/025-quittung-am-geraet/spec.md)) | Queue speichert `meta.geraet_id`, schickt die Karte mit `--typ eingang --an-geraet` und Knöpfen je Zustand; `POST /v1/karten/antwort` (nur `dienst:pocket-karten`, `dienst:pocket-server`) führt den Knopf aus und schickt die Karte neu |
 | `host/lib/eingang.sh`, `pocket-eingang-mode` | Unit an/aus (`POCKET_CONCIERGE_EINGANG`), Schalter mit Probe und Rückweg (`eingang-mode.env`), Status |
 | `host/lib/quota.py` | zählt den Triage-Verbrauch als Rolle `triage`, Auftragsart `eingang` |
 | Frontdoor | `/eingang/` (Zone `public`, Seitenrecht `eingang`, Web-Socket) |

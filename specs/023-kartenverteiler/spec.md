@@ -303,7 +303,7 @@ Weitere Geräte (E-Ink mit Abruf, Even Realities G1 mit Controller, Rabbit R1) k
 - **Gäste** (Konten aus Spec 017 mit Recht auf `/concierge/`) sehen keine Karten, solange ihr Browser nicht vom Eigentümer gekoppelt ist. Heute sehen sie alle Karten. Siehe offene Frage 2.
 - **Bestandsschlüssel** bleibt gültig, bis der Nutzer ihn sperrt; `pocket-status` warnt, solange er aktiv ist.
 - **Karten-DSL** bleibt Version 1; neu ist nur das optionale Feld `pending` an Checklisten-Einträgen bzw. Tages-To-dos (DSL 1.5), das alte Clients ignorieren (sie sehen den Eintrag als erledigt, weil `done` gesetzt ist).
-- **Typ `antwort`** (Antworten auf Eingaben) geht wie heute an alle Geräte, für die er AN ist; „nur an das fragende Gerät“ ist offene Frage 5.
+- **Typ `antwort`** (Antworten auf Eingaben) geht wie heute an alle Geräte, für die er AN ist; „nur an das fragende Gerät“ ist offene Frage 5. **Nachtrag 2026-11-30**: Für Quittungen der Eingangs-Queue gelöst mit [Spec 025](../025-quittung-am-geraet/spec.md) (Zielgerät `an_geraet` für ausgewählte Dienste, Typ `eingang`, Rückkanal zur Queue).
 - **Ingest** (Audio, Text) bleibt in pocket-server und der Eingangs-Queue (Spec 002); der Kartenverteiler prüft dafür nur den Geräteschlüssel.
 - **Broker**: Der PicPak-Adapter braucht eine neue Freigabe „benutzen“ für `dienst:pocket-karten`; die bestehende Freigabe für `dienst:pocket-frame-push` wird nach der Übernahme vom Nutzer entzogen.
 - **Spätere Adapter** (E-Ink mit Abruf, G1, Rabbit R1) sind nicht Teil des MVP; die Zustellwege sind in [research.md](research.md) beschrieben und als „später, zu prüfen“ markiert.
@@ -328,7 +328,7 @@ Nach dem Nachtrag des Nutzers entschieden; die Annahme gilt als Standard und ble
 | 2 | Gastkonten (Spec 017) | sehen über den Kartenverteiler keine Karten; im Modus `parallel` unverändert wie heute | Gerät „Web (Gäste)“ (Art `web`, Name egal, Marke `gaeste`) auf `/karten/` anlegen; dann bekommen Gäste dessen Karten |
 | 3 | Step-up von außen | nicht gebaut; von außen nur lesen und rechte-mindernd ändern, rechte-erweiternd nur im Tailnet | Phase 4 bei Bedarf |
 | 4 | Geräte ohne Tailnet (R1, G1 über Mentra-Cloud) | keine öffentliche Geräte-API; spätere Adapter brauchen Tailnet bzw. eine eigene Entscheidung | neue Spec |
-| 5 | `antwort` an alle oder an das fragende Gerät | wie heute an alle Geräte mit Schalter AN | Matrix |
+| 5 | `antwort` an alle oder an das fragende Gerät | wie heute an alle Geräte mit Schalter AN; Quittungen der Eingangs-Queue (Typ `eingang`) nur an das Herkunftsgerät, entschieden in [Spec 025](../025-quittung-am-geraet/spec.md) | Matrix; `PKK_ZIEL_QUELLEN` |
 
 ## Betroffene arc42-Kapitel
 

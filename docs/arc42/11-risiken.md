@@ -87,7 +87,7 @@
 | Rückfall auf den heutigen Weg | Bei kurzem Ausfall der Queue landen einzelne Eingaben in der Inbox statt in der Queue | Warnung im Journal, `pocket-status`; nichts geht verloren |
 | Zeitgrenze trifft lange Arbeit | Ein Eintrag kommt nach 4 h erneut, obwohl der Concierge noch arbeitet (mindestens einmal) | Verlauf zeigt „wieder eingereiht“, Vorlage: erst prüfen, was erledigt ist; `PQE_MAX_BEARBEITUNG_S` |
 | Ändern von außen ohne Step-up | Mit gestohlener GitHub-Sitzung ließe sich die Queue umordnen oder parken | Eingriffe sind umkehrbar und im Verlauf; `PQE_UI_PUBLIC_WRITE=0` macht die Seite von außen nur lesbar; Step-up als offene Frage |
-| Quittung an alle Geräte | Kurzfassung einer Eingabe erscheint auf allen Geräten mit Typ `antwort` | Quelle `dienst:pocket-eingang` ist `vertraulich`; Wunsch W1 an den Kartenverteiler (nur an das fragende Gerät) |
+| Quittung an alle Geräte | Kurzfassung einer Eingabe erscheint auf allen Geräten mit Typ `eingang` | Quelle `dienst:pocket-eingang` ist `vertraulich`; seit Spec 025 nur an das Herkunftsgerät, wenn es bekannt ist (Geräteschlüssel, Gerätecookie). Rest: Bestandstoken und Browser ohne Gerätecookie (dann alle Geräte mit Typ `eingang` AN; neu koppeln mindert das) |
 
 ## Architektur-Seite (Spec 019)
 

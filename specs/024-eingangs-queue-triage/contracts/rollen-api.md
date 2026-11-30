@@ -10,11 +10,13 @@ Unix-Socket `PQE_ROLE_SOCKET` (0666), HTTP/1.1, JSON. Identität je Verbindung a
 
 ## Ablegen (pocket-server)
 
-`POST /v1/eingaben` `{"id"?, "art": "text|sprache|interaktion|nachtrag|chat", "text"?, "audio"?, "geraet"?, "meta"?, "thema"?, "dringend"?}`
+`POST /v1/eingaben` `{"id"?, "art": "text|sprache|interaktion|nachtrag|chat", "text"?, "audio"?, "geraet"?, "geraet_id"?, "meta"?, "thema"?, "dringend"?}` (`geraet_id`: Gerät beim Kartenverteiler, landet in `meta.geraet_id`, Spec 025)
 
 → `200 {"id", "seq", "zustand", "neu": true|false, "warnung"?: "geheimnis:<art>"}`; gleiche ID mit anderem Inhalt `409 konflikt`. `sprache` ohne Text steht in `received` bis zum Transkript.
 
 `POST /v1/eingaben/<id>/transkript` `{"text"}` → `transcribed` bzw. `{"fehler": "…", "endgueltig": bool}` → Versuch +1, nach 3 bzw. `endgueltig` `error`.
+
+`POST /v1/karten/antwort` (nur `PQE_KARTEN_IDENTITY`, Standard `dienst:pocket-karten`, und `dienst:pocket-server`; Spec 025) `{"id", "action": "choose", "value": "eingang:dringend|normal|parken|einreihen|zurueckziehen", "card": {"key": "eingang-<id>"}, "geraet"?}` → `200 {"ok", "id", "zustand", "grund"?}`; Akteur im Verlauf `geraet:<name>`; danach neue Quittung. Passt der Knopf nicht zum Zustand: `ok: false`, Karte mit aktuellem Stand. `400 antwort` bei fremden Werten oder Schlüsseln, `404` bei unbekanntem Eintrag.
 
 `GET /v1/intern/offen` → `{"eintraege": [{"id", "audio", "versuche"}]}`: Sprache in `received` (Wiederaufnahme der Transkription).
 

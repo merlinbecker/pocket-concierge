@@ -683,7 +683,7 @@ S --> G : ersetzt „Abgelegt“
 @enduml
 ```
 
-Einzelheiten: Weiche `PDC_EINGANG_MODE=queue` (Standard `inbox`, heutiger Weg; umstellen mit `sudo pocket-eingang-mode`). Kaputtes JSON, Fehler oder Zeitüberschreitung der Triage ergeben die Rückfall-Einordnung („allgemein“, Art nach Regeln). Interaktionen und Erinnerungs-Nachträge werden ohne Modell eingeordnet und bekommen keine Karte. Fehlt die Queue, nimmt pocket-server den heutigen Weg. Die Karte geht per `pocket-card` (Quelle `dienst:pocket-eingang`) und damit auch an den Kartenverteiler.
+Einzelheiten: Weiche `PDC_EINGANG_MODE=queue` (Standard `inbox`, heutiger Weg; umstellen mit `sudo pocket-eingang-mode`). Kaputtes JSON, Fehler oder Zeitüberschreitung der Triage ergeben die Rückfall-Einordnung („allgemein“, Art nach Regeln). Interaktionen und Erinnerungs-Nachträge werden ohne Modell eingeordnet und bekommen keine Karte. Fehlt die Queue, nimmt pocket-server den heutigen Weg. Die Karte geht per `pocket-card` (Quelle `dienst:pocket-eingang`, Typ `eingang`) und damit auch an den Kartenverteiler. Seit [Spec 025](../../specs/025-quittung-am-geraet/spec.md) kennt pocket-server das Gerät (Name und ID aus `/v1/intern/pruefen`, Geräteschlüssel bzw. Gerätecookie): die Queue speichert den Namen, beide Quittungen tragen `an_geraet` und gehen nur an dieses Gerät. Ohne bekanntes Gerät gehen sie an alle Geräte mit Typ `eingang` an.
 
 ### Ablauf 14: Concierge zieht Batch
 
@@ -713,6 +713,31 @@ C -> Q : next
 ```
 
 Einzelheiten: Bei Pause antwortet `claim` mit Exit 75, im Sparbetrieb nur mit dringenden. Solange ein Batch offen ist, gibt es keinen neuen Hinweis; nach dem Batch kommt einer, wenn noch etwas wartet, sonst nach einer Stunde eine Erinnerung. Ein Eintrag, der länger als 4 Stunden in Arbeit steht, kommt zurück (nach dem dritten Mal „Fehler“). Eingriffe des Nutzers auf `/eingang/` (umordnen, parken, zusammenlegen) wirken auf den nächsten `claim`.
+
+### Ablauf 15: Knopf auf der Quittung
+
+**Warum:** Ein Druck auf „Parken“ oder „Dringend“ ist eine Sache der Queue, nicht des Concierge: er soll weder einen Auftrag noch Quota kosten und sofort sichtbar sein. Deshalb gibt der Kartenverteiler Antworten auf Karten von `dienst:pocket-eingang` direkt an deren Socket, und die Queue schickt sofort eine neue Fassung mit Knöpfen zum neuen Zustand, wieder nur an dasselbe Gerät ([Spec 025](../../specs/025-quittung-am-geraet/spec.md)).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Gerät" as G
+participant "pocket-\nserver" as S
+participant "Karten-\nverteiler" as K
+participant "Eingangs-\nQueue" as Q
+G -> S : Knopf „Parken“
+S -> K : Interaktion
+K -> K : zugestellt?\neinmal je Fassung
+K -> Q : /v1/karten/\nantwort
+Q -> Q : parken\n(Akteur: Gerät)
+Q -> K : Karte „Geparkt“,\nan_geraet
+K -> G : neue Fassung,\nnur dort
+@enduml
+```
+
+Einzelheiten: Knöpfe je Zustand: wartend „Dringend“/„Normal“, „Parken“, „Zurückziehen“; geparkt oder Fehler „Einreihen“, „Zurückziehen“; in Arbeit und erledigt keine. Ein veralteter Knopf ändert nichts, die Karte zeigt den aktuellen Stand. Im Bestandsweg (gemeinsames Token, Browser ohne Gerätecookie) erkennt pocket-server Knöpfe `eingang:*` auf Karten `eingang-*` und gibt sie selbst an die Queue; ist sie nicht erreichbar, geht die Auswahl wie bisher an den Concierge.
 
 ## Architektur-Seite neu bauen (Spec 019)
 

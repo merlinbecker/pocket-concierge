@@ -39,26 +39,21 @@ Drei kleine Erweiterungen an vorhandenen Bausteinen, keine neuen Dienste, keine 
 !include stil.puml
 autonumber
 hide footbox
-actor "Nutzer" as N
 participant "Gerät" as G
-participant "pocket-server" as S
-participant "Kartenverteiler" as K
-participant "Eingangs-Queue" as Q
-N -> G : „Parken“
-G -> S : POST /interaction (Geräteschlüssel)
-S -> K : /v1/geraet/interaktion
-K -> K : zugestellt? einmal je Fassung
-K -> Q : POST /v1/karten/antwort\n(dienst:pocket-karten)
-Q -> Q : parken (Akteur geraet:<name>)
-Q -> K : pocket-card --typ eingang --an-geraet <id>
-K -> G : neue Fassung „Geparkt“\nnur an dieses Gerät
-note over S, Q
-Bestandsweg ohne Kartenverteiler:
-pocket-server gibt Knöpfe eingang:* selbst
-an die Queue, sonst an den Concierge.
-end note
+participant "pocket-\nserver" as S
+participant "Karten-\nverteiler" as K
+participant "Eingangs-\nQueue" as Q
+G -> S : „Parken“
+S -> K : Interaktion
+K -> K : einmal\nje Fassung
+K -> Q : /v1/karten/\nantwort
+Q -> Q : parken
+Q -> K : Karte neu,\nan_geraet
+K -> G : nur dorthin
 @enduml
 ```
+
+Im Bestandsweg (ohne Kartenverteiler) gibt pocket-server Knöpfe `eingang:*` selbst an die Queue, sonst wie bisher an den Concierge.
 
 ## Schalter
 

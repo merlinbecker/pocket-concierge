@@ -5,7 +5,7 @@ Unix-Socket `PKK_ROLE_SOCKET` (Standard `/run/pocket-karten/rolle.sock`, 0666). 
 ## `pocket-card` (CLI, unverändert aufrufbar)
 
 ```text
-pocket-card --job <id> [--typ <typ>] [--vertraulich] [--thema <thema>] [datei|-]
+pocket-card --job <id> [--typ <typ>] [--vertraulich] [--thema <thema>] [--an-geraet <id>] [datei|-]
 pocket-card --job <id> --text "…"
 pocket-card --check
 ```
@@ -15,7 +15,7 @@ pocket-card --check
 
 ## `POST /v1/karten`
 
-Query: `job` (optional, `[A-Za-z0-9_-]{1,40}`), `typ` (optional, `[a-z0-9-]{1,32}`), `vertraulichkeit` (`offen`|`vertraulich`, optional), `thema` (optional, ≤ 24).
+Query: `job` (optional, `[A-Za-z0-9_-]{1,40}`), `typ` (optional, `[a-z0-9-]{1,32}`), `vertraulichkeit` (`offen`|`vertraulich`, optional), `thema` (optional, ≤ 24), `an_geraet` (optional, Geräte-ID; nur Quellen aus `PKK_ZIEL_QUELLEN`, sonst `403 ziel`; [Spec 025](../../025-quittung-am-geraet/spec.md)). Mit `an_geraet` geht die Karte nur an dieses Gerät (Matrix gilt dort weiter, alle anderen `zurueckgehalten: anderes-geraet`); das Ziel gilt für alle weiteren Fassungen derselben Karte. Unbekanntes Gerät: wie ohne Angabe.
 
 Body (≤ 64 KB), wie bisher `pocket-card`:
 
@@ -33,7 +33,7 @@ Antwort `200`:
 
 Fehler: `400 bad_request` (leer, zu groß), `422 geheimnis` (Token-Muster gefunden; Meldung ohne Wert), `503` (Datenbank). Hinweis `lockerung-ignoriert` steht nur im Protokoll.
 
-**Typ-Ableitung** ohne Angabe: `layout: day` → `heute`, `day-summary` → `abend`, Schlüssel `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`.
+**Typ-Ableitung** ohne Angabe: `layout: day` → `heute`, `day-summary` → `abend`, Schlüssel `remind-*` → `erinnerung`, `quota*` → `quota`, `eingang-*` → `eingang` (Spec 025), sonst `antwort`.
 
 **Idempotenz**: gleiche Quelle, gleicher Schlüssel und gleicher Inhalt wie die aktuelle Fassung → keine neue Fassung (`"unveraendert": true`).
 
@@ -62,5 +62,6 @@ Alle Anfragen eines Geräts kommen über pocket-server (Geräte-Zone, nur Tailne
 | --- | --- |
 | `rolle:concierge`, `dienst:*`, `admin`, `nutzer:*` | `POST http://127.0.0.1:<PDC_PORT>/internal/karten/interaktion` (Karten-Token, nur lokal) → Job in pocket-server wie heute (`interaction_text`, Erinnerungswerte, Quota-Pause) |
 | `rolle:<andere>` | `pocket-inbox --to <rolle> --from karten "<Interaktion mit Kartenbezug>"` |
+| Quellen aus `PKK_ANTWORT_ZIELE` (Standard `dienst:pocket-eingang=/run/pocket-eingang/rolle.sock`, Spec 025) | `POST /v1/karten/antwort` an diesen Socket, Nutzlast `{id, action, item, value, card, geraet, geraet_id, quelle, typ}`; „einmal beantwortet“ gilt hier je Fassung |
 
 Anforderung beim Aktivieren eines Geräts (fehlende aktuelle Karte): `pocket-inbox --to <rolle> --from karten "Bitte aktuelle Karte <schlüssel> liefern (pocket-card --typ <typ>) …"`, höchstens einmal je Schlüssel in 30 Minuten; nach `PKK_ANFORDERN_FRIST_S` (Standard 90 s) gilt die letzte vorhandene Karte.

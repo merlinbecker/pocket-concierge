@@ -238,11 +238,11 @@ Abgestimmt mit [Spec 023](../023-kartenverteiler/spec.md) (Stand `origin/main`, 
 
 | Punkt | 023 heute | Diese Spec | Wunsch an 023 |
 | --- | --- | --- | --- |
-| Quittungs- und Triage-Karten | Rollen und Dienste liefern per `pocket-card` | Dienst `pocket-eingang` ruft `pocket-card --job <id>` mit Schlüssel `eingang-<id>`; Typ wird abgeleitet (`antwort`), Quelle `dienst:pocket-eingang` | **W1**: Karten mit Schlüssel `eingang-*` bzw. Typ `eingang` nur an das Gerät zustellen, von dem die Eingabe kam (offene Frage 5 in 023), und den Typ `eingang` beim Anlegen für interaktive Geräte AN statt AUS. Bis dahin: Typ `antwort` (AN). |
+| Quittungs- und Triage-Karten | Rollen und Dienste liefern per `pocket-card` | Dienst `pocket-eingang` ruft `pocket-card --job <id>` mit Schlüssel `eingang-<id>`; Typ `eingang`, Quelle `dienst:pocket-eingang` | **W1** (erledigt, [Spec 025](../025-quittung-am-geraet/spec.md)): Karten mit Schlüssel `eingang-*` bzw. Typ `eingang` nur an das Gerät zustellen, von dem die Eingabe kam (offene Frage 5 in 023), und den Typ `eingang` beim Anlegen für interaktive Geräte AN statt AUS. Umgesetzt mit `pocket-card --typ eingang --an-geraet <id>`. |
 | Vertraulichkeit | `dienst:*` startet `vertraulich` | Quittungen enthalten Kurzfassungen persönlicher Eingaben | keiner; `vertraulich` passt (Playdate und Web haben die Freigabe, PicPak nicht) |
 | Interaktionen auf Karten des Concierge | Kartenverteiler → `POST /internal/karten/interaktion` → `handle_interaction` (gemeinsam mit `/interaction`), Nutzlast mit `geraet` | `handle_interaction` legt über `submit_input` an, das den Schalter `PDC_EINGANG_MODE` beachtet; `geraet` aus der Nutzlast | **W2** (beim Bau von 023 schon so umgesetzt, erledigt): beide Wege nutzen dieselbe Funktion und geben das Gerät mit. |
-| Herkunftsgerät bei Text und Sprache | Geräte-Schlüssel `pkd_…`, `POST /v1/intern/pruefen` liefert `geraet`, `name`; `karten_key_ok` gibt nur ja/nein zurück | pocket-server gibt `device_of(request)` an die Queue: `scope["pdc_geraet"]`, sonst „web“ bzw. „geraet“ | **W3** (offen): Name aus `pruefen` im Request-Scope ablegen (`scope["pdc_geraet"] = name`), dann zeigt `/eingang/` das echte Gerät auch bei Text und Sprache. |
-| Interaktionen auf Karten von `dienst:pocket-eingang` | Antwort an Quelle `dienst:*` geht an den Concierge | Quittungskarten haben im MVP keine Knöpfe | **W4** (später): Antworten auf Karten der Quelle `dienst:pocket-eingang` an `pocket-eingang` statt an den Concierge (Knöpfe „dringend“, „parken“ direkt am Gerät). |
+| Herkunftsgerät bei Text und Sprache | Geräte-Schlüssel `pkd_…`, `POST /v1/intern/pruefen` liefert `geraet`, `name`; `karten_key_ok` gibt nur ja/nein zurück | pocket-server gibt `device_of(request)` an die Queue: `scope["pdc_geraet"]`, sonst „web“ bzw. „geraet“ | **W3** (erledigt, [Spec 025](../025-quittung-am-geraet/spec.md)): Name aus `pruefen` im Request-Scope ablegen (`scope["pdc_geraet"] = name`, dazu `pdc_geraet_id`), dann zeigt `/eingang/` das echte Gerät auch bei Text und Sprache. |
+| Interaktionen auf Karten von `dienst:pocket-eingang` | Antwort an Quelle `dienst:*` geht an den Concierge | Quittungskarten haben Knöpfe je Zustand | **W4** (erledigt, [Spec 025](../025-quittung-am-geraet/spec.md)): Antworten auf Karten der Quelle `dienst:pocket-eingang` an `pocket-eingang` (`POST /v1/karten/antwort`) statt an den Concierge (Knöpfe „Dringend“, „Parken“, „Zurückziehen“ direkt am Gerät). |
 | `pocket-card` | T014 ergänzt `--typ`, `--vertraulich`, `--thema` | ruft `pocket-card` ohne neue Optionen (läuft vor und nach T014) | nach T014: `--typ eingang --thema <thema>` nutzen (eine Zeile in `config.py`) |
 
 ## Assumptions
@@ -258,7 +258,7 @@ Abgestimmt mit [Spec 023](../023-kartenverteiler/spec.md) (Stand `origin/main`, 
 
 | # | Frage | Annahme (Standard) | Änderbar über |
 | --- | --- | --- | --- |
-| 1 | Quittung nur an das fragende Gerät? | an alle Geräte wie heute (Typ `antwort`), bis 023 W1 umsetzt | Kartenverteiler-Matrix |
+| 1 | Quittung nur an das fragende Gerät? | ja, seit [Spec 025](../025-quittung-am-geraet/spec.md) (Typ `eingang`); ohne bekanntes Gerät an alle Geräte mit Typ `eingang` AN | Kartenverteiler-Matrix |
 | 2 | Step-up für Eingriffe von außen? | nein, Regeln der Frontdoor plus CSRF genügen (umkehrbar, nichts Neues preisgegeben) | `PQE_UI_PUBLIC_WRITE=0` schaltet Ändern von außen ab; Step-up als Folgeschritt |
 | 3 | Aufbewahrung | 90 Tage für Erledigtes, Geparktes nie automatisch | `PQE_AUFBEWAHRUNG_TAGE` |
 | 4 | Triage auch im Sparbetrieb? | ja (Haiku ist billig), nie bei Pause | `PQE_TRIAGE_MODI` |

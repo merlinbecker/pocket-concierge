@@ -25,7 +25,7 @@ sudo pocket-eingang-mode inbox    # Rückweg, startet pocket-server neu
 ```
 
 - **Vorher:** `pocket-status` zeigt „Eingangs-Queue: Dienst active“. Einmal testen, ohne umzuleiten: `pocket-queue add "Test der Queue"` (als Nutzer am Terminal), nach ein paar Sekunden `pocket-queue list` und `/eingang/` ansehen; danach `pocket-queue done <id>`.
-- **Umleiten** schreibt `/etc/pocket-concierge/eingang-mode.env` (`PDC_EINGANG_MODE=queue`). Danach bekommt jedes Gerät sofort die Karte „Abgelegt“, kurz darauf „Thema X, Platz n“.
+- **Umleiten** schreibt `/etc/pocket-concierge/eingang-mode.env` (`PDC_EINGANG_MODE=queue`). Danach bekommt das Gerät, von dem die Eingabe kam, sofort die Karte „Abgelegt“, kurz darauf „Thema X, Platz n“ (siehe Abschnitt 3a).
 - **Rückfall:** Ist die Queue im Modus `queue` nicht erreichbar, nimmt pocket-server von selbst den heutigen Weg (Warnung im Journal). Es geht nichts verloren.
 - **Rückweg:** Neue Eingaben gehen wieder als Job an den Concierge. Was schon in der Queue liegt, bleibt dort, bis der Concierge es abarbeitet (`pocket-queue list`).
 - `pocket-update` stellt den Schalter nie um.
@@ -36,6 +36,13 @@ sudo pocket-eingang-mode inbox    # Rückweg, startet pocket-server neu
 - **Quota:** Modus (normal, Sparbetrieb, Pause bis …), Woche und 5 Stunden laut Statuszeile, Aufrufe und Token der Triage in 24 Stunden.
 - **Ausgang:** Meldungen und Fragen der Rollen mit Rolle, Datum und Status; offene zuerst. „besprochen“, „entschieden“ (mit Notiz) und „wieder offen“.
 - **Von außen** gilt dasselbe wie im Tailnet (GitHub-Login, Seitenrecht `eingang`, gleiche Herkunft, eigenes CSRF-Cookie). `PQE_UI_PUBLIC_WRITE=0` in `/etc/pocket-concierge/eingang.env` macht die Seite von außen nur lesbar.
+
+## 3a. Quittung am Gerät ([Spec 025](../specs/025-quittung-am-geraet/spec.md))
+
+- **Nur am Herkunftsgerät:** Meldet sich das Gerät mit eigenem Schlüssel (`pkd_…`) bzw. der Browser mit Gerätecookie an (Kartenverteiler, Seite `/karten/`), geht die Quittung (Typ `eingang`) nur an dieses Gerät, und `/eingang/` zeigt seinen Namen. Mit dem alten gemeinsamen Token oder einem Browser ohne Gerätecookie ist das Gerät unbekannt: die Quittung geht wie bisher an alle Geräte, bei denen `eingang` an ist, als Gerät steht „geraet“ bzw. „web“.
+- **Knöpfe:** Wartet der Eintrag, zeigt die Quittung „Dringend“ (bzw. „Normal“), „Parken“ und „Zurückziehen“; geparkt oder mit Fehler „Einreihen“ und „Zurückziehen“; in Arbeit oder erledigt keine. Ein Druck ändert den Eintrag direkt in der Queue, ohne Auftrag an den Concierge, und die Karte zeigt den neuen Stand. Im Verlauf steht `geraet:<name>`. „Zurückziehen“ heißt: erledigt, mit der Notiz „zurückgezogen am Gerät“.
+- **Veraltete Knöpfe:** Hat der Concierge den Eintrag inzwischen gezogen, ändert ein Druck nichts; die Karte zeigt „In Arbeit“.
+- **Rückfall:** Ist die Queue nicht erreichbar, geht der Knopf wie jede Auswahl an den Concierge.
 
 ## 4. Für den Concierge und die Rollen
 
