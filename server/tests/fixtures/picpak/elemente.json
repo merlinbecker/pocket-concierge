@@ -1,0 +1,72 @@
+{
+ "v": 1,
+ "title": "Quota und Liste",
+ "kind": "status",
+ "elements": [
+  {
+   "t": "icon",
+   "tile": 4
+  },
+  {
+   "t": "text",
+   "s": "*Woche* bei _82 %_, Reset Do 09:00"
+  },
+  {
+   "t": "bar",
+   "value": 0.82,
+   "label": "Woche 82 %"
+  },
+  {
+   "t": "kv",
+   "k": "5 Stunden",
+   "val": "40 %"
+  },
+  {
+   "t": "sep"
+  },
+  {
+   "t": "list",
+   "items": [
+    "Umzug planen",
+    "Fotos sichern"
+   ]
+  },
+  {
+   "t": "checklist",
+   "items": [
+    {
+     "id": "a",
+     "s": "Spülmaschine",
+     "done": true
+    },
+    {
+     "id": "b",
+     "s": "Müll rausbringen",
+     "done": false
+    }
+   ]
+  },
+  {
+   "t": "text",
+   "s": "Dieser Text steht unten und wird am Rand abgeschnitten, weil er nicht mehr passt."
+  },
+  {
+   "t": "text",
+   "s": "Noch eine Zeile"
+  },
+  {
+   "t": "text",
+   "s": "Diese letzte Zeile ragt über den unteren Rand und wird abgeschnitten."
+  },
+  {
+   "t": "text",
+   "s": "Unsichtbar"
+  }
+ ],
+ "choices": [
+  {
+   "label": "OK",
+   "value": "ok"
+  }
+ ]
+}

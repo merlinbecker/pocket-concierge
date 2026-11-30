@@ -1,0 +1,76 @@
+{
+ "v": 1,
+ "layout": "day",
+ "title": "Heute",
+ "kind": "status",
+ "day": {
+  "date": "2026-11-14",
+  "phase": "nacht",
+  "daytype": "frei",
+  "theme": "Ruhe",
+  "events": [],
+  "todos": [
+   {
+    "s": "Pflanzen gießen",
+    "id": "1",
+    "done": false
+   },
+   {
+    "s": "Rechnung prüfen",
+    "id": "2",
+    "done": false
+   }
+  ],
+  "more": 1,
+  "cal": {
+   "d": 14,
+   "wd": "SA",
+   "mon": "NOV",
+   "days": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "today": 5
+  }
+ },
+ "elements": [
+  {
+   "t": "text",
+   "s": "*SA 14. NOV* · Nacht · FREI"
+  },
+  {
+   "t": "text",
+   "s": "Thema: Ruhe"
+  },
+  {
+   "t": "text",
+   "s": "Keine Termine mehr"
+  },
+  {
+   "t": "checklist",
+   "items": [
+    {
+     "s": "Pflanzen gießen",
+     "id": "1",
+     "done": false
+    },
+    {
+     "s": "Rechnung prüfen",
+     "id": "2",
+     "done": false
+    }
+   ]
+  },
+  {
+   "t": "text",
+   "s": "_+1 weitere_"
+  }
+ ],
+ "key": "heute-2026-11-14",
+ "topic": "heute"
+}

@@ -105,7 +105,7 @@ WEB.startup()
 # ---------- Zugang (Spec 007, Spec 008) ----------
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
-LOCAL_PATHS = {"/health", "/internal/cards"}
+LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
@@ -796,6 +796,35 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
     q("UPDATE jobs SET status='done' WHERE id=? AND status IN ('running','waiting')", (job_id,))
     await run_in_threadpool(ack_reminders, job_id, result)
     return {"ok": True, "cards": len(result), "repaired": repaired}
+
+
+@app.get("/internal/render/{profile}")
+def internal_render(profile: str, req: Request, key: str = "", x_card_token: str | None = Header(None)):
+    """Karte als Bild im Profil picpak-400x300 (Spec 014): PNG 400×300, 1 Bit. Nur localhost, Card-Token.
+
+    key = Kartenschlüssel; ohne key die Tageskarte von heute (heute-<Datum>). Neueste Karte mit diesem Schlüssel.
+    """
+    if not CARD_TOKEN or not hmac.compare_digest((x_card_token or "").encode(), CARD_TOKEN.encode()):
+        raise HTTPException(403, "card token")
+    client = req.client.host if req.client else ""
+    if client not in LOCAL_HOSTS or any(h.decode() in req.headers for h in TS_HEADERS + FORWARD_HEADERS):
+        raise HTTPException(403, "local only")
+    if profile not in ("picpak", "picpak-400x300"):
+        raise HTTPException(404, "unknown profile")
+    key = key or f"heute-{time.strftime('%Y-%m-%d')}"
+    if not cardlib.KEY_RE.fullmatch(key):
+        raise HTTPException(400, "bad key")
+    try:
+        import picpak  # Pillow erst hier: ohne Pillow läuft der übrige Server weiter
+    except ImportError:
+        raise HTTPException(503, "Pillow fehlt: server/requirements.txt installieren (sudo pocket-update)") from None
+    rows = q("SELECT seq, job, body, ts FROM cards WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1",
+             (key,))
+    if not rows:
+        raise HTTPException(404, "no card")
+    png = picpak.render_png(json.loads(rows[0]["body"]))
+    return Response(png, media_type="image/png",
+                    headers={"Cache-Control": "no-store", "X-PDC-Card": str(rows[0]["seq"])})
 
 
 @api.get("/assets/{name}")
