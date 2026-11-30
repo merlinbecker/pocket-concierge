@@ -155,6 +155,9 @@ class Queue:
         if art == "sprache" and not (audio or text):
             raise QueueError(400, "leer", "Aufnahme fehlt")
         geraet = clean(data.get("geraet") or "", 40) or actor.split(":", 1)[-1]
+        geraet_id = clean(data.get("geraet_id"), 40)
+        if geraet_id and ID_RE.fullmatch(geraet_id):
+            meta["geraet_id"] = geraet_id    # Spec 025: Quittung nur an dieses Gerät des Kartenverteilers
         preset_theme = clean(data.get("thema"), 40)
         if preset_theme:
             meta["thema_vorgabe"] = preset_theme

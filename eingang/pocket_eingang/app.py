@@ -137,6 +137,15 @@ def create_role_app(svc: Service, identify=peer_of) -> FastAPI:
             raise QueueError(403, "rechte")
         return {"eintraege": svc.queue.open_audio(min_alter)}
 
+    @app.post("/v1/karten/antwort")
+    async def card_answer(request: Request):
+        """Spec 025 (W4): Knöpfe der Quittungskarte; vom Kartenverteiler bzw. pocket-server (Bestandsweg)."""
+        who = identify(request)
+        if who not in (cfg.karten_identity, cfg.server_identity):
+            raise QueueError(403, "rechte", f"{who} darf keine Kartenantworten melden")
+        data = await body_json(request)
+        return await run_in_threadpool(svc.answer, data)
+
     @app.get("/v1/eingaben")
     def listing(request: Request, zustand: str = "", thema: str = "", alle: int = 0):
         need_steer(request)

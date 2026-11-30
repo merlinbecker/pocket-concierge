@@ -55,5 +55,10 @@ def transcript(entry_id: str, text: str | None = None, error: str = "", final: b
     return request("POST", f"/v1/eingaben/{entry_id}/transkript", body)
 
 
+def answer(payload: dict) -> dict:
+    """Spec 025 (W4): Knopf auf einer Quittungskarte (Bestandsweg ohne Kartenverteiler) an die Queue."""
+    return request("POST", "/v1/karten/antwort", payload)
+
+
 def open_audio(min_age: float = 120) -> list[dict]:
     return request("GET", f"/v1/intern/offen?min_alter={int(min_age)}").get("eintraege", [])

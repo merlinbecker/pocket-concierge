@@ -34,6 +34,7 @@ class Config:
     roles: list[str] = field(default_factory=lambda: ["concierge"])
     projects: list[str] = field(default_factory=list)
     server_identity: str = "dienst:pocket-server"
+    karten_identity: str = "dienst:pocket-karten"      # Spec 025: Antworten auf Quittungskarten
     concierge: str = "rolle:concierge"
     concierge_role: str = "concierge"
     triage: bool = True
@@ -76,6 +77,7 @@ class Config:
             roles=roles,
             projects=[p for p in _list(env.get("PQE_PROJEKTE", ""))][:30],
             server_identity=env.get("PQE_SERVER_IDENTITY") or "dienst:pocket-server",
+            karten_identity=env.get("PQE_KARTEN_IDENTITY") or "dienst:pocket-karten",
             concierge=f"rolle:{concierge_role}",
             concierge_role=concierge_role,
             triage=(env.get("PQE_TRIAGE") or "an") != "aus",

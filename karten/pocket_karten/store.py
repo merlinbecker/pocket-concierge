@@ -20,7 +20,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS geraete_hash ON geraete(schluessel_hash) WHERE
 CREATE TABLE IF NOT EXISTS matrix (typ TEXT, geraet TEXT, an INTEGER, PRIMARY KEY (typ, geraet));
 CREATE TABLE IF NOT EXISTS karten (
   id INTEGER PRIMARY KEY AUTOINCREMENT, schluessel TEXT UNIQUE, quelle TEXT, typ TEXT, thema TEXT, job TEXT,
-  aktuell INTEGER);
+  aktuell INTEGER, ziel TEXT);
 CREATE TABLE IF NOT EXISTS fassungen (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, karte INTEGER, nummer INTEGER, body TEXT, vertraulichkeit TEXT,
   abgeleitet INTEGER DEFAULT 0, ts REAL);
@@ -58,6 +58,9 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript(SCHEMA)
+        # Spec 025: Zielgerät je Karte (leer = alle Geräte nach Matrix); ältere Datenbanken nachziehen
+        if "ziel" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
+            self.db.execute("ALTER TABLE karten ADD COLUMN ziel TEXT")
         self.lock = threading.RLock()
         self.depth = 0
 

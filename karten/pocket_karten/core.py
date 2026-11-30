@@ -10,10 +10,12 @@ import base64
 import datetime as dt
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import re
 import secrets
+import socket
 import sqlite3
 import subprocess
 import threading
@@ -37,7 +39,10 @@ ARTS = {
                {"art": "zeitplan", "zeiten": ["05:30", "12:00", "18:00"], "rotation": ["heute", "abend"],
                 "takt_min": 0, "sofort_bei_abhaken": True}),
 }
-DEFAULT_TYPES = ("heute", "abend", "erinnerung", "quota", "antwort", "frage", "test")
+DEFAULT_TYPES = ("heute", "abend", "erinnerung", "quota", "antwort", "frage", "test", "eingang")
+# Spec 025: Typen, die bei interaktiven Geräten von Anfang an AN sind (Ausnahme von „neue Typen zunächst aus“):
+# Quittungen der Eingangs-Queue gehen nur an das Herkunftsgerät und sind dessen einzige Rückmeldung.
+INTERACTIVE_ON = ("eingang",)
 TYPE_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
@@ -86,6 +91,8 @@ def derive_type(card: dict) -> str:
         return "erinnerung"
     if key.startswith("quota"):
         return "quota"
+    if key.startswith("eingang-"):
+        return "eingang"
     return "antwort"
 
 
@@ -106,6 +113,17 @@ def mark_item(body: dict, item: str, done: bool) -> dict | None:
                 hit = hit or bool(it.get("done")) != done or not it.get("pending")
                 it["done"], it["pending"] = done, True
     return new if hit else None
+
+
+class _UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path: str, timeout: float):
+        super().__init__("localhost", timeout=timeout)
+        self.unix_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.unix_path)
 
 
 class Verteiler:
@@ -134,7 +152,23 @@ class Verteiler:
         self.store.x("INSERT OR IGNORE INTO quellen (id, vorgabe, erstmals) VALUES (?,?,?)", (CONCIERGE, "offen", now))
         if not self.store.meta("bestand_uebernommen"):
             self.migrate()
+        if not self.store.meta("typ_eingang_an"):
+            self._interactive_defaults()
         self.floor_seq()
+
+    def _interactive_defaults(self) -> None:
+        """Spec 025, einmalig: Typen aus INTERACTIVE_ON bei vorhandenen interaktiven Geräten AN, sofern dort
+        noch nichts eingestellt ist (eine bewusste Einstellung des Nutzers bleibt)."""
+        n = 0
+        with self.store.tx():
+            for dev in self.store.q("SELECT id FROM geraete WHERE interaktiv=1"):
+                for t in INTERACTIVE_ON:
+                    if not self.store.one("SELECT 1 FROM matrix WHERE typ=? AND geraet=?", (t, dev["id"])):
+                        self.store.x("INSERT INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev["id"]))
+                        n += 1
+            self.store.set_meta("typ_eingang_an", str(self.clock()))
+        if n:
+            self.store.audit("karten", "matrix-vorgabe", typen=list(INTERACTIVE_ON), eintraege=n)
 
     def migrate(self) -> None:
         """Bestandsübernahme (FR-013): gemeinsames Token, Web-UI, Bilderrahmen, vorhandene Karten."""
@@ -262,6 +296,9 @@ class Verteiler:
                     for r in self.store.q("SELECT typ, an FROM matrix WHERE geraet=?", (vorlage,)):
                         self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,?)",
                                      (r["typ"], dev, r["an"]))
+            if ARTS[art][1]:   # interaktiv: Quittungen von Anfang an (Spec 025), Vorlage hat Vorrang
+                for t in INTERACTIVE_ON:
+                    self.store.x("INSERT OR IGNORE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
         self.store.audit(actor, "geraet-angelegt", geraet=dev, art=art, name=name, freigabe=freigabe,
                          vorlage=vorlage or "", zugang=zugang or "")
         return dev, key
@@ -355,7 +392,7 @@ class Verteiler:
     # ================= Einliefern =================
 
     def ingest(self, source: str, body: bytes, job: str = "", typ: str = "", vertraulichkeit: str = "",
-               thema: str = "", text: bool = False) -> dict:
+               thema: str = "", text: bool = False, ziel: str = "") -> dict:
         if len(body) > MAX_BODY:
             raise KartenError(413, "zu_gross")
         raw_text = body.decode("utf-8", "replace")
@@ -371,6 +408,12 @@ class Verteiler:
             raise KartenError(400, "typ")
         if vertraulichkeit and vertraulichkeit not in RANK:
             raise KartenError(400, "vertraulichkeit")
+        if ziel:
+            if source not in self.cfg.target_sources:
+                self.store.audit(source, "ziel-abgelehnt", job=job or "")
+                raise KartenError(403, "ziel", "Diese Quelle darf keine Karte an ein einzelnes Gerät richten")
+            if not ID_RE.fullmatch(ziel):
+                raise KartenError(400, "ziel")
         items, repaired = self._parse(raw_text, text)
         self.store.x("INSERT OR IGNORE INTO quellen (id, vorgabe, erstmals) VALUES (?,?,?)",
                      (source, "vertraulich", self.clock()))
@@ -382,7 +425,8 @@ class Verteiler:
             eff = stricter(base, asked)
             if asked and RANK[asked] < RANK[base]:
                 self.store.audit(source, "lockerung-ignoriert", typ=t, angabe=asked, vorgabe=base)
-            out.append(self._accept(source, card, t, eff, meta.get("thema") or thema or card.get("topic", ""), job))
+            out.append(self._accept(source, card, t, eff, meta.get("thema") or thema or card.get("topic", ""), job,
+                                    ziel))
         return {"ok": True, "quelle": source, "karten": out, "repariert": repaired}
 
     def _parse(self, text: str, plain: bool) -> tuple[list[tuple[dict, dict]], list[str]]:
@@ -431,14 +475,20 @@ class Verteiler:
         self.store.x("UPDATE karten SET schluessel=? WHERE id=?", (f"kv-{kid}", kid))
         return kid
 
-    def _accept(self, source: str, card: dict, typ: str, eff: str, thema: str, job: str) -> dict:
+    def _accept(self, source: str, card: dict, typ: str, eff: str, thema: str, job: str, ziel: str = "") -> dict:
         now = self.clock()
         new_type = False
+        unknown_target = False
         with self.store.tx():
             if not self.store.one("SELECT 1 FROM typen WHERE name=?", (typ,)):
                 self.store.x("INSERT INTO typen (name, quelle, erstmals) VALUES (?,?,?)", (typ, source, now))
                 new_type = True
             kid = self._karte_for(card.get("key"), source, typ, str(thema)[:24], job)
+            if ziel:
+                # Spec 025: Zielgerät gilt für alle weiteren Fassungen dieser Karte (auch ohne erneute Angabe);
+                # unbekanntes Gerät: heutiger Weg, alle Geräte nach Matrix
+                unknown_target = not self.device(ziel)
+                self.store.x("UPDATE karten SET ziel=? WHERE id=?", ("" if unknown_target else ziel, kid))
             krow = self.store.one("SELECT * FROM karten WHERE id=?", (kid,))
             card["key"] = krow["schluessel"]
             body = json.dumps(card, ensure_ascii=False, sort_keys=True)
@@ -450,6 +500,8 @@ class Verteiler:
             result = self._distribute(seq, kid, typ, eff)
         if new_type:
             self.store.audit(source, "typ-neu", typ=typ)
+        if unknown_target:
+            self.store.audit(source, "ziel-unbekannt", karte=kid)
         self._notify(result["zugestellt"] + list(result["entfernt"]), seq)
         return {"id": kid, "seq": seq, "schluessel": krow["schluessel"], "typ": typ, "vertraulichkeit": eff,
                 "zugestellt": result["zugestellt"], "zurueckgehalten": result["zurueckgehalten"]}
@@ -476,11 +528,13 @@ class Verteiler:
     def _distribute(self, seq: int, kid: int, typ: str, eff: str, only: set[str] | None = None) -> dict:
         now = self.clock()
         given, held, removed = [], {}, {}
-        key = self.store.one("SELECT schluessel FROM karten WHERE id=?", (kid,))["schluessel"]
+        krow = self.store.one("SELECT schluessel, ziel FROM karten WHERE id=?", (kid,))
+        key, target = krow["schluessel"], krow["ziel"] or ""
         for dev in self.store.q("SELECT * FROM geraete"):
             if only is not None and dev["id"] not in only:
                 continue
-            why = self.allowed(dev, typ, eff)
+            # Spec 025: Karte an genau ein Gerät; die Matrix gilt dort trotzdem (Sperre, Schalter, Freigabe)
+            why = "anderes-geraet" if target and dev["id"] != target else self.allowed(dev, typ, eff)
             if not why:
                 self.store.x("INSERT OR REPLACE INTO zustellungen (seq, geraet, ergebnis, grund, ts) "
                              "VALUES (?,?,?,?,?)", (seq, dev["id"], "zugestellt", "", now))
@@ -670,9 +724,12 @@ class Verteiler:
         with self.store.tx():
             if self.store.one("SELECT 1 FROM interaktionen WHERE id=?", (iid,)):
                 return {"job": iid, "already": True}
+            # Karten mit eigenem Rückkanal (Spec 025) zeigen nach jeder Antwort eine neue Fassung mit neuen
+            # Knöpfen: dort gilt „einmal beantwortet“ je Fassung, sonst je Karte
+            own = row["quelle"] in self.cfg.answer_targets
             if action == "choose" and not value.startswith("remind:") and self.store.one(
-                    "SELECT 1 FROM interaktionen WHERE karte=? AND aktion='choose' AND ergebnis<>'schon-beantwortet'",
-                    (row["kid"],)):
+                    "SELECT 1 FROM interaktionen WHERE " + ("seq=?" if own else "karte=?") +
+                    " AND aktion='choose' AND ergebnis<>'schon-beantwortet'", (seq if own else row["kid"],)):
                 self.store.x("INSERT INTO interaktionen (id, geraet, seq, karte, aktion, eintrag, wert, ziel, ergebnis, ts)"
                              " VALUES (?,?,?,?,?,?,?,?,?,?)", (iid, dev["id"], seq, row["kid"], action, item, value,
                                                                "", "schon-beantwortet", now))
@@ -694,7 +751,7 @@ class Verteiler:
         card = json.loads(row["body"])
         card.update({"id": seq, "key": row["schluessel"], "topic": card.get("topic") or row["thema"]})
         payload = {"id": iid, "action": action, "item": item, "value": value, "card": card,
-                   "geraet": dev["name"], "quelle": row["quelle"], "typ": row["typ"]}
+                   "geraet": dev["name"], "geraet_id": dev["id"], "quelle": row["quelle"], "typ": row["typ"]}
         threading.Thread(target=self._deliver_answer, args=(iid, row["quelle"], payload), daemon=True).start()
         out = {"job": iid}
         if derived:
@@ -711,7 +768,10 @@ class Verteiler:
             self.store.x("UPDATE interaktionen SET ergebnis='fehler:weitergabe' WHERE id=?", (iid,))
 
     def _forward_http(self, source: str, payload: dict) -> bool:
-        """Concierge, Dienste und unbekannte Quellen über pocket-server (Job, Quota-Pause); andere Rollen per Inbox."""
+        """Concierge, Dienste und unbekannte Quellen über pocket-server (Job, Quota-Pause); andere Rollen per Inbox;
+        Dienste mit eigenem Rückkanal (Spec 025, ``answer_targets``) direkt an deren Rollen-Socket."""
+        if source in self.cfg.answer_targets:
+            return self._forward_unix(self.cfg.answer_targets[source], payload)
         if source.startswith("rolle:") and source != CONCIERGE:
             card = payload["card"]
             what = (f"Eintrag {payload['item']} {'abgehakt' if payload['action'] == 'check' else 'wieder geöffnet'}"
@@ -727,6 +787,17 @@ class Verteiler:
                                      headers={"Content-Type": "application/json", "X-Card-Token": self.cfg.card_token})
         with urllib.request.urlopen(req, timeout=15) as r:   # noqa: S310  nur 127.0.0.1
             return 200 <= r.status < 300
+
+    @staticmethod
+    def _forward_unix(path: str, payload: dict, timeout: float = 15) -> bool:
+        """POST /v1/karten/antwort an einen Rollen-Socket; dort gilt der Kartenverteiler als dienst:pocket-karten."""
+        conn = _UnixHTTP(path, timeout)
+        try:
+            conn.request("POST", "/v1/karten/antwort", body=json.dumps(payload, ensure_ascii=False).encode(),
+                         headers={"Content-Type": "application/json", "Host": "dienst"})
+            return 200 <= conn.getresponse().status < 300
+        finally:
+            conn.close()
 
     # ================= Kopplung =================
 

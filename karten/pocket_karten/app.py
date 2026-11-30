@@ -69,10 +69,12 @@ def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
                 "modus": {"picpak": v.cfg.picpak_mode}}
 
     @app.post("/v1/karten")
-    async def karten(request: Request, job: str = "", typ: str = "", vertraulichkeit: str = "", thema: str = ""):
+    async def karten(request: Request, job: str = "", typ: str = "", vertraulichkeit: str = "", thema: str = "",
+                     an_geraet: str = ""):
         body = await request.body()
         plain = (request.headers.get("content-type") or "").startswith("text/plain")
-        return await run_in_threadpool(v.ingest, identify(request), body, job, typ, vertraulichkeit, thema, plain)
+        return await run_in_threadpool(v.ingest, identify(request), body, job, typ, vertraulichkeit, thema, plain,
+                                       an_geraet)
 
     @app.post("/v1/intern/pruefen")
     async def pruefen(request: Request):

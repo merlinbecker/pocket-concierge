@@ -4,7 +4,8 @@
 #   pocket-card --job <id> [datei|-]      Karte(n) als JSON (Karte, Liste oder {"cards":[…]})
 #   pocket-card --job <id> --text "…"     kurze Antwort als Textkarte
 #   pocket-card --check                   Server erreichbar?
-#   Zusätzlich: --typ <typ> (z. B. heute), --vertraulich, --thema <thema> (Kartenverteiler, Spec 023)
+#   Zusätzlich: --typ <typ> (z. B. heute), --vertraulich, --thema <thema> (Kartenverteiler, Spec 023),
+#   --an-geraet <id> (nur an dieses Gerät; der Kartenverteiler erlaubt das nur bestimmten Diensten, Spec 025)
 #
 # Karten-DSL: docs/karten-dsl.md. Der Server prüft und repariert; Unbrauchbares wird zur Textkarte.
 # Läuft der Kartenverteiler (Spec 023), geht die Karte zusätzlich an ihn (/run/pocket-karten/rolle.sock);
@@ -12,9 +13,9 @@
 
 set -euo pipefail
 
-usage() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
-job="" text="" check=0 have_text=0 typ="" vertraulich=0 thema=""
+job="" text="" check=0 have_text=0 typ="" vertraulich=0 thema="" an_geraet=""
 while (($#)); do
   case $1 in
     --job) job="${2:-}"; shift 2 || usage ;;
@@ -23,6 +24,7 @@ while (($#)); do
     --typ) typ="${2:-}"; shift 2 || usage ;;
     --thema) thema="${2:-}"; shift 2 || usage ;;
     --vertraulich) vertraulich=1; shift ;;
+    --an-geraet) an_geraet="${2:-}"; shift 2 || usage ;;
     -h|--help) usage ;;
     --) shift; break ;;
     -) break ;;
@@ -37,6 +39,10 @@ if [[ -n $job && ! $job =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
 fi
 if [[ -n $typ && ! $typ =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]; then
   echo "Ungültiger Typ: $typ (klein, Ziffern, Bindestrich)" >&2
+  exit 2
+fi
+if [[ -n $an_geraet && ! $an_geraet =~ ^[A-Za-z0-9_-]{1,40}$ ]]; then
+  echo "Ungültige Geräte-ID: $an_geraet" >&2
   exit 2
 fi
 if [[ -n $thema && ! $thema =~ ^[[:alnum:]\ _.-]{1,24}$ ]]; then
@@ -101,6 +107,7 @@ sock="${PKK_ROLE_SOCKET:-/run/pocket-karten/rolle.sock}"
 if [[ -S $sock ]]; then
   query="job=$job&typ=$typ&thema=${thema// /%20}"
   ((vertraulich)) && query="$query&vertraulichkeit=vertraulich"
+  [[ -n $an_geraet ]] && query="$query&an_geraet=$an_geraet"
   if ! kv="$(curl -sS --max-time 15 --unix-socket "$sock" -w '\n%{http_code}' -H "Content-Type: $ctype" \
         --data-binary "@$body" "http://karten/v1/karten?$query")" || [[ ${kv##*$'\n'} != 200 ]]; then
     echo "Hinweis: Kartenverteiler hat die Karte nicht angenommen (${kv##*$'\n'}): ${kv%$'\n'*}" >&2

@@ -72,6 +72,13 @@ out="$(echo '{"title":"x"}' | POCKET_CARD_ENV="$WORK/card.env" PKK_ROLE_SOCKET="
 check "pocket-card: Server angenommen" "[[ \$out == *'Karte angenommen'* ]]"
 check "pocket-card: zweiter Aufruf an den Socket" "grep -q -- '--unix-socket $WORK/r.sock' '$WORK/curl.1'"
 check "pocket-card: Typ und Vertraulichkeit" "grep -q 'typ=heute' '$WORK/curl.1' && grep -q 'vertraulichkeit=vertraulich' '$WORK/curl.1'"
+rm -f "$WORK"/curl.*
+echo '{"title":"x"}' | POCKET_CARD_ENV="$WORK/card.env" PKK_ROLE_SOCKET="$WORK/r.sock" \
+  "$HERE/../bin/pocket-card" --job j2 --typ eingang --an-geraet gabcdefghij - >/dev/null 2>&1
+check "pocket-card: Zielgerät nur an den Kartenverteiler" \
+  "grep -q 'an_geraet=gabcdefghij' '$WORK/curl.1' && ! grep -q 'an_geraet' '$WORK/curl.0'"
+check "pocket-card: ungültige Geräte-ID" \
+  "! echo '{}' | POCKET_CARD_ENV='$WORK/card.env' '$HERE/../bin/pocket-card' --an-geraet '../x' - 2>/dev/null"
 check "pocket-card: ungültiger Typ" "! echo '{}' | POCKET_CARD_ENV='$WORK/card.env' '$HERE/../bin/pocket-card' --typ 'A B' - 2>/dev/null"
 
 if ((fails)); then echo "$fails Fehler"; exit 1; fi

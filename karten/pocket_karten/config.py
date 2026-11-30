@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")          # Broker-Zugang, wie SECRET_NAME
+SOURCE_RE = re.compile(r"dienst:[a-z0-9][a-z0-9-]{0,62}")   # nur Dienste, nie Rollen
 EXAMPLE_TOKENS = {"", "change-me", "geheim", "bitte-aendern"}
 
 
@@ -39,6 +40,11 @@ class Config:
     inbox_cmd: list[str] = field(default_factory=lambda: ["pocket-inbox"])
     remind_cmd: list[str] = field(default_factory=lambda: ["pocket-remind"])
     web_peer: str = ""                     # mit H1: nur diese Identität am Web-Socket
+    # Spec 025: Quellen, die eine Karte an genau ein Gerät richten dürfen (an_geraet)
+    target_sources: tuple[str, ...] = ("dienst:pocket-eingang", "dienst:pocket-server")
+    # Spec 025: Antworten auf Karten dieser Quellen gehen an deren Rollen-Socket statt an den Concierge
+    answer_targets: dict[str, str] = field(
+        default_factory=lambda: {"dienst:pocket-eingang": "/run/pocket-eingang/rolle.sock"})
 
     @classmethod
     def from_env(cls, env=None) -> "Config":
@@ -55,6 +61,11 @@ class Config:
             if typ and pattern:
                 rules[typ] = pattern
         mode = (env.get("POCKET_CONCIERGE_KARTEN_PICPAK") or "schatten").strip()
+        targets = {}
+        for item in _list(env.get("PKK_ANTWORT_ZIELE", "dienst:pocket-eingang=/run/pocket-eingang/rolle.sock")):
+            source, _, path = item.partition("=")
+            if SOURCE_RE.fullmatch(source) and path.startswith("/"):
+                targets[source] = path
         return cls(
             data=data,
             role_socket=Path(env.get("PKK_ROLE_SOCKET") or str(run / "rolle.sock")),
@@ -77,6 +88,10 @@ class Config:
             inbox_cmd=shlex.split(env.get("PKK_INBOX_CMD") or "pocket-inbox"),
             remind_cmd=shlex.split(env.get("PKK_REMIND_CMD") or "pocket-remind"),
             web_peer=env.get("PKK_WEB_PEER") or "",
+            target_sources=tuple(x for x in _list(env.get("PKK_ZIEL_QUELLEN",
+                                                         "dienst:pocket-eingang dienst:pocket-server"))
+                                 if SOURCE_RE.fullmatch(x)),
+            answer_targets=targets,
         )
 
 

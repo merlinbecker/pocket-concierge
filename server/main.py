@@ -354,20 +354,32 @@ def legacy_token(token: str | None) -> bool:
     return hmac.compare_digest((token or "").encode(), TOKEN.encode())
 
 
-def require_token(x_token: str | None = Header(None)):
+def require_token(request: Request, x_token: str | None = Header(None)):
     """Geräte-API: gemeinsames Token (Spec 007) bzw. eigener Geräteschlüssel (Spec 023, beim Kartenverteiler geprüft).
 
-    Im Modus karten zählt auch das gemeinsame Token nur noch als Gerät „Playdate (Bestand)“ (sperrbar)."""
+    Im Modus karten zählt auch das gemeinsame Token nur noch als Gerät „Playdate (Bestand)“ (sperrbar).
+    Ist das Gerät beim Kartenverteiler bekannt, stehen Name und ID im Request-Scope (Spec 025, W3)."""
     if legacy_token(x_token) and KARTEN_MODE != "karten":
         return
-    if x_token and (x_token.startswith("pkd_") or KARTEN_MODE == "karten") and karten_key_ok(x_token):
-        return
+    if x_token and (x_token.startswith("pkd_") or KARTEN_MODE == "karten"):
+        info = karten_key_info(x_token)
+        if info:
+            remember_device(request, info)
+            return
     raise HTTPException(401, "bad token")
+
+
+def remember_device(request: Request, info: dict) -> None:
+    """Spec 025 (W3): Herkunftsgerät für die Eingangs-Queue (Name) und den Kartenverteiler (ID)."""
+    if info.get("name"):
+        request.scope["pdc_geraet"] = cardlib.clean(info["name"], 40)
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", str(info.get("geraet") or "")):
+        request.scope["pdc_geraet_id"] = info["geraet"]
 
 
 # ---------- Kartenverteiler (Spec 023) ----------
 
-_KEY_CACHE: dict[str, tuple[float, bool]] = {}
+_KEY_CACHE: dict[str, tuple[float, dict | None]] = {}
 
 
 def karten_request(method: str, path: str, headers: dict | None = None, content: bytes | None = None,
@@ -380,21 +392,30 @@ def karten_request(method: str, path: str, headers: dict | None = None, content:
 
 
 def karten_key_ok(key: str) -> bool:
-    """Geräteschlüssel gültig? Ergebnis höchstens 5 s im Speicher (Sperre wirkt binnen 5 s)."""
+    return karten_key_info(key) is not None
+
+
+def karten_key_info(key: str) -> dict | None:
+    """Geräteschlüssel gültig? Dann ``{"geraet", "name", "art"}`` aus /v1/intern/pruefen, sonst None.
+
+    Ergebnis höchstens 5 s im Speicher (Sperre wirkt binnen 5 s)."""
     digest = hashlib.sha256(key.encode()).hexdigest()
     hit = _KEY_CACHE.get(digest)
     now = time.time()
     if hit and now - hit[0] < 5:
         return hit[1]
+    info = None
     try:
-        ok = karten_request("POST", "/v1/intern/pruefen", {"Content-Type": "application/json"},
-                            json.dumps({"schluessel": key}).encode(), timeout=5).status_code == 200
+        r = karten_request("POST", "/v1/intern/pruefen", {"Content-Type": "application/json"},
+                           json.dumps({"schluessel": key}).encode(), timeout=5)
+        if r.status_code == 200:
+            info = r.json() if isinstance(r.json(), dict) else {}
     except Exception:  # noqa: BLE001  Kartenverteiler nicht da: nur das gemeinsame Token gilt
-        ok = False
+        info = None
     if len(_KEY_CACHE) > 256:
         _KEY_CACHE.clear()
-    _KEY_CACHE[digest] = (now, ok)
-    return ok
+    _KEY_CACHE[digest] = (now, info)
+    return info
 
 
 def karten_target(request: Request) -> dict | None:
@@ -461,17 +482,22 @@ def set_status(job: str, status: str):
     q("UPDATE jobs SET status=? WHERE id=?", (status, job))
 
 
-def emit(job: str, card: dict, mirror: bool = True):
+def emit(job: str, card: dict, mirror: bool = True, ziel: str = ""):
     q("INSERT INTO cards (job, body, ts) VALUES (?,?,?)", (job, json.dumps(card, ensure_ascii=False), time.time()))
     if mirror and os.path.exists(KARTEN_SOCKET):
-        threading.Thread(target=karten_mirror, args=(job, card), daemon=True).start()
+        threading.Thread(target=karten_mirror, args=(job, card, ziel), daemon=True).start()
 
 
-def karten_mirror(job: str, card: dict) -> None:
+def karten_mirror(job: str, card: dict, ziel: str = "") -> None:
     """Eigene Karten des Servers (Status, Fehler, Erinnerung) auch an den Kartenverteiler (Spec 023), Quelle
-    dienst:pocket-server; Karten von pocket-card liefert pocket-card selbst (mit der Identität der Rolle)."""
+    dienst:pocket-server; Karten von pocket-card liefert pocket-card selbst (mit der Identität der Rolle).
+    ``ziel``: nur an dieses Gerät (Spec 025, Quittung an das Herkunftsgerät)."""
+    ok_id = re.compile(r"[A-Za-z0-9_-]{1,40}")
+    params = [f"job={job}"] if ok_id.fullmatch(job or "") else []
+    if ziel and ok_id.fullmatch(ziel):
+        params.append(f"an_geraet={ziel}")
     try:
-        karten_request("POST", f"/v1/karten?job={job}" if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job or "") else "/v1/karten",
+        karten_request("POST", "/v1/karten" + (f"?{'&'.join(params)}" if params else ""),
                        {"Content-Type": "application/json"}, json.dumps(card, ensure_ascii=False).encode(), timeout=10)
     except Exception as e:  # noqa: BLE001  der bisherige Weg bleibt davon unberührt
         log.info("Kartenverteiler nicht erreichbar (%s)", type(e).__name__)
@@ -568,12 +594,24 @@ _TRANSCRIBING_LOCK = threading.Lock()
 
 
 def device_of(request: Request) -> str:
-    """Herkunftsgerät für die Queue: vom Kartenverteiler gesetzt (Spec 023, W3), sonst Web-UI oder Gerät."""
+    """Herkunftsgerät für die Queue: vom Kartenverteiler gesetzt (Spec 025, W3), sonst Web-UI oder Gerät."""
     return str(request.scope.get("pdc_geraet") or ("web" if request.url.path.startswith(API_PREFIX) else "geraet"))
 
 
+def device_id_of(request: Request) -> str:
+    """Geräte-ID beim Kartenverteiler (Spec 025) oder leer (dann gehen Quittungen an alle Geräte mit Schalter AN).
+
+    Browser mit Gerätecookie: einmal beim Kartenverteiler nachschlagen (5 s Zwischenspeicher)."""
+    if "pdc_geraet_id" not in request.scope and request.scope.get("pdc_session"):
+        cookie = request.cookies.get(DEVICE_COOKIE, "")
+        info = karten_key_info(cookie) if cookie and os.path.exists(KARTEN_SOCKET) else None
+        if info:
+            remember_device(request, info)
+    return str(request.scope.get("pdc_geraet_id") or "")
+
+
 def submit_input(job_id: str, kind: str, text: str, meta: dict | None = None, geraet: str = "",
-                 nachtrag: bool = False, audio: str = "") -> dict | None:
+                 nachtrag: bool = False, audio: str = "", geraet_id: str = "") -> dict | None:
     """Einzige Stelle, an der pocket-server Eingaben anlegt (Spec 024, Wunsch W2 an Spec 023).
 
     Modus queue: ablegen in der Eingangs-Queue, Quittung zurück; der Job in pdc.db bekommt nur den Zustand
@@ -582,6 +620,8 @@ def submit_input(job_id: str, kind: str, text: str, meta: dict | None = None, ge
     if eingang_client.mode() == "queue":
         entry = {"id": job_id, "art": "nachtrag" if nachtrag else EINGANG_ART[kind], "geraet": geraet,
                  "meta": {k: v for k, v in (meta or {}).items() if v is not None}}
+        if geraet_id:
+            entry["geraet_id"] = geraet_id
         if text:
             entry["text"] = text
         if audio:
@@ -944,10 +984,11 @@ async def rec_done(rec_id: str, req: Request):
         # Spec 024: erst ablegen und quittieren, dann transkribieren (Ergebnis geht an die Queue)
         rdir = DATA / "rec" / rec_id
         (rdir / "meta.json").write_text(json.dumps({"rate": rate, "format": fmt, "signed": bool(meta.get("signed"))}))
+        geraet_id = await run_in_threadpool(device_id_of, req)
         out = await run_in_threadpool(submit_input, rec_id, "voice", "", None, device_of(req), False,
-                                      str(rdir / "audio.wav"))
+                                      str(rdir / "audio.wav"), geraet_id)
         if out is not None:
-            emit(rec_id, ack_card(rec_id, "", out, "wird transkribiert …"))
+            emit(rec_id, ack_card(rec_id, "", out, "wird transkribiert …"), ziel=geraet_id)
             threading.Thread(target=transcribe_for_queue, args=(rec_id,), daemon=True).start()
             return {"ok": True, "eingang": receipt(out)}
     set_status(rec_id, "transcribing")
@@ -961,10 +1002,11 @@ async def task_text(req: Request):
     if not text:
         raise HTTPException(400, "empty")
     job = uuid.uuid4().hex[:12]
-    out = await run_in_threadpool(submit_input, job, "text", text, None, device_of(req))
+    geraet_id = await run_in_threadpool(device_id_of, req)
+    out = await run_in_threadpool(submit_input, job, "text", text, None, device_of(req), geraet_id=geraet_id)
     if out is None:
         return {"job": job}
-    emit(job, ack_card(job, text, out))
+    emit(job, ack_card(job, text, out), ziel=geraet_id)
     return {"job": job, "eingang": receipt(out)}
 
 
@@ -1010,6 +1052,7 @@ async def interaction(req: Request):
     except (ValueError, AssertionError):
         raise HTTPException(400, "bad json") from None
     card = get_card(data.get("card")) if data.get("card") is not None else None
+    data["geraet_id"] = await run_in_threadpool(device_id_of, req)
     data["geraet"] = device_of(req)
     return await handle_interaction(data, card)
 
@@ -1046,7 +1089,22 @@ async def handle_interaction(data: dict, card: dict | None):
     if card and card.get("topic"):
         meta["thema"] = cardlib.clean(card["topic"], 40)   # Spec 024: Einordnung ohne Modell
     geraet = cardlib.clean(data.get("geraet") or "", 40)
+    geraet_id = str(data.get("geraet_id") or "")
+    geraet_id = geraet_id if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", geraet_id) else ""
     value = data.get("value")
+    if (action == "choose" and isinstance(value, str) and value.startswith("eingang:") and card
+            and str(card.get("key") or "").startswith("eingang-")):
+        # Spec 025 (W4): Knöpfe der Quittungskarte gehören der Eingangs-Queue, nicht dem Concierge
+        try:
+            out = await run_in_threadpool(eingang_client.answer, {
+                "id": job, "action": action, "value": value, "geraet": geraet, "geraet_id": geraet_id,
+                "card": {"key": card.get("key"), "id": card.get("id")}})
+        except eingang_client.Unreachable as e:
+            log.warning("eingang: Antwort %s nicht zugestellt (%s), heutiger Weg", job, e)
+        else:
+            q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
+              (job, "interaction", value, "eingang", time.time(), json.dumps(meta, ensure_ascii=False)))
+            return {"job": job, "eingang": {k: out[k] for k in ("ok", "zustand") if k in out}}
     if action == "choose" and isinstance(value, str) and REMIND_VALUE.fullmatch(value):
         result = await run_in_threadpool(answer_reminder, job, value)
         text = interaction_text(data, card)
@@ -1057,9 +1115,11 @@ async def handle_interaction(data: dict, card: dict | None):
         rid, _n, action_name = REMIND_VALUE.fullmatch(value).groups()
         text += (f"\nVom Server schon ausgeführt: Erinnerung {rid} „{REMIND_LABEL[action_name]}“ "
                  "(pocket-remind list zeigt den Stand). Bitte nur todos.md nachziehen, keine Karte nötig.")
-        await run_in_threadpool(submit_input, job, "interaction", text, {**meta, "remind": rid}, geraet, True)
+        await run_in_threadpool(submit_input, job, "interaction", text, {**meta, "remind": rid}, geraet, True,
+                                geraet_id=geraet_id)
         return {"job": job, "remind": result}
-    await run_in_threadpool(submit_input, job, "interaction", interaction_text(data, card), meta, geraet)
+    await run_in_threadpool(submit_input, job, "interaction", interaction_text(data, card), meta, geraet,
+                            geraet_id=geraet_id)
     return {"job": job}
 
 

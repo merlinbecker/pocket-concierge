@@ -15,11 +15,19 @@ import time
 from . import triage
 from .ausgang import Ausgang
 from .config import Config
-from .core import Queue
+from .core import Queue, QueueError, clean
 
 log = logging.getLogger("pqe")
 ART_LABEL = {"idee": "Idee", "aufgabe": "Aufgabe", "termin": "Termin", "frage": "Frage"}
 CARD_ARTS = ("text", "sprache")
+# Spec 025: Knöpfe der Quittungskarte (Wert → Aktion der Queue) und welche Zustände sie zulassen
+ANSWERS = {"eingang:dringend": ("prio", "dringend"), "eingang:normal": ("prio", "normal"),
+           "eingang:parken": ("park", "spaeter"), "eingang:einreihen": ("requeue", ""),
+           "eingang:zurueckziehen": ("done", "")}
+ANSWER_STATES = {"eingang:dringend": ("queued",), "eingang:normal": ("queued",), "eingang:parken": ("queued",),
+                 "eingang:einreihen": ("parked", "error"), "eingang:zurueckziehen": ("queued", "parked", "error")}
+WITHDRAWN = "zurückgezogen am Gerät"
+TITLE = {"in_progress": "In Arbeit", "parked": "Geparkt", "error": "Fehler", "done": "Erledigt"}
 TIMEOUT_EVERY, PURGE_EVERY = 60.0, 6 * 3600.0
 
 
@@ -97,20 +105,82 @@ class Service:
     # ---------- Karte und Benachrichtigung ----------
     def card(self, e: dict) -> dict:
         theme = next((t["titel"] for t in self.queue.themes() if t["name"] == e["thema"]), e["thema"])
+        state = e.get("zustand") or "queued"
         line2 = f"{ART_LABEL.get(e.get('typ'), 'Aufgabe')} · für {e.get('ziel_rolle') or self.cfg.concierge_role}"
         if e.get("dringend"):
             line2 += " · dringend"
-        elements = [{"t": "text", "s": f"Thema *{theme}*, Platz {e.get('platz') or '?'}"},
-                    {"t": "text", "s": line2}]
+        place = f", Platz {e.get('platz') or '?'}" if state in ("triaged", "queued") else ""
+        elements = [{"t": "text", "s": f"Thema *{theme}*{place}"}, {"t": "text", "s": line2}]
         if e.get("kurz"):
             elements.append({"t": "text", "s": e["kurz"]})
         if e.get("warnung"):
             elements.append({"t": "text", "s": "Geheimnis maskiert: bitte über den Broker hinterlegen."})
-        return {"v": 1, "title": "Abgelegt", "kind": "status", "key": f"eingang-{e['id']}", "topic": "eingang",
+        title = TITLE.get(state, "Abgelegt")
+        if state == "done" and (e.get("notiz") or "").startswith(WITHDRAWN):
+            title = "Zurückgezogen"
+        card = {"v": 1, "title": title, "kind": "status", "key": f"eingang-{e['id']}", "topic": "eingang",
                 "elements": elements}
+        choices = self.choices(e)
+        if choices:
+            card["choices"] = choices
+        return card
+
+    @staticmethod
+    def choices(e: dict) -> list[dict]:
+        """Knöpfe passend zum Zustand (Spec 025, W4); die Antwort kommt über den Kartenverteiler zurück."""
+        state = e.get("zustand")
+        if state in ("triaged", "queued"):
+            prio = ({"label": "Normal", "value": "eingang:normal"} if e.get("dringend")
+                    else {"label": "Dringend", "value": "eingang:dringend"})
+            return [prio, {"label": "Parken", "value": "eingang:parken"},
+                    {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
+        if state in ("parked", "error"):
+            return [{"label": "Einreihen", "value": "eingang:einreihen"},
+                    {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
+        return []
+
+    def answer(self, data: dict) -> dict:
+        """Antwort vom Gerät auf eine Quittungskarte (Spec 025, W4): Eingriff wie in der UI, dann neue Karte.
+
+        Passt der Knopf nicht mehr zum Zustand (z. B. inzwischen gezogen), bleibt der Eintrag unverändert und das
+        Gerät bekommt die Karte mit dem aktuellen Stand."""
+        card = data.get("card") if isinstance(data.get("card"), dict) else {}
+        key = str(card.get("key") or "")
+        value = str(data.get("value") or "")
+        if not key.startswith("eingang-") or data.get("action", "choose") != "choose" or value not in ANSWERS:
+            raise QueueError(400, "antwort", "keine Antwort auf eine Quittungskarte")
+        entry_id = key[len("eingang-"):]
+        actor = "geraet:" + (clean(data.get("geraet"), 40) or "unbekannt")
+        e = self.queue.show(entry_id)
+        what, arg = ANSWERS[value]
+        applied, reason = False, ""
+        if e["zustand"] in ANSWER_STATES[value]:
+            try:
+                if what == "prio":
+                    self.queue.action(actor, entry_id, "prio", value=arg)
+                elif what == "park":
+                    self.queue.action(actor, entry_id, "park", reason=arg, note="am Gerät")
+                elif what == "requeue":
+                    self.queue.action(actor, entry_id, "requeue")
+                else:
+                    self.queue.action(actor, entry_id, "done", note=WITHDRAWN)
+                applied = True
+            except QueueError as ex:
+                reason = ex.code
+        else:
+            reason = f"zustand:{e['zustand']}"
+        e = self.queue.as_dict(self.queue.row(entry_id))
+        self.send_card(e)
+        self.wake.set()
+        log.info("Antwort %s auf Eintrag %s: %s", value, entry_id, "übernommen" if applied else reason)
+        return {"ok": applied, "id": entry_id, "zustand": e["zustand"], **({"grund": reason} if reason else {})}
 
     def send_card(self, e: dict) -> bool:
-        cmd = self.cfg.card_cmd + ["--job", e["id"], "-"]
+        cmd = self.cfg.card_cmd + ["--job", e["id"], "--typ", "eingang"]
+        target = (e.get("meta") or {}).get("geraet_id")
+        if target:
+            cmd += ["--an-geraet", target]
+        cmd += ["-"]
         try:
             r = self.run(cmd, input=json.dumps(self.card(e), ensure_ascii=False), capture_output=True, text=True,
                          timeout=30)
