@@ -28,6 +28,20 @@ with open(work / "calls.jsonl", "a") as f:
 if args[0] == "request":
     print("Anfrage #7 gestellt: wartet auf Freigabe durch den Nutzer.")
     sys.exit(int((work / "request-rc").read_text()) if (work / "request-rc").exists() else 0)
+if args[0] == "list":
+    grants = (work / "grants").read_text().split() if (work / "grants").exists() else []
+    print("Identität: dienst:pocket-frame-push")
+    print("Freigaben:")
+    print("\n".join(f"  {g:<28} benutzen  bis Widerruf" for g in grants) or "  (keine)")
+    print("Anfragen:")
+    print(f"  #7    {grants[0] if grants else 'rahmen-beispiel':<28} offen")
+    print("Geheimnisse (Namen):")
+    print("  rahmen-beispiel              PUT /api/push/v1/frames/*")
+    sys.exit(0)
+if args[0] == "status":
+    ready = (work / "ready").exists()
+    print(f"Identität: dienst:pocket-frame-push  Tresor: {'ready' if ready else 'sealed'}  Sperre: aus")
+    sys.exit(0 if ready else 75)
 plan = json.loads((work / "plan.json").read_text()) if (work / "plan.json").exists() else []
 step = plan.pop(0) if plan else {"rc": 0, "status": 200}
 (work / "plan.json").write_text(json.dumps(plan))
@@ -399,3 +413,136 @@ def test_status_lines(env):
     assert fp.status_lines(off)[0].startswith("Bilderrahmen: aus")
     gone = fp.load_config({**env.vars, "POCKET_CONCIERGE_FRAME_PUSH": "", "PDC_FRAME_PUSH_STATE": "/nirgends/x"})
     assert fp.status_lines(gone) == []
+
+
+# ---------- Neustart und Nachfrage beim Broker (Nachtrag: Backoff übersteht keinen Neustart) ----------
+
+NOGRANT = {"rc": 77, "stderr": ["pocket-secret: no_grant: Keine Freigabe"]}
+SEALED = {"rc": 75, "stderr": ["pocket-secret: sealed: Tresor versiegelt"]}
+
+
+def test_restart_drops_noperm_backoff_and_tries_at_once(env):
+    env.add("heute-2026-12-01")
+    env.plan(NOGRANT, {"rc": 0, "status": 200})
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, env.pusher(), t)
+    st = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert st["not_before"] == t + fp.WAIT_NOPERM and st["wait"] == "noperm:no_grant"
+    env.now = t + 120
+    p = env.pusher()                                    # Neustart, Freigabe inzwischen erteilt
+    run(env, p, t + 120)
+    assert len(env.calls()) == 2 and env.calls()[-1]["args"][0] == "http"
+    assert any("verworfen" in x for x in p.logs)
+    st = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert st["last_result"] == "ok HTTP 200" and st["wait"] == "" and st["not_before"] == 0
+
+
+def test_restart_drops_backoff_of_old_state_file(env):
+    env.add("heute-2026-12-01")
+    t = ts(2026, 12, 1, 8, 0)
+    old = {k: v for k, v in fp.new_frame_state().items() if k not in ("wait", "probe_at")}
+    old.update(not_before=t + 1700, failures=1, last_result="nicht erlaubt (no_grant, Exit-Code 77)")
+    fp.save_state(Path(env.vars["PDC_FRAME_PUSH_STATE"]), {"version": 1, "frames": {FRAME: old}})
+    run(env, env.pusher(), t)
+    assert len(env.calls()) == 1
+
+
+def test_restart_keeps_429_but_not_beyond_stored_time(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 1, "status": 429, "headers": {"retry-after": "600"}}, {"rc": 0, "status": 200})
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, env.pusher(), t)
+    env.now = t + 60
+    p = env.pusher()                                    # Neustart: Retry-After gilt weiter
+    run(env, p, t + 60)
+    run(env, p, t + 599)
+    assert len(env.calls()) == 1
+    run(env, p, t + 600)
+    assert len(env.calls()) == 2
+    # gespeicherter Zeitpunkt weit in der Zukunft (Uhr gesprungen): höchstens RETRY_AFTER_MAX ab Start
+    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())
+    state["frames"][FRAME].update(hash="", not_before=t + 10 * 86400, wait="retry_after")
+    fp.save_state(Path(env.vars["PDC_FRAME_PUSH_STATE"]), state)
+    env.now = t + 700
+    env.plan({"rc": 0, "status": 200})
+    p = env.pusher()
+    assert p.state["frames"][FRAME]["not_before"] == t + 700 + fp.RETRY_AFTER_MAX
+
+
+def test_min_interval_after_success_survives_restart(env):
+    env.add("heute-2026-12-01", "Eins")
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, env.pusher(), t)
+    env.add("heute-2026-12-01", "Zwei")
+    env.now = t + 10
+    p = env.pusher()
+    run(env, p, t + 10)
+    assert len(env.calls()) == 1
+    run(env, p, t + 60)
+    assert len(env.calls()) == 2
+
+
+def test_grant_while_waiting_uploads_within_a_minute(env):
+    env.add("heute-2026-12-01")
+    env.plan(NOGRANT, {"rc": 0, "status": 200})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    for i in range(0, 300, 5):                          # 5 min ohne Freigabe: nur billige Nachfragen
+        run(env, p, t + i)
+    assert len(env.calls()) == 1
+    assert 4 <= len(env.calls("list")) <= 5             # höchstens eine je Minute
+    (env.work / "grants").write_text(FRAME)
+    granted_at = t + 300
+    for i in range(0, 65, 5):
+        run(env, p, granted_at + i)
+        if len(env.calls()) == 2:
+            break
+    assert len(env.calls()) == 2 and env.now - granted_at <= 60
+    assert len(env.inbox()) == 1                        # Hinweis nur einmal
+    st = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert st["last_result"] == "ok HTTP 200"
+
+
+def test_other_grant_does_not_trigger_upload(env):
+    env.add("heute-2026-12-01")
+    env.plan(NOGRANT)
+    (env.work / "grants").write_text("anderer-zugang")
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    for i in range(0, 200, 5):
+        run(env, p, t + i)
+    assert len(env.calls()) == 1 and len(env.calls("list")) >= 3
+
+
+def test_unsealed_while_waiting_uploads_within_a_minute(env):
+    env.add("heute-2026-12-01")
+    env.plan(SEALED, SEALED, {"rc": 0, "status": 200})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    for i in range(0, 120, 5):
+        run(env, p, t + i)
+    assert len(env.calls()) == 1 and len(env.calls("status")) == 1   # bei 60 s
+    (env.work / "ready").write_text("")
+    for i in range(120, 185, 5):
+        run(env, p, t + i)
+        if len(env.calls()) == 2:
+            break
+    assert len(env.calls()) == 2 and env.now - (t + 120) <= 60
+    assert len(env.inbox()) == 1
+
+
+def test_no_probe_for_429_or_server_errors(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 1, "status": 429, "headers": {"retry-after": "300"}})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    for i in range(0, 200, 5):
+        run(env, p, t + i)
+    assert env.calls("list") == [] and env.calls("status") == [] and len(env.calls()) == 1
+
+
+def test_granted_parses_listing():
+    out = ("Identität: dienst:x\nFreigaben:\n  a-rahmen                     benutzen  bis Widerruf\n"
+           "Anfragen:\n  #3   b-rahmen                     offen\nGeheimnisse (Namen):\n  c  PUT /x\n")
+    assert fp.granted(out) == {"a-rahmen"}
+    assert fp.granted("Freigaben:\n  (keine)\nAnfragen:\n") == set()

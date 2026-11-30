@@ -40,8 +40,8 @@ Abends schickt der Concierge die Abendkarte. Sie ersetzt das Tagesbild und bleib
 
 1. **Given** der Bilderrahmen-Dienst antwortet 429 mit `Retry-After: 40`, **Then** kein Versuch vor Ablauf der 40 Sekunden.
 2. **Given** 5xx oder Netzfehler, **Then** neue Versuche mit wachsendem Abstand (1, 2, 4 … höchstens 30 Minuten).
-3. **Given** der Tresor ist versiegelt (Exit-Code 75), **Then** genau ein Hinweis an den Concierge, Versuch alle 5 Minuten; nach dem Entsperren lädt der Dienst nur das neueste Bild hoch.
-4. **Given** keine Freigabe (Exit-Code 77, `no_grant`), **Then** der Dienst stellt einmal eine eigene Anfrage beim Broker und schickt einmal einen Hinweis an den Concierge; danach prüft er alle 30 Minuten still.
+3. **Given** der Tresor ist versiegelt (Exit-Code 75), **Then** genau ein Hinweis an den Concierge, Versuch alle 5 Minuten; nach dem Entsperren lädt der Dienst nur das neueste Bild hoch (seit Nachtrag FR-013 innerhalb einer Minute).
+4. **Given** keine Freigabe (Exit-Code 77, `no_grant`), **Then** der Dienst stellt einmal eine eigene Anfrage beim Broker und schickt einmal einen Hinweis an den Concierge; danach prüft er alle 30 Minuten still und fragt jede Minute billig nach der Freigabe (Nachtrag FR-013).
 5. Nach einem Erfolg darf derselbe Fehler wieder einen Hinweis auslösen.
 
 ### User Story 4 – Ein- und ausschalten, Status (Priority: P2)
@@ -96,6 +96,16 @@ Der Nutzer trägt den Namen des Broker-Zugangs in `pocket-concierge.env` ein und
 - Der Dienst läuft unter der Kennung des Pocket-Benutzers (Lesezugriff auf die Datenbank, `pocket-inbox`). Die Broker-Identität hängt an der cgroup, nicht an der Kennung; die bekannte Grenze (Stufe C, Spec 005) gilt unverändert.
 - Hinweise gehen an die Rolle `concierge` (wie `pocket-remind`).
 - Bei `no_grant` stellt der Dienst die Anfrage selbst mit Wunschdauer „unbefristet“; die tatsächliche Dauer wählt der Nutzer.
+
+## Nachtrag 2026-11-30: Wartezeit übersteht keinen Neustart
+
+**Fehler:** Nach `no_grant` (Exit-Code 77) wartete der Dienst 30 Minuten. Die Wartezeit (`not_before`, `next`, `failures`) steht im Zustand und überstand einen Neustart: Gab der Nutzer frei und startete den Dienst neu, passierte bis zum Ablauf trotzdem nichts.
+
+- **FR-012 Neustart**: Beim Start verwirft der Dienst jede gespeicherte Wartezeit aus 77, 75, Netz- und Zielfehlern sowie Exit-Code 2; der erste Versuch kommt sofort. Ein `Retry-After` des Bilderrahmen-Dienstes (429) gilt weiter, höchstens bis zum gespeicherten Zeitpunkt und höchstens 1 Stunde ab Start. Die Grenze von 60 s nach einem Erfolg (FR-003) bleibt. Zustandsdateien ohne das neue Feld `wait` werden am Ergebnistext erkannt (`HTTP 429`).
+- **FR-013 Nachfrage beim Broker**: Wartet der Dienst wegen `no_grant`, fragt er höchstens alle 60 s `pocket-secret list` (eigene Freigaben, nur Namen) und lädt sofort hoch, sobald dort eine Freigabe für seinen Zugang steht. Bei versiegeltem Tresor (75) und bei `locked` fragt er ebenso `pocket-secret status` (Exit-Code 0 = Tresor bereit, keine Sperre). Bei 429, 5xx, Netz und sonstigen 4xx fragt er nicht nach. Hinweise an den Concierge weiter nur einmal (US3).
+- **SC-005**: Neustart mit gespeicherter `no_grant`-Wartezeit → sofortiger Versuch; Freigabe während des Wartens → Versuch innerhalb von 60 s; 429 übersteht den Neustart (pytest).
+
+**Entscheidung zu 429:** `Retry-After` ist eine Ansage des Bilderrahmen-Dienstes, die ein Neustart hier nicht ändert; wer sie verwirft, riskiert nur den nächsten 429. Sie gilt deshalb weiter, aber nie länger als gespeichert und höchstens `RETRY_AFTER_MAX` (1 h) ab Start, falls die Uhr gesprungen ist. Die übrigen Wartezeiten schützen nur vor Spam im Journal und am Broker; nach einem Neustart hat der Nutzer meist etwas behoben.
 
 ## Betroffene arc42-Kapitel
 

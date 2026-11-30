@@ -12,6 +12,11 @@ Auswahlregel: Rahmentag T = Datum von „jetzt minus 05:30“ in der Zeitzone de
 (höchste ``seq``) mit Schlüssel ``heute-T`` oder ``abend-T``; gibt es keine, bleibt das Bild auf dem Rahmen.
 Je Rahmen höchstens ein Upload in 60 s, nur bei geändertem SHA-256 des PNG.
 
+Wartezeiten: Beim Start verwirft der Dienst jeden gespeicherten Backoff (fehlende Freigabe, versiegelter Tresor,
+Netz- und Zielfehler) und versucht sofort; nur ein ``Retry-After`` des Rahmendienstes (HTTP 429) gilt weiter.
+Wartet er auf eine Freigabe (``no_grant``) oder einen entsperrten Tresor, fragt er jede Minute billig beim Broker
+nach (``pocket-secret list`` bzw. ``status``) und lädt sofort hoch, sobald es geht.
+
 Konfiguration (``/etc/pocket-concierge/pocket-concierge.env``, Vertrag: specs/020-bilderrahmen-upload/contracts):
 ``POCKET_CONCIERGE_FRAME_PUSH`` (Liste ``zugang[:profil]``, leer = aus), ``…_PROFILE``, ``…_PATH``, ``…_MORNING``,
 ``POCKET_CONCIERGE_TZ``. Im Journal stehen Zugang, Kartenschlüssel, Hash-Anfang und Ergebnis, nie Token oder Kartentext.
@@ -50,6 +55,8 @@ BACKOFF_SERVER, BACKOFF_SERVER_MAX = 60, 1800
 BACKOFF_CLIENT, BACKOFF_CLIENT_MAX = 300, 3600
 WAIT_SEALED, WAIT_NOPERM, WAIT_RATE, WAIT_USAGE = 300, 1800, 60, 3600
 SECRET_TIMEOUT = 180
+PROBE_INTERVAL, PROBE_TIMEOUT = 60, 30    # billige Nachfrage beim Broker, solange auf Freigabe/Tresor gewartet wird
+PROBE_LIST, PROBE_STATUS = {"noperm:no_grant"}, {"sealed", "noperm:locked"}
 PURPOSE = "Karten automatisch auf den Bilderrahmen laden (pocket-frame-push, Spec 020)"
 
 
@@ -216,7 +223,7 @@ def classify(rc: int, stderr: str, failures: int, now: float) -> Outcome:
 
 def new_frame_state() -> dict:
     return {"hash": "", "card": "", "last_success": 0, "last_attempt": 0, "last_result": "", "not_before": 0,
-            "failures": 0, "notified": None, "requested": False, "next": 0}
+            "failures": 0, "notified": None, "requested": False, "next": 0, "wait": "", "probe_at": 0}
 
 
 def load_state(path: Path) -> dict:
@@ -238,6 +245,17 @@ def save_state(path: Path, state: dict) -> None:
     os.replace(tmp, path)
 
 
+def granted(listing: str) -> set[str]:
+    """Namen der aktiven Freigaben aus der Ausgabe von ``pocket-secret list`` (Abschnitt „Freigaben:“)."""
+    names, inside = set(), False
+    for line in listing.splitlines():
+        if not line.startswith(" "):
+            inside = line.strip() == "Freigaben:"
+        elif inside and line.split() and line.split()[0] != "(keine)":
+            names.add(line.split()[0])
+    return names
+
+
 # ---------- Dienst ----------
 
 def _log(msg: str) -> None:
@@ -251,8 +269,24 @@ class Pusher:
         self.saved = json.dumps(self.state, sort_keys=True)
         self.rendered: dict[str, tuple[int, str, bytes | None]] = {}   # Profil → (seq, hash, png)
         self.last_error = ""
+        now = self.clock()
         for name, _ in cfg.frames:
-            self.state["frames"].setdefault(name, new_frame_state())
+            self._forget_backoff(name, self.state["frames"].setdefault(name, new_frame_state()), now)
+
+    def _forget_backoff(self, name: str, fs: dict, now: float) -> None:
+        """Beim Start: gespeicherten Backoff verwerfen, nur ein Retry-After des Rahmendienstes gilt weiter.
+
+        Wer den Dienst neu startet, hat meist etwas behoben (Freigabe erteilt, Tresor entsperrt, Konfiguration
+        geändert). Ein 429 dagegen ist die Ansage des Rahmendienstes; ihn ändert ein Neustart hier nicht. Er gilt
+        bis zum gespeicherten Zeitpunkt, höchstens aber RETRY_AFTER_MAX ab jetzt (falls die Uhr gesprungen ist).
+        """
+        if fs["not_before"] <= now:
+            return
+        if fs["wait"] == "retry_after" or (not fs["wait"] and fs["last_result"].startswith("HTTP 429")):
+            fs["not_before"] = min(fs["not_before"], now + RETRY_AFTER_MAX)
+            return
+        self.log(f"Start: Wartezeit für {name} verworfen ({fs['last_result'] or '?'}), versuche sofort")
+        fs["not_before"], fs["probe_at"] = 0, 0
 
     # --- Durchlauf ---
     def step(self, now: float | None = None) -> float:
@@ -274,6 +308,8 @@ class Pusher:
             if not image or image[1] == fs["hash"]:
                 fs["next"] = max(morning, fs["not_before"]) if fs["not_before"] > now else morning
                 continue
+            if fs["not_before"] > now and self._probe(name, fs, now):
+                fs["not_before"] = 0
             due = max(fs["not_before"], fs["last_success"] + MIN_INTERVAL if fs["last_success"] else 0)
             if now < due:
                 fs["next"] = due
@@ -297,6 +333,24 @@ class Pusher:
         entry = (card.seq, hashlib.sha256(png).hexdigest(), png)
         self.rendered[profile] = entry
         return entry
+
+    # --- Nachfrage beim Broker, solange gewartet wird ---
+    def _probe(self, name: str, fs: dict, now: float) -> bool:
+        """Höchstens alle 60 s: Ist die Freigabe da bzw. der Tresor entsperrt? Nie Geheimnisse, nur Namen/Zustand."""
+        if fs["wait"] not in PROBE_LIST | PROBE_STATUS or now < fs["probe_at"]:
+            return False
+        fs["probe_at"] = now + PROBE_INTERVAL
+        what = "list" if fs["wait"] in PROBE_LIST else "status"
+        try:
+            p = subprocess.run([*self.cfg.secret_cmd, what], capture_output=True, timeout=PROBE_TIMEOUT, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if p.returncode != 0:
+            return False
+        if what == "list" and name not in granted(p.stdout.decode("utf-8", "replace")):
+            return False
+        self.log(f"{name}: {'Freigabe erteilt' if what == 'list' else 'Broker bereit'}, Upload sofort")
+        return True
 
     def _error(self, msg: str) -> None:
         if msg != self.last_error:
@@ -326,19 +380,21 @@ class Pusher:
         label = f"{card.key} (#{card.seq}), sha256 {digest[:12]}"
         if res.kind == "ok":
             fs.update(hash=digest, card=f"{card.key}#{card.seq}", last_success=done, failures=0, notified=None,
-                      requested=False, not_before=0)
+                      requested=False, not_before=0, wait="", probe_at=0)
             extra = ", ".join(f"{k} {str(answer[k])[:40]}" for k in ("etag", "applied_at", "next_poll_eta")
                               if isinstance(answer, dict) and k in answer)
             self.log(f"Upload {name}: {res.detail}, Karte {label}{', ' + extra if extra else ''}")
             return
         fs["failures"] += 1
         fs["not_before"] = done + res.wait
+        fs["wait"] = f"noperm:{res.code}" if res.kind == "noperm" else res.kind
+        fs["probe_at"] = done + PROBE_INTERVAL
         self.log(f"Upload {name}: {res.detail}, Karte {label}, nächster Versuch in {int(res.wait)} s")
         if res.kind == "sealed":
             self._notify(name, fs, "sealed",
                          f"Bilderrahmen: Der Upload für den Zugang „{name}“ wartet, weil der Rechte-Broker versiegelt "
                          f"bzw. nicht bereit ist ({res.code or 'sealed'}). Nach dem Entsperren auf /broker/ lädt pocket-frame-push "
-                         "das neueste Bild von selbst hoch (Versuch alle 5 Minuten).")
+                         "das neueste Bild von selbst hoch (Nachfrage jede Minute).")
         elif res.kind == "noperm":
             request = ""
             if res.code == "no_grant" and not fs["requested"]:
@@ -347,11 +403,11 @@ class Pusher:
                 text = (f"Bilderrahmen: Der Dienst pocket-frame-push (Identität {IDENTITY}) hat keine Freigabe für "
                         f"den Zugang „{name}“. {request or 'Eine Anfrage ist gestellt bzw. wird gestellt.'} "
                         "Bitte den Nutzer, sie auf /broker/ freizugeben (Dauer z. B. bis Widerruf); danach lädt der "
-                        "Dienst von selbst hoch.")
+                        "Dienst innerhalb einer Minute von selbst hoch.")
             else:
                 text = (f"Bilderrahmen: Der Upload für den Zugang „{name}“ ist nicht erlaubt ({res.code or '?'}): "
                         "Sperre, Ziel-Bindung oder Name auf /broker/ prüfen. pocket-frame-push versucht es alle "
-                        "30 Minuten erneut.")
+                        "30 Minuten erneut, sofort nach einem Neustart des Dienstes.")
             self._notify(name, fs, f"noperm:{res.code}", text)
 
     def _request(self, name: str, fs: dict) -> str:
