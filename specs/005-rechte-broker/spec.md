@@ -8,6 +8,17 @@
 
 **Input**: `docs/vision.md` (3.7), ADR 9 und 22, Fassung dieser Spec vom 2026-11-28 und Wunsch des Nutzers vom 2026-11-30: „Der Broker wird der sichere Ort für Geheimnisse und Rechte. Anmeldung auf einer Frontdoor-Seite `/broker/` mit dem gemeinsamen Login. Dort hinterlege ich Tokens und Passwörter, später auch das GitHub-PAT und Zugangsdaten für MCP-Server Dritter. Rollen melden an, welche Geheimnisse oder Rechte sie brauchen, mit Zweck. Ich gebe frei oder lehne ab: welche Rolle, welches Geheimnis, lesen oder nur benutzen, wie lange. Jederzeit entziehbar. Geheimnisse erscheinen nie in Chats, Logs oder Inboxen; am besten nutzt die Rolle sie nur indirekt. Audit-Log für alles. Verschlüsselung im Ruhezustand, Verhalten nach Reboot durchdacht. Bedrohungsmodell ehrlich. Erster Anwendungsfall: Bilder an einen externen Bilderrahmen-Dienst hochladen, ohne das Token zu sehen.“
 
+## Erratum vom 2026-11-30 (abends): Step-up über GitHub statt Passkeys
+
+Entscheidung des Nutzers: **keine Passkeys auf der Webseite**, auch nicht optional. Gilt vor allen älteren Aussagen dieser Spec zu Passkeys, WebAuthn, Einrichtungsmodus und `passkey-reset`.
+
+- **Passkeys entfallen.** Code und Abhängigkeit `webauthn` (py_webauthn) sind entfernt; die Tabelle `passkeys` wird beim Start gelöscht (Protokoll `passkeys-entfallen`). `pocket-broker passkey-reset` entfällt.
+- **Step-up = frische GitHub-Anmeldung** über pocket-server ([Spec 015, Nachtrag](../015-frontdoor-github-login/spec.md)): Eigentümerkonto, `two_factor_authentication=true`, höchstens 5 Minuten alt. Mit einer Bestätigung gehen mehrere Aktionen innerhalb dieser 5 Minuten. Bindungen bleiben (eine privilegierte Freigabe gilt nur für Anfrage, Hash, Art und Dauer); die Bestätigung hängt am frischen GitHub-Login statt an einer Passkey-Challenge.
+- **Was einen Step-up braucht:** OpenBao einrichten, entsperren, Geheimnis eintragen oder löschen, freigeben, verlängern, Sperre aufheben, privilegierte Aktionen. **Ohne Step-up** (schränkt nur ein oder liest): Ansehen im Tailnet, Ablehnen, Entziehen, „Alles sperren“.
+- **Unabhängig vom Tresor:** Die GitHub-Werte liegen als Credential-Datei bei pocket-server (nicht nur in OpenBao); Step-up und damit das Entsperren nach einem Neustart gehen auch bei versiegeltem Tresor. Geprüft im Test `test_unseal_while_sealed_via_github`.
+- **Henne-Ei (Ersteinrichtung):** OpenBao einrichten, Unseal-Schlüssel sichern und die GitHub-Werte eintragen geht nur mit einem Step-up, den es ohne GitHub-Werte nicht geben kann. Deshalb gilt im Tailnet eine **einfache Bestätigung ohne zweiten Faktor**, nur solange pocket-server ausdrücklich meldet, dass keine gültigen GitHub-Werte vorliegen (antwortet er nicht: zu). Sie steht im Protokoll („einfache Bestätigung ohne zweiten Faktor“), ist auf der Seite rot markiert und schließt sich von selbst, sobald die Datei `github-oauth` gilt. Mit Härtung H1 braucht sie zusätzlich den Einmal-Code `sudo pocket-broker setup-code` (Admin-Kennung).
+- **Konfiguration:** `PKB_SERVER_URL` (Standard `http://127.0.0.1:8000`) statt `PKB_SETUP_MODE`; Step-up 5 statt 15 Minuten.
+
 Architektur-Optionen, Bedrohungsmodell, Schlüsselverwaltung und Empfehlung: [research.md](research.md).
 
 ## Überblick

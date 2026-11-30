@@ -10,6 +10,33 @@
 
 Recherche mit Quellen: [research.md](research.md). Anleitung für den Nutzer: [`docs/anleitung-github-login.md`](../../docs/anleitung-github-login.md).
 
+## Nachtrag vom 2026-11-30 (abends): Tailnet ohne Anmeldung, öffentlich nur GitHub, kein Web-Passwort
+
+Entscheidung des Nutzers (er kam ohne Web-Passwort und ohne Passkey nicht mehr in den Broker). **Gilt vor allen älteren Aussagen dieser Spec**, insbesondere vor den Anmeldemodi `password|both|github`, dem Passwort-Login und „Notzugang im Tailnet“.
+
+### Entscheidungen
+
+- **N1 Tailnet ohne Web-Anmeldung.** Eine Tailscale-Identität aus `PDC_ALLOWED_LOGINS` reicht für alle Seiten der Frontdoor, auch `/broker/`. `auth_request` (`/auth/check`) antwortet in der Zone `tailnet` mit 204 ohne Web-Sitzung. Das CSRF-Token hängt an der Identität (HMAC mit einem Schlüssel in SQLite). Die Zonen-Erkennung bleibt: öffentlicher Socket, `Tailscale-Funnel-Request` oder `X-PDC-Zone: public` machen eine Anfrage immer öffentlich; Tailscale-Kopfzeilen von außen zählen nie.
+- **N2 Öffentlich nur GitHub.** Das Web-Passwort (Spec 008) entfällt ganz: `/auth/login` antwortet 410, `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert (Warnung im Journal), alte Passwort-Sitzungen werden beim Start gelöscht, `argon2-cffi` entfällt. `pocket-web-password` ist abgekündigt (nur `--status`, `--logout-all`), `pocket-web-login switch` entfällt.
+- **N3 Ohne GitHub-Werte ist der öffentliche Eingang zu.** 404 für alles außer `/login` („nicht eingerichtet“), `/auth/methods`, Skript und Stil der Anmeldeseite und `/auth/check` (401). Funnel darf dabei auf 8443 bleiben; so bleibt die Rückruf-Adresse stabil.
+- **N4 Gemeinsamer Eingang auf 443** nur mit gültigen GitHub-Werten **und** einer vermerkten Probe-Anmeldung (erste erfolgreiche GitHub-Anmeldung mit 2FA, dauerhaft in SQLite, `/health` → `web.github.probed`). Ersetzt die Bedingung „Modus github“.
+- **N5 Notzugang nur lokal.** `pocket-web-login emergency` gilt nur über einen SSH-Tunnel direkt auf pocket-server; im Tailnet braucht es ihn nicht, über die Frontdoor ist `/auth/emergency` immer 404.
+- **N6 Bestätigung für den Broker (Step-up) über GitHub.** `/auth/github/start?stepup=<kennung>&next=/broker/` nutzt dieselbe OAuth App und dieselbe Rückruf-URL. Nach dem Rückruf zählt die Bestätigung nur für das Eigentümerkonto und nur mit `two_factor_authentication=true` (auch bei `PDC_GITHUB_REQUIRE_2FA=0`); pocket-server merkt sich nur den SHA-256 der Kennung, Konto und Zeit und schickt den Browser zurück auf `https://<host von PDC_WEB_ORIGIN>/broker/` (`PDC_BROKER_URL` überschreibt). Der Broker holt die Bestätigung einmalig über `GET /internal/github-stepup` (nur lokal) und lässt sie höchstens 5 Minuten ab der Anmeldung gelten. Einzelheiten: Erratum in [Spec 005](../005-rechte-broker/spec.md).
+
+### Annahmen
+
+- **Lokale Nachahmung:** Ein Prozess auf dem Server kann die Kopfzeilen von Tailscale über `127.0.0.1` nachahmen und so ohne Web-Sitzung lesen und die Web-UI bedienen. Das war mit einer Frontdoor-Sitzung schwerer, aber auch dort nicht ausgeschlossen (Risiko H1b in arc42 11). Änderungen im Broker brauchen weiter eine GitHub-Anmeldung des Eigentümers. Folgeschritt: `tailscale serve` auf einen Unix-Socket der Frontdoor, den nur tailscaled und nginx öffnen dürfen (arc42 13).
+- **Frische:** GitHub fragt bei bestehender Browser-Sitzung nicht jedes Mal nach Passwort und zweitem Faktor. „Frisch“ heißt hier: eine neue OAuth-Autorisierung in den letzten 5 Minuten, nicht eine neue Eingabe des zweiten Faktors.
+- **Sitzungen aus dem Tailnet:** Bestehende Tailnet-Cookies werden ignoriert, Abmelden im Tailnet hat keine Wirkung.
+
+### Umsetzung (Nachtrag)
+
+- [x] N-T1 `server/main.py`, `server/webauth.py`: Tailnet-Identität statt Sitzung, öffentlich nur GitHub, Eingang zu ohne GitHub, `/auth/login` 410, Notzugang lokal, Step-up-Kennung im Anmeldeversuch, `/internal/github-stepup`, Probe-Vermerk, `/health`
+- [x] N-T2 `server/web/login.*`: nur „Mit GitHub anmelden“ bzw. „nicht eingerichtet“
+- [x] N-T3 Tests: `server/tests/test_webauth.py` (neu gefasst), `test_github_login.py`, `test_emergency.py`, `test_frontdoor.py`, `test_gfx.py`
+- [x] N-T4 Host: `pocket-web-login`, `pocket-web-password` (abgekündigt), `weblogin.sh`, `funnel.sh`, `setup-host.sh`, `pocket-status`; Tests `test-web-login.sh`, `test-web-password.sh`, `test-funnel.sh`, `frontdoor_integration.sh`
+- [x] N-T5 Doku: Anleitungen (Broker, GitHub-Login, Härtung), `poc-setup.md`, `rollen.md`, arc42, Devlog
+
 ## Umplanung vom 2026-11-30 (Vorgabe des Nutzers, gilt vor dem Rest dieser Spec)
 
 - **Reihenfolge:** Zuerst Spec 005 (Broker), danach der Rest von Spec 015.

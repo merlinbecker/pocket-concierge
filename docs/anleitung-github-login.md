@@ -2,7 +2,7 @@
 
 Diese Anleitung richtet die Anmeldung an den Webseiten von Pocket Concierge über das eigene GitHub-Konto ein ([Spec 015](../specs/015-frontdoor-github-login/spec.md)). Sie braucht kein Vorwissen. Rechne mit etwa 15 Minuten.
 
-> **Stand (2026-11-30, nachts):** Spec 015 ist gebaut (Teil A und B). Die Anmeldung über GitHub ist aus, bis du sie mit `pocket-web-login` einschaltest; der öffentliche Eingang bleibt auf `:8443`, bis du den Schalter für 443 setzt. Die Zugangsdaten der App trägst du im **Rechte-Broker** ein ([Spec 005](../specs/005-rechte-broker/spec.md)), **nicht** per SSH in eine Datei. Bis du auf `github` umschaltest, gilt das bisherige Passwort weiter; umschalten geht nur nach einer erfolgreichen Probe-Anmeldung und mit funktionierendem Notzugang, du kannst dich also nicht aussperren.
+> **Stand (2026-11-30, Nachtrag):** Ein Web-Passwort gibt es nicht mehr. **Im Tailnet** brauchst du keine Anmeldung: Deine Tailscale-Identität aus der Allowlist reicht für alle Seiten, auch `/broker/`. **Aus dem Internet** (Funnel) gilt nur die Anmeldung über GitHub; solange die GitHub-Werte fehlen, ist der öffentliche Eingang zu (404, die Anmeldeseite sagt „nicht eingerichtet“). Dieselbe GitHub-Anmeldung dient im Broker als Bestätigung für Änderungen (Step-up, höchstens 5 Minuten alt). Die Zugangsdaten der App trägst du im **Rechte-Broker** ein ([Spec 005](../specs/005-rechte-broker/spec.md)), **nicht** per SSH in eine Datei.
 
 Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte nie in ein Repo, einen Chat oder eine Inbox ein.
 
@@ -16,8 +16,8 @@ Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte 
 ## Was sich ändert
 
 - **Eine Adresse für alles (später):** `https://<maschine>.<tailnet>.ts.net/`, ohne Port, im Tailnet und aus dem Internet. Der bisherige öffentliche Eingang mit `:8443` entfällt, aber erst nach einer erfolgreichen Probe-Anmeldung.
-- **Anmelden mit GitHub** statt Passwort. Zugelassen ist genau dein Konto, erkannt an seiner Nummer (Konto-ID), nicht am Namen. Dein Konto muss die Zwei-Faktor-Anmeldung eingeschaltet haben.
-- Der Passkey für den Rechte-Broker bleibt (Spec 005).
+- **Aus dem Internet nur mit GitHub**, im Tailnet ohne Anmeldung. Zugelassen ist dein Konto, erkannt an seiner Nummer (Konto-ID), nicht am Namen; weitere Konten siehe „Weitere Konten“. Jedes Konto muss die Zwei-Faktor-Anmeldung eingeschaltet haben.
+- **Bestätigung im Broker** (Step-up) über eine frische Anmeldung mit deinem Konto. Passkeys gibt es nicht mehr.
 
 ### Kurz zu Ports bei Tailscale Funnel
 
@@ -39,14 +39,13 @@ Funnel macht eine Adresse aus dem Internet erreichbar, aber nur auf den Ports **
 | **Application name** | `Pocket Concierge <maschine>` (frei wählbar, sehen nur du und GitHub) |
 | **Homepage URL** | `https://<maschine>.<tailnet>.ts.net/` |
 | **Application description** | leer lassen oder „Anmeldung an meinem Pocket Concierge“ |
-| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net/auth/github/callback` (genau so, ohne Port, ohne Schrägstrich am Ende) |
-| weitere Callback URL (**Add callback URL**), solange der öffentliche Eingang noch auf 8443 läuft | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback` |
+| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende. |
 | **Enable Device Flow** | **aus** (kein Häkchen) |
 | **Expire user access tokens** (falls angezeigt) | **an** lassen |
 
 3. **Register application** klicken.
 
-Die zweite Rückruf-URL mit `:8443` brauchst du nur für die Probe-Anmeldung über den heutigen öffentlichen Eingang; nach der Umstellung auf 443 kannst du sie löschen. Rechte (Scopes) stellst du bei einer OAuth App nicht in den Einstellungen ein; der Server fragt bei der Anmeldung nur `read:user` an, also Lesen deines Profils. Das ist nötig, damit GitHub verrät, ob die Zwei-Faktor-Anmeldung eingeschaltet ist. Ein Webhook gibt es bei OAuth Apps nicht. Der Server wirft den Zugangsschlüssel von GitHub sofort nach der Prüfung weg.
+Dieselbe Rückruf-URL gilt auch für die Bestätigung im Broker; danach schickt der Server dich zurück auf `https://<maschine>.<tailnet>.ts.net/broker/`. Eine zweite Rückruf-URL brauchst du nicht. Rechte (Scopes) stellst du bei einer OAuth App nicht in den Einstellungen ein; der Server fragt bei der Anmeldung nur `read:user` an, also Lesen deines Profils. Das ist nötig, damit GitHub verrät, ob die Zwei-Faktor-Anmeldung eingeschaltet ist. Ein Webhook gibt es bei OAuth Apps nicht. Der Server wirft den Zugangsschlüssel von GitHub sofort nach der Prüfung weg.
 
 > Warum keine GitHub App? Beide würden funktionieren. Nur bei der OAuth App mit `read:user` ist dokumentiert, dass GitHub die Angabe zur Zwei-Faktor-Anmeldung liefert ([research.md](../specs/015-frontdoor-github-login/research.md), Abschnitt 2).
 
@@ -72,7 +71,7 @@ Oder im Browser `https://api.github.com/users/<dein-login>` öffnen und den Wert
 
 ## Schritt 5: Werte im Broker hinterlegen
 
-Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein, nicht per SSH und nicht in eine Datei. Der Broker liefert sie nur an pocket-server aus; kein Agent sieht sie. Voraussetzung: Der Broker ist eingerichtet (Passkey angelegt, OpenBao initialisiert und entsperrt, [anleitung-broker.md](anleitung-broker.md) Schritte 1 bis 3).
+Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein, nicht per SSH und nicht in eine Datei. Der Broker liefert sie nur an pocket-server aus; kein Agent sieht sie. Voraussetzung: OpenBao ist initialisiert und entsperrt ([anleitung-broker.md](anleitung-broker.md) Schritte 1 bis 3). Solange GitHub noch nicht eingerichtet ist, bestätigst du dabei **einfach** (Ersteinrichtung, ohne zweiten Faktor).
 
 1. Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen.
 2. **Geheimnisse** → **Dienst-Zugang anlegen** aufklappen.
@@ -85,7 +84,7 @@ Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein,
 | `PDC_GITHUB_CLIENT_SECRET` | Client-Secret aus Schritt 3 (direkt aus GitHub bzw. dem Passwortmanager einfügen) |
 | `PDC_GITHUB_ALLOWED_ID` | Konto-ID aus Schritt 4 (nur die Zahl) |
 
-5. **Speichern und ausliefern** klicken und mit dem Passkey bestätigen.
+5. **Speichern und ausliefern** klicken (vorher ggf. **Einfach bestätigen**).
 
 Unter **Aktive Freigaben** steht danach `dienst:pocket-server`, `github-oauth`, „ausliefern“, „bis Widerruf“. Auf dem Server liegt jetzt `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (nur für den Dienstnutzer lesbar). Prüfen am Terminal, ohne den Inhalt zu zeigen:
 
@@ -95,43 +94,29 @@ sudo ls -l /etc/pocket-concierge/credentials/pocket-server/
 
 Werte ändern (z. B. neues Client-Secret): dasselbe Formular mit „vorhandenes ersetzen“; der Broker liefert sofort neu aus. **Entziehen** der Freigabe löscht die Datei auf dem Server.
 
-## Schritt 6: Server aktualisieren und Zugangsdaten prüfen
+## Schritt 6: Zugangsdaten prüfen
 
-Alle Befehle auf dem Server, als Admin (`ssh <benutzer>@<maschine>`).
+pocket-server liest die Datei des Brokers ohne Neustart. Ab jetzt ist die einfache Bestätigung im Broker zu, und der öffentliche Eingang zeigt **Mit GitHub anmelden**. Prüfen auf dem Server (`ssh <benutzer>@<maschine>`):
 
 ```bash
-sudo pocket-update            # liest die Datei des Brokers, setzt die Adresse für den Rückruf; ändert sonst nichts
-sudo pocket-web-login status  # Modus password, Zugangsdaten „vorhanden“, Rückruf-Basis https://<maschine>.<tailnet>.ts.net:8443
+sudo pocket-web-login status  # Zugangsdaten „vorhanden“, Rückruf-Basis https://<maschine>.<tailnet>.ts.net:8443
 sudo pocket-web-login check   # meldet noch: Probe-Anmeldung fehlt
 ```
 
-Die **Rückruf-Basis** ist die Adresse, an die GitHub nach der Anmeldung zurückschickt. Solange der öffentliche Eingang auf `:8443` läuft, ist sie `https://<maschine>.<tailnet>.ts.net:8443`; ohne Funnel die Tailnet-Adresse ohne Port. Sie muss zu einer Rückruf-URL aus Schritt 2 passen. `pocket-update` setzt sie selbst aus dem Namen in Tailscale (Datei `/etc/pocket-concierge/web-origin.env`).
+Die **Rückruf-Basis** ist die Adresse, an die GitHub nach der Anmeldung zurückschickt. Solange der öffentliche Eingang auf `:8443` läuft, ist sie `https://<maschine>.<tailnet>.ts.net:8443`. Sie muss zur Rückruf-URL aus Schritt 2 passen. `pocket-update` setzt sie selbst aus dem Namen in Tailscale (Datei `/etc/pocket-concierge/web-origin.env`).
 
-## Schritt 7: Probe-Anmeldung über die heutige Adresse
+## Schritt 7: Probe-Anmeldung
 
-1. Anmeldung über GitHub zusätzlich einschalten; das Passwort gilt weiter:
-
-   ```bash
-   sudo pocket-web-login switch both
-   ```
-
-2. Im Browser `https://<maschine>.<tailnet>.ts.net:8443/login` öffnen (am besten vom Handy im Mobilfunk, ohne Tailscale). Die Seite zeigt **Mit GitHub anmelden** und weiterhin das Passwort.
-3. **Mit GitHub anmelden** klicken, bei GitHub **Authorize** bestätigen. Du landest auf der Startseite. Klickst du den Knopf auf der Tailnet-Adresse ohne Port, schickt dich der Server zuerst auf die Adresse mit `:8443`; die Anmeldung gilt dann dort.
+1. Im Browser `https://<maschine>.<tailnet>.ts.net:8443/login` öffnen (am besten vom Handy im Mobilfunk, ohne Tailscale). Die Seite zeigt nur **Mit GitHub anmelden**.
+2. Klicken, bei GitHub **Authorize** bestätigen. Du landest auf der Startseite.
+3. Im Broker (im Tailnet) einmal **Über GitHub bestätigen** ausprobieren: GitHub, zurück auf `/broker/`, oben „Bestätigt über GitHub“.
 4. Prüfen:
 
    ```bash
    sudo pocket-web-login check
    ```
 
-   Alles `ok`, am Ende „Bereit für: sudo pocket-web-login switch github“. Der Notzugang braucht einen freigegebenen Tailscale-Login in `PDC_ALLOWED_LOGINS` (`/etc/pocket-concierge/server.env`).
-
-## Schritt 8: Passwort abschalten (Modus github)
-
-```bash
-sudo pocket-web-login switch github
-```
-
-Geht nur, wenn in den letzten 24 Stunden eine Anmeldung über GitHub mit Zwei-Faktor-Anmeldung geklappt hat und der Notzugang nutzbar ist. Danach lehnt der Server Passwort-Anmeldungen ab; der Passwort-Hash bleibt gespeichert, zurück geht es mit `sudo pocket-web-login switch both`. Ein neues Passwort (`sudo pocket-web-password`) schaltet ebenfalls auf `both` zurück.
+   Alles `ok`, am Ende „Bereit für den gemeinsamen Eingang auf 443“. Die Probe-Anmeldung bleibt dauerhaft vermerkt.
 
 ## Schritt 9: Eine Adresse ohne Port (443)
 
@@ -142,8 +127,8 @@ Geht nur, wenn in den letzten 24 Stunden eine Anmeldung über GitHub mit Zwei-Fa
    ```
 
    (`POCKET_CONCIERGE_SERVER_FUNNEL=1` muss schon gesetzt sein.)
-2. `sudo pocket-update`. Das richtet 443 nur ein, wenn der Modus `github` ist und die Zugangsdaten gültig sind; sonst sagt es, was fehlt, und lässt den Eingang auf `:8443`. Danach zeigen Tailnet und Funnel auf denselben Eingang; die Frontdoor erkennt an den Kennzeichen von Tailscale, ob eine Anfrage aus dem Tailnet oder dem Internet kommt. Der alte Eingang `:8443` wird abgebaut, die Rückruf-Basis wird `https://<maschine>.<tailnet>.ts.net`.
-3. `sudo pocket-status` zeigt „Funnel: an, gemeinsamer Eingang …: https://<maschine>.<tailnet>.ts.net/“ und „Anmeldung github, GitHub aktiv“.
+2. `sudo pocket-update`. Das richtet 443 nur ein, wenn die Zugangsdaten gültig sind und eine Probe-Anmeldung (Schritt 7) vermerkt ist; sonst sagt es, was fehlt, und lässt den Eingang auf `:8443`. Danach zeigen Tailnet und Funnel auf denselben Eingang; die Frontdoor erkennt an den Kennzeichen von Tailscale, ob eine Anfrage aus dem Tailnet oder dem Internet kommt. Der alte Eingang `:8443` wird abgebaut, die Rückruf-Basis wird `https://<maschine>.<tailnet>.ts.net`.
+3. `sudo pocket-status` zeigt „Funnel: an, gemeinsamer Eingang …: https://<maschine>.<tailnet>.ts.net/“ und „öffentlich GitHub aktiv“.
 4. Von außen prüfen (Handy im Mobilfunk oder ein Rechner ohne Tailscale):
 
    | Aufruf | Erwartung |
@@ -153,9 +138,13 @@ Geht nur, wenn in den letzten 24 Stunden eine Anmeldung über GitHub mit Zwei-Fa
    | `https://<maschine>.<tailnet>.ts.net:8443/` | nicht mehr erreichbar |
 
    Im Tailnet funktionieren unter derselben Adresse weiter Geräte-API, `/broker/` und Seiten „nur Tailnet“.
-5. In der OAuth App (Schritt 2) die Rückruf-URL mit `:8443` löschen.
+5. In der OAuth App (Schritt 2) die Rückruf-URL auf `https://<maschine>.<tailnet>.ts.net/auth/github/callback` (ohne Port) ändern.
 
 Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo pocket-update`.
+
+## Weitere Konten
+
+Weitere GitHub-Konten mit Zugang zur Webseite (aus dem Internet), auf Wunsch nur zu einzelnen Seiten, verwaltet der Rechte-Broker im Abschnitt **Webseite: GitHub-Konten** ([Spec 017](../specs/017-web-konten/spec.md)). `/broker/` und die Bestätigung im Broker bleiben immer nur für dein Konto (Eigentümer). Dieser Teil ist in Arbeit; bis dahin gilt nur `PDC_GITHUB_ALLOWED_ID`.
 
 ## Notzugang
 
@@ -165,7 +154,7 @@ Falls GitHub ausfällt oder die App kaputt ist, gibt es einen Einmal-Link vom Te
 sudo pocket-web-login emergency
 ```
 
-Er gilt 10 Minuten, nur einmal und nur im Tailnet (oder lokal über einen SSH-Tunnel, der Befehl nennt beide Wege). Die Sitzung gilt 12 Stunden, in jedem Modus. Den Link nicht weitergeben oder speichern; aus dem Internet liefert `/auth/emergency` immer 404. Alle Sitzungen beenden: `sudo pocket-web-login logout-all`.
+Er gilt 10 Minuten, nur einmal und nur **lokal** über einen SSH-Tunnel (der Befehl nennt ihn). Im Tailnet brauchst du ihn nicht, dort reicht die Tailscale-Identität. Die Sitzung gilt 12 Stunden. Den Link nicht weitergeben oder speichern; über die Frontdoor liefert `/auth/emergency` immer 404. Alle Sitzungen beenden: `sudo pocket-web-login logout-all`.
 
 ## Wenn etwas nicht klappt
 
@@ -175,9 +164,11 @@ Er gilt 10 Minuten, nur einmal und nur im Tailnet (oder lokal über einen SSH-Tu
 | „Dieses Konto ist nicht freigegeben“ | Falsche Konto-ID in Schritt 5 oder im Browser ist ein anderes GitHub-Konto angemeldet. |
 | „Bitte bei GitHub die Zwei-Faktor-Anmeldung einschalten“ | Schritt 1. |
 | „GitHub hat keine Angabe zur Zwei-Faktor-Anmeldung geliefert“ | GitHub liefert das Feld nicht; ohne diese Angabe lässt der Server niemanden herein. Melde das; Spec 015, „Offene Punkte“. |
-| GitHub nicht erreichbar oder App kaputt | Im Modus `both` mit Passwort anmelden, sonst Notzugang: `sudo pocket-web-login emergency`. |
+| GitHub nicht erreichbar oder App kaputt | Im Tailnet geht alles weiter (ohne Anmeldung); Änderungen im Broker warten auf GitHub. Lokal: `sudo pocket-web-login emergency`. |
+| Öffentlich nur 404 bzw. „nicht eingerichtet“ | Die GitHub-Werte fehlen oder sind ungültig: `sudo pocket-web-login check`. |
+| Broker: „Bestätigen kann nur das Eigentümerkonto mit Zwei-Faktor-Anmeldung“ | Mit dem Konto aus `PDC_GITHUB_ALLOWED_ID` (bzw. dem Eigentümer der Kontenliste) anmelden; Zwei-Faktor muss an sein, auch wenn `PDC_GITHUB_REQUIRE_2FA=0` gesetzt ist. |
 | „Anmeldung abgelaufen“ direkt nach GitHub | Start und Rückruf liefen über verschiedene Adressen. Die Rückruf-Basis (`sudo pocket-web-login status`) und die URLs in Schritt 2 vergleichen; nach dem Wechsel auf 443 `sudo pocket-update` ausführen. |
-| `pocket-update` meldet „Öffentlicher Eingang auf 443 verweigert“ | Modus ist nicht `github` oder die Zugangsdaten fehlen: Schritte 6 bis 8. |
+| `pocket-update` meldet „Öffentlicher Eingang auf 443 verweigert“ | Zugangsdaten fehlen oder noch keine Probe-Anmeldung: Schritte 5 bis 7. |
 | Secret versehentlich irgendwo eingefügt (Chat, Datei) | Bei GitHub unter **Client secrets** ein neues erzeugen, das alte löschen, Schritt 5 wiederholen („vorhandenes ersetzen“). |
 | Broker meldet „Tresor versiegelt“ | Erst entsperren ([anleitung-broker.md](anleitung-broker.md), Schritt 6). Die schon ausgelieferte Datei bleibt auch bei versiegeltem Tresor erhalten. |
 

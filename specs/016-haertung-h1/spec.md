@@ -8,6 +8,8 @@
 
 **Input**: Entscheidung E1 des Nutzers vom 2026-11-30 („Die Härtung H1 – sudo für den Agenten-Nutzer eng begrenzen, eigene Admin-Kennung – kommt direkt danach als eigenes Vorhaben“), Nachtrag zu privilegierten Aktionen ([research.md 005, Abschnitt 14](../005-rechte-broker/research.md)) und die Vorgaben vom 2026-11-30 zur Ausarbeitung:
 
+> **Erratum vom 2026-11-30 (abends):** Passkeys entfallen ([Spec 005, Erratum](../005-rechte-broker/spec.md)). Privilegierte Freigaben brauchen einen frischen Step-up über GitHub (Eigentümerkonto mit 2FA, höchstens 5 Minuten) statt einer Passkey-Bestätigung je Freigabe; die Bindung an Anfrage, Hash, Art und Dauer bleibt. Der Einmal-Code `pocket-broker setup-code` öffnet nicht mehr „den ersten Passkey“, sondern die einfache Bestätigung der Ersteinrichtung (nur solange GitHub nicht eingerichtet ist). Vorbedingung für H1 ist „Broker bestätigt über GitHub“ statt „Passkey vorhanden“.
+
 - Die **Agenten-Kennung** (Unix-Nutzer der Rollen) verliert das allgemeine sudo. Es bleibt eine enge sudoers-Allowlist ohne Rückfrage, nur mit festen Argumentvektoren, keine Platzhalter mit Leerzeichen-Risiko; jede Zeile kritisch geprüft.
 - Eine **eigene Admin-Kennung** für den Menschen mit sudo und SSH-Schlüssel aus der bisherigen `authorized_keys` des Agenten oder einer konfigurierten Quelle. Ohne funktionierende Admin-Kennung wird H1 **nicht** aktiviert; niemand sperrt sich aus.
 - **`pocket-update`**: Änderungen außer Doku, Specs und Web-Oberfläche brauchen eine Freigabe per Passkey im Broker, gebunden an den Commit-Hash; root spielt genau diesen Commit aus dem eigenen Klon ein. Ohne aktiven Broker eine verständliche Meldung; das Update wartet bzw. endet.
