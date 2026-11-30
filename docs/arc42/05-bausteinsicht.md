@@ -2,64 +2,88 @@
 
 > Teil der [Architektur nach arc42](README.md).
 
-## Ebene 2: Container
+## Ebene 1
 
-Das Bild zeigt, warum die Eingabe nie verloren geht: Jedes Gerät spricht nur mit dem Gateway, das sofort in die Queue schreibt; Transkription und Agent arbeiten getrennt davon, und Dienste mit Geheimnis erreicht der Agent nur über den Broker.
+Den Kontext (Nutzer, Geräte, Tailscale, GitHub, Anthropic, externe Dienste) zeigt [Kapitel 3](03-kontextabgrenzung.md).
+
+## Ebene 2: Container (Stand 2026-11-30)
+
+Das Bild zeigt, warum es viele kleine Dienste statt eines großen gibt: Jeder hält genau einen Zustand und eine Verantwortung (Anmeldung, Ablage, Verteilung, Geheimnisse, root), spricht mit den anderen nur über Unix-Sockets mit Prozess-Identität und lässt sich einzeln abschalten. Die Rollen (Claude Code) erreichen Geheimnisse nur über den Broker und Geräte nur über den Kartenverteiler.
 
 ```plantuml
 @startuml
 !include C4_Container.puml
 !include stil.puml
-System_Boundary(devices, "Geräte") {
-  Container(web, "Web-Dashboard", "HTML", "kann alles")
-  Container(pd, "Playdate", "Lua", "Sprache, Auswahl")
-  Container(glass, "G1-Miniapp", "MentraOS", "Sprache, Tasten")
-  Container(eink, "E-Ink", "", "passives Bild")
+Person(n, "Nutzer", "Browser, Geräte")
+System_Boundary(s, "Server") {
+  Container(fd, "Frontdoor", "nginx", "Prüfung vor jeder Seite")
+  Container(ps, "pocket-server", "FastAPI", "Anmeldung, Geräte, STT")
+  Container(br, "Rechte-Broker", "", "Freigaben, GitHub, Dienste")
+  Container(eq, "Eingangs-Queue", "", "ablegen, Triage")
+  Container(kv, "Kartenverteiler", "", "wer sieht was")
+  ContainerDb(ob, "OpenBao", "", "Werte")
+  Container(ro, "Rollen", "Claude Code", "Concierge u. a.")
+  Container(tm, "Timer, Watcher", "systemd", "")
+  Container(pv, "pocket-privd", "root, H1", "")
+  Container(ar, "Architektur-Seite", "Timer", "")
+  Container(fp, "frame-push", "Standard aus", "")
 }
-System_Boundary(vm, "Instanz auf eigenem Server") {
-  Container(gw, "Device-Gateway", "FastAPI", "Ingest, Registry, Adapter")
-  ContainerDb(q, "Eingangs-Queue", "SQLite", "alles sofort abgelegt")
-  Container(intake, "Intake-Agent", "Python", "Transkription")
-  Container(ar, "Main-Agent", "Claude Code", "Concierge, Rollen")
-  Container(br, "Rechte- und Tool-Broker", "", "Tokens, Freigaben")
-  Container(sched, "Scheduler", "systemd-Timer", "Wartung, Erinnerungen")
-}
-System_Ext(anthropic, "Anthropic", "Claude-Modelle")
-System_Ext(ext, "Externe Dienste", "Kalender, Mail, To-do, GitHub")
-Rel_D(web, gw, "Eingaben, Push")
-Rel_D(pd, gw, "Chunks, Inbox")
-Rel_D(glass, gw, "Text, Auswahl")
-Rel_D(eink, gw, "holt Bild")
-Rel_D(gw, q, "legt ab")
-Rel_R(intake, q, "bereitet auf")
-Rel_U(ar, q, "holt Batches")
-Rel_R(sched, ar, "startet")
-Rel_D(ar, br, "Tool-Aufrufe")
-Rel_D(br, ext, "mit Token")
-Lay_D(intake, sched)
-Rel_R(ar, anthropic, "Modell")
+Rel_D(n, fd, "Tailscale")
+Rel_D(fd, ps, "")
+Rel_R(fd, br, "/broker/")
+Rel_D(ps, eq, "ablegen")
+Rel_D(ps, kv, "Karten")
+Rel_D(eq, ro, "Batch")
+Rel_U(ro, kv, "Karte")
+Rel_R(ro, br, "nutzen")
+Rel_U(tm, ro, "weckt")
+Rel_D(br, ob, "")
+Rel_D(br, pv, "")
+Rel_U(fp, br, "")
+Lay_R(ar, fp)
+Lay_D(ro, tm)
+Lay_D(tm, ar)
 @enduml
 ```
 
-| Container | Verantwortung |
+Externe Partner (GitHub, Anthropic, Mistral, Rahmen-Dienst) stehen in Kapitel 3; Kennungen, Sockets und Ports in [Kapitel 7](07-verteilungssicht.md#gesamtbild-dienste-kennungen-sockets).
+
+| Container | Unit (Code) | Verantwortung | Stand |
+| --- | --- | --- | --- |
+| Frontdoor | `pocket-frontdoor.service` (nginx, `host/lib/frontdoor.py`) | Ein Eingang für alle Webseiten; `auth_request` vor jeder Seite und jedem Asset; Zone aus Listener bzw. Kopfzeilen (Spec 011, 015, 018) | gebaut, an |
+| pocket-server | `pocket-server.service` (`server/`) | Anmeldung (Tailnet-Identität, GitHub-OAuth), Prüfstelle `/auth/check`, Web-UI `/concierge/`, Geräte-API, Chunk-Ingest, Transkription, Weichen zu Eingangs-Queue und Kartenverteiler | gebaut, an |
+| Eingangs-Queue | `pocket-eingang.service` (`eingang/`) | Ablegen und quittieren, Triage mit Haiku, Themen-Batches für den Concierge, Ausgang, Seite `/eingang/` (Spec 024) | gebaut, an; Geräte erst nach `pocket-eingang-mode queue` |
+| Kartenverteiler | `pocket-karten.service` (`karten/`) | Karten von Rollen annehmen, je Gerät auswählen (Matrix, Vertraulichkeit), je Profil rendern, zustellen, Abgleich beim Abhaken, Präsenz, Seite `/karten/` (Spec 023) | gebaut, an, parallel zum Bestand |
+| Rollen | `pocket-role@<rolle>.service` (Claude Code in tmux) | Concierge (annehmen, ordnen, verteilen) und Arbeitsrollen (Bauen, Wissen, Allgemein); reden nur über Inboxen | gebaut |
+| Timer und Watcher | `pocket-watch`, `pocket-remind.timer`, `pocket-quota.timer`, Wartungs-Timer | Wecken unter Beachtung der Quota (Spec 003), Erinnerungen ohne Modell (Spec 009), Nachtwartung (Spec 001) | gebaut |
+| Rechte-Broker | `pocket-broker.service` (`broker/`) | Geheimnisse nur benutzen, nie sehen: Anfragen, Freigaben, stellvertretende Requests, Dienst-Zugänge, Konten der Webseite, GitHub als Fähigkeit, privilegierte Aktionen, Protokoll mit Hash-Kette (Spec 005, 017, 018, 022) | gebaut, an; GitHub-Weg erst nach `pocket-github-mode broker` |
+| OpenBao | `openbao.service` | Tresor für Werte, nur Unix-Socket, versiegelt nach jedem Start (ADR 37, 38) | gebaut, an |
+| pocket-privd | `pocket-privd.socket` (`host/lib/pocket_privd.py`) | root-Helfer mit Katalog, baut und führt freigegebene Befehle aus (Spec 016) | gebaut, wirkt nur mit H1 (Standard aus) |
+| pocket-frame-push | `pocket-frame-push.service` (`server/framepush.py`) | Tages- bzw. Abendkarte als PNG auf den Bilderrahmen, über den Broker (Spec 020) | gebaut, Standard aus; abgelöst durch den PicPak-Adapter nach `KARTEN_PICPAK=upload` |
+| Architektur-Seite | `pocket-architektur.timer` (`host/lib/archsite/`) | Statische Seite `/architektur/` aus dem committeten Stand aller Bau-Repos (Spec 019) | gebaut, an |
+
+**Begriffe der Vision und was heute gebaut ist** (die Vision in [`vision.md`](../vision.md) nennt die Bausteine nach ihrer Aufgabe):
+
+| Vision | Heute |
 | --- | --- |
-| Device-Gateway | Einziger Eingang. Geräte-Registry mit Token und Fähigkeiten, Ingest (chunked, idempotent), Push bzw. Pull, Ausgabe-Adapter |
-| Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf, Themen und Reihenfolge, Ausgang. Gebaut als Dienst `pocket-eingang` (Spec 024, siehe unten) |
-| Intake-Agent | Transkribiert (pocket-server, `stt.py`) und ordnet ein (Triage mit Haiku im Dienst `pocket-eingang`, Spec 024): Thema, Art, Dringlichkeit, Ziel-Rolle. Ohne Werkzeuge, erledigt nichts |
-| Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
-| Rechte- und Tool-Broker | Hält alle externen Tokens (Werte in OpenBao), Rollen fragen an und nutzen Geheimnisse nur über ihn; später MCP-Server mit den erlaubten Tools. MVP gebaut (Spec 005): siehe „Rechte-Broker“ unten |
-| Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten. Umgesetzt als systemd-Timer: Wartungsfenster (Spec 001) und Erinnerungen (`pocket-remind.timer`, Spec 009) |
+| Device-Gateway (Ingest, Registry, Adapter) | Ingest und Geräte-API in pocket-server; Registry, Auswahl und Ausgabe-Adapter im Kartenverteiler (Spec 023 ersetzt Spec 004) |
+| Eingangs-Queue | `pocket-eingang` (Spec 024, setzt Spec 002 um) |
+| Intake-Agent | Transkription in pocket-server (`stt.py`), Einordnung durch die Triage in `pocket-eingang`; ohne Werkzeuge, erledigt nichts |
+| Main-Agent | Concierge und Rollen als getrennte Claude-Code-Sitzungen (ADR 14, 15) |
+| Rechte- und Tool-Broker | `pocket-broker` vor OpenBao; MCP-Server Dritter und Bestätigung je Aufruf über Karten sind noch nicht gebaut |
+| Scheduler | systemd-Timer (Wartung, Erinnerungen, Quota, Architektur-Seite) |
+| Lagebild-Subagent | noch nicht gebaut; Lagebild führt der Concierge in `lagebild.md` |
 
-## Ebene 3: Main-Agent intern
+## Ebene 3: Rollen (Agent) intern
 
-Das Bild zeigt, warum der Main-Agent nur verteilt: Fachliche Arbeit machen Subagenten mit eigenem Kontext, das Lagebild führt ihre Ergebnisse zu einer Ansicht zusammen, und externe Dienste gibt es nur über den Broker.
+Das Bild zeigt, warum der Concierge nur verteilt: Fachliche Arbeit machen Subagenten mit eigenem Kontext, das Lagebild führt ihre Ergebnisse zu einer Ansicht zusammen, und externe Dienste gibt es nur über den Broker.
 
 ```plantuml
 @startuml
 !include C4_Component.puml
 !include stil.puml
-ContainerDb(q, "Eingangs-Queue", "SQLite")
-Container_Boundary(agent, "Main-Agent") {
+ContainerDb(q, "Eingangs-Queue", "bzw. Inbox")
+Container_Boundary(agent, "Rollen") {
   Component(m, "Concierge", "Claude Code", "Batch holen, zuordnen")
   Component(t, "To-dos", "Subagent", "mit Erinnerungen")
   Component(k, "Kalender", "Subagent", "und Mail")
@@ -67,8 +91,8 @@ Container_Boundary(agent, "Main-Agent") {
   Component(n, "Notizen", "Subagent", "und Wissen")
   Component(l, "Lagebild", "Subagent", "Cheat Sheet, nächste Schritte, Tagesthemen")
 }
-Container(v, "Generische Ansicht", "an das Gateway")
-Container(br, "Tool-Broker", "", "einziger Weg nach außen")
+Container(v, "Karten", "an den Kartenverteiler")
+Container(br, "Rechte-Broker", "", "einziger Weg zu Geheimnissen")
 Rel_D(q, m, "Batch")
 Rel_D(m, t, "")
 Rel_D(m, k, "")
@@ -84,70 +108,15 @@ Lay_R(v, br)
 @enduml
 ```
 
-Welche Subagenten es gibt, ist Konfiguration im privaten Agent-Workspace, nicht Teil des Repos. Die vier oben sind die Vorlage für den persönlichen Einsatz.
+Welche Subagenten es gibt, ist Konfiguration im privaten Agent-Workspace, nicht Teil des Repos. Die vier oben sind die Vorlage für den persönlichen Einsatz; heute sind es eigene Rollen (Concierge, Bauen, Wissen, Allgemein, Kapitel 8), Subagenten nutzt jede Rolle nach Bedarf.
 
 Stand POC: „To-dos und Erinnerungen“ ist der Concierge selbst mit `todos.md` in seinem Gedächtnis; neu ist nur der Wecker `pocket-remind` außerhalb des Modells (Spec 005, Spec 009).
 
-## Ebene 3: Device-Gateway intern
+## Ebene 3: Bausteine je Dienst
 
-Das Bild zeigt, warum der Agent nur eine generische Ansicht liefert: Das Gateway entscheidet je Gerät, was ankommt; neue Geräte brauchen einen Adapter, keine Änderung am Agenten.
+Die Abschnitte folgen dem Weg einer Eingabe: Geräte, pocket-server, Host-Werkzeuge, dann Broker, Kartenverteiler, Eingangs-Queue und Architektur-Seite. „Gebaut“ heißt: im Repo und auf dem Server nach `sudo pocket-update`; „standardmäßig aus“ heißt: wirkt erst nach einem Schalter des Nutzers ([Übersicht in Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte)).
 
-```plantuml
-@startuml
-!include C4_Component.puml
-!include stil.puml
-Container(v, "Generische Ansicht", "vom Main-Agent", "Titel, Kernaussage, Details, Auswahl, Tagesthemen")
-Container_Boundary(gw, "Device-Gateway") {
-  Component(r, "Registry", "", "Gerät online? Fähigkeiten?")
-  Component(a1, "Web", "Adapter", "HTML, alles")
-  Component(a2, "Playdate", "Adapter", "Karten-DSL")
-  Component(a3, "Brille", "Adapter", "kurzer Text")
-  Component(a4, "E-Ink", "Adapter", "Bild")
-}
-Container(d1, "Dashboard", "")
-Container(d2, "Playdate", "1 Bit")
-Container(d3, "G1-Miniapp", "")
-Container(d4, "Display", "E-Ink")
-Rel_D(v, r, "")
-Rel_D(r, a1, "")
-Rel_D(r, a2, "")
-Rel_D(r, a3, "")
-Rel_D(r, a4, "")
-Rel_D(a1, d1, "Push")
-Rel_D(a2, d2, "Inbox")
-Rel_D(a3, d3, "Push")
-Rel_D(a4, d4, "Abruf")
-@enduml
-```
-
-## Zustände eines Queue-Eintrags
-
-Das Bild zeigt, warum nichts verloren geht und ein Quota-Ende nichts kaputt macht: Jeder Eintrag landet in genau einem Zustand, geparkte und fehlerhafte Einträge kommen in die Warteschlange zurück.
-
-```plantuml
-@startuml
-!include stil.puml
-hide empty description
-[*] --> received : Gerät liefert
-received --> transcribed : Audio transkribiert
-received --> triaged : Text-Eingabe
-transcribed --> triaged : Triage (Haiku)\noder Regel
-triaged --> queued : Thema, Platz
-queued --> in_progress : Concierge holt Batch
-in_progress --> done
-in_progress --> parked : Rückfrage, Bestätigung\noder Quota leer
-parked --> queued : Antwort da oder\nQuota-Reset (Spec 003)
-in_progress --> error
-error --> queued : erneuter Versuch
-done --> [*]
-@enduml
-```
-
-Spec 024 hat `prepared` durch `triaged` ersetzt. Zusätzlich erlaubt: `queued → done` (ohne Batch erledigt, zusammengelegt), `queued → parked`, `in_progress → queued` (wieder eingereiht, Zeitgrenze), `parked → done | error`, `received`/`transcribed → error` (Transkription endgültig gescheitert). Geparkt wird mit Grund (`park_reason`); automatisch zurück in die Warteschlange kommen nur Einträge mit `park_reason: quota` nach dem Quota-Reset (Spec 003), die übrigen erst, wenn die Antwort da ist.
-
-## POC-Bausteine
-
-### Playdate-Client
+### Playdate-Client (Lua, nicht auf echter Hardware erprobt)
 
 | Baustein | Aufgabe |
 | --- | --- |
@@ -189,7 +158,7 @@ Spec 024 hat `prepared` durch `triaged` ersetzt. Zusätzlich erlaubt: `queued �
 | Startseite (`GET /`) | Spec 018: alle Seiten aus `sites.json`, die das Konto öffnen darf, mit Etikett „auch von außen (GitHub-Login)“, „auch von außen (nur Eigentümer)“ bzw. „nur im Tailnet“; von außen `tailnet-only` grau ohne Link |
 | Ingest-API | `PUT /rec/{id}/chunk/{n}`, `GET /rec/{id}`, `POST /rec/{id}/done` (Formate `u8` vom Playdate, `s16le` vom Browser) |
 | Transkription (`stt.py`) | Provider wählbar: `none`, faster-whisper/whisper.cpp lokal oder `voxtral` (Mistral-API), Sprache `de` |
-| Queue | SQLite-Tabelle `jobs` mit den Zuständen oben, dazu `waiting` (beim Concierge) |
+| Auftragsschlange | SQLite-Tabelle `jobs` in `pdc.db` (`queued`, `running`, `waiting` beim Concierge, `done`, `error`); nicht die Eingangs-Queue, sondern der heutige Weg zum Concierge (`PDC_EINGANG_MODE=inbox`) |
 | Agent-Worker | Ein Thread, arbeitet Jobs nacheinander ab. Modus `concierge`: Auftrag per `pocket-inbox` an den laufenden Concierge (Standard auf dem Host); `echo` für Tests; `claude` mit eigener Session |
 | Card-Service (`cards.py`) | Adapter „Kartenprofil 400×240“: validiert und repariert Karten, Fallback auf Textkarte, protokolliert Reparaturen. Seit Spec 013 auch Layout-Karten (`layout: "day"`, `"day-summary"`): kürzt die Tagesdaten (seit Spec 014 je bis zu 6 Einträge, Rest in `more`), rechnet den Kalender (`day.cal`) und erzeugt Rückfall-`elements` für Clients ohne Layout (je 3 Einträge, Rest in „+n weitere“). Die Prüfung gilt für alle Kartenprofile |
 | Server-Renderer (`picpak.py`, Spec 014, 021) | Zeichnet eine geprüfte Karte im Profil `picpak-400x300` als Paletten-PNG 400×300 mit vier Farben (Schwarz, Weiß, Rot, Gelb), eigenes Layout mit 16 px Rand, Themes `rot` und `gelb` (Standard `PDC_PICPAK_THEME`); Gegenstück zu `drawPicpak` in `render.js`, Tileset und Schrift aus `assets/`, Pillow nur zum Laden und Schreiben. CLI `picpak.py --card <datei\|-> [--theme …] -o out.png`, `--update-fixtures` schreibt die Referenzbilder je Theme |
@@ -218,7 +187,7 @@ Spec 024 hat `prepared` durch `triaged` ersetzt. Zusätzlich erlaubt: `queued �
 | `pocket-watch` | Watcher: weckt Rollen bei Aufträgen per tmux (einzige Stelle, die in Sitzungen tippt); fragt `pocket-quota` nach Pause, Stufe und Weck-Reihenfolge; nach dem Reset nacheinander mit Abbruch bei neuem Limit, Anstoß für unterbrochene Rollen; quittiert Geräte-Aufträge während der Pause (Spec 003) |
 | `pocket-quota` (`host/lib/quota.py`) | Quota-Zustand und Auswertung (Spec 003): liest Verläufe inkrementell (Limit-Einträge, Token je Antwort), Terminaltext vom Watcher und die Statuszeile (`pocket-quota statusline`); Pause, unterbrochene Rollen, Stufen, Warnungen, Budget der Nachtwartung; `status`, `stats`, `card`, `pause`, `resume` für den Concierge ohne sudo; Zustand unter `~/.local/state/pocket-concierge/quota/` |
 | `pocket-quota.timer` | Quota-Takt alle 5 Minuten: Limits nachlesen, Warnstufen, Budget der Nachtwartung, feste Quota-Karte (nur bei Änderung) |
-| `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), löscht und setzt die Identitäts-Kopfzeilen. Ziel für H1: Unix-Socket der Frontdoor statt TCP (ADR 48, nicht gebaut) |
+| `tailscale serve` | Einziger Weg ins Tailnet (443 → Frontdoor 8080, im Rückfall direkt 8000), löscht und setzt die Identitäts-Kopfzeilen. Ziel für H1: Unix-Socket der Frontdoor statt TCP (ADR 48, **nicht gebaut**) |
 | `tailscale funnel` | Nur auf Wunsch: öffentlicher Eingang (8443 → Frontdoor 8081, im Rückfall 8001), nur öffentliche Seiten mit GitHub-Anmeldung, ohne Identität; ohne gültige GitHub-Werte hält pocket-server ihn zu |
 
 ### Rechte-Broker und OpenBao (Spec 005, MVP gebaut)
@@ -276,7 +245,7 @@ Rel_D(t, gh, "mit Token")
 | `pocket-github` (`host/lib/pocket_github.py`) | Rollen: `status`, `repos`, `repo anfragen`, `zweck`, `anfragen`, `warte`, `probe` (isolierte Konfiguration), `inventur` (Fundorte, nie Werte) |
 | `pocket-github-mode` (`host/lib/githubmode.sh`, root) | `status`, `broker` (nur nach grüner Probe, Sicherung 0600), `direkt` (Rückweg), `bestaetige-rotation`; Statuszeile für `pocket-status` |
 
-### Gebaut: Anmeldung über GitHub, Teil B (Spec 015)
+### Anmeldung über GitHub, Teil B (Spec 015, gebaut)
 
 | Baustein | Aufgabe | Stand |
 | --- | --- | --- |
@@ -399,6 +368,31 @@ Rel_U(ui, ordnung, "")
 | `host/lib/eingang.sh`, `pocket-eingang-mode` | Unit an/aus (`POCKET_CONCIERGE_EINGANG`), Schalter mit Probe und Rückweg (`eingang-mode.env`), Status |
 | `host/lib/quota.py` | zählt den Triage-Verbrauch als Rolle `triage`, Auftragsart `eingang` |
 | Frontdoor | `/eingang/` (Zone `public`, Seitenrecht `eingang`, Web-Socket) |
+
+#### Zustände eines Eintrags
+
+Das Bild zeigt, warum nichts verloren geht und ein Quota-Ende nichts kaputt macht: Jeder Eintrag landet in genau einem Zustand, geparkte und fehlerhafte Einträge kommen in die Warteschlange zurück.
+
+```plantuml
+@startuml
+!include stil.puml
+hide empty description
+[*] --> received : Gerät liefert
+received --> transcribed : Audio transkribiert
+received --> triaged : Text-Eingabe
+transcribed --> triaged : Triage (Haiku)\noder Regel
+triaged --> queued : Thema, Platz
+queued --> in_progress : Concierge holt Batch
+in_progress --> done
+in_progress --> parked : Rückfrage, Bestätigung\noder Quota leer
+parked --> queued : Antwort da oder\nQuota-Reset (Spec 003)
+in_progress --> error
+error --> queued : erneuter Versuch
+done --> [*]
+@enduml
+```
+
+Spec 024 hat `prepared` durch `triaged` ersetzt. Zusätzlich erlaubt: `queued → done` (ohne Batch erledigt, zusammengelegt), `queued → parked`, `in_progress → queued` (wieder eingereiht, Zeitgrenze), `parked → done | error`, `received`/`transcribed → error` (Transkription endgültig gescheitert). Geparkt wird mit Grund (`park_reason`); automatisch zurück in die Warteschlange kommen nur Einträge mit `park_reason: quota` nach dem Quota-Reset (Spec 003), die übrigen erst, wenn die Antwort da ist.
 
 ### Architektur-Seite (Spec 019, gebaut, standardmäßig an)
 
