@@ -16,3 +16,4 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/010-tilemap-und-schrift/`](../../specs/010-tilemap-und-schrift/spec.md) | Tilemap und Bitmapschrift als Dateien (Playdate-Format), Werkzeuge zum Zeichnen | umgesetzt (Betrieb prüfen) |
 | [`specs/011-frontdoor/`](../../specs/011-frontdoor/spec.md) | Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Login (nginx, `pocket-site`) | umgesetzt (Betrieb prüfen) |
 | [`specs/012-kartendarstellung/`](../../specs/012-kartendarstellung/spec.md) | Kartendarstellung: bildschirmfüllend und scharf, dezenter Rahmen, Aktionen-Overlay statt Knöpfen | umgesetzt (Gerätetest offen) |
+| [`specs/013-karte-heute/`](../../specs/013-karte-heute/spec.md) | Karte „Heute“ als festes Layout und Ergebniskarte am Abend (Karten-DSL 1.3, neue Tiles) | umgesetzt (Ansicht im Browser offen) |

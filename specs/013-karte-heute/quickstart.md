@@ -3,7 +3,7 @@
 ## Lokal
 
 ```bash
-pytest -q server/tests tools/tilemap/tests
+pytest -q server/tests && pytest -q tools/tilemap/tests   # getrennt, wie in der CI
 python3 tools/tilemap/check.py
 node --test server/web/test/render.test.js
 python3 tools/tilemap/preview.py assets/tilemap/std-table-16-16.png -o /tmp/std.png   # neue Tiles ansehen

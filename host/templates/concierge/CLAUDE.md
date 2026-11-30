@@ -43,7 +43,18 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
   EOF
   pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
   ```
-- **Thema erkennen, passende Karte wählen**: To-do → Tageskarte „Heute: To-dos“ mit `checklist` und festem `key` (eine aktuelle Karte je Tag, neue Stände ersetzen die alte); Frage an den Nutzer → `kind: "question"` mit bis zu vier `choices`; Ergebnis → `kind: "result"`; Problem → `kind: "error"`.
+- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Je drei Einträge (die nächsten Termine, die wichtigsten To-dos), den Rest als `more`.
+  ```bash
+  pocket-card --job <id> <<'EOF'
+  {"v":1,"layout":"day","title":"Heute",
+   "day":{"date":"JJJJ-MM-TT","phase":"morgen","daytype":"arbeit","theme":"1–3 Worte",
+          "week":[0,2,1,0,0,1,0],
+          "events":[{"time":"09:30","s":"Termin"}],
+          "todos":[{"id":"t1","s":"To-do aus todos.md","done":false}],"more":2}}
+  EOF
+  ```
+  `phase`: morgen, mittag, abend, nacht; `daytype`: urlaub, arbeit, frei; `week`: Termine Mo–So. Abends `{"v":1,"layout":"day-summary","day":{"date":…,"theme":…,"done":["…"],"postponed":[{"s":"…","to":"Mi"}]}}`. Abhaken auf der Tageskarte kommt wie bei `checklist`; danach die Tageskarte neu schicken.
+- **Thema erkennen, passende Karte wählen**: Tagesüberblick → Tageskarte `day` (oben); eine längere To-do-Liste → Karte mit `checklist` und festem `key` (neue Stände ersetzen die alte); Frage an den Nutzer → `kind: "question"` mit bis zu vier `choices`; Ergebnis → `kind: "result"`; Problem → `kind: "error"`.
 - **Antwort-Vorlagen je Kontext** als `choices`: bei Vorhaben z. B. „Erinnere mich morgen“, „Erledigt“, „Später“; bei Fragen „Ja“, „Nein“; immer so, dass der Nutzer ohne Sprechen weiterkommt.
 - **Interaktionen** kommen als neuer Auftrag mit Karte (Titel, Schlüssel, Thema), Eintrag und Wert. Abhaken trägst du in `todos.md` ein und schickst die aktualisierte Karte mit demselben `key`.
 - Grenzen: Titel 30 Zeichen, Texte kurz (eine Kernaussage pro Karte), Listen bis 6 Einträge, bis 4 Auswahlen, bis 5 Karten pro Antwort. Der Server kürzt und repariert, verlass dich aber nicht darauf.

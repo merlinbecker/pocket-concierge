@@ -125,7 +125,7 @@ stateDiagram-v2
 
 | Baustein | Aufgabe |
 | --- | --- |
-| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Seit Spec 012 ohne Auswahlknöpfe im Inhalt: berechnet die Aktionen einer Karte (Abhaken des fokussierten Eintrags, dann `choices`), zeigt „A Aktionen“ in der Fußzeile und zeichnet das Overlay „Aktionen“ samt Trefferflächen; `fitScale` wählt die Skalierung (ganzzahlig, wenn höchstens 15 % kleiner). Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `gfx/…` (relativ zu `/concierge/`), zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010) |
+| Renderer (`server/web/render.js`) | Referenz-Renderer der Karten-DSL: Canvas 400×240, echtes 1 Bit, Checkliste mit „vorgemerkt“. Seit Spec 012 ohne Auswahlknöpfe im Inhalt: berechnet die Aktionen einer Karte (Abhaken des fokussierten Eintrags, dann `choices`), zeigt „A Aktionen“ in der Fußzeile und zeichnet das Overlay „Aktionen“ samt Trefferflächen; `fitScale` wählt die Skalierung (ganzzahlig, wenn höchstens 15 % kleiner). Lädt beim Start Tileset `std` und Bitmapschrift `pocket-8x16` (normal, fett) von `gfx/…` (relativ zu `/concierge/`), zeichnet Icons, Kästchen und allen Text aus diesen Bitmaps (Spec 010). Layout-Karten (Spec 013) zeichnet er im festen Layout „Heute“ bzw. „Abend“ statt Kopf und Elementen; To-dos sind darin Fokusziele wie Checklisten-Einträge |
 | Steuerleiste (`server/web/app.js`) | Karte auf der größten 5:3-Fläche, Bedienleiste (hoch: unten, quer: schmal daneben), Menü mit letzten Karten, Status und Abmelden (Spec 012); Aufnahme (MediaRecorder → 16 kHz PCM → Chunk-Upload), Texteingabe, Tasten wie am Playdate (A Aktionen, B zurück); Endpunkte unter `/concierge/api/…` (relativ) mit Sitzungs-Cookie und CSRF-Kopfzeile, Abmelden, Entwurf bei abgelaufener Sitzung sichern |
 | Anmeldeseite (`server/web/login.html`, `login.js`) | Gemeinsame Anmeldung der Frontdoor unter `/login`: Passwort an `POST /auth/login`, danach zurück zu `?next=` (nur eigene Pfade); Hinweise zu HTTPS, Sperre und fehlendem Passwort (Spec 008, 011) |
 | Startseite (`/`, `server/web/home.js`) | Liste der Seiten der Zone (Web-UI und Seiten aus `sites.json`), Abmelden für alle Seiten (Spec 011) |
@@ -135,9 +135,9 @@ stateDiagram-v2
 
 | Baustein | Aufgabe |
 | --- | --- |
-| `assets/tilemap/` | Tileset `std` als Playdate-Bildtabelle `std-table-16-16.png` (Quelle der Wahrheit) und `std.json` (Zellen, Namen) |
+| `assets/tilemap/` | Tileset `std` als Playdate-Bildtabelle `std-table-16-16.png` (Quelle der Wahrheit, 8×12 Zellen) und `std.json` (Zellen, Namen, Meta-Tiles); ab Zelle 14 Tiles der Tageskarte (Spec 013) |
 | `assets/fonts/` | Bitmapschrift `pocket-8x16` und `pocket-8x16-bold` als `.fnt` + `…-table-8-16.png`, Lizenz (OFL) und Herkunft |
-| `tools/tilemap/` | `psf2fnt.py` (PSF-Konsolenschrift → Playdate-Schrift), `build_std.py` (einmalig: alte Bitmaps → PNG), `preview.py` (Übersicht mit Raster und Nummern), `check.py` (Prüfung nach dem Zeichnen, auch in der CI), `pngio.py` (PNG und `.fnt` ohne Abhängigkeiten) |
+| `tools/tilemap/` | `psf2fnt.py` (PSF-Konsolenschrift → Playdate-Schrift), `build_std.py` (einmalig: alte Bitmaps → PNG), `day_tiles.py` (Tiles der Tageskarte eintragen, Spec 013), `preview.py` (Übersicht mit Raster und Nummern), `check.py` (Prüfung nach dem Zeichnen, auch in der CI), `pngio.py` (PNG und `.fnt` ohne Abhängigkeiten) |
 
 ### Server
 
@@ -152,7 +152,7 @@ stateDiagram-v2
 | Transkription (`stt.py`) | Provider wählbar: `none`, faster-whisper/whisper.cpp lokal oder `voxtral` (Mistral-API), Sprache `de` |
 | Queue | SQLite-Tabelle `jobs` mit den Zuständen oben, dazu `waiting` (beim Concierge) |
 | Agent-Worker | Ein Thread, arbeitet Jobs nacheinander ab. Modus `concierge`: Auftrag per `pocket-inbox` an den laufenden Concierge (Standard auf dem Host); `echo` für Tests; `claude` mit eigener Session |
-| Card-Service (`cards.py`) | Adapter „Kartenprofil 400×240“: validiert und repariert Karten, Fallback auf Textkarte, protokolliert Reparaturen |
+| Card-Service (`cards.py`) | Adapter „Kartenprofil 400×240“: validiert und repariert Karten, Fallback auf Textkarte, protokolliert Reparaturen. Seit Spec 013 auch Layout-Karten (`layout: "day"`, `"day-summary"`): kürzt die Tagesdaten (je 3 Einträge, Rest in `more`), rechnet den Kalender (`day.cal`) und erzeugt Rückfall-`elements` für Clients ohne Layout |
 | Karten-Endpunkt | `POST /internal/cards`: nimmt Karten von `pocket-card` an (nur localhost, eigenes Token) |
 | Push | `GET /events` (Server-Sent Events, Cursor = `seq`), `GET /inbox?since=` für Geräte ohne Push |
 | Asset-Service | `GET /assets/{hash}` |

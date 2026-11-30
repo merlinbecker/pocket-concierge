@@ -20,7 +20,7 @@ Drei Teile, alle ohne neue Abhängigkeiten:
 
 **Storage**: keine Änderung
 
-**Testing**: `pytest -q server/tests` (neue Tests in `test_cards.py`), `pytest -q tools/tilemap/tests` (neues `test_day_tiles.py`), `python3 tools/tilemap/check.py`, `node --test server/web/test/render.test.js` (Layout, Zellnummern gegen `std.json`)
+**Testing**: `pytest -q server/tests` (neue Tests in `test_day_card.py`), `pytest -q tools/tilemap/tests` (neues `test_day_tiles.py`), `python3 tools/tilemap/check.py`, `node --test server/web/test/render.test.js` (Layout, Zellnummern gegen `std.json`)
 
 **Target Platform**: Web-UI (Referenz-Renderer); Playdate später
 
@@ -131,7 +131,7 @@ Nicht in dieser Spec. Er zeigt die Rückfall-Elemente. Offene Punkte in arc42 13
 ```text
 server/cards.py                    # Layout-Prüfung, Kalender, Rückfall-Elemente
 server/main.py                     # echo_agent: day.todos abhaken
-server/tests/test_cards.py         # Tests der Layout-Prüfung
+server/tests/test_day_card.py      # Tests der Layout-Prüfung
 server/web/render.js               # festes Layout day / day-summary
 server/web/test/render.test.js     # Layout-Tests, Zellnummern gegen std.json
 tools/tilemap/day_tiles.py         # neue Tiles erzeugen

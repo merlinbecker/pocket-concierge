@@ -1,6 +1,6 @@
-# Karten-DSL (Version 1)
+# Karten-DSL (Version 1, Stand 1.3)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)).
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)).
 
 ## Aufbau einer Karte
 
@@ -35,7 +35,9 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `tileset` | nein | Name oder Hash eines Tilesets, Standard `std` |
 | `key` | nein | Kartenschlüssel, `[A-Za-z0-9_.:-]`, max. 64 Zeichen. Eine neue Karte mit demselben Schlüssel ersetzt die alte (z. B. `todos-2026-11-28`) |
 | `topic` | nein | Thema, max. 24 Zeichen, z. B. `todos`, `kalender`, `projekt` |
-| `elements` | ja | Liste von Elementen, von oben nach unten gesetzt |
+| `elements` | ja | Liste von Elementen, von oben nach unten gesetzt (bei Layout-Karten erzeugt sie der Server) |
+| `layout` | nein | Ab 1.3: `day` oder `day-summary` = festes Layout aus den Daten in `day`; andere Werte entfallen |
+| `day` | bei `layout` | Ab 1.3: Daten der Layout-Karte, siehe [Layout-Karten](#layout-karten-ab-13) |
 | `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte. Ab 1.2 als Aktionen im Overlay, nicht im Inhalt |
 
 ## Elementtypen
@@ -95,6 +97,57 @@ Ohne fokussierbaren Eintrag scrollt ↑↓ den Inhalt. Eine neue Karte oder Blä
 
 Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche: ganzzahlige Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos ohne Glättung (Spec 012).
 
+## Layout-Karten (ab 1.3)
+
+Für Karten mit fester Gestalt liefert der Agent nur Daten, der Renderer gestaltet (Spec 013). `v` bleibt `1`. Der Server prüft und kürzt die Daten, ergänzt den Kalender `day.cal` und erzeugt gewöhnliche `elements` als Rückfall für Clients ohne Layout (z. B. den Playdate, bis er das Layout kann). Mitgeschickte `elements` werden dabei ersetzt.
+
+### Tageskarte `day`
+
+```json
+{"v": 1, "layout": "day", "title": "Heute",
+ "day": {"date": "2026-12-02", "phase": "mittag", "daytype": "arbeit", "theme": "Umzug planen",
+         "week": [0, 2, 1, 0, 3, 0, 0],
+         "events": [{"time": "09:30", "s": "Team-Runde"},
+                    {"time": "13:00", "s": "Mittagessen mit dem Team"},
+                    {"time": "Fr 18:00", "s": "Konzert"}],
+         "todos": [{"id": "t1", "s": "Kartons besorgen", "done": false},
+                   {"id": "t2", "s": "Zählerstand ablesen", "done": true},
+                   {"id": "t3", "s": "Nachsendeauftrag stellen", "done": false}],
+         "more": 4}}
+```
+
+Aufbau (400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab).
+
+### Ergebniskarte `day-summary`
+
+```json
+{"v": 1, "layout": "day-summary", "title": "Abend",
+ "day": {"date": "2026-12-02", "theme": "Umzug planen",
+         "done": ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"],
+         "postponed": [{"s": "Nachsendeauftrag stellen", "to": "Do"}, "Keller aufräumen"],
+         "more": 1},
+ "choices": [{"label": "Abheften", "value": "archive"}]}
+```
+
+Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten Kästchen und „VERSCHOBEN“ mit offenen Kästchen und Ziel rechts. Keine abhakbaren Einträge; Aktionen nur aus `choices`.
+
+### Felder und Grenzen
+
+| Feld | Inhalt | Prüfung durch den Server |
+| --- | --- | --- |
+| `date` | `JJJJ-MM-TT` | fehlt oder ungültig → heute (Ortszeit des Servers) |
+| `phase` | `morgen`, `mittag`, `abend`, `nacht` (auch `morning`, `noon`, `evening`, `night`) | fehlt → aus der Uhrzeit (5–10 morgen, 11–16 mittag, 17–21 abend, sonst nacht); `day-summary` → `abend` |
+| `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
+| `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
+| `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
+| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 3, Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
+| `todos` | `day`: `{"id", "s", "done"}` oder Text | höchstens 3, Rest in `more`; `id` wie bei `checklist` |
+| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 3, Rest in `more` |
+| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 3, Rest in `more`; `to` 8 Zeichen |
+| `more` | weitere Einträge, die der Agent nicht schickt | ganze Zahl ≥ 0, sonst 0; plus Überzähliges; Fußzeile „+n weitere“ |
+
+Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“ bzw. „Abend“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>` bzw. `abend-<date>`; die Ergebniskarte ersetzt die Tageskarte also nicht. Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
+
 ## Interaktionen
 
 Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
@@ -114,6 +167,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
+- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Die drei wichtigsten Termine bzw. To-dos auswählen, den Rest als `more` zählen.
 
 ## Erinnerungskarten (Spec 009)
 
@@ -155,7 +209,18 @@ Ohne Daten steht dort „Stand: nicht verfügbar“ bzw. „Verbrauch: nicht ver
 | 7 | Globus / Web |
 | 8 | Frage |
 
-Das Tileset ist eine Datei im Playdate-Format (Spec 010): [`assets/tilemap/std-table-16-16.png`](../assets/tilemap/std-table-16-16.png), 1 Bit, Zellen 16×16, 8 pro Zeile. Zelle n (ab 1, links nach rechts, oben nach unten) ist Tile n; jedes Icon enthält seinen Rahmen. Ab Zelle 9 liegen Tiles nur für den Renderer (Rahmen-Vorlage, Kästchen offen, erledigt, vorgemerkt, Haken), beschrieben in [`std.json`](../assets/tilemap/std.json). Unbekannte Tile-Nummern zeigen das Info-Icon. Bearbeiten: [`assets/README.md`](../assets/README.md).
+Das Tileset ist eine Datei im Playdate-Format (Spec 010): [`assets/tilemap/std-table-16-16.png`](../assets/tilemap/std-table-16-16.png), 1 Bit, Zellen 16×16, 8 pro Zeile. Zelle n (ab 1, links nach rechts, oben nach unten) ist Tile n; jedes Icon enthält seinen Rahmen. Ab Zelle 9 liegen Tiles nur für den Renderer (Rahmen-Vorlage, Kästchen offen, erledigt, vorgemerkt, Haken; ab 1.3 die Tiles der Layout-Karten), beschrieben in [`std.json`](../assets/tilemap/std.json).
+
+Tiles der Layout-Karten (Spec 013, erzeugt mit `tools/tilemap/day_tiles.py`):
+
+| Zelle | Inhalt |
+| --- | --- |
+| 14, 15, 16, 17 | Tagesphase morgen (Sonnenaufgang), mittag (Sonne), abend (Sonnenuntergang), nacht (Mond) |
+| 18 | Schraffur (obere 4 Zeilen, nahtlos kachelbar) |
+| 19–22 | Schrägkante des Datumsblocks (Meta-Tile 1×4, von oben nach unten) |
+| 25, 27, 29, 31, 49, 51, 53, 55, 73, 75 | große Ziffern 0–9 (Meta-Tile 2×3 ab dieser Zelle: n, n+1, n+8, n+9, n+16, n+17; Glyph 24×48 aus der fetten Schrift) |
+
+Invertierte Darstellung (heutiger Tag, nächster Termin, Datumsblock, Stempel, Fokus) entsteht immer durch Umfärben beim Zeichnen; eine invertierte Schrift oder invertierte Tiles gibt es nicht. Unbekannte Tile-Nummern zeigen das Info-Icon. Bearbeiten: [`assets/README.md`](../assets/README.md).
 
 ## Schrift und Zeilenmaße
 
@@ -181,3 +246,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.1 | 2026-11-28 | Ohne Formatänderung: Tileset `std` und Schrift `pocket-8x16` als Dateien unter `assets/`, Zeilenmaße, `_kursiv_` als Unterstreichung (Spec 010) |
 | 1.1 | 2026-11-29 | Ohne Formatänderung: Beispiel Quota-Karte mit `bar` und `kv`, Schlüssel `quota` (Spec 003) |
 | 1.2 | 2026-11-29 | Ohne Formatänderung: `choices` erscheinen als Aktionen (Overlay per A), nicht mehr im Inhalt; Abhaken über die Aktionen; Bedienung für Web und Playdate (Spec 012) |
+| 1.3 | 2026-11-30 | Abwärtskompatibel: Layout-Karten `layout: "day"` (Tageskarte) und `"day-summary"` (Ergebniskarte am Abend) mit Daten in `day`; Server kürzt, ergänzt `day.cal` und Rückfall-`elements`; Tileset `std` um Tagesphasen, Schraffur, Schrägkante und große Ziffern erweitert (Spec 013). Web zuerst, Playdate zeigt die Rückfall-Elemente |

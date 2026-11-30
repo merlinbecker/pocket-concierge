@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Spec
+**Status**: Umgesetzt (2026-11-30); im Browser zu prüfen (siehe [quickstart.md](quickstart.md))
 
 **Input**: Auftrag der koordinierenden Bau-Rolle: „Die Karte ‚Heute‘ wird ein festes Layout im Web-Renderer. Entschieden ist Variante A des Entwurfs: schräger Datumsblock (große Tageszahl als Meta-Tile, Wochentag-Reiter, Monat), Wochenleiste mit Terminpunkten, Tagesphase-Tile (morgen, mittag, abend, nacht, vier neue 16×16-Tiles), Stempel URLAUB, ARBEIT oder FREI, oben rechts das ‚Thema des Tages‘ mit 1–3 Worten, Schraffurband, 3 Termine (der nächste invertiert), 3 To-dos mit Kästchen, Fußzeile mit ‚+n weitere‘ und ‚A Aktionen‘. Dazu eine Ergebniskarte für den Abend mit Thema, erledigt und verschoben. Neue DSL-Form, der Agent liefert nur Daten, der Renderer gestaltet. DSL-Version 1.3, abwärtskompatibel. Zuerst im Web, Playdate später. Invertierte Schrift entsteht durch Umfärben. Neue Tiles ins std-Tileset, Zellnummern dokumentiert.“ Grundlage ist ein Entwurf mit Canvas-Renderer und echten Tiles (nicht im Repo).
 

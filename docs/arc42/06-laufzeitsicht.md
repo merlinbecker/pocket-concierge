@@ -334,3 +334,24 @@ sequenceDiagram
 ```
 
 Die Rückfallkarte und die Karte des Concierge tragen denselben Schlüssel, deshalb ist je Erinnerung nur eine Karte sichtbar. Nach einem Ausfall holt der erste Lauf alles Fällige nach und markiert es als verspätet. Details: [Spec 009](../../specs/009-erinnerungen/spec.md), [`rollen.md`](../rollen.md#erinnerungen).
+
+## Szenario L: Tageskarte und Ergebniskarte
+
+Seit [Spec 013](../../specs/013-karte-heute/spec.md) schickt der Concierge für den Tag nur Daten; der Server prüft und ergänzt sie, der Renderer gestaltet.
+
+```mermaid
+sequenceDiagram
+    participant C as Concierge
+    participant S as pocket-server
+    participant W as Web-UI
+    participant P as Playdate (später)
+    C->>S: pocket-card: {"layout":"day","day":{date, phase, daytype, theme, week, events, todos, more}}
+    S->>S: kürzen (je 3, Rest in more), day.cal, key heute-<Datum>, Rückfall-elements
+    S-->>W: Karte (SSE bzw. /inbox)
+    W->>W: festes Layout „Heute“
+    S-->>P: dieselbe Karte, zeigt bis zur Umsetzung die elements
+    W->>S: POST /interaction check t1
+    S->>C: Auftrag „Eintrag abgehakt“
+    C->>S: aktualisierte Tageskarte (gleicher key)
+    C->>S: abends {"layout":"day-summary","day":{theme, done, postponed}} → key abend-<Datum>
+```

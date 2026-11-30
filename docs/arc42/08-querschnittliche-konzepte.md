@@ -12,6 +12,8 @@ Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `c
 
 Darstellung (Spec 012, ADR 34): Die Karte gehört dem Inhalt. `choices` und das Abhaken des fokussierten Checklisten-Eintrags sind **Aktionen**, die erst A als Overlay im 1-Bit-Stil einblendet (↑↓ wählen, A bestätigen, B schließen). Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche, ganzzahlig, wenn das höchstens 15 % Größe kostet, sonst stufenlos mit nächstem Nachbarn; der Rahmen ist ein dünner grauer Ring mit Schatten.
 
+Layout-Karten (Spec 013, ADR 35, DSL 1.3): Für wiederkehrende Karten mit fester Gestalt (Tageskarte „Heute“, Ergebniskarte am Abend) liefert der Agent nur Daten (`layout` + `day`), der Server kürzt sie und rechnet den Kalender, der Renderer gestaltet. Damit sieht die Tageskarte immer gleich aus und der Agent muss keinen Platz planen. Ältere Clients bekommen dieselbe Karte mit Rückfall-`elements`; `v` bleibt 1.
+
 ## Tilemap und Schrift als Assets
 
 Grafik ist Daten, nicht Code (Spec 010). Tiles und Schrift liegen als Dateien im Playdate-Format unter `assets/`: Bildtabellen `<name>-table-<b>-<h>.png` (1 Bit, Zelle n ab 1, links nach rechts, oben nach unten) und für Schriften eine `.fnt`-Textdatei mit Zeichen und Breiten in Zellreihenfolge. Dieselben Dateien sollen Web-UI, Playdate (nativ über `imagetable` und `font`) und später die Brille nutzen.
@@ -19,6 +21,8 @@ Grafik ist Daten, nicht Code (Spec 010). Tiles und Schrift liegen als Dateien im
 - **Quelle der Wahrheit** ist die PNG; geändert wird im Pixel-Editor, geprüft mit `tools/tilemap/check.py` (auch in der CI), angesehen mit `preview.py`.
 - **Farben**: gesetzt = deckend schwarz; weiß oder durchsichtig = leer. Die erzeugten Dateien sind 1-Bit-Graustufen mit durchsichtigem Weiß, damit der Playdate sie ohne Kasten über jeden Grund zeichnet.
 - **Web**: Der Renderer lädt die Dateien nach dem Login von `/concierge/gfx/…`, macht daraus Bitmasken und je Farbe einen Atlas und kopiert Zellen pixelgenau. Neue Versionen sind nach dem Neuladen sichtbar (ETag, `no-cache`), ohne Neustart des Servers.
+- **Meta-Tiles**: Gruppen benachbarter Zellen, die zusammen gezeichnet werden, z. B. große Ziffern 2×3 Zellen (24×48 aus der fetten Schrift) und die Schrägkante des Datumsblocks 1×4 (Spec 013); beschrieben in `std.json` unter `meta`.
+- **Invertieren** heißt immer Umfärben beim Zeichnen (Atlas je Farbe), nie eine eigene invertierte Schrift oder Tile-Kopie; so bleibt die Schrift bei zwei Varianten (normal, fett).
 - **Text**: Monospace 8×16, Zeilenhöhe 18; `*fett*` = fette Variante, `_kursiv_` = unterstrichen; unbekannte Zeichen ohne Akzent oder als Ersatzzeichen.
 - **Lizenz**: Startschrift aus Terminus Font (SIL OFL 1.1) mit eigenem Namen `pocket-8x16`, weil „Terminus Font“ ein reservierter Name ist; Lizenztext liegt neben den Dateien.
 
@@ -29,7 +33,7 @@ Grafik ist Daten, nicht Code (Spec 010). Tiles und Schrift liegen als Dateien im
 | Neues Gerät | Ausgabe-Adapter im Gateway, Eintrag in der Registry | E-Ink-Display, andere Brille |
 | Neues Tool | Im Broker anmelden, Regel setzen | Kalender, To-do-Dienst |
 | Neuer Anwendungsfall | Subagent oder Skill im privaten Agent-Workspace | Haushaltsbuch, Lernplan |
-| Neue Icons oder Glyphen | PNG unter `assets/` im Pixel-Editor ändern, `tools/tilemap/check.py` | eigenes Icon in Zelle 14 |
+| Neue Icons oder Glyphen | PNG unter `assets/` im Pixel-Editor ändern, `tools/tilemap/check.py` | eigenes Icon in Zelle 23 |
 | Andere Transkription | Provider-Konfiguration (`PDC_STT`, `server/stt.py`) | Whisper lokal, Voxtral |
 | Weitere Instanz | Pulumi-Stack mit eigenen Parametern | getrennte Instanzen |
 

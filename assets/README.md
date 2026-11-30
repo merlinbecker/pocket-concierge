@@ -25,7 +25,14 @@ Tileset `std` (Details in `std.json`):
 | 11 | Kästchen erledigt (gefüllt, Haken ausgespart) |
 | 12 | Kästchen vorgemerkt (offen mit Haken) |
 | 13 | Haken allein |
-| 14–16 | frei |
+| 14–17 | Tagesphase morgen, mittag, abend, nacht (Tageskarte, Spec 013) |
+| 18 | Schraffur (obere 4 Zeilen) |
+| 19–22 | Schrägkante des Datumsblocks, von oben nach unten (Meta-Tile 1×4) |
+| 23, 24 | frei |
+| 25–96 | große Ziffern 0–9, je 2×3 Zellen (Meta-Tile, Glyph 24×48 aus der fetten Schrift ×3); linke obere Zelle: 0 → 25, 1 → 27, 2 → 29, 3 → 31, 4 → 49, 5 → 51, 6 → 53, 7 → 55, 8 → 73, 9 → 75 |
+| 77–80, 85–88, 93–96 | frei |
+
+Meta-Tiles sind Gruppen von Zellen, die zusammen gezeichnet werden; `std.json` listet sie unter `meta` (Zellen zeilenweise). Eine invertierte Schrift oder invertierte Tiles gibt es nicht: Der Renderer färbt beim Zeichnen um.
 
 Schrift: Die Reihenfolge der Zeichen steht in der `.fnt`, eine Zeile pro Zelle (`space` ist das Leerzeichen). Zelle 1 = erste Zeichenzeile, also das Leerzeichen, dann `!`, `"` … bis `~`, danach Umlaute, Sonderzeichen und zuletzt das Ersatzzeichen (`U+FFFD`).
 
@@ -39,7 +46,7 @@ Jeder Editor geht, der PNG ohne Kantenglättung speichert, z. B. [Aseprite](http
    - Piskel: Datei importieren, unter *Settings → Grid* Rastergröße einstellen (ist nur ein quadratisches Raster möglich, für die Schrift 8 nehmen und je zwei Kästchen übereinander als eine Zelle lesen).
    - Pixaki: neues Dokument aus der PNG, Raster in den Dokumenteinstellungen.
 3. **Malen** nur mit reinem **Schwarz** (`#000000`) für gesetzte Pixel. Leer ist **Weiß** (`#FFFFFF`) oder **durchsichtig**, beides gilt gleich. Keine Graustufen, keine Halbtransparenz, Pinsel ohne Kantenglättung (1 px, „Pixel Perfect“).
-4. **Größe** nur in ganzen Zellen ändern. Neue Tiles kommen in freie Zellen (14–16) oder in eine neue Zeile (Bild 16 px höher). Für eine neue DSL-Nummer zusätzlich `std.json` und `docs/karten-dsl.md` ergänzen.
+4. **Größe** nur in ganzen Zellen ändern. Neue Tiles kommen in freie Zellen (23, 24, 77–80 …) oder in eine neue Zeile (Bild 16 px höher). Für eine neue DSL-Nummer zusätzlich `std.json` und `docs/karten-dsl.md` ergänzen.
 5. **Speichern** unter demselben Namen als PNG, ohne Interlace. Ob 1 Bit, Graustufen, RGB oder RGBA ist egal.
 6. **Prüfen**: `python3 tools/tilemap/check.py` (alles) oder `python3 tools/tilemap/check.py datei.png`. Fehler werden mit Pixel-Koordinaten und Zellnummer genannt.
 7. **Ansehen**: Web-UI neu laden. Der Server liefert die neue Datei sofort aus (kein Neustart, kein alter Cache).
@@ -53,7 +60,8 @@ Jeder Editor geht, der PNG ohne Kantenglättung speichert, z. B. [Aseprite](http
 ### Neu erzeugen (nur bei Bedarf)
 
 - Schrift aus einer PSF-Konsolenschrift: `python3 tools/tilemap/psf2fnt.py /usr/share/consolefonts/Uni2-Terminus16.psf.gz --name pocket-8x16 --out assets/fonts` (überschreibt eigene Zeichnungen!).
-- Tileset aus den ursprünglichen Bitmaps: `python3 tools/tilemap/build_std.py --force` (überschreibt eigene Zeichnungen!).
+- Tileset aus den ursprünglichen Bitmaps: `python3 tools/tilemap/build_std.py --force` (überschreibt eigene Zeichnungen und erzeugt nur die Zellen 1–13!), danach `python3 tools/tilemap/day_tiles.py`.
+- Tiles der Tageskarte (Zellen 14–22 und Ziffern) eintragen: `python3 tools/tilemap/day_tiles.py`; Zellen 1–13 bleiben, schon anders bemalte Zielzellen nur mit `--force`. Die Ziffern entstehen aus `fonts/pocket-8x16-bold`, nach einer Änderung der fetten Ziffern also mit `--force` neu erzeugen.
 
 ## Teilen
 
