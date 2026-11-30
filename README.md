@@ -11,30 +11,41 @@ Bedient wird er auf zwei Arten:
 
 ## So funktioniert es
 
-```mermaid
-flowchart LR
-    subgraph Geräte
-        WEB[Web-Dashboard<br/>kann alles]
-        PD[Playdate<br/>Sprache + Auswahl]
-        G1[Even Realities G1<br/>über MentraOS]
-        EI[E-Ink-Display<br/>Mini-Dashboard]
-    end
+Kurz gesagt: Jedes Gerät spricht nur mit dem Gateway, alles landet sofort in der Queue, Claude Code arbeitet im eigenen Takt und schickt eine Ansicht zurück, und Zugänge zu Diensten hält nur der Broker.
 
-    subgraph Instanz[Instanz auf eigenem Server]
-        GW[Device-Gateway<br/>Registry · Ingest · Push]
-        Q[(Eingangs-Queue<br/>alles wird sofort abgelegt)]
-        IN[Intake-Agent<br/>Transkription + Aufbereitung]
-        AR[Concierge + Rollen<br/>Claude Code, 24/7]
-        LB[Lagebild<br/>Cheat Sheets · nächste Schritte<br/>Tagesthemen]
-        BR[Rechte- und Tool-Broker<br/>hält alle Tokens]
-    end
-
-    EXT[To-do · Kalender · Mail · GitHub]
-
-    WEB & PD & G1 --> GW --> Q --> IN --> AR
-    AR --> LB --> GW
-    GW --> WEB & PD & G1 & EI
-    AR -- ein MCP-Server --> BR --> EXT
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+System_Boundary(dev, "Geräte") {
+  Container(web, "Web-Dashboard", "", "kann alles")
+  Container(pd, "Playdate", "", "Sprache, Auswahl")
+  Container(g1, "Even Realities G1", "", "über MentraOS")
+  Container(ei, "E-Ink-Display", "", "Mini-Dashboard")
+}
+System_Boundary(inst, "Instanz auf eigenem Server") {
+  Container(gw, "Device-Gateway", "", "Registry, Ingest, Push")
+  ContainerDb(q, "Eingangs-Queue", "", "alles sofort abgelegt")
+  Container(in, "Intake-Agent", "", "Transkription")
+  Container(ar, "Concierge und Rollen", "Claude Code, 24/7")
+  Container(lb, "Lagebild", "", "nächste Schritte, Tagesthemen")
+  Container(br, "Rechte- und Tool-Broker", "", "hält alle Tokens")
+}
+System_Ext(ext, "To-do, Kalender, Mail, GitHub")
+Rel_D(web, gw, "")
+Rel_D(pd, gw, "")
+Rel_D(g1, gw, "")
+Rel_U(gw, ei, "Bild")
+Rel_D(gw, q, "")
+Rel_R(q, in, "")
+Rel_D(in, ar, "")
+Rel_L(ar, lb, "")
+Lay_R(lb, ar)
+Lay_D(q, ar)
+Rel_U(lb, gw, "Ansicht")
+Rel_D(ar, br, "ein MCP-Server")
+Rel_D(br, ext, "")
+@enduml
 ```
 
 1. **Ablegen geht immer.** Jede Eingabe landet zuerst in einer Queue und wird sofort quittiert – auch wenn der Agent gerade beschäftigt ist oder die Quota leer ist.

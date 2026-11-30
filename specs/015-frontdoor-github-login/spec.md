@@ -64,16 +64,31 @@ Bis Teil B steht, ist die Rückruf-URL die heutige öffentliche Adresse (mit `:8
 
 Heute gibt es zwei Adressen (Tailnet `https://<maschine>.<tailnet>.ts.net/`, öffentlich dieselbe mit `:8443`) und ein gemeinsames Passwort. Künftig gibt es **eine Adresse ohne Port** für alle Geräte, innerhalb und außerhalb des Tailnets, und die Anmeldung läuft über **GitHub**: Der Nutzer klickt „Mit GitHub anmelden“, bestätigt bei GitHub, und der Server lässt genau ein Konto herein.
 
-```mermaid
-flowchart LR
-    I[Browser im Internet] -->|"https://&lt;maschine&gt;.&lt;tailnet&gt;.ts.net/"| F[Funnel-Relay]
-    T[Gerät im Tailnet] -->|dieselbe Adresse| TS
-    F --> TS[tailscaled :443<br/>ein Handler für Serve und Funnel]
-    TS -->|"Kopfzeilen: Funnel-Kennung<br/>oder Tailscale-Identität"| FD[Frontdoor nginx<br/>Zone aus Kopfzeilen, fail-safe öffentlich]
-    FD -->|Zone öffentlich| P1[pocket-server :8001]
-    FD -->|Zone Tailnet| P0[pocket-server :8000]
-    P0 & P1 <-->|"OAuth: Code, Token, GET /user"| GH[GitHub]
-    FD --> B["/broker/ (Spec 005)"]
+Das Bild zeigt, warum eine Adresse für alle reicht: `tailscaled` bedient Serve und Funnel auf demselben Port und kennzeichnet die Herkunft; die Frontdoor wählt daraus die Zone, und im Zweifel gilt öffentlich.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(i, "Browser im Internet")
+Person(t, "Gerät im Tailnet")
+System_Ext(f, "Funnel-Relay")
+Container(ts, "tailscaled :443", "", "ein Handler für Serve und Funnel")
+Container(fd, "Frontdoor", "nginx", "Zone aus Kopfzeilen, im Zweifel öffentlich")
+Container(p1, "pocket-server :8001", "", "Zone öffentlich")
+Container(p0, "pocket-server :8000", "", "Zone Tailnet")
+Container(b, "/broker/", "Spec 005")
+System_Ext(gh, "GitHub", "OAuth")
+Rel_D(i, f, "https://<maschine>.<tailnet>.ts.net/")
+Rel_D(f, ts, "")
+Rel_D(t, ts, "dieselbe Adresse")
+Rel_D(ts, fd, "Funnel-Kennung oder Identität")
+Rel_D(fd, p1, "öffentlich")
+Rel_D(fd, p0, "Tailnet")
+Rel_D(fd, b, "")
+Rel_D(p1, gh, "Code, Token, GET /user")
+Rel_D(p0, gh, "")
+@enduml
 ```
 
 ## Clarifications

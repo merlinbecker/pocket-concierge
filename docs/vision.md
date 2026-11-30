@@ -14,31 +14,33 @@
 
 ## 2. Überblick
 
-```mermaid
-flowchart LR
-    subgraph Geräte
-        PD[Playdate]
-        WEB[Web-UI<br/>Terminal + Dashboard]
-        PH[Handy]
-    end
+Das Bild zeigt, warum jede Eingabe sicher ankommt und der Agent trotzdem frei arbeiten kann: Geräte sprechen nur mit dem Gateway, alles landet sofort in der Queue, und Werkzeuge gibt es nur über den Broker.
 
-    GW[Device-Gateway<br/>Ingest + Push]
-    IN[Intake-Agent<br/>Transkription + Aufbereitung]
-
-    subgraph VM[Eigener Server]
-        AR[Main-Agent<br/>Claude Code]
-        SA[Projekt-Subagenten]
-        CS[Lagebild-Subagent<br/>Cheat Sheets + nächste Schritte]
-    end
-
-    BR[Rechte- und Tool-Broker<br/>Tokens, Policies, MCP]
-    EXT[Externe Dienste<br/>MCP-Server, APIs]
-
-    PD & WEB & PH <--> GW
-    GW --> Q[(Eingangs-Queue)] --> IN --> AR
-    AR <--> SA
-    AR --> CS --> GW
-    AR -- ein lokaler MCP-Server --> BR --> EXT
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+System_Ext(dev, "Geräte", "Playdate, Web-UI, Handy")
+System_Boundary(vm, "Eigener Server") {
+  Container(gw, "Device-Gateway", "", "Ingest und Push")
+  ContainerDb(q, "Eingangs-Queue", "")
+  Container(in, "Intake-Agent", "", "Transkription, Aufbereitung")
+  Container(ar, "Main-Agent", "Claude Code")
+  Container(sa, "Projekt-Subagenten", "")
+  Container(cs, "Lagebild-Subagent", "", "Cheat Sheets, nächste Schritte")
+  Container(br, "Rechte- und Tool-Broker", "", "Tokens, Policies")
+}
+System_Ext(ext, "Externe Dienste", "MCP-Server, APIs")
+Rel_D(dev, gw, "Eingaben, Ansichten")
+Rel_D(gw, q, "")
+Rel_D(q, in, "")
+Rel_D(in, ar, "")
+Rel_L(ar, sa, "delegiert")
+Rel_R(ar, cs, "")
+Rel_U(cs, gw, "Ansicht")
+Rel_D(ar, br, "ein lokaler MCP-Server")
+Rel_D(br, ext, "")
+@enduml
 ```
 
 ## 3. Bausteine

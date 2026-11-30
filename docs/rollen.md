@@ -12,30 +12,33 @@ Rollen bleiben nur dann sauber getrennt, wenn sie getrennte Kontexte haben. Spri
 
 ## Überblick
 
-```mermaid
-flowchart LR
-    N[Nutzer<br/>Handy, Dashboard, Playdate] -->|Sprache, Text| C
+Das Bild zeigt, warum niemand direkt aufgerufen wird: Aufträge und Ergebnisse liegen als Dateien in Inboxen, und der Watcher weckt eine Sitzung erst, wenn dort etwas liegt.
 
-    subgraph VM[VM]
-        C[Concierge<br/>nimmt an, ordnet, verteilt]
-        subgraph R1[Rollen-Agent A, z. B. Wissen]
-            I1[(inbox/)] --> A1[Sitzung A]
-        end
-        subgraph R2[Rollen-Agent B, z. B. Bauen]
-            I2[(inbox/)] --> A2[Sitzung B]
-        end
-        IC[(inbox/ des Concierge)]
-        W[Watcher<br/>weckt Sitzungen]
-    end
-
-    C -->|Auftrag| I1
-    C -->|Auftrag| I2
-    A1 -->|Ergebnis, Rückfrage| IC
-    A2 -->|Ergebnis, Rückfrage| IC
-    A2 -.->|Frage an Wissen| I1
-    IC --> C
-    W -.-> A1 & A2 & C
-    C -->|Antwort, Lagebild| N
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(n, "Nutzer", "Handy, Dashboard, Playdate")
+System_Boundary(vm, "Server") {
+  Container(c, "Concierge", "Sitzung", "nimmt an, ordnet, verteilt")
+  ContainerDb(ic, "inbox/ des Concierge", "")
+  ContainerDb(i1, "inbox/ A", "z. B. Wissen")
+  ContainerDb(i2, "inbox/ B", "z. B. Bauen")
+  Container(a1, "Sitzung A", "Rollen-Agent")
+  Container(a2, "Sitzung B", "Rollen-Agent")
+  Container(w, "Watcher", "", "weckt Sitzungen")
+}
+Rel_D(n, c, "Sprache, Text")
+Rel_D(c, i1, "Auftrag")
+Rel_D(c, i2, "Auftrag")
+Rel_D(i1, a1, "")
+Rel_D(i2, a2, "")
+Rel_L(a2, i1, "Frage an Wissen")
+Rel_U(a1, ic, "Ergebnis")
+Rel_U(a2, ic, "Ergebnis, Rückfrage")
+Rel_U(ic, c, "")
+Rel_L(w, c, "weckt (auch A, B)")
+@enduml
 ```
 
 ## Die Rollen

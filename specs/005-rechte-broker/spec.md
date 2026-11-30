@@ -33,25 +33,35 @@ Heute liegen Zugangsdaten dort, wo sie gebraucht werden: Das GitHub-Token der Ba
 
 Der Broker ändert das. Er ist die einzige Stelle, an der Geheimnisse liegen, verschlüsselt. Der Nutzer gibt sie auf einer eigenen, geschützten Seite der Frontdoor ein; sie gehen nie durch eine Rolle. Rollen bitten um Zugang, mit Zweck, und der Nutzer entscheidet fein abgestuft. Am liebsten führt der Broker die Arbeit selbst aus, etwa einen HTTP-Request mit eingesetztem Token, sodass die Rolle das Geheimnis nie in die Hand bekommt. Alles steht im Protokoll.
 
-```mermaid
-flowchart LR
-    U[Nutzer<br/>Browser] -->|"/broker/ (Frontdoor-Login über GitHub,<br/>Passkey-Step-up im Broker)"| FD[Frontdoor]
-    FD --> BW
-    subgraph B[pocket-broker, eigener Dienst und eigene Kennung]
-        BW[Webseite:<br/>Geheimnisse, Anfragen, Freigaben,<br/>Entsperren, Protokoll]
-        BR[Rollen-Schnittstelle<br/>Unix-Socket]
-        DB[(SQLite: Freigaben,<br/>Anfragen, Passkeys,<br/>Audit-Protokoll)]
-        BW --- DB
-        BR --- DB
-    end
-    subgraph O[OpenBao, eigene Kennung, nur Unix-Socket]
-        KV[(KV v2: Geheimniswerte<br/>versiegelt nach Neustart)]
-    end
-    BW -->|"sys/unseal (durchgereicht)"| O
-    BR -->|"AppRole, Werte lesen"| KV
-    R[Rolle<br/>pocket-secret] -->|"Anfrage mit Zweck,<br/>Request ohne Token"| BR
-    BR -->|"Request mit Token"| X[Externer Dienst<br/>z. B. Bilderrahmen-Dienst]
-    R -.->|Hinweis ohne Geheimnis| C[Inbox des Concierge]
+Das Bild zeigt, warum die Rolle das Geheimnis nie sieht: Werte kommen nur über die Webseite des Brokers hinein, liegen in OpenBao, und die Rolle bekommt nur das Ergebnis des Requests, den der Broker mit Token ausführt.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Person(u, "Nutzer", "Browser")
+Container(fd, "Frontdoor", "", "Login über GitHub")
+Container_Boundary(b, "pocket-broker, eigene Kennung") {
+  Component(bw, "Webseite", "", "Geheimnisse, Freigaben, Entsperren")
+  Component(brs, "Rollen-Schnittstelle", "Unix-Socket")
+  ComponentDb(db, "SQLite", "", "Freigaben, Anfragen, Passkeys, Protokoll")
+}
+ContainerDb(kv, "OpenBao", "eigene Kennung", "KV v2, versiegelt nach Neustart")
+Container(r, "Rolle", "pocket-secret")
+ContainerDb(ci, "Inbox des Concierge", "")
+System_Ext(x, "Externer Dienst", "z. B. Bilderrahmen-Dienst")
+Rel_D(u, fd, "/broker/, Passkey-Step-up")
+Rel_D(fd, bw, "")
+Rel_D(bw, db, "")
+Rel_D(brs, db, "")
+Rel_D(bw, kv, "sys/unseal")
+Rel_D(brs, kv, "AppRole, Werte lesen")
+Rel_D(r, brs, "Anfrage mit Zweck, Request ohne Token")
+Rel_D(brs, x, "Request mit Token")
+Rel_R(r, ci, "Hinweis ohne\nGeheimnis")
+Lay_D(db, kv)
+Lay_R(kv, x)
+@enduml
 ```
 
 **Abgrenzung zur Fassung vom 2026-11-28:** Dort stand der MCP-Server mit Regeln je Tool und Bestätigung je Aufruf im Mittelpunkt. Die Neufassung stellt das Fundament davor: sichere Ablage, Anfragen und Freigaben, stellvertretende Nutzung, Protokoll. MCP-Server Dritter, das GitHub-PAT und die Bestätigung einzelner Aufrufe über Geräte bauen darauf auf und sind als spätere Ausbaustufen beschrieben (User Stories 7 und 8).

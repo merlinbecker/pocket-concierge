@@ -8,22 +8,32 @@ Für den Anfang wird nichts Eigenes gebaut, um an den Agenten heranzukommen. Cla
 
 Auf dem Server laufen mehrere Rollen in eigenen Sitzungen: vorne der **Concierge**, mit dem man spricht, dahinter Rollen-Agenten, die über Inboxen Aufträge bekommen ([`rollen.md`](rollen.md)).
 
-```mermaid
-flowchart LR
-    H[Handy<br/>Claude-App, Diktat] --> A[Anthropic<br/>Remote Control]
-    B[Browser<br/>claude.ai/code] --> A
-    S[Laptop<br/>Tailscale SSH] -.->|privates Netz| VM
-    A <-->|nur ausgehend| VM
-    GH[GitHub Actions<br/>Pulumi] -->|legt an| VM
+Das Bild zeigt, warum der Server keine eingehenden Verbindungen braucht: Handy und Browser erreichen die Sitzungen über Remote Control bei Anthropic, der Server verbindet sich nur nach außen; Admin-Zugang gibt es nur über das private Tailnet. Die Sitzungen laufen unter systemd in tmux.
 
-    subgraph VM[Server, Standard Hetzner Cloud]
-        T[systemd + tmux] --> C[Concierge]
-        T --> RA[Rollen-Agent A<br/>z. B. Wissen]
-        T --> RB[Rollen-Agent B<br/>z. B. Bauen]
-        W[Watcher] -.->|weckt| C & RA & RB
-        C -->|Inbox| RA & RB
-        RA & RB -->|Inbox| C
-    end
+```plantuml
+@startuml
+!include C4_Deployment.puml
+!include stil.puml
+Person(h, "Handy", "Claude-App, Diktat")
+Person(b, "Browser", "claude.ai/code")
+System_Ext(a, "Anthropic", "Remote Control")
+Deployment_Node(vm, "Server", "Hetzner Cloud") {
+  Container(c, "Concierge", "Sitzung")
+  Container(w, "Watcher", "", "weckt alle Sitzungen")
+  Container(ra, "Rolle A", "z. B. Wissen")
+  Container(rb, "Rolle B", "z. B. Bauen")
+}
+Person(s, "Laptop", "Tailscale SSH")
+System_Ext(gh, "GitHub Actions", "Pulumi")
+Rel_D(h, a, "")
+Rel_D(b, a, "")
+Rel_U(c, a, "nur ausgehend")
+Rel_D(c, ra, "Inbox, beide Richtungen")
+Rel_D(c, rb, "Inbox")
+Rel_L(w, c, "weckt")
+Rel_D(s, vm, "privates Netz")
+Rel_D(gh, vm, "legt an")
+@enduml
 ```
 
 ## Wo läuft der Server?

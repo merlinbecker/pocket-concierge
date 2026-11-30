@@ -24,18 +24,29 @@
 
 Heute läuft jede Rolle unter einer Kennung mit `sudo NOPASSWD:ALL` (Cloud-Init). Eine kompromittierte oder verführte Rolle ist damit root, und der Broker schützt Geheimnisse nicht vor ihr (Bedrohungsmodell 005, Stufe B). H1 macht den Broker zur echten Grenze:
 
-```mermaid
-flowchart LR
-  subgraph Agenten-Kennung
-    R[Rollen, pocket-server, Watcher]
-  end
-  M[Mensch: Admin-Kennung] -->|sudo ALL| ROOT((root))
-  R -->|sudo, nur Allowlist| A[pocket-update, pocket-restart, pocket-site, Status-Befehle]
-  R -->|pocket-priv request| B[pocket-broker]
-  N[Nutzer im Browser] -->|Passkey je Freigabe| B
-  B -->|Aktion, Parameter, Hash| H[pocket-privd, root, Socket-Aktivierung]
-  H -->|execve ohne Shell| ROOT
-  A --> ROOT
+Das Bild zeigt, warum der Broker mit H1 zur echten Grenze wird: Nur der Mensch hat volles sudo; Rollen kommen an root nur über eine kurze Allowlist oder über eine Freigabe im Broker, die `pocket-privd` ohne Shell ausführt.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(m, "Mensch", "Admin-Kennung")
+Person(n, "Nutzer im Browser")
+System_Boundary(ak, "Agenten-Kennung") {
+  Container(r, "Rollen, pocket-server, Watcher", "")
+}
+Container(a, "sudo-Allowlist", "", "pocket-update, pocket-restart, pocket-site, Status")
+Container(b, "pocket-broker", "")
+Container(h, "pocket-privd", "root, Socket-Aktivierung")
+System(root, "root")
+Rel_D(r, a, "sudo, nur Allowlist")
+Rel_D(r, b, "pocket-priv request")
+Rel_D(n, b, "Passkey je Freigabe")
+Rel_D(b, h, "Aktion, Parameter, Hash")
+Rel_D(h, root, "execve ohne Shell")
+Rel_D(a, root, "")
+Rel_D(m, root, "sudo ALL")
+@enduml
 ```
 
 Die Rollen bleiben unter ihrer bisherigen Kennung. Nicht die Rollen ziehen um, sondern der **Mensch bekommt eine neue Admin-Kennung**. Das vermeidet den Umzug von Home, Claude-Anmeldung, Remote Control, tmux und Gedächtnis (Annahme A1).
