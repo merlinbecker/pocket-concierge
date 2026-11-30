@@ -34,8 +34,8 @@ Format: `[ID] [P?] [Story] Beschreibung`
 ## Phase 4: UI und Host (US4, US6)
 
 - [x] T017 UI `static/`: Themen, Einträge, Ziehen, Knöpfe, Quota, Ausgang
-- [ ] T018 Frontdoor `--eingang-socket` (Ort `/eingang/`, Zone `public`, Name reserviert, `sites.json`); Tests
-- [ ] T019 Unit `pocket-eingang.service`, `host/lib/eingang.sh`, `host/bin/pocket-queue`, `pocket-ausgang`, `pocket-eingang-mode`, `setup-host.sh`, `pocket-status`, pocket-server-Unit; `host/tests/test-eingang.sh`; CI `eingang.yml`, `host.yml`
+- [x] T018 Frontdoor `--eingang-socket` (Ort `/eingang/`, Zone `public`, Name reserviert, `sites.json`); Tests
+- [x] T019 Unit `pocket-eingang.service`, `host/lib/eingang.sh`, `host/bin/pocket-queue`, `pocket-ausgang`, `pocket-eingang-mode`, `setup-host.sh`, `pocket-status`, pocket-server-Unit; `host/tests/test-eingang.sh`; CI `eingang.yml`, `host.yml`
 
 ## Phase 5: Doku
 

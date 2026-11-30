@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Eingangs-Queue (Spec 024): pocket-ausgang, Befehle in specs/024-eingangs-queue-triage/contracts/cli.md
+#   pocket-ausgang --help
+# Spricht mit /run/pocket-eingang/rolle.sock; die Identität (Rolle) ergibt sich aus dem Prozess.
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec "${POCKET_EINGANG_PYTHON:-python3}" -I "$here/../../eingang/pocket_eingang/client.py" ausgang "$@"

@@ -251,7 +251,8 @@ def test_nginx_accepts_config(tmp_path, home):
     (tmp_path / "rt").mkdir()
     assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime,
                                "--broker-socket", "/run/pocket-broker/web.sock",
-                               "--karten-socket", "/run/pocket-karten/web.sock")) == 0
+                               "--karten-socket", "/run/pocket-karten/web.sock",
+                               "--eingang-socket", "/run/pocket-eingang/web.sock")) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
     r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
                        capture_output=True, text=True, env=env)
@@ -281,6 +282,32 @@ def test_karten_aus_ist_404(tmp_path, home):
     tail, pub = blocks(conf_of(tmp_path))
     assert "location ~ ^/karten(/|$) {" in tail and "location ~ ^/karten(/|$) {" in pub
     assert fd.main(render_args(tmp_path, home, d, "--karten-socket", "/run/x;y")) == 1
+
+
+# ---------- Eingangs-Queue (Spec 024) ----------
+
+def test_eingang_zone_public(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--eingang-socket", "/run/pocket-eingang/web.sock")) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    for blk, zone in ((tail, "tailnet"), (pub, "public")):
+        k = blk[blk.index("location /eingang/ {"):]
+        k = k[:k.index("}")]
+        assert "set $pdc_site eingang;" in k and "auth_request /_pdc_auth;" in k
+        assert "owner-only" not in k
+        assert "proxy_pass http://unix:/run/pocket-eingang/web.sock;" in k
+        assert f"proxy_set_header X-PDC-Zone {zone};" in k
+    sites = json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]
+    assert {"name": "eingang", "title": "Eingang", "type": "eingang", "zone": "public"} in sites
+    assert "eingang" in fd.RESERVED
+
+
+def test_eingang_aus_ist_404(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "location ~ ^/eingang(/|$) {" in tail and "location ~ ^/eingang(/|$) {" in pub
+    assert fd.main(render_args(tmp_path, home, d, "--eingang-socket", "/run/x;y")) == 1
 
 
 # ---------- Rechte-Broker (Spec 005) ----------

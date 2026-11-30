@@ -52,6 +52,8 @@ source "$HOST_DIR/lib/hardening.sh"
 source "$HOST_DIR/lib/framepush.sh"
 # shellcheck source=/dev/null  # host/lib/karten.sh (Kartenverteiler, Spec 023)
 source "$HOST_DIR/lib/karten.sh"
+# shellcheck source=/dev/null  # host/lib/eingang.sh (Eingangs-Queue, Spec 024)
+source "$HOST_DIR/lib/eingang.sh"
 # shellcheck source=/dev/null  # host/lib/architektur.sh (Architektur-Seite, Spec 019)
 source "$HOST_DIR/lib/architektur.sh"
 
@@ -590,6 +592,10 @@ fi
 # pocket-frame-push bleibt zuständig, bis POCKET_CONCIERGE_KARTEN_PICPAK=upload gesetzt ist (nur der Nutzer).
 if karten_frame_push_wanted; then frame_push_apply || true; fi
 karten_apply || true
+
+# --- 6d. Eingangs-Queue (Spec 024, Dienst an, Geräte-Eingänge bleiben auf inbox) ------------------
+# Umgeleitet wird nur mit sudo pocket-eingang-mode queue (Nutzer); pocket-update ändert den Schalter nie.
+eingang_apply || true
 
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Eingangs-Queue (Spec 024): Weg der Geräte-Eingänge umschalten. Als root.
+#
+#   pocket-eingang-mode status     Modus (inbox|queue), Dienst, Probe
+#   pocket-eingang-mode queue      umleiten: Text, Sprache und Interaktionen gehen in die Eingangs-Queue (mit Probe)
+#   pocket-eingang-mode inbox      Rückweg: heutiger Weg (Job und pocket-inbox); Einträge der Queue bleiben abrufbar
+#
+# Anleitung: docs/anleitung-eingang.md. pocket-update schaltet nie um.
+set -uo pipefail
+
+HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+REPO="$(dirname "$(dirname "$HERE")")"
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+log() { printf '%s\n' "$*"; }
+warn() { printf 'pocket-eingang-mode: %s\n' "$*" >&2; }
+# shellcheck source=/dev/null  # host/lib/eingang.sh
+source "$HERE/../lib/eingang.sh"
+eingang_settings
+
+usage() { sed -n '4,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+need_root() {
+  [[ $EUID -eq 0 || ${POCKET_EINGANG_MODE_ROOT_OK:-0} == 1 ]] || { warn "Bitte als root: sudo pocket-eingang-mode $1"; exit 1; }
+}
+
+show() {
+  local probe="nicht erreichbar"
+  eingang_client "$REPO" queue status >/dev/null 2>&1 && probe="antwortet"
+  log "Geräte-Eingänge: $(eingang_mode) ($EINGANG_MODE_FILE)"
+  log "Dienst $EINGANG_UNIT: $(systemctl is-active "$EINGANG_UNIT" 2>/dev/null || true), Queue $probe"
+}
+
+case "${1:-status}" in
+  status) show ;;
+  queue)
+    need_root queue
+    if [[ ${POCKET_CONCIERGE_EINGANG:-1} == 0 ]]; then
+      warn "POCKET_CONCIERGE_EINGANG=0: erst den Dienst einschalten (pocket-concierge.env, sudo pocket-update)"
+      exit 1
+    fi
+    if ! eingang_probe "$REPO"; then
+      warn "Probe gescheitert, Modus bleibt $(eingang_mode)"
+      exit 1
+    fi
+    if [[ $(eingang_mode) == queue ]]; then log "Schon im Modus queue."; show; exit 0; fi
+    eingang_mode_set queue || exit 1
+    log "Rückweg: sudo pocket-eingang-mode inbox"
+    show
+    ;;
+  inbox)
+    need_root inbox
+    if [[ $(eingang_mode) == inbox && -e $EINGANG_MODE_FILE ]]; then log "Schon im Modus inbox."; show; exit 0; fi
+    eingang_mode_set inbox || exit 1
+    log "Einträge, die schon in der Queue liegen, bleiben dort (pocket-queue list); der Concierge arbeitet sie ab."
+    show
+    ;;
+  -h|--help|help) usage ;;
+  *) usage ;;
+esac

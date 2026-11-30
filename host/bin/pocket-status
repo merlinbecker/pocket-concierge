@@ -144,6 +144,14 @@ if [[ -r $here/../lib/karten.sh ]]; then
   karten_status "$repo" as_agent env HOME="$home" "$py"
 fi
 
+# Eingangs-Queue (Spec 024): Dienst, Weg der Geräte-Eingänge, Stand der Queue, Ausgang in einer Zeile
+if [[ -r $here/../lib/eingang.sh ]]; then
+  repo="$(dirname "$(dirname "$here")")"
+  # shellcheck source=/dev/null  # host/lib/eingang.sh
+  source "$here/../lib/eingang.sh"
+  eingang_status "$repo" as_agent python3 -I
+fi
+
 # Architektur-Seite (Spec 019): letzter Bau, PlantUML, Timer
 if [[ -r $here/../lib/architektur.sh ]]; then
   # shellcheck source=/dev/null  # host/lib/architektur.sh

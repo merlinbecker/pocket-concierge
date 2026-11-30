@@ -1,0 +1,36 @@
+# Pocket Concierge: Eingangs-Queue mit Triage und Ausgang (Spec 024). pocket-server legt Geräte-Eingaben über
+# /run/pocket-eingang/rolle.sock ab (nur im Modus queue, Schalter pocket-eingang-mode), der Concierge zieht mit
+# pocket-queue, Rollen schreiben mit pocket-ausgang (Identität aus SO_PEERCRED und cgroup); die Frontdoor zeigt
+# /eingang/ über web.sock. Triage mit claude -p (Haiku), Verbrauch getrennt in eingang-triage.jsonl (pocket-quota).
+# Schalter (pocket-concierge.env): POCKET_CONCIERGE_EINGANG (1 = an, Standard). Einstellungen PQE_* in
+# /etc/pocket-concierge/eingang.env (optional). Im Journal stehen IDs, Themen und Ergebnisse, nie Eingaben.
+
+[Unit]
+Description=Pocket Concierge: Eingangs-Queue
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO_DIR@/eingang
+RuntimeDirectory=pocket-eingang
+RuntimeDirectoryMode=0755
+EnvironmentFile=-/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+EnvironmentFile=-/etc/pocket-concierge/eingang.env
+Environment=PQE_DATA=@USER_HOME@/.local/share/pocket-concierge/eingang
+Environment=PQE_AUDIO_ROOT=@USER_HOME@/.local/share/pocket-concierge/server/rec
+# claude (Triage) liegt im Home der Pocket-Kennung
+Environment=PATH=@USER_HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@REPO_DIR@/server/.venv/bin/python -m pocket_eingang.serve
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

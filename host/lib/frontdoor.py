@@ -28,7 +28,7 @@ import tempfile
 from dataclasses import dataclass
 
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
-RESERVED = {"concierge", "broker", "karten", "geraet", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
+RESERVED = {"concierge", "broker", "karten", "eingang", "geraet", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
             "interaction", "inbox", "events", "assets", "gfx", "static", "index"}
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._/@+-]*")
 UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
@@ -311,8 +311,25 @@ def karten_locations(socket_path: str, zone: str) -> list[str]:
     return out
 
 
+def eingang_locations(socket_path: str, zone: str) -> list[str]:
+    """Eingangs-Queue (Spec 024) unter /eingang/: Unix-Socket, Zone public (Seitenrecht eingang, Spec 017).
+    Ändern nach den Regeln der Frontdoor (Login, Seitenrecht, gleiche Herkunft) plus CSRF-Cookie der Seite."""
+    out = [f"    # Eingangs-Queue (Spec 024): {'Tailnet' if zone == 'tailnet' else 'öffentlich hinter dem GitHub-Login'}"]
+    out += block("location = /eingang", ["return 301 /eingang/;"] + security(zone, True))
+    out += block("location /eingang/", [
+        "set $pdc_site eingang;", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
+        "client_max_body_size 256k;",
+        f"proxy_pass http://unix:{socket_path};", "proxy_http_version 1.1;",
+        'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
+        "proxy_set_header X-Forwarded-Prefix /eingang;"] + forward(zone) + [
+        "proxy_buffering off;", "proxy_read_timeout 60s;"] + HIDE + ["proxy_hide_header Referrer-Policy;"]
+        + security(zone, True))
+    return out
+
+
 def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
-                 listen: str = "", broker_public: bool = True, karten_socket: str = "") -> list[str]:
+                 listen: str = "", broker_public: bool = True, karten_socket: str = "",
+                 eingang_socket: str = "") -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
@@ -352,6 +369,10 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         out += karten_locations(karten_socket, zone)
     else:
         out += block("location ~ ^/karten(/|$)", ["return 404;"])
+    if eingang_socket:
+        out += eingang_locations(eingang_socket, zone)
+    else:
+        out += block("location ~ ^/eingang(/|$)", ["return 404;"])
     out += ["    # Web-UI des Concierge"]
     out += block("location /concierge/", ["set $pdc_site concierge;", "auth_request /_pdc_auth;",
                                           "error_page 401 = @pdc_login;"] + to_server)
@@ -407,14 +428,14 @@ def render(sites: list[Site], a) -> str:
     if a.entrance == "shared":
         lines += entry_block(a.port, rt)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",
-                              karten_socket=karten_socket(a))
+                              karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
         lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock",
-                              broker_public(a), karten_socket=karten_socket(a))
+                              broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
         lines.insert(0, SHARED_MARK)
     else:
-        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a))
+        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
         lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket,
-                              broker_public=broker_public(a), karten_socket=karten_socket(a))
+                              broker_public=broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -459,12 +480,19 @@ def karten_socket(a) -> str:
     return getattr(a, "karten_socket", "") or ""
 
 
+def eingang_socket(a) -> str:
+    return getattr(a, "eingang_socket", "") or ""
+
+
 def broker_public(a) -> bool:
     return str(getattr(a, "broker_public", "1")) != "0"
 
 
-def sites_json(sites: list[Site], broker: bool = False, public: bool = True, karten: bool = False) -> str:
+def sites_json(sites: list[Site], broker: bool = False, public: bool = True, karten: bool = False,
+               eingang: bool = False) -> str:
     items = [{"name": s.name, "title": s.title, "type": s.type, "zone": s.zone} for s in sites]
+    if eingang:
+        items.insert(0, {"name": "eingang", "title": "Eingang", "type": "eingang", "zone": "public"})
     if karten:
         items.insert(0, {"name": "karten", "title": "Kartenverteiler", "type": "karten", "zone": OWNER_ONLY})
     if broker:
@@ -516,6 +544,7 @@ def main(argv=None) -> int:
     p.add_argument("--access-log", default="syslog", help="syslog, off oder ein Dateipfad")
     p.add_argument("--broker-socket", default="", help="Web-Socket des Rechte-Brokers (leer = aus)")
     p.add_argument("--karten-socket", default="", help="Web-Socket des Kartenverteilers (Spec 023, leer = aus)")
+    p.add_argument("--eingang-socket", default="", help="Web-Socket der Eingangs-Queue (Spec 024, leer = aus)")
     p.add_argument("--broker-public", choices=["0", "1"], default="1",
                    help="Rechte-Broker öffentlich für den Eigentümer (Spec 018); 0 = nur Tailnet")
     p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
@@ -529,6 +558,9 @@ def main(argv=None) -> int:
     p.add_argument("--strip", default="0")
     p.add_argument("--replace", action="store_true")
     a = p.parse_args(argv)
+    if a.eingang_socket and not SAFE_PATH.fullmatch(a.eingang_socket):
+        print("--eingang-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
+        return 1
     if a.karten_socket and not SAFE_PATH.fullmatch(a.karten_socket):
         print("--karten-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
         return 1
@@ -591,7 +623,8 @@ def main(argv=None) -> int:
     os.makedirs(a.out_dir, exist_ok=True)
     atomic_write(os.path.join(a.out_dir, "nginx.conf"), render(sites, a))
     atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites, bool(a.broker_socket), broker_public(a),
-                                                                       bool(karten_socket(a))))
+                                                                       bool(karten_socket(a)),
+                                                                       bool(eingang_socket(a))))
     return 0
 
 
