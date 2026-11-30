@@ -238,4 +238,4 @@ Alle beantwortet am 2026-11-30 (siehe Clarifications): 1 zurückgestellt (kein L
 
 ## Betroffene arc42-Kapitel (nach Freigabe)
 
-4 (Lösungsstrategie: Architektur-UI, Diagramm-Regel), 5 (Bausteine: Generator, Sammler, `pocket-activity`, Broker `/v1/pending`), 6 (Abläufe: Bau, Status), 7 (Verteilung: Dienst und Timer, Pakete), 8 (Konzepte: Doku und Diagramme, Datenschutz der UI), 9 (ADR 53, 54), 10, 11 (Risiken), 12, 13, 14 (Glossar: C4, PlantUML). Alle Kapitel mit Diagrammen durch die Migration.
+4 (Lösungsstrategie: Architektur-UI, Diagramm-Regel), 5 (Bausteine: Generator, Sammler, `pocket-activity`, Broker `/v1/pending`), 6 (Abläufe: Bau, Status), 7 (Verteilung: Dienst und Timer, Pakete), 8 (Konzepte: Doku und Diagramme, Datenschutz der UI), 9 (Arbeitsnummern ADR 53, 54; endgültig ADR 55, 56, 57), 10, 11 (Risiken), 12, 13, 14 (Glossar: C4, PlantUML). Alle Kapitel mit Diagrammen durch die Migration.

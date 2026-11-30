@@ -116,7 +116,7 @@ Weil alle Rollen ein Home teilen (A8), gibt es nur „alle direkt“ oder „all
 
 ## 10. Weitere verworfene Alternativen
 
-- **Separates Lese-Token** (Spec 019, ADR 55 bzw. 56): ein weiteres Geheimnis beim Nutzer, nur für einen Dienst; mit Regeln je Identität unnötig. Der Sammler bekommt das Profil „nur lesen“.
+- **Separates Lese-Token** (Spec 019, ADR 57): ein weiteres Geheimnis beim Nutzer, nur für einen Dienst; mit Regeln je Identität unnötig. Der Sammler bekommt das Profil „nur lesen“.
 - **PAT bei den Agenten lassen** (Status quo, ADR 22): jede Rolle und jede Prompt-Injection kann es lesen und alles tun, was es darf; kein Protokoll, keine Freigabe.
 - **Fine-grained Token je Rolle**: kleinere Rechte je Rolle, aber mehrere Tokens zu pflegen, weiterhin bei den Agenten und damit lesbar; keine Regeln je Aktion (Merge vs. Kommentar), kein Protokoll. Alle Rollen teilen zudem ein Home und damit `hosts.yml`.
 - **Branch-Schutz und Rulesets auf GitHub statt Regeln im Broker**: sinnvoll als zweite Linie (Anleitung empfiehlt sie), aber der Nutzer selbst arbeitet mit demselben Konto, und Schutzregeln für das eigene Konto bremsen ihn genauso. Der Broker kennt außerdem die Rolle, GitHub nicht.

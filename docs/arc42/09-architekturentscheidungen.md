@@ -1,95 +1,659 @@
 # 9. Architekturentscheidungen
 
-> Teil der [Architektur nach arc42](README.md).
+> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
 
-| ADR | Entscheidung | Begründung |
+Jede Entscheidung steht als ADR mit Datum, Kontext, Entscheidung, Begründung und verworfenen Alternativen. Ersetzte oder geänderte ADRs bleiben stehen, damit der Weg nachvollziehbar ist; ihr Status nennt die Nachfolger. Gilt nur ein Teil weiter, steht das im Status.
+
+**Statuswerte:** *gilt* (entschieden und umgesetzt bzw. nicht umsetzungsbedürftig), *gebaut, standardmäßig aus* (Code da, wirkt erst nach einem Schalter des Nutzers), *entschieden, nicht gebaut*, *geändert durch …* (Kern gilt, Teile nicht mehr), *ersetzt durch …* (gilt nicht mehr), *abgelöst nach Umstellung* (gilt bis zu einem Schalter des Nutzers).
+
+## Nummerierung
+
+Die Nummern 1–62 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurchgang 2026-11-30:
+
+| Stelle | Problem | Bereinigt |
 | --- | --- | --- |
-| 1 | Transkription lokal mit Whisper als Standard | Datenschutz |
-| 2 | Chunked Upload statt Streaming | Playdate-Netz unzuverlässig, Wiederaufnahme nötig |
-| 3 | Polling für Geräte ohne Push-Kanal | Playdate und E-Ink können keinen Push; Web und Brille bekommen Push |
-| 4 | Deklarative Karten-DSL | Neue Darstellungen ohne Client-Update |
-| 5 | Zuerst Bootstrap in der Cloud mit Remote Control (ersetzt „erst lokaler POC“) | Der laufende Agent baut den Rest selbst; Remote Control braucht keine eingehenden Ports |
-| 6 | Downsampling in Lua im POC | Schnell umsetzbar; C nur, wenn zu langsam |
-| 7 | Transkription als austauschbarer Provider | Voxtral ist günstig und gut; lokal bleibt Standard |
-| 8 | Eigener Linux-Server, Standard Hetzner Cloud, IaC mit Pulumi (ersetzt „Azure-VM“) | Rund ein Viertel der Azure-Kosten; einfache Bedienung; Anbieter in `infra/` austauschbar |
-| 9 | Externe Tools nur über einen Rechte- und Tool-Broker. Präzisiert durch ADR 37, 38 und 58 (GitHub als Fähigkeit) | Tokens außerhalb des Agenten; granulare Rechte und Protokoll |
-| 10 | Eingangs-Queue vor dem Agenten, asynchrone Batches. Präzisiert durch ADR 62 (eigener Dienst mit Triage) | Ablegen geht immer; Quota wird geschont |
-| 11 | Generische Ansicht plus Geräte-Adapter | Sehr unterschiedliche Geräte ohne Logik im Client |
-| 12 | Claude Code mit Abo, keine Überlauf-Abrechnung | Kosten planbar; Quota leer heißt warten bis zum Reset |
-| 13 | Remote Control bleibt als Admin-Zugang | Funktioniert unabhängig vom eigenen Gateway; Notfallzugang, wenn eigene Teile kaputt sind |
-| 14 | Rollen als getrennte Sitzungen mit Inbox statt Rollenwechsel in einer Sitzung | Saubere Trennung von Kontext, Skills und Regeln; Rollen bleiben einzeln ansprechbar |
-| 15 | Concierge als einziger Gesprächspartner | Eine Stelle für Sprache, Ordnen und Verteilen; entspricht dem Intake-Agenten |
-| 16 | Wiederanlauf über systemd, Sitzungen mit `--continue` | Alle Rollen kommen nach einem Neustart zurück; Herdr nur als optionale Admin-Ansicht |
-| 17 | Persönliche Werte nur in GitHub-Secrets und -Variablen, in Pulumi als Secrets markiert | Repo und Workflow-Logs sind öffentlich |
-| 18 | Server wird nach dem Anlegen nicht neu gebaut; Updates per `pocket-update` | Anmeldungen, Sitzungen und Inboxen bleiben erhalten |
-| 19 | Web-Kartensimulator vor dem Playdate | Karten und Ablauf schneller iterieren; Server und Karten-DSL werden für den Playdate weiterverwendet |
-| 20 | Zugang nur über Tailscale, kein SSH von außen, keine SSH-Schlüssel | Keine IP-Pflege bei wechselnden Anschlüssen; Zugriff von allen eigenen Geräten; Notfall über die Hetzner-Konsole |
-| 21 | Rollentypen (Bauen, Wissen, Allgemein) mit Vorlagen; Namen nur auf dem Server | Wiederverwendbare Rollen im öffentlichen Repo, persönliche Namen und Inhalte bleiben privat |
-| 22 | *Abgelöst durch ADR 58, sobald der Nutzer umgestellt hat (`pocket-github-mode broker`).* Bau-Rolle mit fine-grained PAT und `gh` statt GitHub-MCP | Lokaler Klon für Tests und Commits; PAT auf ausgewählte Repos beschränkt; MCP erst mit dem Broker |
-| 23 | Gedächtnis des Concierge als eigenes privates Repo, vom Concierge selbst gepflegt | Häufige kleine Änderungen ohne Umweg über die Bau-Rolle; Verlauf und Sicherung außerhalb des Servers |
-| 24 | Nächtliches Wartungsfenster über systemd-Timer; Neustart nur bei neuer Claude-Code-Version und freier Rolle; Reboot durch die Wartung statt durch `unattended-upgrades`; verschiebbar durch den Concierge | Updates wirken ohne Unterbrechung am Tag; eine Verschiebung gilt so für Update, Neustarts und Reboot gleichermaßen |
-| 25 | Geräte-Eingaben bearbeitet der laufende Concierge über seine Inbox (`PDC_AGENT=concierge`), Antwort mit `pocket-card` an einen lokalen Endpunkt; kein eigenes `claude -p` im Server | Ein Gesprächspartner mit Gedächtnis und Lagebild; Watcher und Quota-Pause gelten auch für Geräte; Inbox-Protokoll bleibt das einzige Protokoll zwischen Komponenten ([Spec 007](../../specs/007-web-poc/research.md)) |
-| 26 | Voxtral über die Mistral-API als Provider `voxtral`; der Browser liefert 16-kHz-PCM über den Chunk-Upload | Günstig und gut; WAV ist das sicherste Format für Mistral und Whisper ohne `ffmpeg`; ein Ingest-Weg für alle Geräte; Audio nur bei ausdrücklicher Konfiguration |
-| 27 | Push an die Web-UI per Server-Sent Events mit since-Cursor, gelesen per `fetch` | Eine Richtung reicht, kein Zusatzpaket, Token bleibt im Header, Fortsetzen ist trivial; Rückfall auf Abfrage |
-| 28 | *Geändert durch ADR 45: Die Tailscale-Identität reicht im Tailnet auch für die Web-UI, ohne weitere Anmeldung.* Zugang zur Web-UI nur über `tailscale serve` mit Login-Allowlist (`Tailscale-User-Login`), fail-closed, plus Gerätetoken; kein OAuth | Tailscale liefert die Identität schon; OAuth erst, wenn eine UI je öffentlich wird. Präzisiert durch ADR 29 |
-| 29 | *Abgelöst durch ADR 39 und endgültig durch ADR 45 (kein Web-Passwort mehr, argon2id entfernt).* Passwort-Login und Funnel nur für die Web-UI; OAuth und Passkey später. *Wird mit Umsetzung von ADR 39 und 40 abgelöst (Login über GitHub, Funnel auf 443).* Eigener lokaler Socket für Funnel (8443 → 8001), Eingang am Socket-Port erkannt; argon2id-Hash, Sitzung im SQLite, CSRF, Bremse je Quelle und gesamt | Der Nutzer hat am Rechner kein Tailscale. Ein Passwort für einen Nutzer ist ohne Fremddienst einfach und mit 143 Bit Zufall sicher genug; die Zonentrennung hängt nicht an Kopfzeilen. Passkey (WebAuthn) als nächster Schritt; OAuth erst bei mehreren Nutzern ([Spec 008](../../specs/008-zugang-von-aussen/research.md)) |
-| 30 | Erinnerungen ohne To-do-Dienst: `todos.md` bleibt die Quelle, `pocket-remind` ist nur der Wecker. Zeitgeber als systemd-Timer außerhalb des Modells, Zustellung als dringender Inbox-Auftrag; Rückfallkarte ohne Modell bei Quota-Pause sofort, sonst nach 10 Minuten ohne Übernahme, mit demselben Kartenschlüssel; Antworten (`remind:<id>:<n>:<aktion>`) führt der Server ohne Modell aus | Das Modell kann nicht von selbst aufwachen und soll nicht pollen; eine Erinnerung, die erst nach dem Quota-Reset kommt, ist wertlos. Zustand in Dateien funktioniert ohne Server und übersteht Neustarts ([Spec 009](../../specs/009-erinnerungen/research.md)) |
-| 31 | *Pfad seit ADR 32: `/concierge/gfx/` statt `/web/gfx/`.* Tiles und Schrift als Dateien im Playdate-Format: Bildtabelle `std-table-16-16.png` (Zelle n = DSL-Tile n) und `.fnt` + `…-table-8-16.png`; Startschrift aus Terminus Font (SIL OFL 1.1) per eigenem Konverter, abgeleiteter Name `pocket-8x16`; Auslieferung an die Web-UI unter `/web/gfx/` mit Sitzung und ETag | Der Nutzer will Icons und Schrift selbst im Pixel-Editor zeichnen und teilen; der Playdate lädt das Format ohne Umwandlung; Terminus deckt Deutsch und typografische Zeichen in 8×16 ab und ist frei lizenziert; `/web/assets/` ist durch Karten-Assets belegt ([Spec 010](../../specs/010-tilemap-und-schrift/research.md)) |
-| 32 | *Geändert durch ADR 40 (Zone beim gemeinsamen Eingang aus Kopfzeilen) und ADR 45 (kein Passwort, im Tailnet keine Anmeldung).* Frontdoor mit gemeinsamem Login: eigene nginx-Instanz (Ubuntu-Paket) vor pocket-server, Seiten unter Unterpfaden (`/concierge/`, `/<name>/`), `auth_request` an `/auth/check` in pocket-server, ein Cookie mit `Path=/` je Zone; zwei Listener (8080 Tailnet → 8000, 8081 öffentlich → 8001), Zone am Listener; Seiten per `sites.d` und `pocket-site`, Konfiguration erzeugt und mit `nginx -t` geprüft. Verworfen: Caddy (nicht im Hauptarchiv), Reverse-Proxy in Python (viel eigener Sicherheitscode), systemweites nginx (`www-data`, Standardseite auf Port 80) ([Spec 011](../../specs/011-frontdoor/research.md)) | Rollen bekommen eigene Webseiten, alle sollen mit einem Passwort auch aus dem Internet erreichbar sein. nginx ist erprobt für statische Dateien, SSE und WebSocket, bekommt Sicherheitsupdates, und die Anmelde-Logik bleibt an einer Stelle (`webauth.py`) |
-| 33 | Quota passiv aus drei Quellen: Limit-Eintrag im Verlauf (`resetsAt`) für Pause und Reset-Zeit, Terminal-Meldung als Rückfall, Statuszeile (`rate_limits`) für echte Prozentwerte; Token-Zahlen nur als gekennzeichnete Schätzung je Rolle, Auftragsart und Tag. Logik in `pocket-quota` (Python, nur Standardbibliothek), Watcher bleibt die einzige Stelle, die in Sitzungen tippt, und weckt nach dem Reset nacheinander mit Anstoß für unterbrochene Rollen | Pauschales Warten verschenkt Quota oder erzeugt Fehlversuche; `/usage` zu tippen stört Sitzungen und war ausgeschlossen. Der Verlaufseintrag ist genau, aber undokumentiert, deshalb mit Rückfall; die Statuszeile ist dokumentiert und kostet keine Token. Präzisiert ADR 10 und 12 ([Spec 003](../../specs/003-quota-management/research.md)) |
-| 34 | `choices` als Aktionen-Overlay statt Knöpfen im Inhalt, gezeichnet vom Renderer im 1-Bit-Stil; A öffnet bzw. bestätigt, B schließt; Abhaken ebenfalls über die Aktionen (fokussierter Eintrag, „Abhaken“ vorgewählt, also A, A). Web-UI: Karte auf der größten 5:3-Fläche, ganzzahlig skaliert, wenn das höchstens 15 % kostet, sonst stufenlos ohne Glättung; Bedienung als Leiste, letzte Karten im Menü. Format unverändert (DSL 1.2) | Wunsch des Nutzers: Karte zu klein, Knöpfe nehmen dem Inhalt Platz. A hat damit überall eine Bedeutung, auch auf Karten mit Checkliste und `choices`, und der Playdate braucht keine weitere Taste (A lang bleibt Sprechen). Immer ganzzahlig kostete bis zu 50 % Größe ([Spec 012](../../specs/012-kartendarstellung/plan.md)) |
-| 35 | Feste Layouts als DSL-Form: `layout` (`day`, `day-summary`) mit Datenobjekt `day` statt neuer Elementtypen; Server kürzt (je 3 Einträge, Rest in `more`), rechnet den Kalender (`day.cal`) und erzeugt Rückfall-`elements`; `v` bleibt 1 (DSL 1.3). Neue Tiles (Tagesphasen, Schraffur, Schrägkante, große Ziffern als Meta-Tiles) im Tileset `std`; Invertieren nur durch Umfärben | Die Tageskarte soll immer gleich und dicht aussehen; mit Elementen müsste der Agent das Layout jedes Mal planen. Rückfall-Elemente halten ältere Clients (Playdate) lesbar, eine neue `v` würde sie zur Textkarte machen. Kalender auf dem Server hält den Client dumm ([Spec 013](../../specs/013-karte-heute/plan.md)) |
-| 36 | *Geändert durch ADR 54 (eigenes Layout mit Rand, vier Farben, 7 Zeilen).* Kartenprofile: neben `playdate-400x240` das Profil `picpak-400x300` für einen E-Ink-Bilderrahmen, reine Darstellung, nur Schwarz und Weiß. Der Server zeichnet das PNG selbst mit einem Python-Nachbau des Web-Renderers (Pillow nur zum Laden und Schreiben); Parität über Referenzbilder, die Python und `render.js` (node mit pixelgenauer Canvas-Nachbildung) exakt treffen müssen. Die 60 px mehr gehen an die Listen der Layout-Karten (9 statt 6 Zeilen, je höchstens 6, freie Zeilen zuerst oben); der Server behält dafür je Liste bis zu 6 Einträge (DSL 1.4). Bild über einen lokalen Endpunkt mit Card-Token; Upload über den Broker | Der Rahmen rendert nichts selbst. `render.js` headless bräuchte `node-canvas` (native Abhängigkeit) oder einen Browser, und `pocket-server` hinge an node; das Profil nutzt nur ganzzahlige Rechtecke und Bitmaps und lässt sich exakt nachbauen. Mehr Einträge sind auf dem Rahmen der größte Nutzen, eine größere Schrift gibt es nicht ([Spec 014](../../specs/014-profil-picpak/research.md)) |
-| 37 | **Entschieden 2026-11-30, MVP gebaut 2026-11-30** (Binärdatei statt `.deb`, Signatur bei jeder Installation geprüft; `disable_clustering`). Rechte-Broker als eigener Dienst `pocket-broker` unter eigener Kennung vor **OpenBao** (eigene Kennung `openbao`, nur Unix-Socket für den Broker, kein TCP, keine UI, Speicher `pebbledb`, Version und SHA-256 im Repo). Rollen sprechen nur per Unix-Socket mit dem Broker; der Broker führt HTTP-Requests stellvertretend aus („benutzen“), Werte nur in OpenBao, Freigaben und Protokoll im Broker. Broker meldet sich per AppRole mit Policy nur auf `pocket/` an; Root-Token nach der Einrichtung widerrufen. Verworfen: Modul in pocket-server (nach H1 keine Grenze), systemd-creds/age/pass als Hauptweg (keine Freigaben, kein Widerruf, kein Audit), eigene Verschlüsselung mit Schutzklassen (abgelöst durch einen erprobten Tresor), externer Secret Manager (Secret Zero ohne KMS) | Einzige Variante, die mit Härtung H1 ohne Umbau auch gegen eine kompromittierte Rolle schützt; OpenBao bringt Siegel, Audit und Policies, statt eigene Kryptografie zu bauen; MPL-2.0 ([Spec 005](../../specs/005-rechte-broker/research.md)) |
-| 38 | *Geändert durch ADR 46 und endgültig durch ADR 47: Entsperren im Tailnet allein über die Tailscale-Identität, ohne Passkey und ohne Step-up.* **Entschieden 2026-11-30, gebaut 2026-11-30.** OpenBao mit Shamir-Siegel, nach jedem Neustart versiegelt; Entsperren auf `/broker/` nach Passkey-Step-up, der Broker reicht den Schlüssel an `sys/unseal` durch und speichert oder protokolliert nichts. Empfehlung 1 von 1 plus Offline-Kopie. Bei versiegeltem Tresor: Nutzung scheitert sofort (`sealed`, Exit-Code 75) oder wartet mit `--wait`; Hinweis an den Concierge, Karte „Broker entsperren“. Auto-Unseal nur später auf Wunsch | Der Schlüssel liegt nie auf dem Server, ein Snapshot verrät nichts. Ein einzelner Nutzer hält ohnehin alle Anteile; 2 von 3 verdoppelt die Eingabe ohne Trennung. Neustarts sind selten (ADR 24) ([Spec 005](../../specs/005-rechte-broker/research.md), Abschnitte 11 und 12) |
-| 39 | *Geändert durch ADR 45 (einziger Weg öffentlich, keine Modi, Notzugang nur lokal), ADR 47 (kein Step-up im Broker, weder Passkey noch GitHub) und ADR 51 (Kontenliste statt genau einer Konto-ID).* **Gebaut 2026-11-30 (Teil A und B); Zugangsdaten aus dem Broker (Credential-Datei, `PDC_GITHUB_CREDENTIAL_FILE`) statt `github-oauth.env` per `LoadCredential=` (Umplanung 2026-11-30).** Anmeldung an allen Webseiten der Frontdoor über GitHub: OAuth App mit `read:user`, `state` und PKCE, genau eine numerische Konto-ID, `two_factor_authentication` muss `true` sein, Token sofort widerrufen; Zugangsdaten in `/etc/pocket-concierge/github-oauth.env` (root, 0600) per `LoadCredential=`. Passwort entfällt nach Probe-Anmeldung; Notzugang per Einmal-Link vom Terminal. Passkey-Step-up bleibt im Broker. Verworfen: GitHub App (2FA-Feld nicht dokumentiert), eigener GitHub-Login im Broker, Passwort als lokaler Notzugang | Wunsch des Nutzers; ein Faktor, den der Nutzer ohnehin pflegt, kein eigenes Geheimnis mehr auf dem Server. Präzisiert ADR 28 und löst ADR 29 ab ([Spec 015](../../specs/015-frontdoor-github-login/research.md)) |
-| 40 | *Geändert durch ADR 45: 443 nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung statt „Modus github“.* **Gebaut 2026-11-30, hinter dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` (nur im Anmeldemodus `github`); umgesetzt als Verteiler vor den unveränderten Zonen-Blöcken an Unix-Sockets statt eines Blocks mit Variablen.** Eine Adresse ohne Port: `tailscale serve` und `tailscale funnel` teilen sich 443 und einen Frontdoor-Listener; die Zone kommt aus `Tailscale-Funnel-Request` bzw. `Tailscale-User-Login` (von `tailscaled` gelöscht und selbst gesetzt), ohne eindeutige Tailnet-Identität „öffentlich“; nginx proxyt je Zone an den passenden Socket von pocket-server. Verworfen: Tailnet auf eigenem Port (keine stärkere Trennung, weil 443 aus dem Tailnet ohnehin den gemeinsamen Handler trifft), Tailscale Services (mehr Einrichtung, Funnel nicht dokumentiert) | Wunsch des Nutzers; eine Rückruf-URL; Funnel kann nur 443, 8443 und 10000, ein Port nur einen Handler. Ändert ADR 32 (Zone am Listener → Zone aus Kopfzeilen, Port-Prüfung in pocket-server bleibt) ([Spec 015](../../specs/015-frontdoor-github-login/research.md)) |
-| 41 | *Geändert durch ADR 46, 47 und 48: Vorbedingung ist eine nicht fälschbare Tailnet-Zone statt „Passkey im Broker“ bzw. „Broker bestätigt über GitHub“; Freigaben im Tailnet ohne Step-up.* **Gebaut 2026-11-30, standardmäßig aus (`POCKET_CONCIERGE_HARDENING=1`).** Abweichend von der Skizze behalten die Rollen ihre Kennung; nur der Mensch bekommt eine neue Admin-Kennung (kein Umzug von Claude-Anmeldung, Remote Control, Gedächtnis). Aktivierung nur nach bestätigtem Login der Admin-Kennung, mit root-eigenem Klon und Passkey im Broker; Rückweg `pocket-hardening off`, nie automatisch bei fehlender Vorbedingung. Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung für den Menschen. Allowlist weniger Befehle per sudoers mit festen Argumenten bzw. prüfenden Wrappern; alles andere als „privilegierte Aktion“ über den Broker mit Passkey-Freigabe, ausgeführt von `pocket-privd` (root, Katalog, `execve` ohne Shell, Hash-Bindung von Anzeige und Ausführung); Pakete, Netz, Firewall und freie Befehle nur einmalig. `pocket-update` braucht eine Freigabe, sobald sich etwas außerhalb einer Positivliste ändert, gebunden an den Commit-Hash | Ohne H1 ist jede Rolle root, und kein Broker schützt Geheimnisse vor ihr. Pflicht-Reviews bei GitHub scheitern am einen Konto, Signaturen an „web-flow“ ([Spec 016](../../specs/016-haertung-h1/spec.md), [Spec 005](../../specs/005-rechte-broker/research.md), Abschnitt 14) |
-| 42 | *Geändert durch ADR 46 und 47: kein erster Passkey, keine einfache Bestätigung, kein Einrichtungscode; die Ersteinrichtung geht im Tailnet allein über die Tailscale-Identität; `passkey-reset` und `setup-code` entfallen.* **Gebaut 2026-11-30.** Einrichtung von OpenBao auf der Broker-Seite statt am Terminal: `sys/init` 1 von 1, Schlüssel genau einmal in der Antwort (`no-store`), Root-Token nur im Speicher für KV, Audit, AppRole und Policy, danach widerrufen. Erster Passkey im **Einrichtungsmodus** (nur ohne Passkey, nur Tailnet-Zone mit Allowlist, abschaltbar), danach weitere nur mit Step-up; RP-ID beim ersten Passkey festgehalten. Verworfen: `sudo pocket-broker init`, Einmal-Link vom Terminal | Vorgabe des Nutzers: alles im Browser, ohne SSH. Das Fenster bis zum ersten Passkey ist ein ehrlich benanntes Restrisiko (Hinweis an den Concierge, `passkey-reset`) ([Spec 005](../../specs/005-rechte-broker/spec.md), „Henne-Ei“) |
-| 43 | **Gebaut 2026-11-30.** Der Broker schreibt nur in seinen eigenen Spool (`outbox/`, `notify/`); ein root-Helfer (`pocket-broker spool`, ausgelöst von einer path-Unit) stellt Hinweise per `pocket-inbox` an den Concierge zu, verschlüsselt das AppRole-Credential mit `systemd-creds` und legt **Credential-Dateien für freigegebene Systemdienste** an (0600, Dienstnutzer, nur Ziele aus `PKB_DELIVER_TARGETS`; Format der `CredentialSource` aus Spec 015). Klartext verlässt den Broker nur so und nie an Rollen | Eigene Kennung des Brokers bleibt ohne Rechte an Inboxen und fremden Dateien; ein kleiner, prüfbarer root-Schritt statt Broker als root. Verworfen: Broker in der Gruppe der Rollen, eigene AppRole je Dienst (mit H1 neu bewerten) ([research.md](../../specs/005-rechte-broker/research.md), Abschnitt 17) |
-| 44 | *Geändert durch ADR 46 und 47: Freigabe im Tailnet ohne Passkey und ohne Step-up; die Bindung an Anfrage, Hash, Art und Dauer bleibt; Einrichtungscode entfällt. Gegen lokal gefälschte Tailnet-Kopfzeilen schützt erst ADR 48.* **Gebaut 2026-11-30, nur mit H1 aktiv.** Privilegierte Aktionen: Katalog nur im root-Helfer `pocket-privd` (Socket-Aktivierung, Socket nur für die Broker-Kennung); der Broker lässt jede Anfrage rendern und zeigt argv und Hash; Freigabe mit eigener Passkey-Bestätigung je Freigabe (kein Step-up-Fenster), Challenge an Anfrage, Hash, Art und Dauer gebunden; Ausführung per `systemd-run` als kurzlebige Unit. Mit H1 außerdem Frontdoor unter eigener Kennung, Web-Socket des Brokers nur aus deren cgroup, Einrichtungsmodus nur mit Code vom Terminal. Verworfen: Katalog im Broker (der Broker ist nicht root und soll nicht bestimmen, was root ausführt), Ausführung direkt im Helfer-Prozess (Kindprozesse und Zeitlimit unsicher), Socket 0660 mit Gruppe statt cgroup-Prüfung, Step-up-Fenster für Freigaben (gestohlene Sitzung gäbe 15 Minuten root) | Freigegeben wird nur, was angezeigt wurde; eine Rolle kann weder den Katalog noch die Anzeige noch die Freigabe beeinflussen ([Spec 016](../../specs/016-haertung-h1/research.md), R6–R11) |
-| 45 | *Restrisiko geändert durch ADR 47 und 48: Ändern im Broker braucht keinen Step-up mehr; die lokale Nachahmung wiegt dadurch schwerer und ist Vorbedingung für H1.* **Entschieden und gebaut 2026-11-30 (Nachtrag zu Spec 015, Erratum zu Spec 005 und 016).** Im Tailnet keine Web-Anmeldung mehr: Eine Tailscale-Identität aus `PDC_ALLOWED_LOGINS` reicht für alle Seiten der Frontdoor einschließlich `/broker/` (`/auth/check` 204 ohne Sitzung), CSRF-Token per HMAC an die Identität gebunden. Öffentlich nur GitHub-OAuth; kein Web-Passwort (`PDC_WEB_PASSWORD_HASH`, `PDC_WEB_LOGIN_MODE` ignoriert, alte Passwort-Sitzungen gelöscht, `/auth/login` 410, argon2-cffi entfernt). Ohne gültige GitHub-Werte ist der öffentliche Eingang zu; Funnel bleibt auf 8443 (stabile Rückruf-Adresse). 443 nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung. Notzugang nur lokal über SSH-Tunnel. `pocket-web-login` ohne `switch`, `pocket-web-password` abgekündigt. Zonen-Erkennung unverändert | Ein zweiter Login im Tailnet brachte wenig, weil Tailscale die Identität schon liefert; ein Passwort war ein eigenes Geheimnis mit Bremse und Pflege. Restrisiko: Ein lokaler Prozess kann Tailscale-Kopfzeilen über `127.0.0.1` nachahmen und ohne Sitzung lesen; Ändern im Broker braucht den Step-up (ADR 46). Möglicher Folgeschritt: `tailscale serve` auf einen Unix-Socket (Kapitel 13). Löst ADR 29 endgültig ab, ändert ADR 28, 39, 40 ([Spec 015](../../specs/015-frontdoor-github-login/spec.md)) |
-| 46 | ~~Step-up über GitHub~~ *Ersetzt durch ADR 47 (Korrektur des Nutzers am selben Tag, spät): Step-up, einfache Bestätigung und Einrichtungscode sind aus dem Code entfernt. Bestehen bleibt nur das Ende der Passkeys (ADR 49).* **Entschieden und gebaut 2026-11-30, am selben Tag wieder entfernt.** Step-up im Broker über eine frische GitHub-Anmeldung statt Passkeys (WebAuthn und py_webauthn entfernt, Tabelle `passkeys` beim Start gelöscht, `passkey-reset` entfällt): Kennung vom Broker, Anmeldung über `/auth/github/start?stepup=…` mit derselben Rückruf-Adresse, Rückfrage `GET /internal/github-stepup` bei pocket-server (lokal, `PKB_SERVER_URL`). Nur Eigentümerkonto, 2FA Pflicht (auch bei `PDC_GITHUB_REQUIRE_2FA=0`), höchstens 5 Minuten alt, gilt bis 5 Minuten nach der Anmeldung für mehrere Aktionen. Step-up für Initialisieren, Entsperren, Geheimnis eintragen oder löschen, Freigeben, Verlängern, Sperre aufheben, privilegierte Aktionen (Bindung an Anfrage, Hash, Art, Dauer bleibt); ohne für Ansehen, Ablehnen, Entziehen, Alles sperren. Ersteinrichtung: Solange pocket-server `ready=false` meldet (keine Antwort = zu), einfache Bestätigung ohne zweiten Faktor im Tailnet, protokolliert, mit H1 nur mit Einmal-Code `pocket-broker setup-code`; sobald GitHub gilt, zu | Ein Faktor, den der Nutzer ohnehin pflegt; kein Passkey-Verlust mehr. Entsperren nach Reboot geht trotz versiegeltem Tresor, weil die GitHub-Werte als Credential-Datei bei pocket-server liegen. Ehrlich schwächer als Passkey: GitHub ist einziger zweiter Faktor, eine bestehende GitHub-Browser-Sitzung genügt, und pocket-server läuft unter der Kennung der Rollen (Kapitel 11). Ändert ADR 38, 39, 41, 42, 44 |
-| 47 | *Geändert durch ADR 52: `/broker/` auch von außen für den Eigentümer, Ändern dort mit Step-up, den der Broker selbst prüft; im Tailnet gilt ADR 47 unverändert.* **Entschieden und gebaut 2026-11-30 (spät; Korrektur des Nutzers zu Spec 005, 015 N6 und 016).** Im Tailnet volle Rechte im Broker allein über die Tailscale-Identität aus der Allowlist: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen und löschen, freigeben, verlängern, Sperre aufheben, privilegierte Aktionen freigeben, Konten verwalten. Akteur im Protokoll `tailnet:<login>` (vorher `nutzer`). `/broker/` bleibt nur im Tailnet. Entfernt: Step-up über GitHub (`/internal/github-stepup`, Tabelle `web_stepup`), einfache Bestätigung der Ersteinrichtung, `pocket-broker setup-code`. Verworfen: Step-up über GitHub (ADR 46, am selben Tag gebaut und entfernt), Passkey-Step-up (ADR 49), Umbau des GitHub-Step-ups so, dass der Broker den OAuth-Code selbst tauscht (gegenstandslos), einfache Bestätigung mit Einmal-Code | Der Tailscale-Login läuft selbst über GitHub; ein zweiter GitHub-Durchlauf im selben Browser bringt wenig, solange eine bestehende GitHub-Sitzung genügt, und pocket-server, der ihn bestätigte, lief unter der Kennung der Rollen. Kein Henne-Ei mehr bei der Ersteinrichtung. Preis: Wer ein Tailnet-Gerät mit erlaubtem Login hat, darf alles; ein lokaler Prozess, der Tailnet-Kopfzeilen nachahmt, ebenfalls (ADR 48). Ersetzt ADR 46, ändert ADR 38, 41, 42, 44, 45 ([Spec 005](../../specs/005-rechte-broker/spec.md), „Korrektur“) |
-| 48 | **Entschieden 2026-11-30 (spät); Prüfung gebaut, Umsetzung nicht gebaut.** Vorbedingung für H1 ist eine **nicht fälschbare Tailnet-Zone**: `tailscale serve` zeigt auf einen Unix-Socket der Frontdoor (`unix:/pfad`), den nur `tailscaled` und nginx öffnen dürfen, statt auf TCP `127.0.0.1:8080`. `hardening_zone_problems` (`host/lib/hardening.sh`, `pocket-hardening check`) liest `tailscale serve status --json` und meldet jeden Tailnet-Handler, der nicht auf `unix:` zeigt; bis dahin lässt sich H1 nicht einschalten. Verworfen: Step-up als Ausgleich (ADR 47), H1 trotz fälschbarer Zone einschalten (eine Rolle hätte über `/broker/` dieselben Rechte wie der Nutzer) | Mit ADR 47 ist die Tailnet-Zone der einzige Schutz der Broker-Seite. Über TCP an `127.0.0.1` kann jeder lokale Prozess die Kopfzeilen von `tailscaled` setzen; an einem Unix-Socket entscheiden Dateirechte, wer verbinden darf. Offen: ob `tailscale serve` an Unix-Socket-Ziele dieselben Kopfzeilen setzt, und die Rechte des Sockets (Kapitel 13). Ändert ADR 41 ([Spec 016](../../specs/016-haertung-h1/spec.md), Korrektur) |
-| 49 | **Verworfen 2026-11-30: Passkeys (WebAuthn).** Weder als Anmeldung noch als Step-up im Broker, auch nicht optional. Code und Abhängigkeit `webauthn` (py_webauthn) entfernt; die Tabelle `passkeys` wird beim Start gelöscht (Protokoll `passkeys-entfallen`), `pocket-broker passkey-reset` entfällt. Vorher geplant bzw. gebaut: Passkey als Step-up im Broker (ADR 38, 39, 42, 44), Passkey-PRF für Auto-Unseal | Passkeys wurden auf dem Server nie eingerichtet und sperrten den Nutzer aus (ohne Passkey kam er nicht mehr in den Broker); Tailnet und GitHub decken die Zonen ab. Preis: Es gibt keinen Faktor mehr, den eine Rolle mit Shell sicher nicht fälschen kann; den soll die Zonenbindung liefern (ADR 48) ([Spec 005](../../specs/005-rechte-broker/spec.md), Erratum) |
-| 50 | **Verworfen 2026-11-30: Web- bzw. Master-Passwort.** Kein Passwort mehr für die Frontdoor, auch nicht als lokaler Notzugang: `POST /auth/login` 410, `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` ignoriert (Warnung im Journal), alte Passwort-Sitzungen gelöscht, argon2-cffi entfernt, `pocket-web-password` abgekündigt (nur `--status`, `--logout-all`), `pocket-web-login switch` entfällt. Notzugang stattdessen per Einmal-Link vom Terminal, nur lokal. Vorher: Passwort-Login mit argon2id (ADR 29), Modi `password|both|github` (ADR 39) | Ein Passwort war ein eigenes Geheimnis auf dem Server mit Bremse und Pflege; im Tailnet liefert Tailscale die Identität, öffentlich GitHub. Ein Passwort zum Raten fällt als Angriffsfläche weg. Preis: Fällt GitHub aus, gibt es öffentlich keine neue Anmeldung (Kapitel 11) ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Nachtrag N2) |
-| 51 | **Entschieden und gebaut 2026-11-30.** Weitere GitHub-Konten für die Webseite: Liste im Broker („Webseite: GitHub-Konten“) mit numerischer Konto-ID als Schlüssel, Login nur Anzeige (aufgelöst über `api.github.com/users/<login>`), genau ein Eigentümer (alle Seiten, nicht entfernbar, übertragbar, allein für `/broker/`), Seiten je Konto („alle“ oder Auswahl), 2FA für alle. Auslieferung als eigene Credential-Datei `github-accounts` (JSON) über den Spool neben `github-oauth`; pocket-server liest bei Änderung neu, Sitzungen sind je Konto gebunden (`SHA-256("github:<id>")`) und enden beim Entfernen. Seitenrechte in `/auth/check` aus `X-PDC-Site` (nginx je `location`) **und** `X-Original-URI`; beide müssen erlaubt sein. Rückfall ohne Liste: `PDC_GITHUB_ALLOWED_ID`. Verworfen: Feld mit mehreren IDs im Dienst-Zugang `github-oauth` (jede Änderung bräuchte den entsperrten Tresor, Seiten passen nicht in `KEY=wert`), Login als Schlüssel (umbenennbar), Seitenname nur aus einer Quelle | Wunsch des Nutzers (Gäste für einzelne Seiten). Die Liste ist kein Geheimnis und soll auch bei versiegeltem Tresor gelten. Zwei Quellen für den Seitennamen: eine gefälschte Kopfzeile kann nur verbieten, nie erlauben. Präzisiert ADR 39 ([Spec 017](../../specs/017-web-konten/plan.md)) |
-| 52 | **Entschieden und gebaut 30.11.2026 (Spec 018).** (a) **Zone einer Seite als bewusst gesetztes Attribut** (`public`, neu `owner-only`, `tailnet-only`; `pocket-site … --zone`, `pocket-site zone`), Standard bleibt `public`. Die Startseite zeigt von außen alle Seiten, die das Konto öffnen darf: `tailnet-only` grau mit „nur im Tailnet“ und ohne Link; Etiketten „auch von außen (GitHub-Login)“ bzw. „(nur Eigentümer)“ statt „öffentlich“. Grundsatz: keine Seite und kein Asset ohne Anmeldung. (b) **`/broker/` auch von außen, nur für den Eigentümer** (Zone `owner-only`, `X-PDC-Site-Zone` an `/auth/check`, abschaltbar mit `POCKET_FRONTDOOR_BROKER_PUBLIC=0`): Ansehen mit der GitHub-Sitzung, jede Änderung nur nach einem **Step-up, den der Broker selbst prüft**: eigener OAuth-Ablauf (state, PKCE-Verifier im Broker, Ablauf-Cookie `SameSite=Lax`), Rückruf über dieselbe einzige Callback-URL wie der Login, `/auth/github/callback`, Weiche in der Frontdoor über `state=brk.…` (Nachtrag 30.11.2026; zuvor Unterpfad `/auth/github/callback/broker`, verworfen, weil GitHub Unterpfade nur mit *wildcard matching* der App annimmt), Code-Tausch mit eigener Kopie des Client-Secrets (Credential `pocket-broker.github-oauth` über den Spool), Konto-ID des Eigentümers aus der eigenen Kontenliste, `two_factor_authentication: true`, 5 Minuten, Akteur `github:<login>`. Im Tailnet unverändert (ADR 47). **Alternativen:** jede Seite außer der Geräte-API automatisch öffentlich (verworfen: Upstream-Dienste können APIs ohne eigene Anmeldung sein); Tailnet-only-Seiten von außen ganz verstecken (bisher; verworfen, der Nutzer will die Übersicht); verlinken und beim Klick 404 (irreführend); Step-up wieder über pocket-server (ADR 46; verworfen, mit H1 fälschbar); ehrliche H1-Vorbedingung ohne eigenen Tausch (verworfen, der eigene Tausch kostet wenig); `/broker/` weiter nur im Tailnet (verworfen, Wunsch des Nutzers); rechte-mindernde Aktionen ohne Step-up (verworfen: einfacher und ein Akteur aus einer Quelle; sperren geht sofort im Tailnet und am Terminal) | Wunsch des Nutzers: Broker unterwegs ohne Tailscale nutzen und alle Seiten auf der Startseite sehen. Der eigene Tausch macht die Prüfung unabhängig von pocket-server, dessen Kennung die Rollen mit H1 teilen; ein Code für das Eigentümerkonto entsteht nur mit dessen Zustimmung, ein fremder Code passt nicht zum Verifier. Preis: Von außen ist das GitHub-Konto mit 2FA der einzige Faktor, und GitHub fragt bei erlaubter App nicht erneut nach dem Passwort (Kapitel 11). Ändert ADR 47 (Broker nicht mehr nur im Tailnet) und ADR 51 (`/broker/` nur Eigentümer, jetzt auch von außen) ([Spec 018](../../specs/018-broker-oeffentlich/spec.md)). **Nachtrag 30.11.2026 (Entscheidung des Nutzers):** Alle Webseiten der Frontdoor sind für den angemeldeten Nutzer auch von außen hinter dem GitHub-Login erreichbar; keine Seite ist mehr standardmäßig „nur im Tailnet“. Standard für neue Seiten ist `public` (in `pocket-site` und im Generator schon so). `tailnet-only` bleibt technisch erhalten, aber nur als bewusste Ausnahme (normalerweise nicht nötig). Unverändert öffentlich 404: Geräte-API, `/internal/*`, `/health`, `/inbox`; `/broker/` bleibt `owner-only`. Preis: größere Angriffsfläche (Kapitel 11); schließt die offene Frage zum Standard (Kapitel 13) |
-| 53 | *Wird mit `POCKET_CONCIERGE_KARTEN_PICPAK=upload` durch den PicPak-Adapter des Kartenverteilers abgelöst (ADR 59); bis dahin gilt sie unverändert.* **Entschieden und gebaut 30.11.2026 (Spec 020), standardmäßig aus.** Der automatische Upload auf den Bilderrahmen läuft als **eigene systemd-Unit `pocket-frame-push.service`** mit eigener Broker-Identität `dienst:pocket-frame-push` (cgroup, ohne Änderung am Broker) und eigener Freigabe je Zugang; Dauerläufer mit 5-s-Abfrage von `pdc.db` (nur lesend) statt Timer oder Ereignis aus dem Server; Rendern im Dienst mit `picpak.render_png`; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, gültig ist die neueste Karte `heute-T`/`abend-T`; höchstens ein Upload je 60 s und Rahmen, nur bei geändertem SHA-256; Fehler: `Retry-After`, Backoff, je ein Hinweis bei 75/77, eigene Anfrage bei `no_grant`. Konfiguration nur in `pocket-concierge.env` (`POCKET_CONCIERGE_FRAME_PUSH`, Liste) | Eine Rollen-Freigabe hätte der Rolle beliebige Uploads erlaubt und den Upload an deren Sitzung gehängt; die Unit-Identität ist einzeln entziehbar und im Protokoll eindeutig. Dauerläufer statt Minutentimer, damit Sperrfristen sekundengenau gelten und kein Upload eine Minute verliert; Zeitzone der Instanz statt Systemzeit. Verworfen: Upload aus einer Rolle, Timer jede Minute, Hook in pocket-server, systemd-Timer für 05:30 |
-| 54 | **Entschieden und gebaut 30.11.2026 (Spec 021, Rückmeldung des Nutzers zum ersten Bild auf dem echten Rahmen).** **PicPak bekommt ein eigenes Layout und vier Farben.** Das Profil `picpak-400x300` ist kein Ableger des Layouts 400×240 mehr; gemeinsam bleiben nur Tileset, Schrift und Kartenlogik. Rundum 16 px weißer Rand (Nutzfläche 368×268), weil die Blende den Rand verdeckt; Listen der Layout-Karten 7 statt 9 Zeilen. Farben genau Schwarz, Weiß, Rot, Gelb (Ankerfarben des Bilderrahmen-Dienstes, `dither=none`), Paletten-PNG mit vier Einträgen. Schrift nur schwarz auf Weiß/Gelb oder weiß auf Rot/Schwarz, geprüft an jeder Textstelle des fertigen Bildes. Zwei Themes: `rot` (kräftig, Standard) und `gelb` (dezent); Standard über `PDC_PICPAK_THEME`, Endpunkt mit `theme`, Web-Vorschau mit `?theme=`. `render.js` hat dafür einen eigenen Zeichenweg (`drawPicpak`), die Parität prüfen Referenzbilder je Theme in RGB. **Alternativen:** Layout 400×240 nur verschieben und verkleinern (verworfen: Kopf und Spalten passen nicht ohne eigene Maße); RGB-PNG (verworfen: größer, Farben nicht per Konstruktion exakt); Farben per Dithering (verworfen: der Dienst rendert ohne Dithering, Text würde unruhig); ein einziges Farbschema (verworfen: Wirkung auf dem Panel unbekannt, deshalb eine dezente Alternative) | Der Rahmen schnitt Wochentage, Stempel und „+n weitere“ ab, und er kann Farbe. Eigenes Layout hält Playdate und Web unverändert. Präzisiert ADR 36 ([Spec 021](../../specs/021-picpak-farbe/spec.md)) |
-| 55 | **Entschieden und gebaut 30.11.2026 (Spec 019).** **Architektur-Seite als statische Seite aus eigenem Generator.** Python mit `markdown-it-py` (Distributionspaket), baut aus dem committeten Stand aller Repos der Bau-Rollen Seiten mit Seitenleiste, Spec-Übersicht (Phase, offene Fragen, was/warum/wann), arc42-Kapiteln, Suche im Browser und Plaketten; Auslieferung über die Frontdoor als `/architektur/` (Zone `public`), Timer jede Minute, Neubau nur bei neuem Commit, ohne Netz. Standardmäßig an (nur lesend, hinter dem Login). **Alternativen:** MkDocs Material (rund 25 pip-Pakete, ein Projekt je Repo, rohes HTML schwer abzuschalten, Spec-Stand trotzdem selbst zu bauen), Docusaurus (Node mit Hunderten Paketen), dynamisch in pocket-server (mehr Code an der Anmeldestelle) | Die besonderen Teile (Repos automatisch, Spec-Phasen, Diagramm-Prüfung) wären ohnehin eigener Code; ein Paket, volle Kontrolle über Sicherheit und Datenschutz, Stil wie die Web-UI ohne Build. Preis: Suche und Navigation schlichter als bei Material ([Spec 019](../../specs/019-architektur-ui/research.md)) |
-| 56 | **Entschieden und gebaut 30.11.2026 (Spec 019, Regel des Nutzers für alle Repos).** **Diagramme nur als PlantUML mit C4-PlantUML direkt im Markdown, lokal gerendert.** Keine SVGs oder `.puml`-Dateien im Repo; gerendert in der CI „Docs“ und beim Bau der Architektur-Seite mit `plantuml.jar` (MIT, Version und SHA-256 festgelegt), Java und Graphviz aus der Distribution, C4-PlantUML v2.14.0 als Kopie mit Lizenz, Sicherheitsprofil `ALLOWLIST`, Includes nur über Namen. A4 hochkant (≤ 800 × 1200 px), Fokus auf das Warum; die 24 Ablaufbilder sind zu wenigen verdichtet. Mermaid verboten (Verfassung 1.2.0, Prinzip VIII). **Alternativen:** Mermaid behalten (GitHub rendert es, C4 dort experimentell, im Browser bräuchte es Mermaid-JS); SVGs einchecken (vom Nutzer abgelehnt); PlantUML-Server als Dienst (dauerhaft Speicher); öffentlicher Renderer (private Repos); C4 aus der Standardbibliothek der Jar (Version an die Jar gebunden) | Einheitliche, druckbare Diagramme in allen Repos ohne fremden Dienst. Preis: Java und Graphviz (etwa 250 MB) auf dem Server und in der CI; auf GitHub erscheint nur der Quelltext |
-| 57 | **Entschieden 30.11.2026 (Spec 019, Entscheidung des Nutzers).** **Status der Architektur-Seite zunächst nur aus lokalen Quellen, GitHub später über den Broker.** „Laufend“ und „Freigaben nötig“ zeigen ein laufendes `pocket-update` bzw. Wartungsfenster und die Zahlen offener Anfragen und privilegierter Aktionen aus `/run/pocket-broker/status.json`, mit Link auf `/broker/`; GitHub erscheint als „Status folgt“. Kein Lese-Token. **Verworfen bzw. zurückgestellt:** Sammler mit eigenem Lese-Token im Broker (Spec 019, ursprünglicher Plan), `gh` mit dem PAT der Bau-Rolle (am Broker vorbei), Browser fragt GitHub (Token im Browser) | Der Nutzer will GitHub-Zugriffe nur über den Broker, als Fähigkeit statt Geheimnis (Spec 022). Bis dahin ist der lokale Teil billig und ohne neues Geheimnis |
-| 58 | **Entschieden und gebaut 30.11.2026 (Spec 022), Umstellung durch den Nutzer.** **GitHub nur über den Broker: Fähigkeit statt Geheimnis.** Das PAT liegt nur im Broker (OpenBao, Geheimnistyp `github`, Token-Quelle austauschbar für eine spätere GitHub App). `gh` spricht über `http_unix_socket` Klartext mit `/run/pocket-broker/gh.sock`, `git` über `url.<gateway>.insteadOf` mit einem Smart-HTTP-Gateway auf `127.0.0.1`; die Identität kommt aus `SO_PEERCRED` bzw. per `sock_diag` aus der cgroup des Client-Sockets. Jeder Aufruf wird zu einer kanonischen Aktion (Repo, Operation, Klasse, Bindung) und gegen Repo-Liste und Regeltabelle geprüft (REST nach Methode und Pfad, GraphQL mit `graphql-core`, Push mit Quarantäne neben einem Spiegel); Kritisches nur mit einmaliger, gebundener Freigabe, alles im Protokoll mit Hash-Kette. Regeln des Nutzers: Default-Branch je Repo, Workflow-Dateien und `workflow_dispatch` und Deploy-Freigaben mit Freigabe, Neustart und Abbruch frei; alles ohne Code änderbar außer Force-Push und Löschen. Umstellung mit Probe, Sicherung und Rückweg (`pocket-github-mode`), danach Rotation. `pocket-update` stellt nichts um. Löst ADR 22 ab, präzisiert ADR 9, ersetzt das Lese-Token aus Spec 019 (ADR 57) durch das Profil „nur lesen“ | Das Token beim Agenten war für jede Rolle und jede eingeschleuste Anweisung lesbar und galt für alles; jetzt kennt die Rolle weder Token noch Rechteumfang, und Unumkehrbares geht nur mit dem Nutzer. Preis: mehr Code im Broker, `git` und `graphql-core` im Broker, Spiegel auf der Platte, Unterbrechung bei Merges; bis H1 und für root bleibt das Token lesbar |
-| 59 | **Entschieden und gebaut 30.11.2026 (Spec 023), parallel zum Bestand.** **Kartenverteiler als eigener Dienst** `pocket-karten.service` (eigene SQLite, Sockets `rolle.sock` und `web.sock` unter `/run/pocket-karten/`) zwischen Rollen und Geräten: Einliefern mit Quelle aus `SO_PEERCRED` und cgroup (wie Broker), Prüfung mit `cards.py`, Auswahl, Rendern je Profil (DSL-JSON bzw. PNG mit `picpak.py`), Zustellen per Abruf, SSE bzw. Upload über den Broker (`dienst:pocket-karten`), Abgleich beim Abhaken. Geräte sprechen weiter nur mit pocket-server, der über die Weiche `PDC_KARTEN_MODE` (`parallel` Standard, `karten`) weiterreicht. Ersetzt das Device-Gateway aus Spec 004 und, nach dem Umschalten `POCKET_CONCIERGE_KARTEN_PICPAK=upload`, `pocket-frame-push` (ADR 53). Verworfen: Modul in pocket-server (kein eigener Zustand, keine eigene Broker-Identität), Nachrichtendienst (zu groß), PicPak weiter als eigener Prozess (zwei Stellen für Auswahl und Abgleich). |
-| 60 | **Entschieden und gebaut 30.11.2026 (Spec 023).** **Matrix plus Vertraulichkeit, Geräteschlüssel je Gerät.** Schalter je (Kartentyp, Gerät), neue Typen und neue Geräte zunächst AUS; Vertraulichkeit `offen`/`vertraulich` mit Vorgabe je Quelle (Concierge `offen`, sonst `vertraulich`), die Karte verschärft nur; maximale Vertraulichkeit je Gerät. Schlüssel `pkd_<id>_<256 Bit>` nur als SHA-256, sperrbar mit Trennen offener Ströme; Kopplung per Gerätecode (nach RFC 8628), Browser per `HttpOnly`-Cookie; das gemeinsame `PDC_TOKEN` lebt als sperrbares Gerät „Playdate (Bestand)“ weiter (nur Hash). Abhaken wird sofort als abgeleitete Fassung auf allen Geräten vorgemerkt, die Quell-Rolle bestätigt. Verworfen: Themen-Abos (kein Begriff von Vertraulichkeit), Schwärzen statt Zurückhalten, harter Schnitt beim Token, nur lokales „vorgemerkt“. |
-| 61 | **Entschieden und gebaut 30.11.2026 (Spec 023).** **Rechte auf `/karten/`:** Seite `owner-only`; im Tailnet alles (Akteur `tailnet:<login>`), von außen nur ansehen und rechte-mindernd ändern (sperren, ausschalten, Freigabe senken); rechte-erweiternde Änderungen (anmelden, einschalten, Freigabe erhöhen) nur im Tailnet, ein eigener Step-up wie beim Broker ist vorbereitet, aber nicht gebaut. Jede Änderung im verketteten Protokoll des Kartenverteilers. Verworfen: alles von außen mit Sitzung (gestohlene Sitzung koppelt ein Gerät und zieht vertrauliche Karten ab), Step-up über pocket-server (mit H1 fälschbar, vgl. ADR 47). |
-| 62 | **Entschieden und gebaut 30.11.2026 (Spec 024), Umleiten durch den Nutzer.** **Eingangs-Queue als eigener Dienst `pocket-eingang` mit Triage durch ein kleines Modell.** Eigene SQLite, Unix-Sockets `rolle.sock` (Rechte je Prozess-Identität) und `web.sock` (`/eingang/`, Zone `public`). pocket-server legt ab und transkribiert weiter selbst (Schlüssel des STT-Providers bleibt in `server.env`). Triage per `claude -p` mit Haiku ohne Werkzeuge, MCP und gespeicherte Sitzung, festes JSON-Schema, Prüfung je Feld, Rückfall nach Regeln; Verbrauch in eigener Datei, von `pocket-quota` als Rolle `triage` gezählt; nur ohne Quota-Pause. Concierge zieht Themen-Batches per `pocket-queue claim` (Pause: Exit 75, Sparbetrieb nur dringend), Hinweis per `pocket-inbox` nach Sammelfenster. Ausgangs-Queue im selben Dienst. Zustand `triaged` statt `prepared`; Aufbewahrung 90 Tage statt unbegrenzt. Umleiten nur mit `pocket-eingang-mode` (Standard `inbox`), Rückfall auf den heutigen Weg, wenn die Queue fehlt. **Alternativen:** Tabelle in `pdc.db` (Spec 002 ursprünglich: keine Identität für CLI-Aufrufe, Triage im Webprozess); Concierge ordnet selbst ein (teuer, wartet auf Quota); reine Regeln (schlechte Themen, bleiben Rückfall); Anthropic-API direkt (eigener Schlüssel außerhalb des Abos); Transkription im neuen Dienst (zweiter Ort für den STT-Schlüssel); Schattenbetrieb (doppelte Karten und Kosten) | Der Nutzer will Eingaben sofort sicher ablegen und sehen, wo sie liegen, unabhängig von der Quota, und eine Stelle für alles, was an ihn zurückgeht. Preis: ein weiterer Dienst, Haiku-Aufrufe je Eingabe, Fehl-Einordnungen möglich (umordnen auf `/eingang/`). Präzisiert ADR 10 ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md)) |
+| Spec 019, `plan.md` und `spec.md` | Arbeitsnummern ADR 53, 54, 55 (bzw. 56) aus der Zeit, als Spec 020 parallel ADR 53 und Spec 021 ADR 54 belegte | endgültig ADR 55 (Architektur-Seite), 56 (Diagramme), 57 (Status ohne Token); in der Spec als „heute ADR …“ vermerkt |
+| Spec 022, `research.md` | „ADR 55 bzw. 56“ für das verworfene Lese-Token | ADR 57 |
+
+Ältere Specs verweisen auf die damals geltende Fassung einer ADR; maßgeblich ist der Status hier.
+
+## Übersicht
+
+| ADR | Titel | Datum | Status |
+| --- | --- | --- | --- |
+| [1](#adr-1--transkription-lokal-als-standard) | Transkription lokal als Standard | 2026-11-26 | gilt |
+| [2](#adr-2--chunked-upload-statt-streaming) | Chunked Upload statt Streaming | 2026-11-26 | gilt |
+| [3](#adr-3--polling-für-geräte-ohne-push-kanal) | Polling für Geräte ohne Push-Kanal | 2026-11-26 | gilt |
+| [4](#adr-4--deklarative-karten-dsl) | Deklarative Karten-DSL | 2026-11-26 | gilt |
+| [5](#adr-5--zuerst-bootstrap-in-der-cloud) | Zuerst Bootstrap in der Cloud | 2026-11-28 | gilt |
+| [6](#adr-6--downsampling-in-lua-im-poc) | Downsampling in Lua im POC | 2026-11-26 | gilt |
+| [7](#adr-7--transkription-als-austauschbarer-provider) | Transkription als austauschbarer Provider | 2026-11-28 | gilt |
+| [8](#adr-8--eigener-linux-server-mit-pulumi) | Eigener Linux-Server mit Pulumi | 2026-11-28 | gilt |
+| [9](#adr-9--externe-tools-nur-über-einen-broker) | Externe Tools nur über einen Broker | 2026-11-28 | gilt, präzisiert durch 37, 38, 58 |
+| [10](#adr-10--eingangs-queue-vor-dem-agenten) | Eingangs-Queue vor dem Agenten | 2026-11-28 | gilt, präzisiert durch 62 |
+| [11](#adr-11--generische-ansicht-plus-geräte-adapter) | Generische Ansicht plus Geräte-Adapter | 2026-11-28 | gilt, präzisiert durch 59 |
+| [12](#adr-12--claude-code-mit-abo) | Claude Code mit Abo | 2026-11-28 | gilt |
+| [13](#adr-13--remote-control-als-admin-zugang) | Remote Control als Admin-Zugang | 2026-11-28 | gilt |
+| [14](#adr-14--rollen-als-getrennte-sitzungen) | Rollen als getrennte Sitzungen | 2026-11-28 | gilt |
+| [15](#adr-15--concierge-als-einziger-gesprächspartner) | Concierge als einziger Gesprächspartner | 2026-11-28 | gilt |
+| [16](#adr-16--wiederanlauf-über-systemd) | Wiederanlauf über systemd | 2026-11-28 | gilt |
+| [17](#adr-17--persönliche-werte-nur-in-github-secrets) | Persönliche Werte nur in GitHub-Secrets | 2026-11-28 | gilt |
+| [18](#adr-18--server-nicht-neu-bauen-updates-per-pocket-update) | Server nicht neu bauen, Updates per `pocket-update` | 2026-11-28 | gilt |
+| [19](#adr-19--web-kartensimulator-vor-dem-playdate) | Web-Kartensimulator vor dem Playdate | 2026-11-28 | gilt |
+| [20](#adr-20--zugang-nur-über-tailscale) | Zugang nur über Tailscale | 2026-11-28 | gilt |
+| [21](#adr-21--rollentypen-mit-vorlagen) | Rollentypen mit Vorlagen | 2026-11-28 | gilt |
+| [22](#adr-22--bau-rolle-mit-fine-grained-pat) | Bau-Rolle mit fine-grained PAT | 2026-11-28 | abgelöst nach Umstellung durch 58 |
+| [23](#adr-23--gedächtnis-des-concierge-als-privates-repo) | Gedächtnis des Concierge als privates Repo | 2026-11-28 | gilt |
+| [24](#adr-24--nächtliches-wartungsfenster) | Nächtliches Wartungsfenster | 2026-11-28 | gilt |
+| [25](#adr-25--geräte-eingaben-über-die-inbox-des-concierge) | Geräte-Eingaben über die Inbox des Concierge | 2026-11-28 | gilt, ergänzt durch 62 |
+| [26](#adr-26--voxtral-als-provider) | Voxtral als Provider | 2026-11-28 | gilt |
+| [27](#adr-27--push-an-die-web-ui-per-sse) | Push an die Web-UI per SSE | 2026-11-28 | gilt |
+| [28](#adr-28--web-ui-nur-über-tailscale-serve-mit-allowlist) | Web-UI nur über `tailscale serve` mit Allowlist | 2026-11-28 | geändert durch 45 |
+| [29](#adr-29--passwort-login-und-funnel-für-die-web-ui) | Passwort-Login und Funnel für die Web-UI | 2026-11-28 | ersetzt durch 39, 45, 50 |
+| [30](#adr-30--erinnerungen-ohne-to-do-dienst) | Erinnerungen ohne To-do-Dienst | 2026-11-28 | gilt |
+| [31](#adr-31--tiles-und-schrift-im-playdate-format) | Tiles und Schrift im Playdate-Format | 2026-11-28 | gilt (Pfad geändert durch 32) |
+| [32](#adr-32--frontdoor-als-eigene-nginx-instanz) | Frontdoor als eigene nginx-Instanz | 2026-11-29 | geändert durch 40, 45 |
+| [33](#adr-33--quota-passiv-aus-drei-quellen) | Quota passiv aus drei Quellen | 2026-11-29 | gilt |
+| [34](#adr-34--aktionen-overlay-statt-knöpfen) | Aktionen-Overlay statt Knöpfen | 2026-11-29 | gilt |
+| [35](#adr-35--feste-layouts-als-dsl-form) | Feste Layouts als DSL-Form | 2026-11-30 | gilt |
+| [36](#adr-36--kartenprofil-picpak-400x300) | Kartenprofil `picpak-400x300` | 2026-11-30 | geändert durch 54 |
+| [37](#adr-37--rechte-broker-vor-openbao) | Rechte-Broker vor OpenBao | 2026-11-30 | gilt |
+| [38](#adr-38--shamir-1-von-1-versiegelt-nach-neustart) | Shamir 1 von 1, versiegelt nach Neustart | 2026-11-30 | gilt; Entsperren geändert durch 47 |
+| [39](#adr-39--anmeldung-über-github-oauth) | Anmeldung über GitHub-OAuth | 2026-11-30 | geändert durch 45, 47, 51 |
+| [40](#adr-40--ein-eingang-auf-443-zone-aus-kopfzeilen) | Ein Eingang auf 443, Zone aus Kopfzeilen | 2026-11-30 | gebaut, standardmäßig aus; geändert durch 45 |
+| [41](#adr-41--härtung-h1) | Härtung H1 | 2026-11-30 | gebaut, standardmäßig aus; geändert durch 47, 48 |
+| [42](#adr-42--ersteinrichtung-von-openbao-im-browser) | Ersteinrichtung von OpenBao im Browser | 2026-11-30 | gilt; Passkey-Teil ersetzt durch 47, 49 |
+| [43](#adr-43--spool-mit-root-helfer) | Spool mit root-Helfer | 2026-11-30 | gilt |
+| [44](#adr-44--privilegierte-aktionen-mit-katalog-und-hash) | Privilegierte Aktionen mit Katalog und Hash | 2026-11-30 | gebaut, nur mit H1; geändert durch 47 |
+| [45](#adr-45--tailnet-ohne-web-anmeldung-öffentlich-nur-github) | Tailnet ohne Web-Anmeldung, öffentlich nur GitHub | 2026-11-30 | gilt |
+| [46](#adr-46--step-up-über-github-bestätigt-von-pocket-server) | Step-up über GitHub, bestätigt von pocket-server | 2026-11-30 | ersetzt durch 47 |
+| [47](#adr-47--im-tailnet-volle-rechte-ohne-step-up) | Im Tailnet volle Rechte ohne Step-up | 2026-11-30 | gilt; von außen ergänzt durch 52 |
+| [48](#adr-48--nicht-fälschbare-tailnet-zone-als-vorbedingung-für-h1) | Nicht fälschbare Tailnet-Zone als Vorbedingung für H1 | 2026-11-30 | entschieden; Prüfung gebaut, Umsetzung nicht gebaut |
+| [49](#adr-49--keine-passkeys) | Keine Passkeys | 2026-11-30 | gilt |
+| [50](#adr-50--kein-web--bzw-master-passwort) | Kein Web- bzw. Master-Passwort | 2026-11-30 | gilt |
+| [51](#adr-51--konten-allowlist-im-broker) | Konten-Allowlist im Broker | 2026-11-30 | gilt; geändert durch 52 |
+| [52](#adr-52--seitenzonen-und-broker-von-außen-mit-eigenem-step-up) | Seitenzonen und Broker von außen mit eigenem Step-up | 2026-11-30 | gilt |
+| [53](#adr-53--bilderrahmen-upload-als-eigene-unit) | Bilderrahmen-Upload als eigene Unit | 2026-11-30 | gebaut, standardmäßig aus; abgelöst nach Umstellung durch 59 |
+| [54](#adr-54--picpak-mit-eigenem-layout-und-vier-farben) | PicPak mit eigenem Layout und vier Farben | 2026-11-30 | gilt |
+| [55](#adr-55--architektur-seite-aus-eigenem-generator) | Architektur-Seite aus eigenem Generator | 2026-11-30 | gilt |
+| [56](#adr-56--diagramme-nur-als-plantuml-c4-lokal-gerendert) | Diagramme nur als PlantUML C4, lokal gerendert | 2026-11-30 | gilt |
+| [57](#adr-57--status-der-architektur-seite-ohne-token) | Status der Architektur-Seite ohne Token | 2026-11-30 | gilt; GitHub-Teil offen (Spec 022, Phase 6) |
+| [58](#adr-58--github-nur-über-den-broker) | GitHub nur über den Broker | 2026-11-30 | gebaut, Umstellung durch den Nutzer |
+| [59](#adr-59--kartenverteiler-als-eigener-dienst) | Kartenverteiler als eigener Dienst | 2026-11-30 | gebaut, parallel zum Bestand |
+| [60](#adr-60--matrix-vertraulichkeit-und-geräteschlüssel) | Matrix, Vertraulichkeit und Geräteschlüssel | 2026-11-30 | gebaut |
+| [61](#adr-61--rechte-auf-karten) | Rechte auf `/karten/` | 2026-11-30 | gebaut |
+| [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer |
+
+## Grundlagen (ADR 1–21)
+
+### ADR 1 – Transkription lokal als Standard
+
+*2026-11-26 · gilt*
+
+- **Kontext:** Sprachaufnahmen enthalten Privates.
+- **Entscheidung:** Standard ist eine lokale Spracherkennung (faster-whisper bzw. whisper.cpp).
+- **Begründung:** Datenschutz; Audio verlässt den Server nur, wenn die Instanz es ausdrücklich konfiguriert (ADR 7, 26).
+- **Verworfen:** Cloud-Transkription als Standard.
+
+### ADR 2 – Chunked Upload statt Streaming
+
+*2026-11-26 · gilt*
+
+- **Kontext:** Das Netz des Playdate ist unzuverlässig, die App hat nur im Vordergrund Netz.
+- **Entscheidung:** Aufnahmen mit ID in nummerierten Stücken, idempotent, fortsetzbar.
+- **Begründung:** Wiederaufnahme nach Abbruch ohne Duplikate (Qualitätsziel 5).
+- **Verworfen:** Audio-Streaming (bricht bei jedem Abriss).
+
+### ADR 3 – Polling für Geräte ohne Push-Kanal
+
+*2026-11-26 · gilt*
+
+- **Kontext:** Playdate und E-Ink können keinen Push empfangen.
+- **Entscheidung:** Diese Geräte fragen ab (`/inbox?since=`); Web und Brille bekommen Push.
+- **Begründung:** Einfachster Weg je Geräteklasse; der Kartenverteiler kennt beide Zustellwege (ADR 59).
+
+### ADR 4 – Deklarative Karten-DSL
+
+*2026-11-26 · gilt*
+
+- **Kontext:** Clients wie der Playdate lassen sich nur mühsam aktualisieren.
+- **Entscheidung:** Ausgaben als JSON-Karten nach einer DSL ([`karten-dsl.md`](../karten-dsl.md)), der Client rendert nur.
+- **Begründung:** Neue Darstellungen ohne Client-Update; der Server prüft jede Karte.
+
+### ADR 5 – Zuerst Bootstrap in der Cloud
+
+*2026-11-28 (ersetzt die Fassung vom 2026-11-26 „erst lokaler POC“) · gilt*
+
+- **Kontext:** Der Agent kann sich selbst weiterbauen, sobald er läuft.
+- **Entscheidung:** Zuerst ein Server in der Cloud mit Claude Code und Remote Control ([`bootstrap.md`](../bootstrap.md)), danach baut der laufende Agent den Rest.
+- **Begründung:** Remote Control braucht keine eingehenden Ports; der Rest entsteht mit dem Agenten.
+- **Verworfen:** zuerst ein lokaler POC auf dem eigenen Rechner.
+
+### ADR 6 – Downsampling in Lua im POC
+
+*2026-11-26 · gilt*
+
+- **Entscheidung:** Downsampling auf ca. 8,8 kHz in Lua; C nur, wenn zu langsam.
+- **Begründung:** Schnell umsetzbar; Messung entscheidet.
+
+### ADR 7 – Transkription als austauschbarer Provider
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** `PDC_STT` wählt den Provider (`none`, lokal, `voxtral`).
+- **Begründung:** Voxtral ist günstig und gut, lokal bleibt Standard (ADR 1).
+
+### ADR 8 – Eigener Linux-Server mit Pulumi
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Eigener Linux-Server, Standard Hetzner Cloud, provisioniert mit Pulumi über einen GitHub-Workflow; der Anbieter ist in `infra/` austauschbar, der Host-Teil läuft auf jedem Ubuntu.
+- **Begründung:** Rund ein Viertel der Kosten einer Azure-VM, einfache Bedienung.
+- **Verworfen:** Azure-VM (ursprünglicher Plan).
+
+### ADR 9 – Externe Tools nur über einen Broker
+
+*2026-11-28 · gilt; präzisiert durch ADR 37, 38 (Broker vor OpenBao) und 58 (GitHub als Fähigkeit)*
+
+- **Kontext:** Ein Agent mit Shell liest alles, was in seiner Reichweite liegt, und kann durch eingeschleuste Anweisungen verführt werden.
+- **Entscheidung:** Tokens externer Dienste liegen nie beim Agenten, sondern in einem Rechte- und Tool-Broker.
+- **Begründung:** Granulare Rechte, Freigaben, Widerruf und Protokoll an einer Stelle.
+- **Verworfen:** Tools (MCP-Server, CLIs mit Token) direkt am Agenten.
+
+### ADR 10 – Eingangs-Queue vor dem Agenten
+
+*2026-11-28 · gilt; präzisiert durch ADR 62 (eigener Dienst mit Triage)*
+
+- **Entscheidung:** Jede Eingabe landet zuerst in einer dauerhaften Queue, der Agent arbeitet asynchron in Batches.
+- **Begründung:** Ablegen geht immer (Qualitätsziel 1), Quota wird geschont.
+
+### ADR 11 – Generische Ansicht plus Geräte-Adapter
+
+*2026-11-28 · gilt; die Adapter liegen seit ADR 59 im Kartenverteiler*
+
+- **Entscheidung:** Der Agent beschreibt Ausgaben geräteunabhängig, Adapter rendern je Gerät.
+- **Begründung:** Sehr unterschiedliche Geräte ohne Logik im Client.
+
+### ADR 12 – Claude Code mit Abo
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Claude Code mit dem Abo des Nutzers, keine Überlauf-Abrechnung.
+- **Begründung:** Kosten planbar; Quota leer heißt warten bis zum Reset (ADR 33).
+- **Verworfen:** API-Schlüssel mit Abrechnung je Token.
+
+### ADR 13 – Remote Control als Admin-Zugang
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Remote Control von Claude Code bleibt als Admin- und Notfallzugang.
+- **Begründung:** Funktioniert unabhängig von Frontdoor und pocket-server, auch wenn eigene Teile kaputt sind.
+
+### ADR 14 – Rollen als getrennte Sitzungen
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Jede Rolle ist eine eigene Claude-Code-Sitzung mit Arbeitsverzeichnis, `CLAUDE.md` und Inbox.
+- **Begründung:** Saubere Trennung von Kontext, Skills und Regeln; Rollen sind einzeln ansprechbar.
+- **Verworfen:** Rollenwechsel innerhalb einer Sitzung.
+
+### ADR 15 – Concierge als einziger Gesprächspartner
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Unterwegs spricht der Nutzer nur mit dem Concierge; er ordnet und verteilt.
+- **Begründung:** Eine Stelle für Sprache, Ordnen und Verteilen; entspricht dem Intake-Agenten der Vision.
+
+### ADR 16 – Wiederanlauf über systemd
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Rollen laufen als systemd-Dienste in tmux und setzen mit `--continue` fort.
+- **Begründung:** Nach jedem Neustart sind alle Rollen wieder da.
+- **Verworfen:** Herdr als Pflicht (nur optionale Admin-Ansicht).
+
+### ADR 17 – Persönliche Werte nur in GitHub-Secrets
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Persönliche Werte nur als GitHub-Secrets und -Variablen, in Pulumi als Secret markiert.
+- **Begründung:** Repo und Workflow-Logs sind öffentlich.
+
+### ADR 18 – Server nicht neu bauen, Updates per `pocket-update`
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Der Server wird nach dem Anlegen nie über Pulumi neu gebaut; Host-Änderungen kommen mit `sudo pocket-update`.
+- **Begründung:** Anmeldungen, Sitzungen, Inboxen und der versiegelte Tresor bleiben erhalten.
+
+### ADR 19 – Web-Kartensimulator vor dem Playdate
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Erst eine Web-UI in Playdate-Größe, dann der Playdate-Client.
+- **Begründung:** Karten und Ablauf schneller iterieren; Server und DSL bleiben für den Playdate.
+
+### ADR 20 – Zugang nur über Tailscale
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Kein SSH von außen, keine SSH-Schlüssel, keine offenen Ports; Zugang nur über Tailscale.
+- **Begründung:** Keine IP-Pflege bei wechselnden Anschlüssen, Zugriff von allen eigenen Geräten; Notfall über die Konsole des Hosters.
+
+### ADR 21 – Rollentypen mit Vorlagen
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Rollentypen (Bauen, Wissen, Allgemein, dazu der Concierge) mit Vorlagen im Repo; Namen nur auf dem Server.
+- **Begründung:** Wiederverwendbare Rollen im öffentlichen Repo, persönliche Namen und Inhalte bleiben privat.
+
+## Betrieb, Geräte und Karten (ADR 22–36)
+
+### ADR 22 – Bau-Rolle mit fine-grained PAT
+
+*2026-11-28 · abgelöst durch ADR 58, sobald der Nutzer `sudo pocket-github-mode broker` ausgeführt hat; bis dahin gilt sie*
+
+- **Entscheidung:** Die Bau-Rolle arbeitet mit lokalem Klon, `git` und `gh`, angemeldet mit einem fine-grained PAT für ausgewählte Repos.
+- **Begründung:** Lokaler Klon für Tests und Commits; PAT auf freigegebene Repos beschränkt.
+- **Verworfen:** GitHub-MCP (erst mit dem Broker sinnvoll).
+- **Preis:** Das PAT liegt im gemeinsamen Home aller Rollen und ist für jede Rolle lesbar (Grund für ADR 58).
+
+### ADR 23 – Gedächtnis des Concierge als privates Repo
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Das Arbeitsverzeichnis des Concierge ist ein eigenes privates Repo, das er selbst committet und pusht.
+- **Begründung:** Häufige kleine Änderungen ohne Umweg über die Bau-Rolle; Verlauf und Sicherung außerhalb des Servers.
+
+### ADR 24 – Nächtliches Wartungsfenster
+
+*2026-11-28 · gilt ([Spec 001](../../specs/001-wartungsfenster/spec.md))*
+
+- **Kontext:** Claude Code und das System sollen aktuell bleiben, ohne laufende Arbeit abzubrechen.
+- **Entscheidung:** systemd-Timer (03:00 Nachtwartung, 04:30 Update, 05:00 Reboot); eine Rolle wird nur bei neuer Claude-Code-Version und nur im Leerlauf neu gestartet; den Reboot macht die Wartung statt `unattended-upgrades`; der Concierge kann alles verschieben.
+- **Begründung:** Updates wirken ohne Unterbrechung am Tag; eine Verschiebung gilt für Update, Neustarts und Reboot gleichermaßen.
+- **Verworfen:** Reboot durch `unattended-upgrades` (unabhängig von laufender Arbeit).
+
+### ADR 25 – Geräte-Eingaben über die Inbox des Concierge
+
+*2026-11-28 · gilt; mit `PDC_EINGANG_MODE=queue` liegt die Eingangs-Queue davor (ADR 62)*
+
+- **Entscheidung:** Geräte-Eingaben bearbeitet der laufende Concierge über seine Inbox (`PDC_AGENT=concierge`), Antwort mit `pocket-card` an einen lokalen Endpunkt.
+- **Begründung:** Ein Gesprächspartner mit Gedächtnis und Lagebild; Watcher und Quota-Pause gelten auch für Geräte; das Inbox-Protokoll bleibt das einzige zwischen Komponenten ([Spec 007](../../specs/007-web-poc/research.md)).
+- **Verworfen:** eigenes `claude -p` je Eingabe im Server.
+
+### ADR 26 – Voxtral als Provider
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Voxtral über die Mistral-API als Provider `voxtral`; der Browser liefert 16-kHz-PCM über den Chunk-Upload.
+- **Begründung:** Günstig und gut; WAV ist ohne `ffmpeg` das sicherste Format; ein Ingest-Weg für alle Geräte.
+
+### ADR 27 – Push an die Web-UI per SSE
+
+*2026-11-28 · gilt*
+
+- **Entscheidung:** Server-Sent Events mit since-Cursor, gelesen per `fetch`, Rückfall auf Abfrage.
+- **Begründung:** Eine Richtung reicht, kein Zusatzpaket, Token bleibt im Header, Fortsetzen ist trivial.
+- **Verworfen:** WebSocket (mehr Aufwand ohne Nutzen).
+
+### ADR 28 – Web-UI nur über `tailscale serve` mit Allowlist
+
+*2026-11-28 · geändert durch ADR 45 (im Tailnet reicht die Identität auch für die Web-UI, ohne Gerätetoken)*
+
+- **Entscheidung:** Web-UI nur über `tailscale serve`, Login-Allowlist `PDC_ALLOWED_LOGINS` aus `Tailscale-User-Login`, fail-closed.
+- **Begründung:** Tailscale liefert die Identität schon; OAuth erst, wenn eine UI öffentlich wird.
+
+### ADR 29 – Passwort-Login und Funnel für die Web-UI
+
+*2026-11-28 · ersetzt durch ADR 39 (GitHub), 45 und 50 (kein Passwort mehr)*
+
+- **Kontext:** Der Nutzer hat am Rechner kein Tailscale.
+- **Entscheidung (damals):** Funnel nur für die Web-UI auf einem eigenen Socket (8443 → 8001), Passwort mit argon2id, Sitzung in SQLite, CSRF, Bremse.
+- **Was davon bleibt:** eigener öffentlicher Socket, Zone am Socket-Port, Sitzungen, CSRF und Bremse ([Spec 008](../../specs/008-zugang-von-aussen/research.md)).
+
+### ADR 30 – Erinnerungen ohne To-do-Dienst
+
+*2026-11-28 · gilt ([Spec 009](../../specs/009-erinnerungen/research.md))*
+
+- **Kontext:** Das Modell wacht nicht von selbst auf; eine Erinnerung nach dem Quota-Reset ist wertlos.
+- **Entscheidung:** `todos.md` bleibt die Quelle, `pocket-remind` ist nur der Wecker (systemd-Timer, Zustellung als dringender Auftrag). Rückfallkarte ohne Modell bei Quota-Pause sofort, sonst nach 10 Minuten; Antworten (`remind:<id>:<n>:<aktion>`) führt der Server ohne Modell aus.
+- **Begründung:** Pünktlich auch in der Pause; Zustand in Dateien übersteht Neustarts.
+- **Verworfen:** externer To-do-Dienst; Modell pollt selbst.
+
+### ADR 31 – Tiles und Schrift im Playdate-Format
+
+*2026-11-28 · gilt; Pfad seit ADR 32 `/concierge/gfx/` ([Spec 010](../../specs/010-tilemap-und-schrift/research.md))*
+
+- **Entscheidung:** Bildtabelle `std-table-16-16.png` und Schrift `.fnt` + Tabelle im Playdate-Format; Startschrift aus Terminus (SIL OFL 1.1) als `pocket-8x16`.
+- **Begründung:** Der Nutzer zeichnet im Pixel-Editor, der Playdate lädt das Format ohne Umwandlung; Terminus deckt Deutsch in 8×16 ab.
+
+### ADR 32 – Frontdoor als eigene nginx-Instanz
+
+*2026-11-29 · geändert durch ADR 40 (Zone beim gemeinsamen Eingang aus Kopfzeilen) und 45 (kein Passwort, im Tailnet keine Anmeldung) ([Spec 011](../../specs/011-frontdoor/research.md))*
+
+- **Kontext:** Rollen bekommen eigene Webseiten; alle sollen hinter einem gemeinsamen Zugang liegen.
+- **Entscheidung:** Eigene nginx-Instanz (Ubuntu-Paket) vor pocket-server; Seiten unter Unterpfaden (`/concierge/`, `/<name>/`); `auth_request` an `/auth/check`; zwei Listener (8080 Tailnet → 8000, 8081 öffentlich → 8001); Seiten per `sites.d` und `pocket-site`, Konfiguration erzeugt und mit `nginx -t` geprüft.
+- **Begründung:** nginx ist erprobt für statische Dateien, SSE und WebSocket und bekommt Sicherheitsupdates; die Anmelde-Logik bleibt an einer Stelle.
+- **Verworfen:** Caddy (nicht im Hauptarchiv), Reverse-Proxy in Python (viel eigener Sicherheitscode), systemweites nginx (`www-data`, Standardseite auf Port 80).
+
+### ADR 33 – Quota passiv aus drei Quellen
+
+*2026-11-29 · gilt ([Spec 003](../../specs/003-quota-management/research.md))*
+
+- **Kontext:** Es gibt keine dokumentierte Verbrauchs-Schnittstelle; pauschales Warten verschenkt Quota oder erzeugt Fehlversuche.
+- **Entscheidung:** Limit-Eintrag im Verlauf (`resetsAt`) für Pause und Reset, Terminal-Meldung als Rückfall, Statuszeile (`rate_limits`) für echte Prozente; Token-Zahlen nur als gekennzeichnete Schätzung. Logik in `pocket-quota`; der Watcher bleibt die einzige Stelle, die in Sitzungen tippt.
+- **Begründung:** Genau, wo möglich, mit Rückfall, wo undokumentiert; die Statuszeile kostet keine Token.
+- **Verworfen:** `/usage` in Sitzungen tippen (stört), pauschale Pausen.
+
+### ADR 34 – Aktionen-Overlay statt Knöpfen
+
+*2026-11-29 · gilt ([Spec 012](../../specs/012-kartendarstellung/plan.md))*
+
+- **Entscheidung:** `choices` und Abhaken erscheinen erst nach A als Overlay; A bestätigt, B schließt. Web-UI skaliert ganzzahlig, wenn das höchstens 15 % Größe kostet.
+- **Begründung:** Wunsch des Nutzers (Karte zu klein, Knöpfe nehmen Platz); A hat überall eine Bedeutung.
+- **Verworfen:** immer ganzzahlig skalieren (bis zu 50 % kleiner).
+
+### ADR 35 – Feste Layouts als DSL-Form
+
+*2026-11-30 · gilt ([Spec 013](../../specs/013-karte-heute/plan.md))*
+
+- **Kontext:** Die Tageskarte „Heute“ soll immer gleich und dicht aussehen.
+- **Entscheidung:** `layout` (`day`, `day-summary`) mit Datenobjekt `day`; der Server kürzt, rechnet den Kalender und erzeugt Rückfall-`elements`; `v` bleibt 1 (DSL 1.3).
+- **Begründung:** Der Agent plant kein Layout; ältere Clients bleiben lesbar.
+- **Verworfen:** neue Elementtypen; neue DSL-Version (ältere Clients zeigten nur Text).
+
+### ADR 36 – Kartenprofil `picpak-400x300`
+
+*2026-11-30 · geändert durch ADR 54 (eigenes Layout, vier Farben) ([Spec 014](../../specs/014-profil-picpak/research.md))*
+
+- **Kontext:** Ein E-Ink-Bilderrahmen rendert nichts selbst, er holt ein Bild.
+- **Entscheidung:** Kartenprofil `picpak-400x300`; der Server zeichnet das PNG mit einem Python-Nachbau des Web-Renderers, Parität über Referenzbilder.
+- **Begründung:** `render.js` headless bräuchte `node-canvas` oder einen Browser; das Profil nutzt nur Rechtecke und Bitmaps und ist exakt nachbaubar.
+- **Verworfen:** node bzw. Browser auf dem Server.
+
+## Zugang und Rechte (ADR 37–52)
+
+Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Korrekturen am selben Tag. Gültiger Stand in einem Satz: **Im Tailnet reicht die Tailscale-Identität für alles (ADR 45, 47); von außen nur GitHub-OAuth mit 2FA (ADR 45, 50), den Broker nur für den Eigentümer mit eigenem Step-up (ADR 52); kein Passwort, keine Passkeys (ADR 49, 50); H1 erst mit nicht fälschbarer Tailnet-Zone (ADR 48).** Zusammenhängend erklärt in [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte).
+
+### ADR 37 – Rechte-Broker vor OpenBao
+
+*2026-11-30 · gilt, gebaut ([Spec 005](../../specs/005-rechte-broker/research.md))*
+
+- **Kontext:** Rollen brauchen Dienste mit Geheimnis (zuerst den Bilderrahmen-Dienst), sollen den Wert aber nie sehen. Die Schutzgrenze soll mit Härtung H1 auch gegen eine kompromittierte Rolle tragen.
+- **Entscheidung:** Eigener Dienst `pocket-broker` unter eigener Kennung vor **OpenBao** (Kennung `openbao`, nur Unix-Socket, kein TCP, keine UI, `pebbledb`, `disable_clustering`; Binärdatei mit geprüfter GPG-Signatur und SHA-256). Rollen sprechen nur per Unix-Socket mit dem Broker; er führt HTTP-Requests stellvertretend aus („benutzen“). Werte nur in OpenBao, Freigaben und Protokoll im Broker; Anmeldung per AppRole mit Policy nur auf `pocket/`, Root-Token nach der Einrichtung widerrufen.
+- **Begründung:** Einzige Variante, die mit H1 ohne Umbau auch gegen eine kompromittierte Rolle schützt; OpenBao bringt Siegel, Audit und Policies, statt eigene Kryptografie zu bauen; MPL-2.0.
+- **Verworfen:** Modul in pocket-server (nach H1 keine Grenze); systemd-creds, age oder pass als Hauptweg (keine Freigaben, kein Widerruf, kein Audit); eigene Verschlüsselung mit Schutzklassen; externer Secret Manager (Secret Zero ohne KMS).
+
+### ADR 38 – Shamir 1 von 1, versiegelt nach Neustart
+
+*2026-11-30 · gilt; Entsperren im Tailnet seit ADR 47 ohne Passkey und ohne Step-up*
+
+- **Kontext:** Ein gestohlenes Laufwerk oder ein Snapshot soll nichts verraten.
+- **Entscheidung:** Shamir-Siegel 1 von 1, nach jedem Start versiegelt; Entsperren auf `/broker/` (Schlüssel wird an `sys/unseal` durchgereicht, nie gespeichert oder protokolliert) oder am Terminal. Bei versiegeltem Tresor scheitert die Nutzung sofort (`sealed`, Exit-Code 75) oder wartet mit `--wait`; Hinweis an den Concierge. Empfehlung: Schlüssel im Passwortmanager plus Offline-Kopie.
+- **Begründung:** Der Schlüssel liegt nie auf dem Server. Ein einzelner Nutzer hält ohnehin alle Anteile. Neustarts sind selten (ADR 24).
+- **Verworfen:** Shamir 2 von 3 (doppelte Eingabe ohne echte Trennung; später per `bao operator rotate-keys` möglich); Auto-Unseal (nur auf späteren Wunsch); Entsperren nach Passkey-Step-up (ursprüngliche Fassung, ADR 49).
+
+### ADR 39 – Anmeldung über GitHub-OAuth
+
+*2026-11-30 · gilt; geändert durch ADR 45 (einziger Weg öffentlich, keine Modi, Notzugang nur lokal), ADR 47 (kein Step-up im Broker) und ADR 51 (Kontenliste statt einer Konto-ID) ([Spec 015](../../specs/015-frontdoor-github-login/research.md))*
+
+- **Kontext:** Von außen braucht es eine Anmeldung ohne eigenes Geheimnis auf dem Server.
+- **Entscheidung:** OAuth App mit `read:user`, `state` und PKCE (S256), Vergleich der numerischen Konto-ID, `two_factor_authentication` muss `true` sein, Token sofort widerrufen. Zugangsdaten als Credential-Datei vom Broker (`PDC_GITHUB_CREDENTIAL_FILE`, Umplanung 2026-11-30 statt `github-oauth.env` per `LoadCredential=`).
+- **Begründung:** Wunsch des Nutzers; ein Faktor, den er ohnehin pflegt; der Server kennt kein Passwort.
+- **Verworfen:** GitHub App (2FA-Feld nur für OAuth-Tokens mit `read:user` dokumentiert; vertagt, nicht ausgeschlossen); eigener GitHub-Login im Broker (damals); Passwort als lokaler Notzugang (ADR 50).
+
+### ADR 40 – Ein Eingang auf 443, Zone aus Kopfzeilen
+
+*2026-11-30 · gebaut, standardmäßig aus (`POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`); geändert durch ADR 45 (nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung)*
+
+- **Kontext:** Funnel kann nur 443, 8443 und 10000, ein Port hat nur einen Handler. Der Nutzer will eine Adresse ohne Port.
+- **Entscheidung:** Serve und Funnel teilen 443 und einen Verteiler der Frontdoor; die Zone kommt aus `Tailscale-Funnel-Request` bzw. `Tailscale-User-Login` (von `tailscaled` gelöscht und selbst gesetzt), ohne eindeutige Tailnet-Identität „öffentlich“; der Verteiler gibt an die unveränderten Zonen-Blöcke an Unix-Sockets weiter.
+- **Begründung:** Eine Rückruf-Adresse ohne Port; die Port-Prüfung in pocket-server bleibt zweite Linie.
+- **Verworfen:** Tailnet auf eigenem Port (keine stärkere Trennung); Tailscale Services (mehr Einrichtung, Funnel dort nicht dokumentiert); ein nginx-Block mit Variablen.
+
+### ADR 41 – Härtung H1
+
+*2026-11-30 · gebaut, standardmäßig aus (`POCKET_CONCIERGE_HARDENING=1`); geändert durch ADR 47 (Freigaben im Tailnet ohne Step-up) und ADR 48 (Vorbedingung nicht fälschbare Tailnet-Zone statt Passkey) ([Spec 016](../../specs/016-haertung-h1/spec.md))*
+
+- **Kontext:** Ohne H1 hat jede Rolle `sudo NOPASSWD:ALL`; kein Broker schützt Geheimnisse vor ihr.
+- **Entscheidung:** Rollen ohne allgemeines sudo, eigene Admin-Kennung für den Menschen; Rollen behalten ihre Kennung (kein Umzug von Claude-Anmeldung, Remote Control, Gedächtnis). Allowlist weniger Befehle mit festen Argumenten; alles andere als privilegierte Aktion über den Broker (ADR 44); `pocket-update` mit Freigabe außerhalb einer Positivliste, gebunden an den Commit. Einschalten nur nach bestätigtem Login der Admin-Kennung, mit root-eigenem Klon und nicht fälschbarer Zone; Rückweg `pocket-hardening off`, nie automatisch.
+- **Begründung:** Erste Stufe, ab der der Broker auch gegen eine kompromittierte Rolle schützt.
+- **Verworfen:** Pflicht-Reviews bei GitHub (scheitern am einen Konto), signierte Commits (scheitern an „web-flow“), eigener Unix-Nutzer je Rolle (H2, nicht geplant).
+
+### ADR 42 – Ersteinrichtung von OpenBao im Browser
+
+*2026-11-30 · gilt; erster Passkey, einfache Bestätigung und Einrichtungscode ersetzt durch ADR 47 und 49*
+
+- **Kontext:** Vorgabe des Nutzers: alles im Browser, ohne SSH.
+- **Entscheidung:** Einrichtung auf `/broker/`: `sys/init` 1 von 1, Schlüssel genau einmal in der Antwort (`no-store`), Root-Token nur im Speicher für KV, Audit, AppRole und Policy, danach widerrufen. Heute reicht dafür die Tailnet-Identität.
+- **Begründung:** Kein Terminal nötig; kein Henne-Ei mehr seit ADR 47.
+- **Verworfen:** `sudo pocket-broker init`, Einmal-Link vom Terminal, erster Passkey im Einrichtungsmodus, `pocket-broker setup-code`.
+
+### ADR 43 – Spool mit root-Helfer
+
+*2026-11-30 · gilt ([Spec 005](../../specs/005-rechte-broker/research.md), Abschnitt 17)*
+
+- **Kontext:** Der Broker soll keine Rechte an Inboxen und fremden Dateien haben, aber Hinweise zustellen und Dienste mit Zugangsdaten versorgen.
+- **Entscheidung:** Der Broker schreibt nur in seinen Spool (`outbox/`, `notify/`); ein root-Helfer (`pocket-broker-spool.path`) stellt Hinweise per `pocket-inbox` zu, verschlüsselt das AppRole-Credential mit `systemd-creds` und schreibt Credential-Dateien für freigegebene Systemdienste (0600, nur Ziele aus `PKB_DELIVER_TARGETS`). Klartext verlässt den Broker nur so und nie an Rollen.
+- **Begründung:** Ein kleiner, prüfbarer root-Schritt statt Broker als root.
+- **Verworfen:** Broker in der Gruppe der Rollen; eigene AppRole je Dienst (mit H1 neu bewerten).
+
+### ADR 44 – Privilegierte Aktionen mit Katalog und Hash
+
+*2026-11-30 · gebaut, wirkt nur mit H1; geändert durch ADR 47 (Freigabe im Tailnet ohne Passkey) ([Spec 016](../../specs/016-haertung-h1/research.md), R6–R11)*
+
+- **Kontext:** Mit H1 brauchen Rollen weiter root-Arbeit (Pakete, Dienste), aber nie freie Hand.
+- **Entscheidung:** Katalog nur im root-Helfer `pocket-privd` (Socket-Aktivierung, Socket nur für die Broker-Kennung); er rendert jede Anfrage zu argv, kanonischer Form und SHA-256; der Broker zeigt sie wörtlich; die Freigabe ist an Anfrage, Hash, Art und Dauer gebunden; Ausführung per `systemd-run` als kurzlebige Unit ohne Shell. Mit H1 außerdem Frontdoor unter eigener Kennung und Web-Socket des Brokers nur aus deren cgroup.
+- **Begründung:** Freigegeben wird nur, was angezeigt wurde; eine Rolle beeinflusst weder Katalog noch Anzeige noch Freigabe.
+- **Verworfen:** Katalog im Broker (der Broker ist nicht root und soll nicht bestimmen, was root ausführt); Ausführung im Helfer-Prozess (Kindprozesse und Zeitlimit unsicher); Socket 0660 mit Gruppe statt Peer-Prüfung; Step-up-Fenster für Freigaben (gestohlene Sitzung gäbe 15 Minuten root).
+
+### ADR 45 – Tailnet ohne Web-Anmeldung, öffentlich nur GitHub
+
+*2026-11-30 · gilt (Nachtrag zu Spec 015, Erratum zu Spec 005 und 016); Restrisiko verschärft durch ADR 47, Gegenmittel ADR 48*
+
+- **Kontext:** Ein zweiter Login im Tailnet brachte wenig, weil Tailscale die Identität schon liefert; ein Passwort war ein eigenes Geheimnis mit Bremse und Pflege.
+- **Entscheidung:** Im Tailnet reicht eine Tailscale-Identität aus `PDC_ALLOWED_LOGINS` für alle Seiten einschließlich `/broker/` (`/auth/check` 204 ohne Sitzung, CSRF per HMAC an die Identität). Öffentlich nur GitHub-OAuth; ohne gültige GitHub-Werte ist der öffentliche Eingang zu, Funnel bleibt auf 8443 (stabile Rückruf-Adresse). 443 nur mit gültigen Werten und vermerkter Probe-Anmeldung. Notzugang nur lokal über SSH-Tunnel (Einmal-Link). Zonen-Erkennung unverändert.
+- **Begründung:** Weniger Geheimnisse, ein Weg je Zone.
+- **Verworfen:** Anmeldemodi `password|both|github`; Passwort neben GitHub.
+- **Preis:** Ein lokaler Prozess kann Tailscale-Kopfzeilen über `127.0.0.1` nachahmen (Kapitel 11).
+
+### ADR 46 – Step-up über GitHub, bestätigt von pocket-server
+
+*2026-11-30 · **ersetzt durch ADR 47** am selben Tag; Code entfernt. Bestehen bleibt nur das Ende der Passkeys (ADR 49)*
+
+- **Entscheidung (damals):** Ändernde Aktionen im Broker nur nach einer frischen GitHub-Anmeldung (≤ 5 Minuten alt, Eigentümerkonto, 2FA), bestätigt über `GET /internal/github-stepup` bei pocket-server; einfache Bestätigung der Ersteinrichtung, mit H1 per Einmal-Code.
+- **Warum ersetzt:** Der Tailscale-Login läuft selbst über GitHub; ein zweiter Durchlauf im selben Browser bringt wenig, solange eine GitHub-Sitzung genügt. Die Bestätigung kam von pocket-server, dessen Kennung die Rollen teilen, war mit H1 also fälschbar.
+
+### ADR 47 – Im Tailnet volle Rechte ohne Step-up
+
+*2026-11-30 (spät, Korrektur des Nutzers zu Spec 005, 015 N6 und 016) · gilt; ersetzt ADR 46; ändert 38, 41, 42, 44, 45; von außen ergänzt durch ADR 52*
+
+- **Kontext:** Step-up und Passkeys sperrten den Nutzer aus bzw. brachten im Tailnet keinen echten zweiten Faktor.
+- **Entscheidung:** Im Tailnet darf ein Login aus der Allowlist im Broker alles: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen und löschen, freigeben, verlängern, Sperre aufheben, privilegierte Aktionen freigeben, Konten verwalten. Akteur `tailnet:<login>`.
+- **Begründung:** Kein Henne-Ei mehr bei der Ersteinrichtung; der Tailscale-Login ist selbst durch GitHub mit 2FA geschützt.
+- **Verworfen:** Step-up über GitHub via pocket-server (ADR 46); Passkey-Step-up (ADR 49); Code-Tausch im Broker für das Tailnet (gegenstandslos); einfache Bestätigung mit Einmal-Code.
+- **Preis:** Wer ein Tailnet-Gerät mit erlaubtem Login hat, darf alles; ein lokaler Prozess, der Tailnet-Kopfzeilen nachahmt, ebenfalls (ADR 48).
+
+### ADR 48 – Nicht fälschbare Tailnet-Zone als Vorbedingung für H1
+
+*2026-11-30 (spät) · entschieden; Prüfung gebaut, Umsetzung **nicht gebaut**; ändert ADR 41*
+
+- **Kontext:** Seit ADR 47 ist die Tailnet-Zone der einzige Schutz der Broker-Seite. Über TCP an `127.0.0.1` kann jeder lokale Prozess die Kopfzeilen von `tailscaled` setzen.
+- **Entscheidung:** `tailscale serve` zeigt auf einen Unix-Socket der Frontdoor (`unix:/pfad`), den nur `tailscaled` und nginx öffnen dürfen. `hardening_zone_problems` (`pocket-hardening check`) meldet jeden Tailnet-Handler, der nicht auf `unix:` zeigt; bis dahin lässt sich H1 nicht einschalten.
+- **Begründung:** An einem Unix-Socket entscheiden Dateirechte, wer verbinden darf.
+- **Verworfen:** Step-up als Ausgleich (ADR 47); H1 trotz fälschbarer Zone (eine Rolle hätte über `/broker/` die Rechte des Nutzers).
+- **Offen:** ob `tailscale serve` an Unix-Socket-Ziele dieselben Kopfzeilen setzt; Rechte und Ort des Sockets (Kapitel 13).
+
+### ADR 49 – Keine Passkeys
+
+*2026-11-30 · gilt (Entscheidung, etwas nicht zu tun)*
+
+- **Kontext:** Passkeys waren als Step-up im Broker gebaut (ADR 38, 39, 42, 44), wurden auf dem Server nie eingerichtet und sperrten den Nutzer aus.
+- **Entscheidung:** Keine Passkeys (WebAuthn), weder als Anmeldung noch als Step-up, auch nicht optional. Code und `py_webauthn` entfernt; die Tabelle `passkeys` wird beim Start gelöscht; `pocket-broker passkey-reset` entfällt.
+- **Begründung:** Tailnet und GitHub decken die Zonen ab.
+- **Preis:** Es gibt keinen Faktor mehr, den eine Rolle mit Shell sicher nicht fälschen kann; den soll die Zonenbindung liefern (ADR 48).
+
+### ADR 50 – Kein Web- bzw. Master-Passwort
+
+*2026-11-30 · gilt (Nachtrag N2 zu Spec 015)*
+
+- **Entscheidung:** Kein Passwort für die Frontdoor, auch nicht als lokaler Notzugang: `POST /auth/login` 410, `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` ignoriert, alte Passwort-Sitzungen gelöscht, argon2-cffi entfernt, `pocket-web-password` abgekündigt. Notzugang per Einmal-Link vom Terminal, nur lokal.
+- **Begründung:** Ein Passwort ist ein eigenes Geheimnis auf dem Server mit Bremse und Pflege; als Angriffsfläche zum Raten fällt es weg.
+- **Preis:** Fällt GitHub aus, gibt es öffentlich keine neue Anmeldung (Kapitel 11).
+
+### ADR 51 – Konten-Allowlist im Broker
+
+*2026-11-30 · gilt ([Spec 017](../../specs/017-web-konten/plan.md)); `/broker/` auch von außen nur für den Eigentümer seit ADR 52*
+
+- **Kontext:** Gäste mit eigenem GitHub-Konto sollen einzelne Seiten sehen.
+- **Entscheidung:** Liste im Broker („Webseite: GitHub-Konten“) mit numerischer Konto-ID als Schlüssel, Login nur Anzeige (aufgelöst über `api.github.com/users/<login>` ohne Token); genau ein Eigentümer (alle Seiten, nicht entfernbar, übertragbar, allein für `/broker/`); Seiten je Konto; 2FA für alle. Auslieferung als eigene Credential-Datei `github-accounts` über den Spool; Sitzungen je Konto gebunden. Seitenrechte in `/auth/check` aus `X-PDC-Site` **und** `X-Original-URI`. Rückfall ohne Liste: `PDC_GITHUB_ALLOWED_ID`.
+- **Begründung:** Die Liste ist kein Geheimnis und soll auch bei versiegeltem Tresor gelten. Zwei Quellen für den Seitennamen: Eine gefälschte Kopfzeile kann nur verbieten, nie erlauben.
+- **Verworfen:** IDs als Feld im Dienst-Zugang `github-oauth` (jede Änderung bräuchte den entsperrten Tresor); Login als Schlüssel (umbenennbar); Seitenname aus nur einer Quelle.
+
+### ADR 52 – Seitenzonen und Broker von außen mit eigenem Step-up
+
+*2026-11-30 · gilt ([Spec 018](../../specs/018-broker-oeffentlich/spec.md)); ändert ADR 47 (Broker nicht mehr nur im Tailnet) und 51*
+
+- **Kontext:** Der Nutzer will den Broker unterwegs ohne Tailscale nutzen und alle Seiten auf der Startseite sehen. Ein Step-up über pocket-server wäre mit H1 fälschbar (ADR 46).
+- **Entscheidung:**
+  - (a) **Zone je Seite** als bewusst gesetztes Attribut: `public` (Standard), `owner-only`, `tailnet-only` (`pocket-site … --zone`). Startseite von außen zeigt alle Seiten, die das Konto öffnen darf; `tailnet-only` grau ohne Link. Grundsatz: keine Seite und kein Asset ohne Anmeldung. **Nachtrag 2026-11-30:** Alle Seiten sind für den angemeldeten Nutzer auch von außen hinter dem GitHub-Login erreichbar; `tailnet-only` nur als bewusste Ausnahme. Öffentlich immer 404: Geräte-API, `/internal/*`, `/health`, `/inbox`.
+  - (b) **`/broker/` von außen nur für den Eigentümer** (`owner-only`, abschaltbar mit `POCKET_FRONTDOOR_BROKER_PUBLIC=0`): Ansehen mit der GitHub-Sitzung; jede Änderung nur nach einem **Step-up, den der Broker selbst prüft**: eigener OAuth-Ablauf (state, PKCE-Verifier im Broker, Ablauf-Cookie), Rückruf über **dieselbe einzige Callback-URL** `/auth/github/callback`, die Frontdoor leitet `state=brk.…` an den Broker; Code-Tausch mit eigener Kopie des Client-Secrets; Eigentümer-ID und `two_factor_authentication: true`; gilt 5 Minuten; Akteur `github:<login>`.
+- **Begründung:** Der eigene Tausch macht die Prüfung unabhängig von pocket-server; ein Code für das Eigentümerkonto entsteht nur mit dessen Zustimmung, ein fremder Code passt nicht zum Verifier.
+- **Verworfen:** jede Seite außer der Geräte-API automatisch öffentlich (Upstream-Dienste können APIs ohne eigene Anmeldung sein); Tailnet-only-Seiten von außen verstecken (der Nutzer will die Übersicht); verlinken und 404 (irreführend); Step-up über pocket-server (ADR 46); `/broker/` weiter nur im Tailnet; rechte-mindernde Aktionen ohne Step-up (einfacher: ein Akteur aus einer Quelle); eigener Rückruf-Unterpfad `/auth/github/callback/broker` (GitHub nimmt Unterpfade nur mit *wildcard matching* der App an).
+- **Preis:** Von außen ist das GitHub-Konto mit 2FA der einzige Faktor, und GitHub fragt bei erlaubter App nicht erneut nach dem Passwort; größere Angriffsfläche (Kapitel 11).
+
+## Neue Dienste und Doku (ADR 53–62)
+
+### ADR 53 – Bilderrahmen-Upload als eigene Unit
+
+*2026-11-30 · gebaut, standardmäßig aus (`POCKET_CONCIERGE_FRAME_PUSH`); abgelöst durch den PicPak-Adapter des Kartenverteilers (ADR 59), sobald der Nutzer `POCKET_CONCIERGE_KARTEN_PICPAK=upload` setzt ([Spec 020](../../specs/020-bilderrahmen-upload/spec.md))*
+
+- **Kontext:** Die Tageskarte soll automatisch auf den Rahmen; der Upload braucht ein Token beim Rahmen-Dienst.
+- **Entscheidung:** Eigene Unit `pocket-frame-push.service` mit Broker-Identität `dienst:pocket-frame-push` und eigener Freigabe; Dauerläufer mit 5-s-Abfrage von `pdc.db` (nur lesend); Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`; höchstens ein Upload je 60 s und Rahmen, nur bei geändertem SHA-256; `Retry-After`, Backoff, je ein Hinweis bei 75/77.
+- **Begründung:** Eine Rollen-Freigabe hätte der Rolle beliebige Uploads erlaubt; die Unit-Identität ist einzeln entziehbar und im Protokoll eindeutig. Dauerläufer, damit Sperrfristen sekundengenau gelten.
+- **Verworfen:** Upload aus einer Rolle; Timer jede Minute; Hook in pocket-server; eigener Timer für 05:30.
+
+### ADR 54 – PicPak mit eigenem Layout und vier Farben
+
+*2026-11-30 · gilt ([Spec 021](../../specs/021-picpak-farbe/spec.md)); präzisiert ADR 36*
+
+- **Kontext:** Auf dem echten Rahmen schnitt die Blende Wochentage, Stempel und „+n weitere“ ab, und der Rahmen kann Farbe.
+- **Entscheidung:** Eigenes Layout mit 16 px weißem Rand (Nutzfläche 368×268), Listen 7 Zeilen; genau Schwarz, Weiß, Rot, Gelb als Paletten-PNG (`dither=none`); Schrift nur in lesbaren Kombinationen (geprüft); Themes `rot` (Standard) und `gelb` (`PDC_PICPAK_THEME`); eigener Zeichenweg `drawPicpak` in `render.js`, Parität über Referenzbilder je Theme.
+- **Begründung:** Eigenes Layout hält Playdate und Web unverändert.
+- **Verworfen:** Layout 400×240 verschieben und verkleinern; RGB-PNG; Farben per Dithering; nur ein Farbschema.
+
+### ADR 55 – Architektur-Seite aus eigenem Generator
+
+*2026-11-30 · gilt, standardmäßig an ([Spec 019](../../specs/019-architektur-ui/research.md)); in Spec 019 als Arbeitsnummer ADR 53*
+
+- **Kontext:** Der Nutzer will Specs (mit Phase und offenen Fragen) und arc42 aller Repos lesen, hinter der Anmeldung.
+- **Entscheidung:** Statische Seite `/architektur/` aus einem Python-Generator mit `markdown-it-py` (Distributionspaket), nur aus dem committeten Stand, ohne Netz, Timer jede Minute, Neubau nur bei neuem Commit.
+- **Begründung:** Die besonderen Teile (Repos automatisch, Spec-Phasen, Diagramm-Prüfung) wären ohnehin eigener Code; ein Paket, volle Kontrolle über Sicherheit und Datenschutz.
+- **Verworfen:** MkDocs Material (rund 25 pip-Pakete, ein Projekt je Repo, rohes HTML schwer abzuschalten); Docusaurus (Node mit Hunderten Paketen); dynamisch in pocket-server (mehr Code an der Anmeldestelle).
+
+### ADR 56 – Diagramme nur als PlantUML C4, lokal gerendert
+
+*2026-11-30 · gilt (Regel des Nutzers für alle Repos, Verfassung 1.2.0 Prinzip VIII); in Spec 019 als Arbeitsnummer ADR 54*
+
+- **Entscheidung:** Diagramme nur als ```` ```plantuml ````-Block mit C4-PlantUML im Markdown, keine Bilddateien; gerendert nur lokal (CI „Docs“, Architektur-Seite) mit `plantuml.jar` (MIT, SHA-256 festgelegt), C4-PlantUML v2.14.0 als Kopie, Profil `ALLOWLIST`; A4 hochkant (≤ 800 × 1200 px), Fokus auf das Warum.
+- **Begründung:** Einheitliche, druckbare Diagramme ohne fremden Dienst.
+- **Verworfen:** Mermaid (C4 dort experimentell, Layout kaum steuerbar); eingecheckte SVGs (vom Nutzer abgelehnt); PlantUML-Server als Dienst; öffentlicher Renderer (private Repos); C4 aus der Standardbibliothek der Jar.
+- **Preis:** Java und Graphviz (etwa 250 MB) auf Server und CI; auf GitHub erscheint nur der Quelltext.
+
+### ADR 57 – Status der Architektur-Seite ohne Token
+
+*2026-11-30 · gilt für den lokalen Teil; GitHub-Teil offen (Spec 022, Phase 6); in Spec 019 als Arbeitsnummer ADR 55/56*
+
+- **Entscheidung:** „Laufend“ und „Freigaben nötig“ zeigen nur lokale Quellen (laufendes `pocket-update`, Zahlen aus `/run/pocket-broker/status.json`); GitHub erscheint als „Status folgt“.
+- **Begründung:** Der Nutzer will GitHub-Zugriffe nur über den Broker (ADR 58).
+- **Verworfen:** eigenes Lese-Token im Broker für einen Sammler; `gh` mit dem PAT der Bau-Rolle; Browser fragt GitHub.
+
+### ADR 58 – GitHub nur über den Broker
+
+*2026-11-30 · gebaut; wirkt erst nach `sudo pocket-github-mode broker` durch den Nutzer (Standard „direkt“); löst dann ADR 22 ab, präzisiert ADR 9 ([Spec 022](../../specs/022-github-ueber-broker/spec.md))*
+
+- **Kontext:** Das PAT lag im gemeinsamen Home, war für jede Rolle und jede eingeschleuste Anweisung lesbar und galt für alles, was es darf.
+- **Entscheidung:** **Fähigkeit statt Geheimnis.** Das PAT liegt nur in OpenBao (Token-Quelle austauschbar). `gh` spricht über `http_unix_socket` mit `/run/pocket-broker/gh.sock`, `git` über `url.<gateway>.insteadOf` mit einem Smart-HTTP-Gateway auf `127.0.0.1:7380`; die Identität kommt aus `SO_PEERCRED` bzw. per `sock_diag` aus der cgroup. Jeder Aufruf wird zu einer kanonischen Aktion (Repo, Operation, Klasse, Bindung) und gegen Repo-Liste und Regeln geprüft; Push mit Quarantäne neben einem Spiegel; Kritisches nur mit einmaliger, gebundener Freigabe; Protokoll mit Hash-Kette. Umstellung mit Probe, Sicherung und Rückweg (`pocket-github-mode`), danach Rotation. `pocket-update` stellt nichts um.
+- **Begründung:** Die Rolle kennt weder Token noch Rechteumfang; Unumkehrbares geht nur mit dem Nutzer.
+- **Verworfen:** PAT bei den Agenten lassen; fine-grained Token je Rolle (alle Rollen teilen ein Home); Credential-Helper über den Broker (gibt das Token mit `git credential fill` heraus); `GH_HOST` auf einen Proxy, TLS-Aufbruch, eigener Wrapper statt `gh`; Zwischen-Ref auf GitHub statt Quarantäne; eigenes Lese-Token (ADR 57); GitHub App als Token-Quelle **vertagt** (Phase 7, Bot-Identität).
+- **Preis:** Mehr Code im Broker, `git` und `graphql-core` im Broker, Spiegel auf der Platte; bis H1 und für root bleibt das Token lesbar.
+
+### ADR 59 – Kartenverteiler als eigener Dienst
+
+*2026-11-30 · gebaut, parallel zum Bestand (`PDC_KARTEN_MODE=parallel`) ([Spec 023](../../specs/023-kartenverteiler/spec.md)); ersetzt die Ausgabeseite des Device-Gateways aus Spec 004 und, nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`, ADR 53*
+
+- **Kontext:** Jedes Gerät mit dem gemeinsamen Token sah jede Karte; Auswahl, Rendern und Abgleich lagen verteilt.
+- **Entscheidung:** `pocket-karten.service` mit eigener SQLite und Sockets `rolle.sock` und `web.sock` unter `/run/pocket-karten/` zwischen Rollen und Geräten: Einliefern mit Quelle aus `SO_PEERCRED` und cgroup, Prüfung mit `cards.py`, Auswahl, Rendern je Profil, Zustellen per Abruf, SSE oder Upload über den Broker (`dienst:pocket-karten`), Abgleich beim Abhaken, Präsenz und Aktualisierungsprofile. Geräte sprechen weiter nur mit pocket-server, der über `PDC_KARTEN_MODE` weiterreicht.
+- **Begründung:** Eine Stelle für Auswahl und Abgleich mit eigener Broker-Identität.
+- **Verworfen:** Modul in pocket-server (kein eigener Zustand, keine eigene Broker-Identität); Nachrichtendienst (zu groß); PicPak weiter als eigener Prozess (zwei Stellen für Auswahl und Abgleich); Device-Gateway mit Themen-Abos aus Spec 004.
+
+### ADR 60 – Matrix, Vertraulichkeit und Geräteschlüssel
+
+*2026-11-30 · gebaut ([Spec 023](../../specs/023-kartenverteiler/spec.md))*
+
+- **Entscheidung:** Schalter je (Kartentyp, Gerät), neue Typen und Geräte zunächst AUS; Vertraulichkeit `offen`/`vertraulich` mit Vorgabe je Quelle (Concierge `offen`, sonst `vertraulich`), die Karte verschärft nur; maximale Vertraulichkeit je Gerät. Schlüssel `pkd_<id>_<256 Bit>` nur als SHA-256, sperrbar; Kopplung per Gerätecode (nach RFC 8628), Browser per `HttpOnly`-Cookie; das gemeinsame `PDC_TOKEN` lebt als sperrbares Gerät „Playdate (Bestand)“ weiter. Abhaken wird sofort auf allen Geräten vorgemerkt, die Quell-Rolle bestätigt.
+- **Begründung:** Vertrauliches erreicht nie ein Gerät über seiner Freigabe; Geräte einzeln sperrbar.
+- **Verworfen:** Themen-Abos (kein Begriff von Vertraulichkeit); Schwärzen statt Zurückhalten; harter Schnitt beim gemeinsamen Token; nur lokales „vorgemerkt“.
+
+### ADR 61 – Rechte auf `/karten/`
+
+*2026-11-30 · gebaut ([Spec 023](../../specs/023-kartenverteiler/spec.md))*
+
+- **Entscheidung:** Seite `owner-only`; im Tailnet alles (Akteur `tailnet:<login>`); von außen nur ansehen und rechte-mindernd ändern (sperren, ausschalten, Freigabe senken); rechte-erweiternde Änderungen (koppeln, einschalten, Freigabe erhöhen) nur im Tailnet. Jede Änderung im verketteten Protokoll.
+- **Begründung:** Eine gestohlene Sitzung darf kein Gerät koppeln und keine vertraulichen Karten abziehen.
+- **Verworfen:** alles von außen mit Sitzung; Step-up über pocket-server (mit H1 fälschbar). Eigener Step-up wie beim Broker ist vorbereitet, aber nicht gebaut.
+
+### ADR 62 – Eingangs-Queue als eigener Dienst mit Triage
+
+*2026-11-30 · gebaut; Geräte-Eingänge erst nach `sudo pocket-eingang-mode queue` durch den Nutzer (Standard `inbox`); präzisiert ADR 10, setzt Spec 002 um ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md))*
+
+- **Kontext:** Der Nutzer will Eingaben sofort sicher ablegen und sehen, wo sie liegen, unabhängig von der Quota, und eine Stelle für alles, was an ihn zurückgeht.
+- **Entscheidung:** `pocket-eingang` mit eigener SQLite, Sockets `rolle.sock` (Rechte je Prozess-Identität) und `web.sock` (`/eingang/`, Zone `public`). pocket-server legt ab und transkribiert weiter selbst. Triage per `claude -p` mit Haiku ohne Werkzeuge, MCP und gespeicherte Sitzung, festes JSON-Schema, Prüfung je Feld, Rückfall nach Regeln; Verbrauch als Rolle `triage` in `pocket-quota`; nie bei Quota-Pause. Concierge zieht Themen-Batches (`pocket-queue claim`); Ausgangs-Queue im selben Dienst; Zustand `triaged` statt `prepared`; Aufbewahrung 90 Tage.
+- **Begründung:** Ablegen hängt an nichts, was ausfällt oder Quota kostet; die Triage sagt sofort, wo etwas liegt.
+- **Verworfen:** Tabelle in `pdc.db` (keine Identität für CLI-Aufrufe, Triage im Webprozess); Concierge ordnet selbst ein (teuer, wartet auf Quota); reine Regeln (schlechte Themen, bleiben Rückfall); Anthropic-API direkt (eigener Schlüssel außerhalb des Abos); Transkription im neuen Dienst (zweiter Ort für den STT-Schlüssel); Schattenbetrieb (doppelte Karten und Kosten).
+- **Preis:** Ein weiterer Dienst, Haiku-Aufrufe je Eingabe, Fehl-Einordnungen möglich.
 
 ## Verworfene Ansätze im Überblick
 
+Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
+
 | Ansatz | Verworfen am | Warum | ADR |
 | --- | --- | --- | --- |
+| Lokaler POC vor der Cloud | 2026-11-28 | Der laufende Agent baut den Rest selbst | 5 |
+| Azure-VM | 2026-11-28 | rund das Vierfache der Kosten | 8 |
+| GitHub-MCP für die Bau-Rolle | 2026-11-28 | erst mit Broker sinnvoll; inzwischen GitHub über den Broker | 22, 58 |
+| Eigenes `claude -p` je Geräte-Eingabe im Server | 2026-11-28 | kein Gedächtnis, keine Quota-Pause | 25 |
+| Caddy, Reverse-Proxy in Python, systemweites nginx | 2026-11-29 | nicht im Hauptarchiv bzw. viel eigener Sicherheitscode bzw. `www-data` und Port 80 | 32 |
+| `/usage` in Sitzungen tippen | 2026-11-29 | stört laufende Arbeit | 33 |
+| Node bzw. Browser auf dem Server für PNGs | 2026-11-30 | native Abhängigkeit, pocket-server hinge an node | 36 |
+| Externer Secret Manager (KMS, Cloud-Tresor) | 2026-11-30 | „Secret Zero“ läge wieder auf dem Server; Abhängigkeit, Kosten, Ausfallpunkt ([research.md 005](../../specs/005-rechte-broker/research.md), Abschnitt 6) | 37 |
+| Broker als Modul in pocket-server; systemd-creds, age oder pass als Hauptweg; eigene Verschlüsselung | 2026-11-30 | keine Grenze nach H1 bzw. keine Freigaben, kein Widerruf, kein Audit | 37 |
+| Shamir 2 von 3 | 2026-11-30 | ein Nutzer hält alle Anteile; doppelte Eingabe ohne Trennung; später per `rotate-keys` möglich | 38 |
+| Auto-Unseal | 2026-11-30 (vertagt) | Schlüssel läge auf dem Server; nur auf späteren Wunsch | 38 |
+| GitHub App statt OAuth App für die Anmeldung | 2026-11-30 (vertagt) | `two_factor_authentication` nur für OAuth-Tokens mit `read:user` dokumentiert | 39 |
+| Tailnet auf eigenem Port beim gemeinsamen Eingang; Tailscale Services | 2026-11-30 | keine stärkere Trennung bzw. mehr Einrichtung, Funnel dort nicht dokumentiert | 40 |
+| Pflicht-Reviews und signierte Commits als Schutz vor `pocket-update` | 2026-11-30 | scheitern am einen Konto bzw. an „web-flow“ | 41 |
+| Katalog privilegierter Aktionen im Broker; Ausführung im Helfer-Prozess; Step-up-Fenster für Freigaben | 2026-11-30 | Broker ist nicht root; Kindprozesse unsicher; gestohlene Sitzung gäbe 15 Minuten root | 44 |
+| Anmeldemodi `password`, `both`, `github` | 2026-11-30 | ein Weg je Zone | 45 |
+| Step-up über GitHub, bestätigt von pocket-server | 2026-11-30 (am selben Tag gebaut und entfernt) | Tailnet reicht; Bestätigung über eine Kennung, die Rollen teilen | 46, 47 |
+| Einfache Bestätigung und Einrichtungscode (`setup-code`) | 2026-11-30 | mit ADR 47 überflüssig | 47 |
 | Passkeys (WebAuthn) als Anmeldung oder Step-up | 2026-11-30 | nie eingerichtet, sperrten aus; Tailnet und GitHub reichen | 49 |
 | Web- bzw. Master-Passwort, auch als lokaler Notzugang | 2026-11-30 | eigenes Geheimnis mit Pflege und Bremse; ersetzt durch Tailscale-Identität, GitHub und Einmal-Link | 45, 50 |
-| Step-up über GitHub im Broker, bestätigt von pocket-server | 2026-11-30 (am selben Tag gebaut und entfernt) | Tailnet reicht, der Tailscale-Login läuft selbst über GitHub; die Bestätigung lief über eine Kennung, die Rollen teilen. Von außen gibt es seit Spec 018 wieder einen Step-up, den der Broker selbst prüft | 46, 47, 52 |
-| Jede Seite außer der Geräte-API automatisch von außen; Tailnet-only-Seiten von außen ganz verstecken | 2026-11-30 | Upstream-Dienste können APIs ohne Anmeldung sein; der Nutzer will die Übersicht (grau statt versteckt) | 52 |
-| Einfache Bestätigung und Einrichtungscode (`setup-code`) für die Ersteinrichtung | 2026-11-30 | mit ADR 47 überflüssig, kein Henne-Ei mehr | 47 |
-| Externer Secret Manager (KMS, Cloud-Tresor) | 2026-11-30 | „Secret Zero“ läge wieder auf dem Server; neue Abhängigkeit, Kosten, Ausfallpunkt ohne grundsätzlichen Gewinn ([research.md 005](../../specs/005-rechte-broker/research.md), Abschnitt 6, K4) | 37 |
-| Broker als Modul in pocket-server; systemd-creds, age oder pass als Hauptweg; eigene Verschlüsselung | 2026-11-30 | keine Grenze nach H1 bzw. keine Freigaben, kein Widerruf, kein Audit | 37 |
-| Shamir 2 von 3 | 2026-11-30 | ein Nutzer hält ohnehin alle Anteile; doppelte Eingabe nach jedem Neustart ohne echte Trennung; später per `bao operator rotate-keys` möglich ([research.md 005](../../specs/005-rechte-broker/research.md), Abschnitt 11) | 38 |
-| GitHub App statt OAuth App | 2026-11-30 | `two_factor_authentication` ist nur für OAuth-Tokens mit `read:user` dokumentiert ([research.md 015](../../specs/015-frontdoor-github-login/research.md), Abschnitt 2) | 39 |
-| Tailnet auf eigenem Port beim gemeinsamen Eingang; Tailscale Services | 2026-11-30 | keine stärkere Trennung bzw. mehr Einrichtung, Funnel dort nicht dokumentiert | 40 |
-| Katalog privilegierter Aktionen im Broker; Ausführung direkt im Helfer-Prozess | 2026-11-30 | der Broker ist nicht root und soll nicht bestimmen, was root ausführt; Kindprozesse und Zeitlimit unsicher | 44 |
-| Mermaid-Diagramme; eingecheckte SVGs zu PlantUML | 2026-11-30 | Regel des Nutzers: nur PlantUML C4 im Markdown, gerendert nur lokal | 56 |
-| MkDocs Material, Docusaurus für die Architektur-Seite | 2026-11-30 | viele Pakete, Spec-Stand und Repo-Erkennung trotzdem eigener Code | 55 |
-| Eigenes Lese-Token für die Architektur-Seite | 2026-11-30 | weiteres Geheimnis beim Nutzer für einen Dienst; mit Regeln je Identität reicht das Profil „nur lesen“ | 58 |
-| PAT bei den Agenten lassen; fine-grained Token je Rolle | 2026-11-30 | für jede Rolle und Prompt-Injection lesbar, kein Kontext, kein Protokoll, keine Freigabe; alle Rollen teilen ein Home | 58 |
+| Konto-IDs im Dienst-Zugang `github-oauth`; Login als Schlüssel | 2026-11-30 | bräuchte entsperrten Tresor bzw. umbenennbar | 51 |
+| Jede Seite außer der Geräte-API automatisch öffentlich; Tailnet-only-Seiten von außen verstecken | 2026-11-30 | Upstream-Dienste ohne eigene Anmeldung; der Nutzer will die Übersicht | 52 |
+| Eigene Callback-URL `/auth/github/callback/broker` | 2026-11-30 | GitHub nimmt Unterpfade nur mit *wildcard matching*; stattdessen `state=brk.…` | 52 |
+| Upload aus einer Rolle; Minutentimer; Hook in pocket-server | 2026-11-30 | Rolle dürfte beliebig hochladen; Sperrfristen ungenau | 53 |
+| RGB-PNG und Dithering für den Rahmen | 2026-11-30 | Farben nicht exakt, Text unruhig | 54 |
+| MkDocs Material, Docusaurus für die Architektur-Seite | 2026-11-30 | viele Pakete, Spec-Stand trotzdem eigener Code | 55 |
+| Mermaid; eingecheckte SVGs; PlantUML-Server; öffentlicher Renderer | 2026-11-30 | Regel des Nutzers: nur PlantUML C4 im Markdown, nur lokal gerendert | 56 |
+| Separates Lese-Token für die Architektur-Seite | 2026-11-30 | weiteres Geheimnis für einen Dienst; Profil „nur lesen“ im Broker reicht | 57, 58 |
+| PAT bei den Agenten lassen; fine-grained Token je Rolle | 2026-11-30 | für jede Rolle und Prompt-Injection lesbar, kein Protokoll, keine Freigabe | 58 |
 | Credential-Helper über den Broker für `git` | 2026-11-30 | gibt der Rolle das Token mit `git credential fill` | 58 |
-| `GH_HOST` auf einen lokalen Proxy, TLS-Aufbruch per `HTTPS_PROXY`, eigener Wrapper statt `gh` | 2026-11-30 | lokales Zertifikat bzw. eigene CA, umgeschriebene Pfade, verlorener Funktionsumfang | 58 |
-| Zwischen-Ref auf GitHub statt Quarantäne im Broker | 2026-11-30 | Objekte lägen vor der Entscheidung auf GitHub | 58 |
-| Device-Gateway mit Themen-Abos (Spec 004) | 2026-11-30 | kein Begriff von Vertraulichkeit, Auswahl wäre bei jeder Rolle verteilt | 59, 60 |
-| Kartenverteilung als Modul in pocket-server | 2026-11-30 | kein eigener Zustand, keine eigene Broker-Identität, pocket-server wächst weiter | 59 |
-| Gemeinsames Geräte-Token hart abschalten | 2026-11-30 | Ausfall des Playdate bis zum Neukoppeln; stattdessen Bestandsgerät, sperrbar | 60 |
-| Rechte-erweiternde Änderungen auf `/karten/` von außen mit normaler Sitzung | 2026-11-30 | gestohlene Sitzung könnte ein Gerät koppeln und vertrauliche Karten abziehen | 61 |
+| `GH_HOST` auf einen lokalen Proxy, TLS-Aufbruch, eigener Wrapper statt `gh` | 2026-11-30 | lokale CA, umgeschriebene Pfade, verlorener Funktionsumfang | 58 |
+| Zwischen-Ref auf GitHub statt Quarantäne | 2026-11-30 | Objekte lägen vor der Entscheidung auf GitHub | 58 |
+| GitHub App als Token-Quelle für den Broker | 2026-11-30 (vertagt, Spec 022 Phase 7) | PAT reicht für einen Nutzer; App bringt später eine Bot-Identität | 58 |
+| Device-Gateway mit Themen-Abos (Spec 004); Kartenverteilung in pocket-server | 2026-11-30 | kein Begriff von Vertraulichkeit; kein eigener Zustand, keine Broker-Identität | 59, 60 |
+| Gemeinsames Geräte-Token hart abschalten | 2026-11-30 | Playdate fiele bis zum Neukoppeln aus | 60 |
+| Rechte-erweiternde Änderungen auf `/karten/` von außen mit normaler Sitzung | 2026-11-30 | gestohlene Sitzung könnte koppeln und vertrauliche Karten abziehen | 61 |
+| Queue als Tabelle in `pdc.db`; Concierge ordnet selbst ein; Anthropic-API direkt; Schattenbetrieb | 2026-11-30 | keine Identität für CLI-Aufrufe; teuer; eigener Schlüssel; doppelte Karten | 62 |
