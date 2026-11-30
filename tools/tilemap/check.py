@@ -107,6 +107,20 @@ def check_json(js: Path, table: pngio.Table, png: Path) -> tuple[list[str], list
             errors.append(f"{js.name}: Tile „{t.get('name')}“ hat Zelle {c}, das Bild hat 1–{table.count}")
         elif table.empty(c - 1):
             notes.append(f"Zelle {c} ({t.get('name')}) ist leer")
+    # Meta-Tiles (Spec 013): Gruppen von Zellen, Zeilen gleicher Länge, alle im Bild
+    for m in meta.get("meta", []):
+        rows = m.get("cells")
+        name = m.get("name")
+        if not isinstance(rows, list) or not rows or not all(isinstance(r, list) and r for r in rows):
+            errors.append(f"{js.name}: Meta-Tile „{name}“ ohne Zellen (cells = Liste von Zeilen)")
+            continue
+        if len({len(r) for r in rows}) != 1:
+            errors.append(f"{js.name}: Meta-Tile „{name}“ hat Zeilen unterschiedlicher Länge")
+        for c in (c for r in rows for c in r):
+            if not isinstance(c, int) or not 1 <= c <= table.count:
+                errors.append(f"{js.name}: Meta-Tile „{name}“ hat Zelle {c}, das Bild hat 1–{table.count}")
+    if meta.get("meta"):
+        notes.append(f"{len(meta['meta'])} Meta-Tiles")
     return errors, notes
 
 

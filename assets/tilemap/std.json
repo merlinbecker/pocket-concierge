@@ -6,8 +6,8 @@
     16
   ],
   "columns": 8,
-  "rows": 2,
-  "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer.",
+  "rows": 12,
+  "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer. Meta-Tiles (meta) sind Gruppen von Zellen, die zusammen gezeichnet werden; cells = Zeilen von Zellnummern. Tiles der Tageskarte: Spec 013, erzeugt mit tools/tilemap/day_tiles.py.",
   "tiles": [
     {
       "cell": 1,
@@ -86,6 +86,260 @@
       "name": "checkmark",
       "meaning": "Haken allein",
       "dsl": false
+    },
+    {
+      "cell": 14,
+      "name": "phase-morning",
+      "meaning": "Tagesphase morgen",
+      "dsl": false
+    },
+    {
+      "cell": 15,
+      "name": "phase-noon",
+      "meaning": "Tagesphase mittag",
+      "dsl": false
+    },
+    {
+      "cell": 16,
+      "name": "phase-evening",
+      "meaning": "Tagesphase abend",
+      "dsl": false
+    },
+    {
+      "cell": 17,
+      "name": "phase-night",
+      "meaning": "Tagesphase nacht",
+      "dsl": false
+    },
+    {
+      "cell": 18,
+      "name": "hatch",
+      "meaning": "Schraffur (oberste 4 Zeilen)",
+      "dsl": false
+    },
+    {
+      "cell": 19,
+      "name": "slant-1",
+      "meaning": "Schrägkante Datumsblock 1/4",
+      "dsl": false
+    },
+    {
+      "cell": 20,
+      "name": "slant-2",
+      "meaning": "Schrägkante Datumsblock 2/4",
+      "dsl": false
+    },
+    {
+      "cell": 21,
+      "name": "slant-3",
+      "meaning": "Schrägkante Datumsblock 3/4",
+      "dsl": false
+    },
+    {
+      "cell": 22,
+      "name": "slant-4",
+      "meaning": "Schrägkante Datumsblock 4/4",
+      "dsl": false
+    }
+  ],
+  "meta": [
+    {
+      "name": "slant",
+      "meaning": "Schrägkante des Datumsblocks (1×4), bei x 96, y 0",
+      "cells": [
+        [
+          19
+        ],
+        [
+          20
+        ],
+        [
+          21
+        ],
+        [
+          22
+        ]
+      ]
+    },
+    {
+      "name": "digit-0",
+      "meaning": "große Ziffer 0, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          25,
+          26
+        ],
+        [
+          33,
+          34
+        ],
+        [
+          41,
+          42
+        ]
+      ]
+    },
+    {
+      "name": "digit-1",
+      "meaning": "große Ziffer 1, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          27,
+          28
+        ],
+        [
+          35,
+          36
+        ],
+        [
+          43,
+          44
+        ]
+      ]
+    },
+    {
+      "name": "digit-2",
+      "meaning": "große Ziffer 2, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          29,
+          30
+        ],
+        [
+          37,
+          38
+        ],
+        [
+          45,
+          46
+        ]
+      ]
+    },
+    {
+      "name": "digit-3",
+      "meaning": "große Ziffer 3, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          31,
+          32
+        ],
+        [
+          39,
+          40
+        ],
+        [
+          47,
+          48
+        ]
+      ]
+    },
+    {
+      "name": "digit-4",
+      "meaning": "große Ziffer 4, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          49,
+          50
+        ],
+        [
+          57,
+          58
+        ],
+        [
+          65,
+          66
+        ]
+      ]
+    },
+    {
+      "name": "digit-5",
+      "meaning": "große Ziffer 5, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          51,
+          52
+        ],
+        [
+          59,
+          60
+        ],
+        [
+          67,
+          68
+        ]
+      ]
+    },
+    {
+      "name": "digit-6",
+      "meaning": "große Ziffer 6, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          53,
+          54
+        ],
+        [
+          61,
+          62
+        ],
+        [
+          69,
+          70
+        ]
+      ]
+    },
+    {
+      "name": "digit-7",
+      "meaning": "große Ziffer 7, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          55,
+          56
+        ],
+        [
+          63,
+          64
+        ],
+        [
+          71,
+          72
+        ]
+      ]
+    },
+    {
+      "name": "digit-8",
+      "meaning": "große Ziffer 8, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          73,
+          74
+        ],
+        [
+          81,
+          82
+        ],
+        [
+          89,
+          90
+        ]
+      ]
+    },
+    {
+      "name": "digit-9",
+      "meaning": "große Ziffer 9, Glyph 24×48 links in 32×48",
+      "cells": [
+        [
+          75,
+          76
+        ],
+        [
+          83,
+          84
+        ],
+        [
+          91,
+          92
+        ]
+      ]
     }
   ]
 }

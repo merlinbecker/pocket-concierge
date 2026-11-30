@@ -65,6 +65,6 @@ def test_interlace_and_bad_name(tmp_path, capsys):
 def test_tileset_json_mismatch(tmp_path, capsys):
     shutil.copy(ROOT / "assets/tilemap/std-table-16-16.png", tmp_path / "std-table-16-16.png")
     (tmp_path / "std.json").write_text('{"image": "std-table-16-16.png", "cell": [16,16], "columns": 8,'
-                                       ' "tiles": [{"cell": 40, "name": "zu-weit"}]}', encoding="utf-8")
+                                       ' "tiles": [{"cell": 400, "name": "zu-weit"}]}', encoding="utf-8")
     assert check.main([str(tmp_path / "std-table-16-16.png")]) == 1
     assert "zu-weit" in capsys.readouterr().out
