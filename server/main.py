@@ -460,8 +460,20 @@ def set_status(job: str, status: str):
     q("UPDATE jobs SET status=? WHERE id=?", (status, job))
 
 
-def emit(job: str, card: dict):
+def emit(job: str, card: dict, mirror: bool = True):
     q("INSERT INTO cards (job, body, ts) VALUES (?,?,?)", (job, json.dumps(card, ensure_ascii=False), time.time()))
+    if mirror and os.path.exists(KARTEN_SOCKET):
+        threading.Thread(target=karten_mirror, args=(job, card), daemon=True).start()
+
+
+def karten_mirror(job: str, card: dict) -> None:
+    """Eigene Karten des Servers (Status, Fehler, Erinnerung) auch an den Kartenverteiler (Spec 023), Quelle
+    dienst:pocket-server; Karten von pocket-card liefert pocket-card selbst (mit der Identität der Rolle)."""
+    try:
+        karten_request("POST", f"/v1/karten?job={job}" if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", job or "") else "/v1/karten",
+                       {"Content-Type": "application/json"}, json.dumps(card, ensure_ascii=False).encode(), timeout=10)
+    except Exception as e:  # noqa: BLE001  der bisherige Weg bleibt davon unberührt
+        log.info("Kartenverteiler nicht erreichbar (%s)", type(e).__name__)
 
 
 def status_card(title: str, line: str, kind: str = "status", choices=None) -> dict:
@@ -1012,7 +1024,7 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
     job_id = safe_id(job) if job else "concierge"
     result, repaired = cardlib.parse_payload(body, job_id)
     for c in result:
-        emit(job_id, c)
+        emit(job_id, c, mirror=False)   # pocket-card liefert selbst an den Kartenverteiler
     q("UPDATE jobs SET status='done' WHERE id=? AND status IN ('running','waiting')", (job_id,))
     await run_in_threadpool(ack_reminders, job_id, result)
     return {"ok": True, "cards": len(result), "repaired": repaired}

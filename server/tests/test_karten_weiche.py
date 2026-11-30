@@ -53,7 +53,7 @@ def card(v, typ="antwort"):
 def test_parallel_altes_token_wie_bisher_neuer_schluessel_zum_verteiler(server, karten):
     v, sock = karten
     main, c = server(PDC_KARTEN_SOCKET=sock)
-    main.emit("j", {"v": 1, "title": "Alt", "elements": []})
+    main.emit("j", {"v": 1, "title": "Alt", "elements": []}, mirror=False)
     assert c.get("/inbox?since=0").json()["cards"][0]["title"] == "Alt"
     dev, key = v.create_device("admin", "pd", "playdate")
     v.set_matrix("admin", "antwort", dev, True)
@@ -100,7 +100,7 @@ def test_sse_durchgereicht(server, karten):
 def test_browser_mit_geraetecookie(server, karten):
     v, sock = karten
     main, _c = server(PDC_KARTEN_SOCKET=sock)
-    main.emit("j", {"v": 1, "title": "Alt", "elements": []})
+    main.emit("j", {"v": 1, "title": "Alt", "elements": []}, mirror=False)
     dev, key = v.create_device("admin", "Laptop", "web")
     v.set_matrix("admin", "antwort", dev, True)
     a = card(v)
@@ -130,3 +130,20 @@ def test_interne_antwort_an_concierge(server):
     assert r.status_code == 200 and r.json() == {"job": "kv1"}
     row = main.q("SELECT input, meta FROM jobs WHERE id='kv1'")[0]
     assert "Spülen" in row["input"] and "abgehakt" in row["input"] and json.loads(row["meta"])["card"] == 77
+
+
+def test_eigene_karten_des_servers_gehen_mit(server, karten):
+    v, sock = karten
+    main, c = server(PDC_KARTEN_SOCKET=sock)
+    main.emit("j9", main.status_card("Verstanden", "Hallo"))
+    for _ in range(100):
+        row = v.store.one("SELECT quelle, typ, job FROM karten WHERE job='j9'")
+        if row:
+            break
+        time.sleep(0.02)
+    assert row and row["quelle"] == "dienst:pocket-server" and row["typ"] == "antwort"
+    lc = local_client(main)
+    lc.post("/internal/cards?job=j8", content=b'{"title":"x","elements":[{"t":"text","s":"y"}]}',
+            headers={"X-Card-Token": CARD_TOKEN})
+    time.sleep(0.2)
+    assert v.store.one("SELECT 1 FROM karten WHERE job='j8'") is None    # pocket-card liefert selbst
