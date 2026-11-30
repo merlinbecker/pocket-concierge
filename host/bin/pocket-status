@@ -127,6 +127,13 @@ if [[ -r $here/../lib/framepush.sh ]]; then
     POCKET_CONCIERGE_TZ="$fp_tz" HOME="$home" "$py"
 fi
 
+# Architektur-Seite (Spec 019): letzter Bau, PlantUML, Timer
+if [[ -r $here/../lib/architektur.sh ]]; then
+  # shellcheck source=/dev/null  # host/lib/architektur.sh
+  source "$here/../lib/architektur.sh"
+  arch_status "$(dirname "$(dirname "$here")")" as_agent env HOME="$home"
+fi
+
 # Härtung H1 (Spec 016)
 if [[ -r $here/../lib/hardening.sh ]]; then
   log() { :; }

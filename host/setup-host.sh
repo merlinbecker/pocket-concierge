@@ -22,6 +22,9 @@
 #   7. Rechte-Broker (Spec 005, POCKET_CONCIERGE_BROKER=1 Standard): Systemnutzer pocket-broker und openbao,
 #      OpenBao (festgelegte Version, Signatur und SHA-256 geprüft, nur Unix-Socket), pocket-broker, Spool;
 #      Seite /broker/ nur im Tailnet. OpenBao bleibt uninitialisiert, bis der Nutzer es auf /broker/ einrichtet.
+#   6a. Architektur-Seite (Spec 019, POCKET_CONCIERGE_ARCHITEKTUR=1 Standard): Java, Graphviz, markdown-it-py aus apt,
+#      plantuml.jar (MIT, Version und SHA-256 aus tools/plantuml/plantuml.lock), Seite /architektur/ (Zone public),
+#      pocket-architektur.timer baut jede Minute bei neuem Commit
 #   6c. Bilderrahmen-Upload (Spec 020, POCKET_CONCIERGE_FRAME_PUSH, Standard aus): pocket-frame-push.service,
 #      Identität dienst:pocket-frame-push beim Broker
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
@@ -46,6 +49,8 @@ source "$HOST_DIR/lib/weblogin.sh"
 source "$HOST_DIR/lib/hardening.sh"
 # shellcheck source=/dev/null  # host/lib/framepush.sh (Bilderrahmen-Upload, Spec 020)
 source "$HOST_DIR/lib/framepush.sh"
+# shellcheck source=/dev/null  # host/lib/architektur.sh (Architektur-Seite, Spec 019)
+source "$HOST_DIR/lib/architektur.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -506,6 +511,10 @@ update_web_origin() {
     systemctl try-restart pocket-server.service >/dev/null 2>&1 || true
   fi
 }
+
+# --- 6a. Architektur-Seite (Spec 019) ---------------------------------------------------
+# Vor der Frontdoor, damit deren Konfiguration die Seite /architektur/ gleich enthält.
+arch_apply || true
 
 if [[ $SERVER_ENABLED == 0 ]]; then
   log "pocket-server: abgeschaltet (POCKET_CONCIERGE_SERVER=0)"

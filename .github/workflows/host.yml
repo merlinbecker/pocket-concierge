@@ -1,5 +1,5 @@
 # Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
-# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Härtung H1) mit Attrappen; dazu mit pytest den Generator der Frontdoor
+# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Härtung H1, Architektur-Seite) mit Attrappen; dazu mit pytest den Generator der Frontdoor
 # (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
 # Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
@@ -46,6 +46,8 @@ jobs:
         run: bash host/tests/test-broker.sh
       - name: Test Bilderrahmen-Upload (Unit, Ein/Aus, Statuszeile)
         run: bash host/tests/test-frame-push.sh
+      - name: Test Architektur-Seite (Units, Jar mit Prüfsumme, Ein/Aus, Zone bleibt)
+        run: bash host/tests/test-architektur.sh
       - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
         run: bash host/tests/test-hardening.sh
       - name: sudoers der Härtung mit dem echten visudo
@@ -66,7 +68,7 @@ jobs:
           nginx -V 2>&1 | grep -q http_auth_request_module
       - name: Generator der Frontdoor und Quota (pytest, mit nginx -t)
         run: |
-          python -m pip install --quiet pytest -r server/requirements.txt -r broker/requirements.txt
+          python -m pip install --quiet pytest "markdown-it-py==3.*" -r server/requirements.txt -r broker/requirements.txt
           FRONTDOOR_NGINX=/usr/sbin/nginx python -m pytest -q host/tests
       - name: Integrationstest Frontdoor
         run: FRONTDOOR_NGINX=/usr/sbin/nginx PYTHON="$(command -v python)" bash host/tests/frontdoor_integration.sh

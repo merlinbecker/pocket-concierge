@@ -1,0 +1,11 @@
+# Pocket Concierge: Architektur-Seite jede Minute prüfen (Spec 019). Neubau nur bei neuem Commit.
+[Unit]
+Description=Pocket Concierge: Architektur-Seite prüfen
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:*:20
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
