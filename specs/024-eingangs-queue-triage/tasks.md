@@ -8,15 +8,15 @@ Format: `[ID] [P?] [Story] Beschreibung`
 
 ## Phase 1: Kern (US1, US2, US3, US4, US5)
 
-- [ ] T001 [US1] Paket `eingang/pocket_eingang/`: `config.py` (`PQE_*`, Rollen, Befehle), `peer.py` (Kopie aus dem Kartenverteiler), `secrets_scan.py` (Maskieren)
-- [ ] T002 [US1] `store.py`: Schema aus data-model.md, WAL, Lock, Transaktionen
-- [ ] T003 [US1] `core.py`: Ablegen (Idempotenz, Maskierung), Übergänge mit Verlauf, Transkript, Themen, Ordnung, Platz
-- [ ] T004 [US3] `core.py`: Claim mit Quota-Modus, Aktionen, Zeitgrenze, Übersicht
-- [ ] T005 [US4] `core.py`: Umordnen (vor/nach/Platz/Thema), Themen ordnen, Zusammenlegen, Notiz, Priorität
-- [ ] T006 [US2] `triage.py`: Prompt, Aufruf, Prüfung, Rückfall, Regeln, Verbrauch
-- [ ] T007 [US5] `ausgang.py`: ablegen, Status, Zeile, Import
-- [ ] T008 Aufbewahrung (90 Tage, Aufnahmen)
-- [ ] T009 [P] Tests `eingang/tests/` für T001–T008
+- [x] T001 [US1] Paket `eingang/pocket_eingang/`: `config.py` (`PQE_*`, Rollen, Befehle), `peer.py` (Kopie aus dem Kartenverteiler), `secrets_scan.py` (Maskieren)
+- [x] T002 [US1] `store.py`: Schema aus data-model.md, WAL, Lock, Transaktionen
+- [x] T003 [US1] `core.py`: Ablegen (Idempotenz, Maskierung), Übergänge mit Verlauf, Transkript, Themen, Ordnung, Platz
+- [x] T004 [US3] `core.py`: Claim mit Quota-Modus, Aktionen, Zeitgrenze, Übersicht
+- [x] T005 [US4] `core.py`: Umordnen (vor/nach/Platz/Thema), Themen ordnen, Zusammenlegen, Notiz, Priorität
+- [x] T006 [US2] `triage.py`: Prompt, Aufruf, Prüfung, Rückfall, Regeln, Verbrauch
+- [x] T007 [US5] `ausgang.py`: ablegen, Status, Zeile, Import
+- [x] T008 Aufbewahrung (90 Tage, Aufnahmen)
+- [x] T009 [P] Tests `eingang/tests/` für T001–T008
 
 ## Phase 2: Dienst und CLI (US2, US3, US5)
 

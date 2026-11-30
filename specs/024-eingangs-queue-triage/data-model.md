@@ -22,7 +22,7 @@ SQLite (WAL) `PQE_DATA/eingang.db`, Standard `~/.local/share/pocket-concierge/ei
 received    → transcribed | triaged | error
 transcribed → triaged | error
 triaged     → queued
-queued      → in_progress | parked | done (zusammengelegt)
+queued      → in_progress | parked | done (erledigt ohne Batch, zusammengelegt)
 in_progress → done | parked | error | queued (requeue, Zeitgrenze)
 parked      → queued | done | error
 error       → queued | done
