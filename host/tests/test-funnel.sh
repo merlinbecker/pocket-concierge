@@ -58,20 +58,36 @@ no_  "ohne Self" '{}' node_can_funnel
 W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"
+# Attrappe mit Zustand: serve/funnel ändern serve.json wie tailscale (serve schaltet Funnel auf dem Port ab,
+# funnel setzt Handler und Funnel, „off“ entfernt beides).
 cat > "$W/bin/tailscale" <<FAKE
 #!/usr/bin/env bash
+S="$W/serve.json"
 case "\$*" in
   "status") exit "\$(cat "$W/up")" ;;
-  "status --json") cat "$W/status.json" ;;
-  "serve status --json") cat "$W/serve.json" ;;
-  funnel*) echo "\$*" >> "$W/calls"
-           if [[ "\$*" == *off* ]]; then cp "$W/serve_only.json" "$W/serve.json"; else cp "$W/good.json" "$W/serve.json"; fi ;;
+  "status --json") cat "$W/status.json"; exit 0 ;;
+  "serve status --json") cat "\$S"; exit 0 ;;
 esac
+echo "\$*" >> "$W/calls"
+kind="\$1"; shift
+port=""; target=""; off=0
+for a in "\$@"; do
+  case \$a in --https=*) port="\${a#--https=}" ;; --http=*) port="http:\${a#--http=}" ;; off) off=1 ;; http://*) target="\$a" ;; esac
+done
+[[ \$port == http:* ]] && exit 0
+[[ -s \$S ]] || echo '{}' > "\$S"
+key="$H:\$port"
+if ((off)); then
+  jq --arg k "\$key" 'del(.Web[\$k]) | del(.AllowFunnel[\$k])' "\$S" > "\$S.n"
+elif [[ \$kind == funnel ]]; then
+  jq --arg k "\$key" --arg t "\$target" '.Web[\$k] = {"Handlers":{"/":{"Proxy":\$t}}} | .AllowFunnel[\$k] = true' "\$S" > "\$S.n"
+else
+  jq --arg k "\$key" --arg t "\$target" '.Web[\$k] = {"Handlers":{"/":{"Proxy":\$t}}} | del(.AllowFunnel[\$k])' "\$S" > "\$S.n"
+fi
+mv "\$S.n" "\$S"
 FAKE
 chmod +x "$W/bin/tailscale"
 PATH="$W/bin:$PATH"
-printf '%s' "$serve_only" > "$W/serve_only.json"
-printf '%s' "$good" > "$W/good.json"
 log() { printf 'LOG %s\n' "$*"; }
 warn() { printf 'WARN %s\n' "$*"; }
 SERVER_SERVE=tailscale FUNNEL_PORT=8443 SERVER_PUBLIC_PORT=8001 SERVER_ENV="$W/server.env"
@@ -123,7 +139,6 @@ yes_ "Funnel auf privaten Frontdoor-Port: gefährlich" "$bad_fd" funnel_unsafe 8
 no_  "Funnel auf öffentlichen Frontdoor-Port: nicht gefährlich" "$good_fd" funnel_unsafe 8080
 no_  "Funnel auf öffentlichen Frontdoor-Port: privater Server-Port sicher" "$good_fd" funnel_unsafe 8000
 yes_ "Frontdoor: eingerichtet 8443 → 8081" "$good_fd" funnel_configured 8443 8081
-printf '%s' "$good_fd" > "$W/good.json"
 FUNNEL_TARGET_PORT=8081
 SERVER_FUNNEL=1
 reset "$good" "$caps" ja   # alter Eintrag 8443 → 8001 (Spec 008)
@@ -139,6 +154,72 @@ if [[ $(calls) == "funnel --yes --https=8443 off" ]]; then ok "Frontdoor aus: Fu
 reset "$good" "$caps" ja
 setup_funnel >/dev/null 2>&1
 if [[ $(calls) == "funnel --yes --https=8443 off" ]]; then ok "aus: auch alter Eintrag auf pocket-server entfernt"; else fail "aus: alter Eintrag ($(calls))"; fi
+
+# --- Gemeinsamer Eingang auf 443 (Spec 015, Teil B) ------------------------------------------------------
+FRONTDOOR_DIR="$W/fd" FRONTDOOR_PORT=8080 FRONTDOOR_PUBLIC_PORT=8081 SERVER_PORT=8000 SERVER_URL=http://127.0.0.1:8000
+mkdir -p "$FRONTDOOR_DIR"
+mark() { if [[ $1 == an ]]; then printf '# pdc-entry: shared\n# Von Pocket Concierge erzeugt\n' > "$FRONTDOOR_DIR/nginx.conf"; else echo '# getrennt' > "$FRONTDOOR_DIR/nginx.conf"; fi; }
+shared_on='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"AllowFunnel":{"'$H':443":true}}'
+shared_srv='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8000"}}}},"AllowFunnel":{"'$H':443":true}}'
+mark aus
+yes_ "Funnel 443 → Frontdoor ohne Kennzeichen: Stopp" "$shared_on" funnel_risky
+no_  "Funnel 8443 → öffentlicher Frontdoor-Eingang: in Ordnung" "$good_fd" funnel_risky
+mark an
+no_  "Funnel 443 → Frontdoor mit Kennzeichen: in Ordnung" "$shared_on" funnel_risky
+yes_ "Funnel → pocket-server privat: Stopp, auch mit Kennzeichen" "$shared_srv" funnel_risky
+no_  "nur Serve: in Ordnung" "$serve_only" funnel_risky
+
+state() { cat "$W/serve.json"; }
+FRONTDOOR_ACTIVE=1 SERVER_FUNNEL=1 WEB_GITHUB_OK=1
+# Umstellung 8443 → 443: Frontdoor schon mit Kennzeichen, Passwort fehlt (Modus github)
+reset "$good_fd" "$caps" nein
+FUNNEL_PORT=443 FUNNEL_TARGET_PORT=8080
+serve_tailnet >/dev/null 2>&1
+if [[ -z $(calls) ]]; then ok "443: Serve-Handler 443 → 8080 bleibt"; else fail "443: Serve-Handler ($(calls))"; fi
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == $'funnel --bg --yes --https=443 http://127.0.0.1:8080\nfunnel --yes --https=8443 off' ]]; then
+  ok "443: Funnel auf 443, alter Eintrag 8443 entfernt"; else fail "443: Umstellung ($(calls))"; fi
+yes_ "443: eingerichtet 443 → 8080" "$(state)" funnel_configured 443 8080
+no_  "443: kein Funnel mehr auf 8443" "$(state)" funnel_configured 8443 8081
+no_  "443: danach keine Gefahr" "$(state)" funnel_risky
+: > "$W/calls"
+serve_tailnet >/dev/null 2>&1
+setup_funnel >/dev/null 2>&1
+if [[ -z $(calls) ]]; then ok "443: zweiter Lauf ändert nichts"; else fail "443: zweiter Lauf ($(calls))"; fi
+url="$(state | funnel_urls 8080)"
+if [[ $url == "https://$H/" ]]; then ok "443: Adresse ohne Port"; else fail "443: Adresse $url"; fi
+
+# Ohne Kennzeichen kein Funnel auf den Frontdoor-Port
+mark aus
+reset "$good_fd" "$caps" nein
+out="$(setup_funnel 2>&1)"
+no_ "443 ohne Kennzeichen: kein Funnel auf 8080" "$(state)" funnel_configured 443 8080
+has_msg() { if [[ $2 == *"$3"* ]]; then ok "$1"; else fail "$1 ($2)"; fi; }
+has_msg "443 ohne Kennzeichen: Meldung" "$out" "pdc-entry"
+
+# Rückweg 443 → 8443: erst Funnel abschalten, dann Frontdoor getrennt, Serve, Funnel 8443
+mark an
+reset "$shared_on" "$caps" ja
+funnel_release_frontdoor >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=443 off" ]]; then ok "Rückweg: Funnel 443 zuerst abgeschaltet"; else fail "Rückweg: Abschalten ($(calls))"; fi
+mark aus
+FUNNEL_PORT=8443 FUNNEL_TARGET_PORT=8081
+serve_tailnet >/dev/null 2>&1
+setup_funnel >/dev/null 2>&1
+yes_ "Rückweg: Serve 443 → 8080 ohne Funnel" "$(state)" serve_handler_is 443 8080
+no_  "Rückweg: kein Funnel auf 443" "$(state)" funnel_configured 443 8080
+yes_ "Rückweg: Funnel 8443 → 8081" "$(state)" funnel_configured 8443 8081
+no_  "Rückweg: keine Gefahr" "$(state)" funnel_risky
+: > "$W/calls"
+funnel_release_frontdoor >/dev/null 2>&1
+if [[ -z $(calls) ]]; then ok "getrennt: Abbau ändert nichts"; else fail "getrennt: Abbau ($(calls))"; fi
+
+# Funnel aus: auch 443 wird abgebaut
+mark an
+SERVER_FUNNEL=0 FUNNEL_PORT=443 FUNNEL_TARGET_PORT=8080
+reset "$shared_on" "$caps" ja
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=443 off" ]]; then ok "aus: gemeinsamer Eingang entfernt"; else fail "aus: 443 ($(calls))"; fi
 
 if ((fails)); then printf '\n%d Fehler\n' "$fails"; exit 1; fi
 printf '\nAlle Tests bestanden.\n'

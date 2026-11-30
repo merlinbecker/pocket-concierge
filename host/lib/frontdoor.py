@@ -4,13 +4,18 @@
 Nur Standardbibliothek; Aufruf mit `python3 -I`. Von host/lib/frontdoor.sh (setup-host.sh, pocket-site)
 und den Tests genutzt.
 
-    frontdoor.py render   --sites-dir D --out-dir O [Ports, Wurzel, Pfade]   # nginx.conf + sites.json
+    frontdoor.py render   --sites-dir D --out-dir O [Ports, Wurzel, Pfade] [--entrance separate|shared]
     frontdoor.py validate --sites-dir D [--name N]                            # Exit 0 = alles gültig
     frontdoor.py list     --sites-dir D
     frontdoor.py write    --sites-dir D --name N --type static|upstream --target T [--title …] [--zone …]
                           [--spa 0|1] [--strip 0|1] [--replace]               # Exit 2 ungültig, 3 vergeben
 
 Seitendateien (sites.d/<name>.conf) werden nie von einer Shell eingelesen, nur hier geparst.
+
+Eingänge: `separate` (Standard, Spec 011): Tailnet an --port, öffentlich an --public-port. `shared` (Spec 015,
+Teil B): ein Verteiler an --port bestimmt die Zone aus den Kopfzeilen von tailscaled und reicht an die beiden
+unveränderten Zonen-Blöcke weiter, die dann nur an Unix-Sockets im Laufzeitordner lauschen. Kennzeichen in
+der erzeugten Datei: Zeile `# pdc-entry: shared` (prüft host/lib/funnel.sh, bevor Funnel auf --port zeigt).
 """
 import argparse
 import json
@@ -28,6 +33,7 @@ UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
 KEYS = {"NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"}
 DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets")
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
+SHARED_MARK = "# pdc-entry: shared"
 
 
 class SiteError(ValueError):
@@ -245,12 +251,14 @@ def broker_locations(socket_path: str) -> list[str]:
     return out
 
 
-def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "") -> list[str]:
+def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
+                 listen: str = "") -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
-    out = ["", f"  # Zone {zone}: Eingang 127.0.0.1:{port}, pocket-server {server}", "  server {",
-           f"    listen 127.0.0.1:{port};", "    server_name _;", f"    set $pdc_zone {zone};",
+    listen = listen or f"127.0.0.1:{port}"
+    out = ["", f"  # Zone {zone}: Eingang {listen}, pocket-server {server}", "  server {",
+           f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};",
            "    absolute_redirect off;", ""]
     out += block("location = /_pdc_auth", [
         "internal;", f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
@@ -269,6 +277,8 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         out += ["    # Geräte-API und Rechte-Broker nur im Tailnet"]
         out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
         out += block("location ~ ^/broker(/|$)", ["return 404;"])
+        out += ["    # Notzugang (Spec 015) nur im Tailnet oder lokal"]
+        out += block("location = /auth/emergency", ["return 404;"])
     elif broker_socket:
         out += broker_locations(broker_socket)
     out += ["    # Web-UI des Concierge"]
@@ -322,10 +332,52 @@ def render(sites: list[Site], a) -> str:
                   f'    "~^(?<pdc_a{i}>.*?)(?:^|;\\s*)__Host-pdc-[a-z]+=[^;]*(?<pdc_b{i}>.*)$" "$pdc_a{i}$pdc_b{i}";',
                   "  }"]
         prev = var
-    lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket)
-    lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket)
+    if a.entrance == "shared":
+        lines += entry_block(a.port, rt)
+        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock")
+        lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock")
+        lines.insert(0, SHARED_MARK)
+    else:
+        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket)
+        lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket)
     lines += ["}", ""]
     return "\n".join(lines)
+
+
+ENTRY_IDENTITY = {"Tailscale-User-Login": "login", "Tailscale-User-Name": "name",
+                  "Tailscale-User-Profile-Pic": "pic", "Tailscale-Headers-Info": "info"}
+
+
+def entry_block(port: int, rt: str) -> list[str]:
+    """Gemeinsamer Eingang (Spec 015, Teil B): Zone allein aus den Kopfzeilen, die tailscaled setzt.
+
+    Funnel-Kennung gesetzt → öffentlich; sonst Tailscale-Identität nicht leer → Tailnet; sonst öffentlich.
+    tailscaled entfernt eingehende Tailscale-*-Kopfzeilen und setzt sie selbst; Schreibweisen mit `_`
+    verwirft nginx (underscores_in_headers off, ignore_invalid_headers on)."""
+    out = ["", "  # Gemeinsamer Eingang (Spec 015): Zone aus den Kopfzeilen von tailscaled, im Zweifel öffentlich",
+           "  underscores_in_headers off;",
+           "  ignore_invalid_headers on;",
+           '  map "$http_tailscale_funnel_request|$http_tailscale_user_login" $pdc_entry_zone {',
+           "    default public;", '    "~^\\|.+" tailnet;', "  }",
+           "  map $pdc_entry_zone $pdc_entry_upstream { tailnet pdc_zone_tailnet; default pdc_zone_public; }"]
+    for header, short in ENTRY_IDENTITY.items():
+        var = "$http_" + header.lower().replace("-", "_")
+        out.append(f'  map $pdc_entry_zone $pdc_entry_{short} {{ tailnet {var}; default ""; }}')
+    out += [f"  upstream pdc_zone_tailnet {{ server unix:{rt}/tailnet.sock; }}",
+            f"  upstream pdc_zone_public {{ server unix:{rt}/public.sock; }}",
+            "  server {", f"    listen 127.0.0.1:{port};", "    server_name _;", "    access_log off;"]
+    out += block("location /", [
+        "proxy_pass http://$pdc_entry_upstream;", "proxy_http_version 1.1;", "proxy_redirect off;",
+        "proxy_set_header Host $http_host;", "proxy_set_header Upgrade $http_upgrade;",
+        "proxy_set_header Connection $pdc_connection;",
+        "proxy_set_header X-Forwarded-For $http_x_forwarded_for;",
+        "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;",
+        'proxy_set_header X-PDC-Zone "";',
+    ] + [f"proxy_set_header {h} $pdc_entry_{short};" for h, short in ENTRY_IDENTITY.items()] + [
+        "proxy_buffering off;", "proxy_request_buffering off;",
+        "proxy_read_timeout 3600s;", "proxy_send_timeout 3600s;"])
+    out += ["  }"]
+    return out
 
 
 def sites_json(sites: list[Site], broker: bool = False) -> str:
@@ -377,6 +429,8 @@ def main(argv=None) -> int:
     p.add_argument("--mime-types", default="/etc/nginx/mime.types")
     p.add_argument("--access-log", default="syslog", help="syslog, off oder ein Dateipfad")
     p.add_argument("--broker-socket", default="", help="Web-Socket des Rechte-Brokers (leer = aus)")
+    p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
+                   help="separate: Tailnet und öffentlich an eigenen Ports; shared: ein Eingang an --port (Spec 015)")
     p.add_argument("--name", default="")
     p.add_argument("--type", default="")
     p.add_argument("--target", default="")

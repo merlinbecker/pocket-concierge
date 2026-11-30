@@ -283,3 +283,53 @@ def test_broker_name_reserved_and_socket_checked(tmp_path, home):
         fd.check_name("broker")
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
     assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/x;y")) == 1
+
+
+# ---------- Gemeinsamer Eingang (Spec 015, Teil B) ----------
+
+def test_separate_is_default_without_mark(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    conf = conf_of(tmp_path)
+    assert fd.SHARED_MARK not in conf and "pdc_entry_zone" not in conf
+    assert "location = /auth/emergency" in blocks(conf)[1] and "/auth/emergency" not in blocks(conf)[0]
+
+
+def test_shared_entry(tmp_path, home):
+    site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    d = site(tmp_path, "intern", "NAME=intern\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nZONE=tailnet-only\n")
+    assert fd.main(render_args(tmp_path, home, d, "--entrance", "shared", "--broker-socket", "/run/b/web.sock")) == 0
+    conf = conf_of(tmp_path)
+    assert conf.splitlines()[0] == fd.SHARED_MARK
+    rt = tmp_path / "rt"
+    entry = conf[conf.index("# Gemeinsamer Eingang"):conf.index("# Zone tailnet")]
+    tailnet, public = blocks(conf)
+    assert "listen 127.0.0.1:8080;" in entry and "8081" not in conf          # kein öffentlicher TCP-Port mehr
+    assert f"listen unix:{rt}/tailnet.sock;" in tailnet and f"listen unix:{rt}/public.sock;" in public
+    assert '"~^\\|.+" tailnet;' in entry and "default public;" in entry       # fail-safe öffentlich
+    assert "underscores_in_headers off;" in entry and "ignore_invalid_headers on;" in entry
+    assert 'map $pdc_entry_zone $pdc_entry_login { tailnet $http_tailscale_user_login; default ""; }' in entry
+    assert "proxy_set_header Tailscale-User-Login $pdc_entry_login;" in entry
+    assert 'proxy_set_header X-PDC-Zone "";' in entry
+    # Zonen-Blöcke unverändert: Sperren der öffentlichen Zone, Broker und tailnet-only nur im Tailnet
+    assert "task-text" in public and "location ~ ^/broker(/|$)" in public and "location = /auth/emergency" in public
+    assert "/intern/" not in public and "location /intern/" in tailnet and "location /broker/" in tailnet
+    assert "proxy_set_header X-PDC-Zone public;" in public
+
+
+def test_shared_nginx_accepts_config(tmp_path, home):
+    import tempfile
+    nginx = os.environ.get("FRONTDOOR_NGINX") or shutil.which("nginx")
+    if not nginx:
+        pytest.skip("nginx fehlt")
+    mime = os.environ.get("MIME_TYPES", "/etc/nginx/mime.types")
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    rt = tempfile.mkdtemp(prefix="fd-")   # kurzer Pfad für Unix-Sockets
+    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", "shared")
+    args[args.index("--runtime-dir") + 1] = rt
+    assert fd.main(args) == 0
+    env = {k: v for k, v in os.environ.items() if k != "NGINX"}
+    r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
+                       capture_output=True, text=True, env=env)
+    shutil.rmtree(rt, ignore_errors=True)
+    assert r.returncode == 0, r.stderr

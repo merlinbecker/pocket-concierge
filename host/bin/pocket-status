@@ -45,7 +45,7 @@ fi
 
 # Web-UI (Spec 008): Passwort, Sitzungen, Sperren aus /health; Funnel aus tailscale serve status.
 if [[ ${health:-} == *'"web"'* ]]; then
-  printf '%s' "$health" | jq -r '.web | "Web-UI:  Passwort \(if .password then "gesetzt" else "FEHLT, Web-UI gesperrt (sudo pocket-web-password)" end), Sitzungen \(.sessions), Sperren \(.locks)\(if .brake_last_hour then ", Gesamtbremse in der letzten Stunde aktiv" else "" end)"' 2>/dev/null
+  printf '%s' "$health" | jq -r '.web | "Web-UI:  Anmeldung \(.mode // "password")\(if (.mode // "password") != "github" then ", Passwort \(if .password then "gesetzt" else "FEHLT, Web-UI gesperrt (sudo pocket-web-password)" end)" else "" end)\(if .github.active then ", GitHub aktiv" elif (.mode // "password") != "password" then ", GitHub FEHLT (sudo pocket-web-login check)" else "" end), Sitzungen \(.sessions), Sperren \(.locks)\(if .brake_last_hour then ", Gesamtbremse in der letzten Stunde aktiv" else "" end)"' 2>/dev/null
 fi
 here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 if [[ -n $server_state && -r $here/../lib/funnel.sh ]] && command -v tailscale >/dev/null 2>&1; then
@@ -57,12 +57,15 @@ if [[ -n $server_state && -r $here/../lib/funnel.sh ]] && command -v tailscale >
   serve_status="$(timeout 10 tailscale serve status --json 2>/dev/null)" || serve_status=""
   if [[ -z $serve_status ]]; then
     funnel="unbekannt (tailscale serve status nicht lesbar; als root: sudo pocket-status)"
-  elif printf '%s' "$serve_status" | funnel_unsafe "$server_port" || printf '%s' "$serve_status" | funnel_unsafe "$fd_port"; then
-    funnel="WARNUNG: zeigt auf einen privaten Port ($server_port bzw. $fd_port), die Geräte-API wäre öffentlich (sudo pocket-update)"
+  elif printf '%s' "$serve_status" | SERVER_PORT="$server_port" FRONTDOOR_PORT="$fd_port" \
+      FRONTDOOR_DIR="$(dirname "$env_file")/frontdoor" funnel_risky; then
+    funnel="WARNUNG: zeigt auf einen privaten Port ($server_port bzw. $fd_port ohne Zonentrennung), die Geräte-API wäre öffentlich (sudo pocket-update)"
   else
     # Die öffentliche Adresse erscheint nur hier im Terminal; nicht in Dateien oder Inboxen ablegen.
-    urls="$(printf '%s' "$serve_status" | funnel_urls "$((fd_port + 1))" | paste -sd ' ' -)"
+    urls="$(printf '%s' "$serve_status" | funnel_urls "$fd_port" | paste -sd ' ' -)"
     if [[ -n $urls ]]; then
+      funnel="an, gemeinsamer Eingang für Tailnet und Internet (Zone aus Kopfzeilen, nur mit Login): $urls"
+    elif urls="$(printf '%s' "$serve_status" | funnel_urls "$((fd_port + 1))" | paste -sd ' ' -)" && [[ -n $urls ]]; then
       funnel="an, über die Frontdoor (öffentliche Seiten, nur mit Login): $urls"
     elif urls="$(printf '%s' "$serve_status" | funnel_urls "$public_port" | paste -sd ' ' -)" && [[ -n $urls ]]; then
       funnel="an, direkt auf pocket-server (nur die Web-UI): $urls"

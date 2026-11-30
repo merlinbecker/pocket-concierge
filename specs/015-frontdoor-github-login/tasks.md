@@ -46,12 +46,12 @@ Ersetzt T001–T008 und T014–T017 (Entwurf siehe [plan.md](plan.md), „Teil B
 
 - [x] T020 [US4] `server/webauth.py`, `server/main.py`: `web_emergency`, `GET /auth/emergency` (nur Tailnet/lokal, 12 h, einmal), Web-Zone am lokalen Eingang, `/health` mit `github.ready`, `github.problem`, `emergency`; Umleitung von `/auth/github/start` auf `PDC_WEB_ORIGIN` bei gleichem Knoten und anderem Port; `webauth.py emergency --db`
 - [x] T021 [P] [US4] `server/tests/test_github_login.py` bzw. `test_emergency.py`: Notzugang je Zone, einmal, Ablauf, öffentlich 404, Modus github; Umleitung beim Start; `/health`
-- [ ] T022 [US4] `host/lib/weblogin.sh` (set_env, Modus, Credential-Datei prüfen, Adresse), `pocket-web-password` nutzt sie und schaltet `github` → `both`
-- [ ] T023 [US4] `host/bin/pocket-web-login`: `status`, `check`, `switch`, `emergency`, `logout-all`
-- [ ] T024 [US4] `pocket-server.service`: `PDC_GITHUB_CREDENTIAL_FILE`, `web-origin.env`; `setup-host.sh` schreibt `PDC_WEB_ORIGIN` aus dem DNS-Namen und dem eingerichteten Eingang
-- [ ] T025 [P] [US4] `host/tests/test-web-login.sh` mit Attrappen (systemctl, curl, runuser), CI `host.yml`
-- [ ] T026 [US3] `host/lib/frontdoor.py` `--entrance shared` (Verteiler, Zonen-Blöcke an Unix-Sockets, Kennzeichen), `frontdoor.sh` übernimmt den aktiven Modus
-- [ ] T027 [P] [US3] `host/tests/test_frontdoor_generator.py` und `frontdoor_integration.sh`: gemeinsamer Eingang mit gefälschten Kopfzeilen (Funnel + Login, ohne beide, `_`, `X-PDC-Zone`), Geräte-API, `/internal`, tailnet-only, `/broker/`, `/auth/emergency` öffentlich 404
-- [ ] T028 [US3] `host/lib/funnel.sh` (`funnel_risky`, `serve_configured`, Abbau alter Einträge, Ziel 443) und `setup-host.sh` (Schalter 443, Regel Modus `github`, Reihenfolge beim Rückweg); `pocket-status`
-- [ ] T029 [P] [US3] `host/tests/test-funnel.sh`: Attrappe mit Zustand; 8443 → 443, zweiter Lauf ohne Änderung, Rückweg, unsichere Ziele
+- [x] T022 [US4] `host/lib/weblogin.sh` (set_env, Modus, Credential-Datei prüfen, Adresse), `pocket-web-password` nutzt sie und schaltet `github` → `both`
+- [x] T023 [US4] `host/bin/pocket-web-login`: `status`, `check`, `switch`, `emergency`, `logout-all`
+- [x] T024 [US4] `pocket-server.service`: `PDC_GITHUB_CREDENTIAL_FILE`, `web-origin.env`; `setup-host.sh` schreibt `PDC_WEB_ORIGIN` aus dem DNS-Namen und dem eingerichteten Eingang
+- [x] T025 [P] [US4] `host/tests/test-web-login.sh` mit Attrappen (systemctl, curl, runuser), CI `host.yml`
+- [x] T026 [US3] `host/lib/frontdoor.py` `--entrance shared` (Verteiler, Zonen-Blöcke an Unix-Sockets, Kennzeichen), `frontdoor.sh` übernimmt den aktiven Modus
+- [x] T027 [P] [US3] `host/tests/test_frontdoor_generator.py` und `frontdoor_integration.sh`: gemeinsamer Eingang mit gefälschten Kopfzeilen (Funnel + Login, ohne beide, `_`, `X-PDC-Zone`), Geräte-API, `/internal`, tailnet-only, `/broker/`, `/auth/emergency` öffentlich 404
+- [x] T028 [US3] `host/lib/funnel.sh` (`funnel_risky`, `serve_configured`, Abbau alter Einträge, Ziel 443) und `setup-host.sh` (Schalter 443, Regel Modus `github`, Reihenfolge beim Rückweg); `pocket-status`
+- [x] T029 [P] [US3] `host/tests/test-funnel.sh`: Attrappe mit Zustand; 8443 → 443, zweiter Lauf ohne Änderung, Rückweg, unsichere Ziele
 - [ ] T030 Doku: `docs/anleitung-github-login.md`, `docs/poc-setup.md` Abschnitt 6, `docs/rollen.md`, arc42, Devlog, Backlog, Spec-Status

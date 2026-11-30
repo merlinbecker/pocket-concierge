@@ -220,6 +220,52 @@ expect "nach Abmelden: Testseite 401" "$(pub /testseite/ -o /dev/null -w '%{http
 expect "nach Abmelden: Dienst 401" "$(pub /offen/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 401
 expect "nach Abmelden: Web-UI 401" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 401
 
+# --- Gemeinsamer Eingang (Spec 015, Teil B): ein Port, Zone aus Kopfzeilen, gefälschte Kopfzeilen -------------
+FE=18090
+RT2="$(mktemp -d)"   # kurzer Pfad für die Unix-Sockets der Zonen-Blöcke
+python3 -I "$REPO/host/lib/frontdoor.py" render --sites-dir "$W/sites" --root "$W/home" --out-dir "$W/out2" \
+  --port $FE --server-port $SP --server-public-port $SPP --runtime-dir "$RT2" --entrance shared \
+  --mime-types "$MIME" --access-log "$W/access2.log" --broker-socket "$W/brun/web.sock"
+if "$NGX" -e stderr -t -q -c "$W/out2/nginx.conf"; then ok "gemeinsam: nginx -t"; else fail "gemeinsam: nginx -t"; fi
+"$NGX" -e "$W/error2.log" -c "$W/out2/nginx.conf" -g 'daemon off;' & pids+=($!)
+for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$FE/login" && break; sleep 0.2; done
+expect "gemeinsam: kein Port $FPP-Ersatz" "$(grep -c "listen 127.0.0.1" "$W/out2/nginx.conf")" 1
+gx() { local p="$1"; shift; curl -s "$@" "http://127.0.0.1:$FE$p"; }
+FUN=(-H "Tailscale-Funnel-Request: ?1" -H "X-Forwarded-For: 203.0.113.9" -H "X-Forwarded-Proto: https")
+for p in /inbox /task-text /events /rec/x /internal/cards /health /auth/check /broker/ /dienst/ "/auth/emergency?t=x"; do
+  expect "gemeinsam Funnel+Login $p → 404" "$(gx "$p" -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H 'X-Token: geraet' -H "Cookie: $TC")" 404
+  expect "gemeinsam ohne Kopfzeilen $p → 404" "$(gx "$p" -o /dev/null -w '%{http_code}' -H 'X-Token: geraet' -H "Cookie: $TC")" 404
+done
+expect "gemeinsam: _-Schreibweise gilt nicht als Tailnet" "$(gx /inbox -o /dev/null -w '%{http_code}' -H "Tailscale_User_Login: $LOGIN" -H 'X-Token: geraet')" 404
+expect "gemeinsam: X-PDC-Zone gefälscht bleibt öffentlich" "$(gx /inbox -o /dev/null -w '%{http_code}' "${FUN[@]}" -H 'X-PDC-Zone: tailnet' -H "Tailscale-User-Login: $LOGIN" -H 'X-Token: geraet')" 404
+expect "gemeinsam: Tailnet-Sitzung gilt öffentlich nicht" "$(gx /concierge/api/inbox -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $TC")" 401
+expect "gemeinsam Tailnet: Geräte-API" "$(gx /inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H 'X-Token: geraet')" 200
+expect "gemeinsam Tailnet: tailnet-only-Seite" "$(gx /dienst/ -o /dev/null -w '%{http_code}' "${TS[@]}" -H "Cookie: $TC")" 200
+has "gemeinsam Tailnet: Broker" "$(gx /broker/ "${TS[@]}" -H "Cookie: $TC")" "Rechte-Broker"
+hasnt "gemeinsam Tailnet: kein HSTS" "$(gx /testseite/ -D - -o /dev/null "${TS[@]}" -H "Cookie: $TC")" "Strict-Transport-Security"
+echo_g="$(gx /dienst/x "${TS[@]}" -H "Cookie: $TC")"
+has "gemeinsam Tailnet: Identität beim Dienst" "$echo_g" "\"tailscale-user-login\": \"$LOGIN\""
+has "gemeinsam Tailnet: Zone tailnet" "$echo_g" '"x-pdc-zone": "tailnet"'
+resp="$(gx /auth/login -i "${FUN[@]}" -H 'X-PDC-CSRF: login' -H 'Content-Type: application/json' --data "{\"password\":\"$PASSWORD\"}")"
+GC="$(printf '%s\n' "$resp" | cookie_of)"
+has "gemeinsam öffentlich: Login setzt __Host-pdc-pub" "$GC" "__Host-pdc-pub="
+expect "gemeinsam öffentlich: Testseite" "$(gx /testseite/ -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Cookie: $GC")" 200
+has "gemeinsam öffentlich: HSTS" "$(gx /testseite/ -D - -o /dev/null "${FUN[@]}" -H "Cookie: $GC")" "Strict-Transport-Security"
+echo_p="$(gx /offen/x "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $GC")"
+hasnt "gemeinsam öffentlich: keine Tailscale-Identität beim Dienst" "$echo_p" "tailscale-user-login"
+has "gemeinsam öffentlich: Zone public" "$echo_p" '"x-pdc-zone": "public"'
+expect "gemeinsam: öffentliche Sitzung gilt im Tailnet nicht" "$(gx /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H "Cookie: ${GC/pub/ts}")" 401
+hasnt "gemeinsam öffentlich: Startseite ohne tailnet-only" "$(gx / "${FUN[@]}" -H "Cookie: $GC")" 'href="/dienst/"'
+# Notzugang: Einmal-Link nur im Tailnet
+ET="$("$PYTHON" -I "$REPO/server/webauth.py" emergency --db "$W/data/pdc.db")"
+expect "Notzugang öffentlich → 404" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${FUN[@]}")" 404
+resp="$(gx "/auth/emergency?t=$ET" -i "${TS[@]}")"
+has "Notzugang im Tailnet → 302" "$resp" "HTTP/1.1 302"
+has "Notzugang: Tailnet-Sitzung" "$(printf '%s\n' "$resp" | cookie_of)" "__Host-pdc-ts="
+expect "Notzugang: nur einmal" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${TS[@]}")" 403
+hasnt "Notzugang: Einmalwert nicht im Protokoll" "$(cat "$W/access2.log" "$W/error2.log" "$W/server.log" 2>/dev/null)" "$ET"
+rm -rf "$RT2"
+
 # --- Protokoll ohne Geheimnisse ----------------------------------------------------------------
 log="$(cat "$W/access.log" "$W/error.log" 2>/dev/null)"
 has "Zugriffsprotokoll geschrieben" "$log" "/testseite/"

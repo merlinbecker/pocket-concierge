@@ -16,7 +16,9 @@
 #   6. POC-Server (pocket-server): Python-Umgebung, Konfiguration, Dienst, tailscale serve,
 #      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
 #   6b. Frontdoor (Spec 011): eigene nginx-Instanz vor pocket-server und den Webseiten der Rollen
-#      (sites.d, pocket-site); tailscale serve und Funnel zeigen auf sie, im Rückfall auf pocket-server
+#      (sites.d, pocket-site); tailscale serve und Funnel zeigen auf sie, im Rückfall auf pocket-server.
+#      Mit POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443 und Anmeldemodus github: ein gemeinsamer Eingang auf 443,
+#      Zone aus den Kopfzeilen von tailscaled (Spec 015, Teil B). Adresse für den GitHub-Rückruf: web-origin.env
 #   7. Rechte-Broker (Spec 005, POCKET_CONCIERGE_BROKER=1 Standard): Systemnutzer pocket-broker und openbao,
 #      OpenBao (festgelegte Version, Signatur und SHA-256 geprüft, nur Unix-Socket), pocket-broker, Spool;
 #      Seite /broker/ nur im Tailnet. OpenBao bleibt uninitialisiert, bis der Nutzer es auf /broker/ einrichtet.
@@ -33,6 +35,8 @@ source "$HOST_DIR/lib/funnel.sh"
 source "$HOST_DIR/lib/frontdoor.sh"
 # shellcheck source=/dev/null  # host/lib/broker.sh (Rechte-Broker, Spec 005)
 source "$HOST_DIR/lib/broker.sh"
+# shellcheck source=/dev/null  # host/lib/weblogin.sh (Anmeldemodus, GitHub-Zugangsdaten, Adresse; Spec 015)
+source "$HOST_DIR/lib/weblogin.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -267,8 +271,8 @@ if [[ -n $SERVER_PUBLIC_PORT ]] && ! [[ $SERVER_PUBLIC_PORT =~ ^[0-9]{2,5}$ && $
 fi
 SERVER_PUBLIC_PORT="${SERVER_PUBLIC_PORT:-$((SERVER_PORT + 1))}"
 case $FUNNEL_PORT in
-  8443|10000) ;;
-  *) warn "POCKET_CONCIERGE_SERVER_FUNNEL_PORT='$FUNNEL_PORT' nicht erlaubt (8443 oder 10000; 443 gehört tailscale serve), nehme 8443"
+  8443|10000|443) ;;   # 443: gemeinsamer Eingang (Spec 015), nur unter Bedingungen, siehe Abschnitt 6
+  *) warn "POCKET_CONCIERGE_SERVER_FUNNEL_PORT='$FUNNEL_PORT' nicht erlaubt (8443, 10000 oder 443), nehme 8443"
      FUNNEL_PORT=8443 ;;
 esac
 UNIT_PUBLIC_PORT=""
@@ -357,15 +361,6 @@ CARD_ENV="$CONF_DIR/card.env"
 SERVER_URL="http://127.0.0.1:$SERVER_PORT"
 random_token() { head -c 24 /dev/urandom | base64 | tr -d '/+=\n'; }
 
-# Zeigt ein Funnel-Eintrag auf einen privaten Port (pocket-server oder Tailnet-Eingang der Frontdoor)?
-# Dann wäre die Geräte-API öffentlich bzw. ohne Zonentrennung (host/lib/funnel.sh).
-funnel_active() {
-  local status
-  status="$(serve_json)"
-  [[ -n $status ]] || return 1
-  printf '%s' "$status" | funnel_unsafe "$SERVER_PORT" || printf '%s' "$status" | funnel_unsafe "$FRONTDOOR_PORT"
-}
-
 # Frontdoor (Spec 011): nginx installieren, Konfiguration aus sites.d erzeugen und prüfen, Dienst starten.
 # Setzt FRONTDOOR_ACTIVE=1, wenn sie läuft; sonst bleibt alles wie vor Spec 011 (direkt auf pocket-server).
 FRONTDOOR_ACTIVE=0
@@ -397,7 +392,11 @@ setup_frontdoor() {
   fi
   if systemctl is-active --quiet "$FRONTDOOR_UNIT"; then
     FRONTDOOR_ACTIVE=1
-    log "Frontdoor: läuft (Tailnet 127.0.0.1:$FRONTDOOR_PORT, öffentlich 127.0.0.1:$FRONTDOOR_PUBLIC_PORT)"
+    if frontdoor_conf_shared; then
+      log "Frontdoor: läuft (ein Eingang 127.0.0.1:$FRONTDOOR_PORT, Zone aus Kopfzeilen)"
+    else
+      log "Frontdoor: läuft (Tailnet 127.0.0.1:$FRONTDOOR_PORT, öffentlich 127.0.0.1:$FRONTDOOR_PUBLIC_PORT)"
+    fi
   else
     warn "Frontdoor: Dienst startet nicht (journalctl -u $FRONTDOOR_UNIT), tailscale serve zeigt direkt auf pocket-server."
   fi
@@ -440,41 +439,53 @@ server_venv() {
   echo "$sum" > "$venv/.requirements.sha256"
 }
 
-serve_tailnet() {
-  local target="$SERVER_URL"
-  ((FRONTDOOR_ACTIVE)) && target="http://127.0.0.1:$FRONTDOOR_PORT"
-  if [[ $SERVER_SERVE != tailscale ]]; then
-    log "pocket-server: kein tailscale serve (POCKET_CONCIERGE_SERVER_SERVE=$SERVER_SERVE)"
+# Gemeinsamer Eingang auf 443 (Spec 015, Teil B): nur mit Funnel, Frontdoor, Anmeldemodus github und gültiger
+# GitHub-Credential-Datei. Ein öffentlicher Eingang auf 443 mit Passwort wäre ein Rückschritt; sonst bleibt
+# alles wie bisher (Funnel auf 8443, getrennte Eingänge). Setzt ENTRANCE und ggf. FUNNEL_PORT zurück.
+ENTRANCE=separate
+choose_entrance() {
+  [[ $FUNNEL_PORT == 443 ]] || return 0
+  local why=""
+  if [[ $SERVER_FUNNEL != 1 ]]; then
+    why="POCKET_CONCIERGE_SERVER_FUNNEL=1 fehlt"
+  elif [[ $FRONTDOOR_ENABLED != 1 ]]; then
+    why="die Frontdoor ist abgeschaltet"
+  elif [[ $(web_login_mode) != github ]]; then
+    why="der Anmeldemodus ist $(web_login_mode), nötig ist github (sudo pocket-web-login check, dann switch github)"
+  elif ! github_cred_ok; then
+    why="$WEB_CRED_PROBLEM"
+  fi
+  if [[ -n $why ]]; then
+    warn "Öffentlicher Eingang auf 443 verweigert: $why. Er bleibt auf 8443 (getrennte Eingänge)."
+    FUNNEL_PORT=8443
     return 0
   fi
-  if ! command -v tailscale >/dev/null 2>&1 || ! tailscale status >/dev/null 2>&1; then
-    warn "pocket-server: Tailscale nicht verbunden, die Web-UI ist nur auf dem Server selbst erreichbar."
-    return 0
+  ENTRANCE=shared
+}
+
+# Adresse für den Rückruf von GitHub (PDC_WEB_ORIGIN) aus dem DNS-Namen des Knotens und dem tatsächlich
+# eingerichteten öffentlichen Eingang; nur auf dem Server (web-origin.env), nie im Repo.
+update_web_origin() {
+  local origin="${POCKET_CONCIERGE_WEB_ORIGIN:-}" name port=""
+  if [[ -z $origin ]]; then
+    command -v tailscale >/dev/null 2>&1 || return 0
+    name="$(timeout 10 tailscale status --json 2>/dev/null | node_dns_name)"
+    [[ -n $name ]] || return 0
+    if [[ $SERVER_FUNNEL == 1 ]] && serve_json | funnel_configured "$FUNNEL_PORT" "$FUNNEL_TARGET_PORT"; then
+      port="$FUNNEL_PORT"
+    fi
+    origin="$(web_origin "$name" "$port")"
   fi
-  local certs
-  certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null || true)"
-  if [[ ${certs:-0} =~ ^[1-9] ]]; then
-    timeout 10 tailscale serve --yes --http=80 off >/dev/null 2>&1 || true
-    if timeout 30 tailscale serve --bg --yes --https=443 "$target" >/dev/null 2>&1; then
-      log "pocket-server: im Tailnet per HTTPS erreichbar über $target (Adresse: tailscale serve status)"
-    else
-      warn "pocket-server: tailscale serve (HTTPS) fehlgeschlagen. Von Hand: tailscale serve --bg --https=443 $target"
-    fi
-  else
-    warn "pocket-server: HTTPS-Zertifikate sind im Tailnet nicht aktiviert (Tailscale-Admin-Konsole → DNS → HTTPS Certificates)."
-    warn "Ohne HTTPS erlaubt der Browser kein Mikrofon; die Texteingabe geht per HTTP im Tailnet. Nach dem Aktivieren: sudo pocket-update"
-    if timeout 30 tailscale serve --bg --yes --http=80 "$target" >/dev/null 2>&1; then
-      log "pocket-server: im Tailnet per HTTP erreichbar (Adresse: tailscale serve status)"
-    else
-      warn "pocket-server: tailscale serve (HTTP) fehlgeschlagen; die Web-UI ist nur auf dem Server selbst erreichbar."
-    fi
+  if write_web_origin "$origin"; then
+    log "pocket-server: Adresse für den GitHub-Rückruf: $origin/auth/github/callback (muss in der OAuth App stehen)"
+    systemctl try-restart pocket-server.service >/dev/null 2>&1 || true
   fi
 }
 
 if [[ $SERVER_ENABLED == 0 ]]; then
   log "pocket-server: abgeschaltet (POCKET_CONCIERGE_SERVER=0)"
   systemctl disable --now pocket-server.service "$FRONTDOOR_UNIT" >/dev/null 2>&1 || true
-elif funnel_active; then
+elif serve_json | funnel_risky; then
   warn "pocket-server: tailscale funnel zeigt auf einen privaten Port ($SERVER_PORT bzw. $FRONTDOOR_PORT), die Geräte-API wäre öffentlich!"
   warn "Dienst angehalten, nichts eingerichtet. Funnel abschalten (tailscale funnel reset) und erneut ausführen."
   warn "Für den öffentlichen Zugang nur zur Web-UI: POCKET_CONCIERGE_SERVER_FUNNEL=1 (docs/poc-setup.md)."
@@ -508,15 +519,34 @@ else
   else
     warn "pocket-server: Python-Pakete konnten nicht installiert werden, Dienst nicht gestartet."
   fi
+  weblogin_settings
+  WEB_GITHUB_OK=0
+  if github_cred_ok && [[ $(web_login_mode) != password ]]; then WEB_GITHUB_OK=1; fi
+  export WEB_GITHUB_OK
+  choose_entrance
   grep -qs '^PDC_ALLOWED_LOGINS=..*' "$SERVER_ENV" ||
     warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, im Tailnet ist alles gesperrt (403)."
-  has_web_password ||
+  has_web_password || ((WEB_GITHUB_OK)) ||
     warn "pocket-server: kein Passwort für die Web-UI gesetzt, sie ist gesperrt. Setzen: sudo pocket-web-password"
+  # Rückweg vom gemeinsamen Eingang: Funnel auf die Frontdoor abschalten, bevor 8080 wieder der Tailnet-Block ist
+  [[ $ENTRANCE == shared ]] || funnel_release_frontdoor
+  export FRONTDOOR_ENTRANCE="$ENTRANCE"
   setup_frontdoor
+  if [[ $ENTRANCE == shared ]] && ! { ((FRONTDOOR_ACTIVE)) && frontdoor_conf_shared; }; then
+    warn "Frontdoor: gemeinsamer Eingang nicht aktiv, öffentlicher Eingang bleibt auf 8443."
+    ENTRANCE=separate FUNNEL_PORT=8443
+  fi
   # Ziel für Funnel (liest setup_funnel aus host/lib/funnel.sh)
-  if ((FRONTDOOR_ACTIVE)); then export FUNNEL_TARGET_PORT="$FRONTDOOR_PUBLIC_PORT"; else export FUNNEL_TARGET_PORT="$SERVER_PUBLIC_PORT"; fi
+  if [[ $ENTRANCE == shared ]]; then
+    export FUNNEL_TARGET_PORT="$FRONTDOOR_PORT"
+  elif ((FRONTDOOR_ACTIVE)) && ! frontdoor_conf_shared; then
+    export FUNNEL_TARGET_PORT="$FRONTDOOR_PUBLIC_PORT"
+  else
+    export FUNNEL_TARGET_PORT="$SERVER_PUBLIC_PORT"
+  fi
   serve_tailnet
   setup_funnel
+  update_web_origin
 fi
 
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
