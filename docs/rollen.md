@@ -258,7 +258,7 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 
 ## Geheimnisse und Zugänge (Rechte-Broker)
 
-Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur Tailnet, mit Bestätigung über eine frische GitHub-Anmeldung). Rollen sehen sie nie:
+Zugänge zu externen Diensten (Tokens, Passwörter) liegen nur im **Rechte-Broker** ([Spec 005](../specs/005-rechte-broker/spec.md), [Anleitung](anleitung-broker.md)), nicht in Dateien, Umgebungen oder Chats der Rollen. Der Nutzer trägt sie auf `/broker/` ein (nur im Tailnet, dort ohne weitere Anmeldung). Rollen sehen sie nie:
 
 ```bash
 pocket-secret list                                                   # eigene Freigaben, Anfragen, Namen
@@ -288,7 +288,7 @@ Gebaut, **standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`). Einschalten is
   pocket-priv status <nummer> --wait 10m | pocket-priv list
   ```
 
-  Parameter nur aus Buchstaben, Ziffern und `@ % + = : , . / _ -` (keine Leerzeichen, keine Shell-Zeichen; es gibt keine Shell). Der Concierge bekommt einen Hinweis, der Nutzer gibt auf `/broker/` mit Bestätigung über GitHub frei. Exit-Codes: `0` ausgeführt (Exit 0), `1` anderer Exit-Code, `2` Aufruf falsch, `75` wartet noch, `77` abgelehnt bzw. gesperrt, `69` Broker läuft nicht.
+  Parameter nur aus Buchstaben, Ziffern und `@ % + = : , . / _ -` (keine Leerzeichen, keine Shell-Zeichen; es gibt keine Shell). Der Concierge bekommt einen Hinweis, der Nutzer gibt auf `/broker/` (Tailnet) frei. Exit-Codes: `0` ausgeführt (Exit 0), `1` anderer Exit-Code, `2` Aufruf falsch, `75` wartet noch, `77` abgelehnt bzw. gesperrt, `69` Broker läuft nicht.
 - `sudo pocket-update`: Ändern sich nur `docs/`, `specs/`, `server/web/` oder `README.md`, wird ohne Rückfrage eingespielt. Sonst fragt `pocket-update` selbst die Freigabe an (gebunden an den Commit) und wartet bis zu 15 Minuten; ohne Freigabe meldet es „Update NICHT eingespielt“. Die Bau-Rolle meldet das dem Concierge, der Nutzer gibt frei.
 - Admin-Arbeit macht der Mensch über seine Admin-Kennung.
 

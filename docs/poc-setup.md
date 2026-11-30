@@ -132,9 +132,9 @@ Zonen: `public` (Standard; im Internet nur, wenn Funnel an ist) oder `tailnet-on
 
 Seit [Spec 005](../specs/005-rechte-broker/spec.md) richtet `sudo pocket-update` den **Rechte-Broker** ein (Standard, abschaltbar mit `POCKET_CONCIERGE_BROKER=0`): Systemnutzer `pocket-broker` und `openbao`, OpenBao als Tresor (festgelegte Version, Signatur und Prüfsumme geprüft, nur Unix-Socket, kein Netzwerkport) und die Dienste `openbao`, `pocket-broker`, `pocket-broker-spool.path`. Die Seite liegt unter `/broker/`, nur im Tailnet. OpenBao bleibt uninitialisiert, bis du es dort einrichtest.
 
-Einrichten (GitHub-Werte und Bestätigung über GitHub, Initialisieren, Unseal-Schlüssel sichern, Geheimnisse, Freigaben, Entsperren nach Neustart, Notfall): **[anleitung-broker.md](anleitung-broker.md)**. Status: `pocket-broker status` bzw. `pocket-status`.
+Einrichten (im Tailnet ohne Anmeldung: Initialisieren, Unseal-Schlüssel sichern, Geheimnisse, Freigaben, Entsperren nach Neustart, Notfall): **[anleitung-broker.md](anleitung-broker.md)**. Status: `pocket-broker status` bzw. `pocket-status`.
 
-Für die Entwicklung ohne Server: `pytest -q broker/tests` (Attrappen für Tresor, pocket-server (Bestätigung über GitHub) und Bilderrahmen-Dienst; mit `PKB_TEST_BAO=/pfad/zu/bao` auch gegen ein echtes OpenBao) und `bash host/tests/test-broker.sh`.
+Für die Entwicklung ohne Server: `pytest -q broker/tests` (Attrappen für Tresor, GitHub-API und Bilderrahmen-Dienst; mit `PKB_TEST_BAO=/pfad/zu/bao` auch gegen ein echtes OpenBao) und `bash host/tests/test-broker.sh`.
 
 ## 9. Härtung H1 (Rollen ohne allgemeines sudo)
 
