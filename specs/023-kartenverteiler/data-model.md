@@ -98,7 +98,7 @@ PK (`typ`, `geraet`). Fehlender Eintrag = AUS.
 | --- | --- | --- |
 | `seq` | INTEGER | → `fassungen.seq` |
 | `geraet` | TEXT | |
-| `ergebnis` | TEXT | `zugestellt`, `zurueckgehalten`, `entfernt`, `hochgeladen`, `schatten` (PicPak ohne Upload) |
+| `ergebnis` | TEXT | `zugestellt`, `zurueckgehalten`, `entfernt` (PicPak: bleibt `zugestellt`, `grund` = `schatten` bzw. `hochgeladen ok HTTP 200`) |
 | `grund` | TEXT | `typ-aus`, `vertraulichkeit`, `gesperrt`, `neuer-typ`, HTTP-Ergebnis … |
 | `bild` | TEXT | SHA-256 des PNG (PicPak) |
 | `ts` | REAL | |

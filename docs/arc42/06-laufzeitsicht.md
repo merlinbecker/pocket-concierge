@@ -16,6 +16,7 @@ Dieses Kapitel zeigt zehn Abläufe. Jeder erklärt eine Entscheidung: warum etwa
 | 8 | [Broker von außen: Step-up über GitHub](#ablauf-8-broker-von-außen-step-up-über-github) | Von außen ändern nur mit frischem Nachweis | V |
 | 9 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-9-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | O, P, R, S, E |
 | 10 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-10-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | Q, Q2 |
+| 12 | [Kartenverteiler: verteilen und überall abhaken](#ablauf-12-kartenverteiler-verteilen-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | – |
 
 Ältere Specs verweisen noch auf die Buchstaben der früheren Szenarien; die letzte Spalte zeigt, wo deren Inhalt jetzt steht.
 
@@ -612,6 +613,39 @@ N -> M : bestaetige-rotation
 M -> M : Sicherung löschen
 @enduml
 ```
+
+### Ablauf 12: Kartenverteiler: verteilen und überall abhaken
+
+**Warum:** Rollen sollen nichts über Geräte wissen, und vertrauliche Karten dürfen nie auf ein Gerät über seiner Freigabe. Deshalb entscheidet der Kartenverteiler je Gerät (Matrix, Vertraulichkeit) und rendert je Profil einmal. Beim Abhaken merkt er den Eintrag sofort für alle Geräte vor, auch wenn die Rolle gerade in der Quota-Pause ist; die Rolle bestätigt später und hat das letzte Wort ([Spec 023](../../specs/023-kartenverteiler/spec.md)).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Concierge" as C
+participant "Karten-\nverteiler" as K
+participant "Playdate\n(Abruf)" as P
+participant "Web\n(SSE)" as W
+participant "PicPak-\nAdapter" as F
+C -> K : Tageskarte\n(pocket-card)
+K -> K : Quelle aus cgroup,\nMatrix, Freigabe
+K -> W : Karte sofort
+P -> K : Abruf
+K --> P : Karte
+K -> F : anstoßen
+F -> F : 5 s, 60 s, Hash;\nSchatten oder Upload
+== Abhaken ==
+P -> K : check t1
+K -> K : vormerken,\nFassung n+1
+K -> W : sofort
+K -> F : anstoßen
+K -> C : Interaktion\n(einmal)
+C -> K : bestätigte Karte
+@enduml
+```
+
+Einzelheiten: Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
 
 ## Architektur-Seite neu bauen (Spec 019)
 

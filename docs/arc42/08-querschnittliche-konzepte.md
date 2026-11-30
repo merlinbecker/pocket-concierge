@@ -320,13 +320,22 @@ root auf dem laufenden Host und der Anbieter bleiben außerhalb jedes Schutzes.
 
 ### Weitere Regeln
 
-- Gerätetoken im Header `X-Token`, pro Gerät widerrufbar (im POC ein Token für alle Geräte); Geräte-API nur im Tailnet.
+- Gerätetoken im Header `X-Token`; seit Spec 023 eigener Schlüssel je Gerät (`pkd_…`, nur SHA-256 beim Kartenverteiler, sperrbar), das gemeinsame `PDC_TOKEN` gilt im Modus `parallel` weiter bzw. im Modus `karten` als sperrbares Gerät „Playdate (Bestand)“; Geräte-API nur im Tailnet.
 - Karten des Concierge kommen über `pocket-card` mit eigenem Karten-Token, nur von localhost.
 - Erinnerungstexte stehen nur in den Zustandsdateien, im Auftrag an den Concierge und auf Karten, nie im Systemjournal (dort nur Kennung und Zeitpunkte) und nie im Repo. Werte `remind:…` aus Interaktionen prüft der Server per regulärem Ausdruck und übergibt sie ohne Shell an `pocket-remind`.
 - Keys von Drittanbietern (Mistral) nur in `/etc/pocket-concierge/server.env` (root), nie in Logs, Karten oder Fehlermeldungen. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.
 - Externe Tokens nur im Broker, Werte in OpenBao. Der Agent enthält keine Zugangsdaten. Ausnahme bis zum „übergeben“: das fine-grained PAT der Bau-Rolle in der Anmeldung von `gh` (ADR 22).
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.
+
+## Kartenverteiler: Matrix, Vertraulichkeit, Präsenz (Spec 023)
+
+- **Karte** = Typ, Quelle (Rolle, aus `SO_PEERCRED` und cgroup), Vertraulichkeit `offen` | `vertraulich`, Thema, Inhalt (Karten-DSL). Wirksam ist das Strengere aus Vorgabe der Quelle und Angabe der Karte; Lockern wird ignoriert und protokolliert. Karten mit Token-Mustern werden abgelehnt.
+- **Gerät** = Name, Art (`web`, `playdate`, `picpak`; später `eink`, `g1`, `r1`), Profil, interaktiv, Zustellweg, maximale Vertraulichkeit, Aktualisierungsprofil (`live` bzw. `zeitplan` mit Zeiten, Rotation, Takt), Schlüssel als Hash bzw. Broker-Zugang.
+- **Matrix** Kartentyp × Gerät; neue Typen und neue Geräte sind zunächst AUS. Senken von Freigabe oder Schalter nimmt aktuelle Karten vom Gerät (`entfernt`).
+- **Präsenz**: SSE offen, letzter Abruf (120 s), bekannter Weckplan (`next_poll_eta`). Nicht verbundene Geräte bekommen nichts gepusht. Wird ein Gerät aktiv, fordert der Kartenverteiler fehlende aktuelle Karten (Standard: `heute-<Tag>`) einmal je 30 Minuten bei der Quelle an und liefert nach 90 s die letzte vorhandene.
+- **Abgleich**: Abhaken ergibt sofort eine abgeleitete Fassung (`done`, `pending`) für alle Geräte; die nächste Fassung der Quelle gilt.
+- **Protokoll** wie beim Broker verkettet (SHA-256), 90 Tage mit Anker; Verlauf 30 Tage.
 
 ## Doku und Diagramme (Verfassung Prinzip VIII, Spec 019)
 

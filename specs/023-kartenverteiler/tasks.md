@@ -35,7 +35,7 @@ Format: `[ID] [P?] [Story] Beschreibung`; [P] = parallel möglich.
 - [x] T019 [US5] PicPak-Adapter: Regeln aus Spec 020 (Rahmentag, 60 s, Hash, Fehlerwege, Hinweise, Anfrage, Neustart), Sammelzeit 5 s, Schalter `POCKET_CONCIERGE_KARTEN_PICPAK=schatten|upload`, Bild in `bilder`, `next_poll_eta` → nächstes Aufwachen
 - [x] T020 [US8] Aktualisierungsprofile `live`/`zeitplan` (Zeiten, Rotation, Takt, sofort beim Abhaken), Präsenz, Aktivieren mit Anforderung fehlender Karten (Frist, Rückfall)
 - [x] T021 [US8] Host: Schalter `POCKET_CONCIERGE_KARTEN_PICPAK` (bei `upload` `pocket-frame-push` aus), Status-Zeilen
-- [ ] T022 Doku: arc42 (3, 5, 6, 7, 8, 9, 11, 12, 13), `docs/karten-dsl.md` (1.5 `pending`), Anleitung, `CLAUDE.md`, Devlog, Kennzeichnung in Spec 004, 006, 020
+- [x] T022 Doku: arc42 (3, 5, 6, 7, 8, 9, 11, 12, 13), `docs/karten-dsl.md` (1.5 `pending`), Anleitung, `CLAUDE.md`, Devlog, Kennzeichnung in Spec 004, 006, 020
 
 ## Später (nicht im MVP)
 

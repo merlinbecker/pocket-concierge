@@ -1,4 +1,4 @@
-# Karten-DSL (Version 1, Stand 1.4)
+# Karten-DSL (Version 1, Stand 1.5)
 
 Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
@@ -189,6 +189,10 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 
 `id` vergibt das Gerät (idempotent), `card` ist die `id` der Karte, `action` ist `choose`, `check` oder `uncheck`. Der Server ergänzt Titel, Schlüssel und Thema der Karte und gibt das als Eingabe an den Agenten.
 
+**Vormerkung auf allen Geräten (ab 1.5, Kartenverteiler, Spec 023):** Geht eine Karte über den Kartenverteiler, merkt er ein Abhaken sofort für alle Geräte vor: Er verteilt eine neue Fassung derselben Karte (gleicher `key`, neue `id`), in der der Eintrag `"done": true, "pending": true` trägt (in `checklist`-Einträgen und in `day.todos`). Clients ohne Kenntnis von `pending` zeigen den Eintrag als erledigt; der Bilderrahmen zeichnet ihn erledigt. Die nächste Karte des Agenten mit gleichem `key` ersetzt die Vormerkung; der Agent hat das letzte Wort. Für den Agenten ändert sich nichts.
+
+**Typ und Vertraulichkeit (ab 1.5, Kartenverteiler):** `pocket-card --typ <typ> [--vertraulich] [--thema …]` bzw. die Felder `typ` und `vertraulichkeit` an der Karte steuern, an welche Geräte sie geht (Matrix auf `/karten/`). Ohne Typ leitet der Kartenverteiler ihn ab (`day` → `heute`, `day-summary` → `abend`, `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`). Neue Typen sind auf allen Geräten zunächst aus. Keine Zugangsdaten in Karten: Karten mit Token-Mustern lehnt der Kartenverteiler ab.
+
 ## Regeln für den Agenten
 
 - Eine Kernaussage pro Karte.
@@ -279,3 +283,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.3 | 2026-11-30 | Abwärtskompatibel: Layout-Karten `layout: "day"` (Tageskarte) und `"day-summary"` (Ergebniskarte am Abend) mit Daten in `day`; Server kürzt, ergänzt `day.cal` und Rückfall-`elements`; Tileset `std` um Tagesphasen, Schraffur, Schrägkante und große Ziffern erweitert (Spec 013). Web zuerst, Playdate zeigt die Rückfall-Elemente |
 | 1.4 | 2026-11-30 | Abwärtskompatibel: Kartenprofil `picpak-400x300` (E-Ink-Bilderrahmen, PNG vom Server, Vorschau im Web); Layout-Karten behalten je Liste bis zu 6 Einträge, `more` zählt nur den Rest, jedes Profil zählt seine nicht gezeigten Einträge dazu (Spec 014) |
 | 1.4 | 2026-11-30 | Ohne Formatänderung: Profil `picpak-400x300` mit eigenem Layout, 16 px Rand, vier Farben und Themes `rot`/`gelb`, 7 Listenzeilen (Spec 021) |
+| 1.5 | 2026-11-30 | Abwärtskompatibel: Feld `pending` an Checklisten-Einträgen und Tages-To-dos (Vormerkung auf allen Geräten), Kartentyp und Vertraulichkeit beim Einliefern (Kartenverteiler, Spec 023) |

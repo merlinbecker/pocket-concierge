@@ -9,6 +9,10 @@
 | Format des Limit-Eintrags im Verlauf oder Wortlaut der Meldung ändert sich (nicht dokumentiert) | Limit unerkannt, wiederholte Weckversuche | Drei Stufen (Verlauf, Terminal, pauschal); Muster einstellbar; Verdacht „geweckt, aber keine Reaktion“ geht an den Concierge; Tests mit mehreren Wortlauten |
 | Keine Statuszeilen-Daten (eigene Statuszeile, kein Abo-Konto, Format geändert) | Keine Stufen, keine Warnung vor dem Wochenlimit | „nicht verfügbar“ statt geschätzter Prozente; Pause und Weitermachen funktionieren allein mit der Limit-Meldung |
 | Schätzung aus Token-Zahlen weicht von der Abo-Rechnung ab | Falsche Schlüsse beim Optimieren | Nur Anteile, überall als Schätzung gekennzeichnet; Gewichte einstellbar |
+| Gemeinsames Geräte-Token bleibt aktiv (Spec 023, Modus `parallel`) | Wer es kennt, sieht alle Karten des Bestandsstroms | Warnung in `pocket-status` und auf `/karten/`; neu koppeln, Bestandsgerät sperren, dann `PDC_KARTEN_MODE=karten` |
+| Kartenverteiler unter der Pocket-Kennung (H0) | Rollen können `karten.db` lesen, auch vertrauliche Karten | wie pocket-server heute; eigene Kennung mit H1 vorgesehen (Sockets statt gemeinsamer Dateien) |
+| Wechsel vom Bestandsstrom zum Kartenverteiler | einzelne Karten ohne Schlüssel erscheinen einmal doppelt | Cursor-Untergrenze aus `pdc.db`, Zukunfts-Cursor liefert die letzten Karten; Schlüsselkarten ersetzen sich |
+| PicPak-Übergabe von `pocket-frame-push` | zwei Uploads oder keiner | Standard Schatten; Umschalten nur durch den Nutzer, `setup-host.sh` schaltet `pocket-frame-push` im selben Lauf ab; Hash-Vergleich |
 | Agent mit Shell-Zugriff | Schaden im Container | Keine Tokens im Container, Netzwerkregeln, `settings.json` |
 | MentraOS-SDK ist Beta | Brillen-Anbindung bricht | Miniapp dünn halten, nur Text und Auswahl |
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme | Schrittweise pro Frame oder in C |

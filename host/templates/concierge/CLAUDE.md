@@ -42,6 +42,7 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
    "choices":[{"label":"Erinnere mich morgen","value":"remind-tomorrow"},{"label":"Später","value":"later"}]}
   EOF
   pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
+  pocket-card --job <id> --typ notiz --vertraulich - # Private Inhalte: nie auf Anzeigen mit Freigabe „offen“ (Spec 023)
   ```
 - **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Bis zu sechs Einträge je Liste, die wichtigsten zuerst (die nächsten Termine, die wichtigsten To-dos): Web und Playdate zeigen die ersten drei, der E-Ink-Bilderrahmen bis zu sechs. Den Rest als `more`.
   ```bash

@@ -1,5 +1,7 @@
 # Feature Specification: Kartenlogik
 
+> **Teilweise ersetzt durch [Spec 023 (Kartenverteiler)](../023-kartenverteiler/spec.md):** Geräteunabhängigkeit, Adapter und Geräteprofil (FR-018–020) liegen jetzt beim Kartenverteiler. Prüfung, Reparatur, Textkarte und Versionierung (FR-001–011, 021–026) gelten weiter und werden vom Kartenverteiler aufgerufen.
+
 **Feature Branch**: `006-kartenlogik` (nur Spec, noch kein eigener Branch)
 
 **Created**: 2026-11-28

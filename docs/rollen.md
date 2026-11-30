@@ -201,7 +201,7 @@ POCKET_CONCIERGE_REMIND_TICK=60         # Takt in Sekunden: 15, 20, 30 oder 60
 
 Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als systemd-Dienst `pocket-server` neben den Rollen. Er liefert die Web-UI aus: ein Display im Kartenprofil 400×240, 1 Bit, mit Aufnahme-Knopf, Texteingabe und den letzten Karten.
 
-**Ablauf:** Eingabe in der Web-UI → Server (bei Sprache Transkription mit Voxtral) → Auftrag per `pocket-inbox --to concierge --from web` mit Job-ID → der Watcher weckt den Concierge → er antwortet mit `pocket-card --job <id>` → der Server prüft die Karten und schiebt sie per Server-Sent Events in die offene Web-UI. Auswahl und Abhaken auf einer Karte gehen als neuer Auftrag an den Concierge.
+**Ablauf:** Eingabe in der Web-UI → Server (bei Sprache Transkription mit Voxtral) → Auftrag per `pocket-inbox --to concierge --from web` mit Job-ID → der Watcher weckt den Concierge → er antwortet mit `pocket-card --job <id>` → der Server prüft die Karten und schiebt sie per Server-Sent Events in die offene Web-UI. Auswahl und Abhaken auf einer Karte gehen als neuer Auftrag an den Concierge. Seit Spec 023 liefert `pocket-card` die Karte zusätzlich an den Kartenverteiler (`/run/pocket-karten/rolle.sock`); er erkennt die Rolle selbst, wählt die Geräte über die Matrix auf `/karten/` und gibt Antworten an die Rolle zurück, die die Karte geliefert hat. Mit `--typ <typ>` und `--vertraulich` steuert eine Rolle, wohin ihre Karte darf ([Anleitung](anleitung-karten.md)).
 
 **Zugang:**
 

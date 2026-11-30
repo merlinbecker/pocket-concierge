@@ -10,7 +10,7 @@
 - Kann die MentraOS-Miniapp direkt mit dem Gateway sprechen, und nutzt sie besser die Transkription von MentraOS oder schickt sie Audio?
 - Welches E-Ink-Display wird die Referenz?
 - Erzeugt der Concierge Geräte-Ausgaben und Zusammenfassungen selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25); offen, ob das bei mehr Geräten trägt.
-- Wie kommen Geräte ohne Tailscale (Playdate, E-Ink) an den Server, wenn der Zugang über Tailscale-Identität läuft? Kandidat: Device-Gateway mit Token je Gerät (Spec 004).
+- Wie kommen Geräte ohne Tailscale (Playdate, E-Ink) an den Server, wenn der Zugang über Tailscale-Identität läuft? Teilweise beantwortet durch Spec 023: eigener Schlüssel je Gerät beim Kartenverteiler; die Geräte-API bleibt aber nur im Tailnet (siehe unten, Geräte ohne Tailnet).
 - Reicht die Antwortzeit über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
 - Passkey (WebAuthn): geklärt (2026-11-30) – keine Passkeys, weder als Anmeldung noch als Step-up (ADR 49); auch der Step-up über GitHub ist entfallen, im Tailnet reicht die Tailscale-Identität (ADR 47).
 - Ist die Absenderadresse bei Funnel verlässlich? Laut Tailscale-Quellcode ja (das Relay meldet die Adresse des Clients, `X-Forwarded-For`), aber nicht dokumentiert; Rückfall siehe Spec 008, research.md Punkt 4.
@@ -38,3 +38,4 @@
 - GitHub über den Broker (Spec 022): Wie bekommt `pocket-update` Lesezugriff auf ein privates Instanz-Repo, wenn das PAT nur noch im Broker liegt (A9)? Heute holt der root-eigene Klon ein öffentliches Repo ohne Token.
 - GitHub über den Broker: Ab wann lohnt `frei-nach-ci` für Default-Branches (gebaut; braucht Checks auf Feature-Branches) und wann die GitHub App als Token-Quelle (Bot-Identität, Reviews durch den Nutzer, Phase 7)?
 - GitHub über den Broker: Soll der Spiegel künftig auch Abrufe beantworten (Cache), oder bleibt er nur für die Push-Prüfung?
+- Kartenverteiler (Spec 023), mit Annahmen entschieden und änderbar: (1) Vorgabe-Vertraulichkeit: Concierge `offen`, andere Quellen `vertraulich` (Seite `/karten/`, Quellen); (2) Gastkonten sehen über den Kartenverteiler keine Karten, außer der Nutzer legt ein Web-Gerät „für Gastkonten“ an; (3) kein Step-up von außen, rechte-erweiternde Änderungen nur im Tailnet; (4) keine öffentliche Geräte-API, damit vorerst kein Rabbit R1 und keine G1 über die Mentra-Cloud; (5) Antworten gehen wie bisher an alle Geräte mit Schalter AN. Offen bleibt, wann der Nutzer umschaltet (`PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`).

@@ -318,6 +318,47 @@ Quellen: [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), [plan.md](../.
 | `pocket-frame-push.service` (`server/framepush.py`, Pocket-Benutzer, Python der Server-Venv) | Dauerläufer: alle 5 s neueste gültige Karte aus `pdc.db` (nur lesend; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, neueste von `heute-T`/`abend-T`), rendert sie bei neuer `seq` mit `picpak.render_png`, vergleicht SHA-256 je Rahmen, lädt höchstens einmal je 60 s per `pocket-secret http <zugang> PUT …?dither=none -v` hoch; Sperrfristen aus `Retry-After` bzw. Backoff; bei 75/77 ein Hinweis per `pocket-inbox`, bei `no_grant` einmal eigene Anfrage. Broker-Identität `dienst:pocket-frame-push`. Zustand `~/.local/state/pocket-concierge/frame-push.json`; `framepush.py status` für `pocket-status` |
 | `host/lib/framepush.sh` | `frame_push_apply` (setup-host.sh: ein nur mit `POCKET_CONCIERGE_FRAME_PUSH`, sonst `disable --now`), `frame_push_status` (pocket-status) |
 
+### Kartenverteiler (Spec 023, gebaut, parallel zum Bestand)
+
+Quellen: [Spec 023](../../specs/023-kartenverteiler/spec.md), [plan.md](../../specs/023-kartenverteiler/plan.md), Verträge unter [contracts/](../../specs/023-kartenverteiler/contracts/), [Anleitung](../anleitung-karten.md). Ersetzt die Ausgabeseite des Device-Gateways (Ebene 3 oben, Spec 004) und nach dem Umschalten `pocket-frame-push`.
+
+Das Bild zeigt, warum eine Karte nur einmal geprüft und je Profil nur einmal gerendert wird: Auswahl (Matrix, Vertraulichkeit) und Rendern sind getrennt, und jeder Zustellweg ist ein austauschbarer Adapter.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Container(rolle, "Rolle", "", "pocket-card")
+Container(ps, "pocket-server", "", "Weiche, Ingest")
+Container_Boundary(kv, "Kartenverteiler") {
+  Component(ein, "Einlieferung", "rolle.sock", "Quelle, Typ, Geheimnis-Prüfung")
+  Component(wahl, "Auswahl", "", "Matrix, Vertraulichkeit")
+  Component(render, "Profile", "", "DSL-JSON, PNG")
+  Component(wege, "Zustellwege", "", "Abruf, SSE, Broker-Upload")
+  Component(abgl, "Abgleich", "", "Vormerkung, Antwort")
+  Component(ui, "UI", "/karten/", "Geräte, Matrix, Verlauf")
+}
+Container(br, "Broker", "", "PicPak-Upload")
+Rel_D(rolle, ein, "Karte")
+Rel_D(ein, wahl, "Fassung")
+Rel_D(wahl, render, "je Profil")
+Rel_D(render, wege, "")
+Rel_D(wege, br, "PNG")
+Rel_U(ps, wege, "Geräte")
+Rel_U(ps, abgl, "Interaktion")
+Rel_R(abgl, render, "neue Fassung")
+Rel_U(ui, wahl, "")
+@enduml
+```
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `pocket-karten.service` (`karten/pocket_karten/`, Pocket-Benutzer, Python der Server-Venv) | `core`: Einliefern (Quelle aus `SO_PEERCRED`/cgroup, Typ-Ableitung, Vertraulichkeit = max(Vorgabe, Angabe), Geheimnis-Prüfung, Fassungen je Schlüssel), Auswahl je Gerät mit Grund, Geräte und Schlüssel (`pkd_…`, nur SHA-256), Kopplung, Abruf und SSE (`card`, `entfernt`), Interaktion mit Vormerkung, Präsenz und Aktivieren (fehlende Karten bei der Quelle anfordern), Bestandsübernahme, 30 Tage Aufbewahrung, Protokoll mit Hash-Kette. `picpak_adapter`: Regeln aus Spec 020, Zeitplan und Rotation, Schatten oder Upload. `app`: Rollen-Socket (Geräte-Pfade nur für `dienst:pocket-server`) und UI. `cli`: `status`, `geraet`, `matrix`, `pruefen` |
+| Weiche in pocket-server (`PDC_KARTEN_MODE`) | `parallel` (Standard): `PDC_TOKEN` und ungekoppelte Browser wie bisher, `pkd_…`-Schlüssel und Gerätecookie `__Host-pdc-geraet` an den Kartenverteiler; `karten`: alles dorthin. Weiterleitung von `/inbox`, `/events`, `/interaction`, `/geraet/v1/kopplung*`; Schlüsselprüfung für Ingest (5 s); `/internal/karten/interaktion` für Antworten an den Concierge |
+| `pocket-card` | liefert zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`) |
+| `host/lib/karten.sh` | Unit an/aus (`POCKET_CONCIERGE_KARTEN`), PicPak-Übergabe (`POCKET_CONCIERGE_KARTEN_PICPAK=upload` schaltet `pocket-frame-push` ab), Status |
+| Frontdoor | `/karten/` (`owner-only`, Web-Socket), `/geraet/` in der Geräte-Zone (öffentlich 404) |
+
 ### Architektur-Seite (Spec 019, gebaut, standardmäßig an)
 
 Quellen: [Spec 019](../../specs/019-architektur-ui/spec.md), [plan.md](../../specs/019-architektur-ui/plan.md), [Anleitung](../anleitung-architektur.md). Warum ein eigener Generator statt eines fertigen Doku-Werkzeugs: ADR 55.

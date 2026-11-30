@@ -1,5 +1,7 @@
 # Feature Specification: Device-Gateway mit Push und Pub/Sub
 
+> **Ersetzt durch [Spec 023 (Kartenverteiler)](../023-kartenverteiler/spec.md)** für die Ausgabeseite (Registry, Schlüssel je Gerät, Verteilung, Push und Pull, Abgleich). Übernommen und dort umgesetzt: FR-001–003, 010, 017–020, 022, 023, 028; Themen-Abos sind durch die Matrix ersetzt. Ingest (FR-024, FR-025) bleibt bei pocket-server bzw. Spec 002. Übersicht: Abschnitt „Was übernommen und was ersetzt wird“ in Spec 023.
+
 **Feature Branch**: `004-device-gateway-push` (Spec-Ordner; ob ein eigener Branch entsteht, entscheidet die Umsetzung)
 
 **Created**: 2026-11-28
