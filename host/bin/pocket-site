@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # Webseiten hinter der Frontdoor anmelden (Spec 011). Nur als root.
 #
-#   sudo pocket-site add <name> --static <ordner> [--title <titel>] [--zone public|tailnet-only] [--no-spa] [--replace]
+#   sudo pocket-site add <name> --static <ordner> [--title <titel>] [--zone public|owner-only|tailnet-only] [--no-spa] [--replace]
 #   sudo pocket-site add <name> --upstream http://127.0.0.1:<port> [--title …] [--zone …] [--strip] [--replace]
+#   sudo pocket-site zone <name> public|owner-only|tailnet-only
 #   sudo pocket-site list | remove <name> | check
 #
 # Die Seite liegt dann unter /<name>/ und ist nur mit dem gemeinsamen Login erreichbar.
+# Zone (Spec 018): public (Standard) = auch öffentlich hinter dem GitHub-Login, owner-only = öffentlich nur für
+# den Eigentümer, tailnet-only = nur im Tailnet (öffentlich auf der Startseite grau, „nur im Tailnet“).
 # Eine statische Seite wird ohne Präfix-Entfernen ausgeliefert: /<name>/x ist <ordner>/x. Web-Apps
 # deshalb für den Unterpfad bauen (bei Vite: base: "/<name>/").
 
 set -euo pipefail
 
 usage() {
-  sed -n '3,6s/^#   //p' "${BASH_SOURCE[0]}" >&2
+  sed -n '3,7s/^#   //p' "${BASH_SOURCE[0]}" >&2
   exit 2
 }
 
@@ -71,7 +74,7 @@ case $cmd in
         --static) type=static; target="${2:?--static braucht einen Ordner}"; shift 2 ;;
         --upstream) type=upstream; target="${2:?--upstream braucht eine Adresse}"; shift 2 ;;
         --title) title="${2:?--title braucht einen Text}"; shift 2 ;;
-        --zone) zone="${2:?--zone braucht public oder tailnet-only}"; shift 2 ;;
+        --zone) zone="${2:?--zone braucht public, owner-only oder tailnet-only}"; shift 2 ;;
         --no-spa) spa=0; shift ;;
         --spa) spa=1; shift ;;
         --strip) strip=1; shift ;;
@@ -101,6 +104,23 @@ case $cmd in
     ((rc)) && exit "$rc"
     [[ -n $backup ]] && rm -f "$backup"
     log "Seite /$name/ angemeldet ($type, Zone $zone)."
+    ;;
+  zone)
+    name="${1:-}" zone="${2:-}"
+    [[ -n $name && -n $zone ]] || usage
+    valid_name "$name" || { echo "pocket-site: Name '$name' ungültig." >&2; exit 2; }
+    file="$SITES_DIR/$name.conf"
+    [[ -f $file ]] || { echo "pocket-site: Seite '$name' gibt es nicht." >&2; exit 2; }
+    backup="$(mktemp "$SITES_DIR/.backup-XXXXXX")"
+    cp -p "$file" "$backup"
+    rc=0
+    frontdoor_py zone --name "$name" --zone "$zone" || rc=$?
+    if ((rc)); then rm -f "$backup"; exit "$rc"; fi
+    rc=0
+    apply_or_restore "$backup" "$file" || rc=$?
+    ((rc)) && exit "$rc"
+    rm -f "$backup"
+    log "Seite /$name/: Zone $zone."
     ;;
   remove)
     name="${1:-}"

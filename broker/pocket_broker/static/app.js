@@ -20,6 +20,7 @@ async function call(path, body, method) {
   let data = {};
   try { data = await r.json(); } catch (e) { data = { message: "HTTP " + r.status }; }
   if (!r.ok) {
+    if (data.error === "stepup") data.message = "Von außen braucht jede Änderung eine frische Bestätigung über GitHub (Knopf oben), dann noch einmal.";
     const err = new Error(data.message || ("HTTP " + r.status)); err.code = data.error; throw err;
   }
   return data;
@@ -44,7 +45,13 @@ function render() {
   const v = $("vault"); v.textContent = "Tresor: " + (labels[st.vault] || st.vault) + (st.sealed_since ? " seit " + fmt(st.sealed_since) : ""); v.className = "state-" + st.vault;
   const l = $("lockstate"); l.textContent = st.locked ? "ALLES GESPERRT" : ""; l.className = st.locked ? "state-locked" : "";
   $("btn-lock").hidden = st.locked; $("btn-unlock").hidden = !st.locked;
-  $("who").textContent = "Angemeldet über Tailscale: " + (state.actor || "").replace(/^tailnet:/, "");
+  const pub = state.zone === "public";
+  $("who").textContent = pub ? "Von außen, GitHub-Login (Eigentümer)" : "Angemeldet über Tailscale: " + (state.actor || "").replace(/^tailnet:/, "");
+  // Spec 018: von außen ändern nur mit frischem Step-up über GitHub (5 Minuten)
+  $("stepup").textContent = !pub ? "" : state.stepup > 0
+    ? "Bestätigt als " + state.actor.replace(/^github:/, "") + " (noch " + Math.ceil(state.stepup / 60) + " min)"
+    : (state.stepup_ready ? "Nur ansehen" : "Nur ansehen: " + (state.stepup_problem || "Bestätigung nicht möglich"));
+  $("btn-stepup").hidden = !pub || !state.stepup_ready;
 
   $("setup").hidden = st.vault !== "uninitialized" && $("init-key").hidden;
   $("setup-init").hidden = st.vault !== "uninitialized";
@@ -231,6 +238,10 @@ function svcPreset() {
 }
 
 $("btn-lock").onclick = action(() => call("lock", {}), "Alles gesperrt.");
+$("btn-stepup").onclick = async () => {
+  try { const r = await call("stepup/github", {}); location.assign(r.url); }
+  catch (e) { say("Bestätigung nicht gestartet: " + e.message, true); }
+};
 $("btn-unlock").onclick = action(() => call("unlock", {}), "Sperre aufgehoben.");
 $("svc-preset").onchange = svcPreset;
 $("svc-add").onclick = () => svcField("");
@@ -300,5 +311,7 @@ $("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) 
 
 durationSelect($("grant-duration"));
 svcPreset();
-load();
+load().then(() => {
+  if (/[?&]bestaetigt=1/.test(location.search)) { say("Über GitHub bestätigt (5 Minuten)."); history.replaceState(null, "", location.pathname); }
+});
 setInterval(() => { if (document.visibilityState === "visible" && $("init-key").hidden) load(); }, 30000);

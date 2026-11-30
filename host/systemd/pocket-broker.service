@@ -1,6 +1,6 @@
 # Rechte-Broker von Pocket Concierge (Spec 005): eigener Systemnutzer vor OpenBao.
 # Rollen-Socket /run/pocket-broker/role.sock (pocket-secret), Web-Socket /run/pocket-broker/web.sock
-# (Frontdoor, /broker/, nur Tailnet). Daten ohne Geheimniswerte in /var/lib/pocket-broker (0700).
+# (Frontdoor, /broker/: Tailnet, von außen nur Eigentümer mit GitHub-Step-up). Daten ohne Geheimniswerte in /var/lib/pocket-broker (0700).
 # Zugang zu OpenBao per AppRole als verschlüsseltes systemd-Credential (ImportCredential, fehlt es: kein Fehler).
 # Konfiguration: /etc/pocket-concierge/broker.env (von setup-host.sh, ohne Geheimnisse).
 # Grenze bis Härtung H1 (Spec 016): Rollen mit sudo können diesen Dienst und seine Daten lesen.
@@ -20,6 +20,10 @@ Environment=PATH=/usr/bin:/bin
 Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=-/etc/pocket-concierge/broker.env
 ImportCredential=pocket-broker.openbao-approle
+# Spec 018: Kopie der OAuth-Werte für den eigenen GitHub-Step-up (vom Spool, fehlt sie: kein Fehler)
+ImportCredential=pocket-broker.github-oauth
+# Spec 018: PDC_WEB_ORIGIN für die Rückruf-Adresse des Step-ups (von setup-host.sh)
+EnvironmentFile=-/etc/pocket-concierge/web-origin.env
 ExecStart=@REPO_DIR@/broker/.venv/bin/python -m pocket_broker.serve
 Restart=always
 RestartSec=5

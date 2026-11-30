@@ -68,6 +68,16 @@ expect "gleiche Konfiguration: kein Neuladen" "$(grep -c reload "$W/calls")" 0
 expect "add Dienst" "$(run add dienst --upstream http://127.0.0.1:5173 --zone tailnet-only --strip)" 0
 has "list zeigt Dienst" "$(run list >/dev/null; out)" "tailnet-only"
 
+# Zone umstellen (Spec 018): nur ZONE ändert sich, Ziel und Typ bleiben
+expect "zone: auf public" "$(run zone dienst public)" 0
+has "zone: Datei mit ZONE=public" "$(cat "$W/etc/sites.d/dienst.conf")" "ZONE=public"
+has "zone: Ziel bleibt" "$(cat "$W/etc/sites.d/dienst.conf")" "TARGET=http://127.0.0.1:5173"
+expect "zone: owner-only" "$(run zone dienst owner-only)" 0
+has "zone: owner-only in sites.json" "$(cat "$W/etc/frontdoor/sites.json")" '"owner-only"'
+expect "zone: ungültig" "$(run zone dienst intern)" 2
+expect "zone: unbekannte Seite" "$(run zone gibtsnicht public)" 2
+expect "zone: zurück auf tailnet-only" "$(run zone dienst tailnet-only)" 0
+
 before="$(cat "$W/etc/frontdoor/nginx.conf")"
 for args in "Gross --static $W/home/rolle/app/dist" "concierge --static $W/home/rolle/app/dist" \
             "x --static /etc" "x --static $W/home/.versteckt/dist" "x --static $W/home/link-raus" \

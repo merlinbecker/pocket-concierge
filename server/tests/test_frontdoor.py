@@ -82,7 +82,9 @@ def test_home_lists_sites_by_zone(server, tmp_path):
     page = p.get("/").text
     assert 'href="/concierge/"' in page and 'href="/app/"' in page
     assert "Meine &lt;App&gt;" in page and "<App>" not in page
-    assert "intern" not in page and "/geheim" not in page and "kaputt" not in page
+    # Spec 018: tailnet-only öffentlich grau, ohne Link
+    assert 'href="/intern/"' not in page and "Intern" in page and "nur im Tailnet" in page
+    assert "/geheim" not in page and "kaputt" not in page
     page = t.get("/").text
     assert 'href="/app/"' in page and 'href="/intern/"' in page
 

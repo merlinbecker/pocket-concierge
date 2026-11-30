@@ -41,6 +41,7 @@
    - [x] Korrektur (2026-11-30, spät): im Tailnet volle Rechte im Broker ohne Step-up, Step-up über GitHub, einfache Bestätigung und `setup-code` entfernt (ADR 47)
    - [x] Weitere GitHub-Konten, Kontenliste `github-accounts`, Seitenrechte in `/auth/check` ([Spec 017](../../specs/017-web-konten/spec.md), Serverseite)
    - [x] Broker-Seite „Webseite: GitHub-Konten“ und Seitenname `$pdc_site` aus der Frontdoor (Spec 017)
+   - [x] Broker von außen für den Eigentümer, Ändern mit eigenem GitHub-Step-up des Brokers; Seitenzonen `public`/`owner-only`/`tailnet-only` mit verständlichen Etiketten auf der Startseite, Grundsatz „keine Seite ohne Anmeldung“ im Test ([Spec 018](../../specs/018-broker-oeffentlich/spec.md), ADR 52; gebaut 2026-11-30, wirksam nach `sudo pocket-update`)
    - [ ] GitHub-Werte im Broker, Probe-Anmeldung, Schalter für 443 auf dem Server (Nutzer)
    - [x] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), gebaut 2026-11-30, standardmäßig aus; Einschalten durch den Nutzer: [Anleitung](../anleitung-haertung.md), erst nach dem nächsten Punkt möglich)
    - [ ] Nicht fälschbare Tailnet-Zone: `tailscale serve` auf einen Unix-Socket der Frontdoor, Vorbedingung für H1 (ADR 48)

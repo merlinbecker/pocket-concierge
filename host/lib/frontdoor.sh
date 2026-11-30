@@ -31,9 +31,12 @@ frontdoor_settings() {
   FRONTDOOR_PYTHON="${POCKET_FRONTDOOR_PYTHON:-python3}"
   FRONTDOOR_MIME="${POCKET_FRONTDOOR_MIME:-/etc/nginx/mime.types}"
   FRONTDOOR_ACCESS_LOG="${POCKET_FRONTDOOR_ACCESS_LOG:-syslog}"
-  # Rechte-Broker (Spec 005): /broker/ nur im Tailnet, solange POCKET_CONCIERGE_BROKER nicht 0 ist
+  # Rechte-Broker (Spec 005): /broker/, solange POCKET_CONCIERGE_BROKER nicht 0 ist
   FRONTDOOR_BROKER_SOCKET="${POCKET_FRONTDOOR_BROKER_SOCKET-/run/pocket-broker/web.sock}"
   if [[ ${POCKET_CONCIERGE_BROKER:-1} == 0 ]]; then FRONTDOOR_BROKER_SOCKET=""; fi
+  # Spec 018: /broker/ auch öffentlich, nur für den Eigentümer, Ändern mit GitHub-Step-up; 0 = nur Tailnet
+  FRONTDOOR_BROKER_PUBLIC="${POCKET_FRONTDOOR_BROKER_PUBLIC:-1}"
+  [[ $FRONTDOOR_BROKER_PUBLIC == 0 ]] || FRONTDOOR_BROKER_PUBLIC=1
   # Eingang (Spec 015): wie in der aktiven Konfiguration, damit pocket-site den Modus nie ändert.
   # Nur setup-host.sh stellt ihn um (FRONTDOOR_ENTRANCE nach frontdoor_settings setzen).
   if frontdoor_conf_shared; then FRONTDOOR_ENTRANCE=shared; else FRONTDOOR_ENTRANCE=separate; fi
@@ -51,7 +54,7 @@ frontdoor_py() {
   "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
     --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
     --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" \
-    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
+    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
 }
 
 # nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).
@@ -141,6 +144,15 @@ frontdoor_install() {
 }
 
 # Für pocket-status: Zustand und Seiten (ohne Ziele).
+# Verständliches Etikett einer Zone (Spec 018); keine Seite ist je ohne Anmeldung erreichbar.
+frontdoor_zone_label() {
+  case $1 in
+    public) printf 'auch von außen (GitHub-Login) [public]' ;;
+    owner-only) printf 'auch von außen (nur Eigentümer) [owner-only]' ;;
+    *) printf 'nur im Tailnet [tailnet-only]' ;;
+  esac
+}
+
 frontdoor_status() {
   local state json="${FRONTDOOR_DIR}/sites.json"
   state="$(systemctl is-active "$FRONTDOOR_UNIT" 2>/dev/null || true)"
@@ -151,9 +163,9 @@ frontdoor_status() {
       "$FRONTDOOR_PORT" "$FRONTDOOR_PUBLIC_PORT"
   fi
   local name type zone
-  printf '  %-18s %-9s %s\n' "/concierge/" "web-ui" "public"
+  printf '  %-18s %-9s %s\n' "/concierge/" "web-ui" "$(frontdoor_zone_label public)"
   [[ -r $json ]] || return 0
   while IFS=$'\t' read -r name type zone; do
-    printf '  %-18s %-9s %s\n' "/$name/" "$type" "$zone"
+    printf '  %-18s %-9s %s\n' "/$name/" "$type" "$(frontdoor_zone_label "$zone")"
   done < <(jq -r '.sites[]? | [.name, .type, .zone] | @tsv' "$json" 2>/dev/null || true)
 }

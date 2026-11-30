@@ -40,13 +40,14 @@ SECRET = {"kind": "http", "name": "bilderrahmen", "value": TOKEN, "base_url": "h
 
 
 def test_gate_zone_login(client):
-    assert client.get("/broker/api/state", headers={"X-PDC-Zone": "public"}).status_code == 404
+    assert client.get("/broker/api/state", headers={"X-PDC-Zone": "irgendwas"}).status_code == 404
     assert client.get("/broker/api/state", headers={"X-PDC-Zone": ""}).status_code == 404
     assert client.get("/broker/api/state", headers={"Tailscale-User-Login": "fremd@example.org"}).status_code == 403
     r = client.get("/broker/")
     assert r.status_code == 200 and "Rechte-Broker" in r.text and r.headers["cache-control"] == "no-store"
     assert "__Host-pkb" in r.headers.get("set-cookie", "")
     assert client.get("/concierge/").status_code == 404
+    assert client.get("/broker/api/state", headers={"X-PDC-Zone": "public"}).status_code == 200   # Spec 018
 
 
 def test_csrf_required(ui):
@@ -59,7 +60,7 @@ def test_tailnet_may_change_without_stepup(ui, broker, clock):
     """Korrektur des Nutzers: im Tailnet volle Rechte allein über die Tailscale-Identität, Akteur tailnet:<login>."""
     st = ui.get("/broker/api/state").json()
     assert st["actor"] == f"tailnet:{LOGIN}" and st["status"]["access"] == "tailnet"
-    assert "stepup" not in st and "passkeys" not in st
+    assert st["zone"] == "tailnet" and st["stepup"] == 0 and "passkeys" not in st
     assert post(ui, "secrets", SECRET).status_code == 200
     g = post(ui, "grants", {"identity": "rolle:bauen", "secret": "bilderrahmen", "duration": "1d"})
     assert g.status_code == 200

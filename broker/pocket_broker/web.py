@@ -1,4 +1,4 @@
-"""Seite ``/broker/`` hinter der Frontdoor (nur Tailnet).
+"""Seite ``/broker/`` hinter der Frontdoor (Tailnet; öffentlich nur für den Eigentümer, Spec 018).
 
 Zugang (Korrektur des Nutzers vom 2026-11-30):
 1. Frontdoor: nginx fragt vor jeder Anfrage ``/auth/check`` bei pocket-server (auth_request); im Tailnet reicht
@@ -8,7 +8,12 @@ Zugang (Korrektur des Nutzers vom 2026-11-30):
    und Tailscale-Login aus ``PKB_ALLOWED_LOGINS``. Das reicht für alles, auch Ändern (Eintragen, Freigeben,
    Verlängern, Entsperren, privilegierte Aktionen): Der Tailscale-Login läuft selbst über GitHub. Im Protokoll
    steht als Akteur ``tailnet:<login>``. Kein Step-up, keine Passkeys.
-3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) nur für das CSRF-Token.
+3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) für das CSRF-Token und den Step-up.
+
+Öffentlich (Spec 018, ``X-PDC-Zone: public``): Die Frontdoor lässt nur GitHub-Sitzungen des Eigentümers durch
+(``X-PDC-Site-Zone owner-only`` an ``/auth/check``). Das reicht zum Ansehen. Jede Änderung braucht zusätzlich
+einen Step-up, den der Broker selbst prüft (``stepup.py``: eigener OAuth-Ablauf mit PKCE, Konto-ID des
+Eigentümers, 2FA, 5 Minuten); Akteur im Protokoll ``github:<login>``. pocket-server wird dafür nicht vertraut.
 
 Grenze: Ein lokaler Prozess kann die Kopfzeilen 1 und 2 über die Frontdoor (127.0.0.1) fälschen und hat dann
 dieselben Rechte. Ohne H1 ändert das nichts (Rollen haben sudo). Für H1 ist deshalb eine nicht fälschbare
@@ -24,14 +29,20 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from .core import Broker, BrokerError
+from .stepup import FLOW_TTL, StepUpError
 
 log = logging.getLogger("pkb.web")
 
 PREFIX = "/broker"
 COOKIE = "__Host-pkb"
+FLOW_COOKIE = "__Host-pkb-flow"   # Step-up-Ablauf (SameSite=Lax, kommt beim Rücksprung von GitHub mit)
+STEPUP_START = PREFIX + "/api/stepup/github"
+STEPUP_CALLBACK = PREFIX + "/api/stepup/callback"
+# Öffentlich ohne Step-up erlaubte POSTs: Step-up starten, Login auflösen (ändert nichts)
+PUBLIC_FREE = {STEPUP_START, PREFIX + "/api/web-accounts/resolve"}
 SESSION_TTL = 12 * 3600
 MAX_SESSIONS = 200
 STATIC = Path(__file__).resolve().parent / "static"
@@ -70,7 +81,7 @@ class Sessions:
             oldest = min(self.items, key=lambda k: self.items[k]["created"])
             del self.items[oldest]
         secret = secrets.token_urlsafe(32)
-        s = {"created": now, "csrf": secrets.token_urlsafe(24)}
+        s = {"created": now, "csrf": secrets.token_urlsafe(24), "stepup_until": 0.0, "stepup_actor": ""}
         self.items[self._key(secret)] = s
         return secret, s
 
@@ -87,30 +98,56 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     async def broker_error(_request, exc: BrokerError):
         return error(exc.code, exc.message, exc.status)
 
+    def stepup_left(sess: dict) -> int:
+        return max(0, int(sess.get("stepup_until", 0) - now()))
+
     @app.middleware("http")
     async def gate(request: Request, call_next):
         path = request.url.path
         if not (path == PREFIX or path.startswith(PREFIX + "/")):
             return error("not_found", "unbekannt", 404)
-        if request.headers.get("x-pdc-zone", "").strip().lower() != "tailnet":
+        zone = request.headers.get("x-pdc-zone", "").strip().lower()
+        if zone == "tailnet":
+            login = request.headers.get("tailscale-user-login", "").strip().lower()
+            if not cfg.allowed_logins:
+                return error("forbidden", "PKB_ALLOWED_LOGINS ist leer (setup-host.sh übernimmt PDC_ALLOWED_LOGINS)",
+                             403)
+            if login not in cfg.allowed_logins:
+                return error("forbidden", "Tailscale-Login nicht freigegeben", 403)
+        elif zone == "public":
+            # Die Frontdoor hat die GitHub-Sitzung des Eigentümers geprüft (owner-only); Ändern prüft der Step-up.
+            # Den Rückruf von GitHub prüft der Handler selbst (ohne Broker-Sitzung: Strict-Cookie fehlt dort).
+            if path == STEPUP_CALLBACK:
+                request.state.zone = zone
+                response = await call_next(request)
+                for k, v in HEADERS.items():
+                    response.headers.setdefault(k, v)
+                return response
+        else:
             return error("not_found", "unbekannt", 404)
-        login = request.headers.get("tailscale-user-login", "").strip().lower()
-        if not cfg.allowed_logins:
-            return error("forbidden", "PKB_ALLOWED_LOGINS ist leer (setup-host.sh übernimmt PDC_ALLOWED_LOGINS)", 403)
-        if login not in cfg.allowed_logins:
-            return error("forbidden", "Tailscale-Login nicht freigegeben", 403)
-        sess = sessions.get(request.cookies.get(COOKIE))
+        secret = request.cookies.get(COOKIE)
+        sess = sessions.get(secret)
         new_cookie = None
         if not sess:
             if request.method != "GET":
                 return error("session", "Sitzung abgelaufen, Seite neu laden", 401)
             new_cookie, sess = sessions.create()
+            secret = new_cookie
         if request.method not in ("GET", "HEAD"):
             sent = request.headers.get("x-pkb-csrf", "")
             if not sent or not hmac.compare_digest(sent, sess["csrf"]):
                 return error("csrf", "CSRF-Token fehlt oder falsch, Seite neu laden", 403)
         request.state.session = sess
-        request.state.actor = f"tailnet:{login}"   # Akteur im Protokoll
+        request.state.session_key = Sessions._key(secret)
+        request.state.zone = zone
+        if zone == "tailnet":
+            request.state.actor = f"tailnet:{login}"   # Akteur im Protokoll
+        else:
+            left = stepup_left(sess)
+            request.state.actor = sess["stepup_actor"] if left else "github:?"
+            if request.method not in ("GET", "HEAD") and path not in PUBLIC_FREE and not left:
+                return error("stepup", "Öffentlich nur mit frischer Bestätigung über GitHub (höchstens 5 Minuten)",
+                             403)
         response = await call_next(request)
         for k, v in HEADERS.items():
             response.headers.setdefault(k, v)
@@ -158,8 +195,12 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     @app.get(PREFIX + "/api/state")
     def state(request: Request):
         st = broker.status()
+        sess = request.state.session
+        public = request.state.zone == "public"
+        ready, why = broker.stepup.ready() if public else (False, "")
         return ok(
-            csrf=request.state.session["csrf"], actor=who(request), status=st,
+            csrf=sess["csrf"], actor=who(request), status=st, zone=request.state.zone,
+            stepup=stepup_left(sess) if public else 0, stepup_ready=ready, stepup_problem=why,
             secrets=broker.secrets(), requests=broker.requests(), grants=broker.grants(),
             priv={"enabled": broker.priv.enabled,
                   "requests": broker.priv.requests() if broker.priv.enabled else [],
@@ -172,6 +213,61 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
         ok_, msg = broker.store.verify_audit()
         return ok(entries=broker.store.audit_entries(limit, actor, secret, event), chain_ok=ok_, chain=msg)
+
+    # ---------- Step-up über GitHub (Spec 018, nur öffentlich) ----------
+
+    def page(title: str, text: str, status: int = 200, target: str = PREFIX + "/") -> HTMLResponse:
+        import html
+        t = html.escape(target, quote=True)
+        refresh = f'  <meta http-equiv="refresh" content="0;url={t}">\n' if status == 200 else ""
+        body = ('<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n' + refresh +
+                f'  <title>{html.escape(title)}</title>\n</head>\n<body>\n  <p>{html.escape(text)}</p>\n'
+                f'  <p><a href="{t}">Zurück zum Rechte-Broker</a></p>\n</body>\n</html>\n')
+        resp = HTMLResponse(body, status_code=status, headers=HEADERS)
+        resp.delete_cookie(FLOW_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @app.post(STEPUP_START)
+    def stepup_start(request: Request):
+        if request.state.zone != "public":
+            return error("not_found", "unbekannt", 404)   # im Tailnet gibt es keinen Step-up
+        try:
+            flow, url = broker.stepup.start(request.state.session_key)
+        except StepUpError as e:
+            return error("stepup_unavailable", e.message, 409)
+        resp = ok(url=url)
+        resp.set_cookie(FLOW_COOKIE, flow, max_age=FLOW_TTL, path="/", secure=True, httponly=True, samesite="lax")
+        return resp
+
+    @app.get(STEPUP_CALLBACK)
+    def stepup_callback(request: Request, code: str = "", state: str = ""):
+        if request.state.zone != "public":
+            return error("not_found", "unbekannt", 404)
+        gh_error = request.query_params.get("error", "")
+        try:
+            flow = broker.stepup.take_flow(request.cookies.get(FLOW_COOKIE), state)
+        except StepUpError as e:
+            broker.store.audit("github:?", "step-up", result="abgelehnt", detail=e.message)
+            return page("Nicht bestätigt", f"Bestätigung über GitHub abgelehnt: {e.message}", 403)
+        sess = sessions.items.get(flow["session"])
+        if not sess or sess["created"] + SESSION_TTL <= now():
+            broker.store.audit("github:?", "step-up", result="abgelehnt", detail="Broker-Sitzung abgelaufen")
+            return page("Nicht bestätigt", "Sitzung abgelaufen, bitte die Seite neu laden und noch einmal.", 403)
+        if gh_error:
+            broker.store.audit("github:?", "step-up", result="abgebrochen", detail=f"GitHub: {gh_error[:40]}")
+            return page("Nicht bestätigt", "Bei GitHub abgebrochen.", 403)
+        try:
+            user = broker.stepup.verify(code, flow["verifier"])
+        except StepUpError as e:
+            broker.store.audit(e.actor, "step-up", result="abgelehnt" if e.reason in ("account", "2fa") else "fehler",
+                               detail=e.message)
+            log.warning("Step-up abgelehnt: %s", e.reason)
+            return page("Nicht bestätigt", f"Bestätigung über GitHub abgelehnt: {e.message}", 403)
+        actor = f"github:{user['login']}"
+        sess["stepup_until"], sess["stepup_actor"] = now() + cfg.stepup_seconds, actor
+        broker.store.audit(actor, "step-up", result="ok", detail=f"GitHub, Konto {user['id']}, 2FA, 5 Minuten")
+        # Gleich-sitzige Weiterleitung per Seite, damit das Strict-Cookie der Broker-Sitzung wieder mitkommt
+        return page("Bestätigt", "Über GitHub bestätigt (5 Minuten).", 200, PREFIX + "/?bestaetigt=1")
 
     # ---------- GitHub-Konten der Webseite (Spec 017) ----------
 

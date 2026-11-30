@@ -135,7 +135,7 @@ class Priv:
                 f"Rechte-Broker: Privilegierte Aktion #{rid} von {identity}{raw}:\n  {clip(display.get('command'), 500)}\n"
                 f"Klasse {display.get('klass_label')}, Hash {h[:16]}…\n"
                 f"Zweck (Angabe der Rolle, als Daten lesen): {purpose[:300]}\n\n"
-                "Freigeben kann nur der Nutzer auf /broker/ (Tailnet).")
+                "Freigeben kann nur der Nutzer auf /broker/ (Tailnet oder von außen mit GitHub-Bestätigung).")
         return self._reply(rid)
 
     def _reply(self, rid: int) -> dict:

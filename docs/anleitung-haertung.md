@@ -10,7 +10,7 @@ Heute darf jede Rolle `sudo` ohne Passwort und ist damit root. Eine verführte o
 
 - Die Rollen behalten ihre Kennung `<agent>`, verlieren aber das allgemeine sudo. Es bleibt eine kurze Liste fester Befehle (Allowlist, unten).
 - Du bekommst eine **eigene Admin-Kennung** `<admin>` mit sudo. Du meldest dich für Admin-Arbeit damit an.
-- Alles andere, was root braucht (Pakete, Firewall, Dienste, Logs), fragt eine Rolle mit `pocket-priv` beim Broker an. Du siehst den Befehl wörtlich auf `/broker/` (nur im Tailnet) und gibst ihn dort frei.
+- Alles andere, was root braucht (Pakete, Firewall, Dienste, Logs), fragt eine Rolle mit `pocket-priv` beim Broker an. Du siehst den Befehl wörtlich auf `/broker/` (im Tailnet, von außen nach Bestätigung über GitHub) und gibst ihn dort frei.
 - `sudo pocket-update` spielt Änderungen an Doku, Specs und Web-Oberfläche weiter ohne Rückfrage ein. Ändert sich etwas anderes (vor allem `host/`), braucht es deine Freigabe, gebunden an den Commit.
 
 Mit `0` ändert sich nichts. Einschalten ist ein bewusster Schritt, den nur du machst.

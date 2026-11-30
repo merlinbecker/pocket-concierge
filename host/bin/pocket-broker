@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rechte-Broker am Terminal (Spec 005). Die Bedienung läuft über die Seite /broker/ (nur Tailnet);
+# Rechte-Broker am Terminal (Spec 005). Die Bedienung läuft über die Seite /broker/ (Tailnet; von außen nur Eigentümer mit GitHub-Step-up, Spec 018);
 # hier stehen Status, Notfall und die Zustellung des Spools.
 #
 #   pocket-broker status [--short]      Dienste, Tresor, Sperre, Anfragen (ohne Namen von Geheimnissen)
@@ -68,18 +68,20 @@ spool_outbox() {
       continue
     fi
     svc="${BASH_REMATCH[1]}" cred="${BASH_REMATCH[2]}" del="${BASH_REMATCH[3]}"
-    if [[ $svc == pocket-broker && $cred == openbao-approle ]]; then
-      target="$BROKER_CREDSTORE/pocket-broker.openbao-approle"
+    if [[ $svc == pocket-broker && ( $cred == openbao-approle || $cred == github-oauth ) ]]; then
+      # eigene Credentials des Brokers: Zugang zu OpenBao (Spec 005), OAuth-Werte für den Step-up (Spec 018)
+      target="$BROKER_CREDSTORE/pocket-broker.$cred"
       if [[ -n $del ]]; then
-        rm -f "$target" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
-      elif systemd-creds encrypt --name=pocket-broker.openbao-approle "$f" "$target.tmp" >/dev/null 2>&1; then
+        rm -f "$target" "$BROKER_CREDSTORE_PLAIN/pocket-broker.$cred"
+        log "Spool: Credential pocket-broker.$cred entfernt"
+      elif systemd-creds encrypt --name="pocket-broker.$cred" "$f" "$target.tmp" >/dev/null 2>&1; then
         chmod 0600 "$target.tmp" && mv -f "$target.tmp" "$target"
-        rm -f "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
-        log "Spool: Zugang des Brokers zu OpenBao als verschlüsseltes systemd-Credential abgelegt"
+        rm -f "$BROKER_CREDSTORE_PLAIN/pocket-broker.$cred"
+        log "Spool: Credential pocket-broker.$cred des Brokers als verschlüsseltes systemd-Credential abgelegt"
       else
         rm -f "$target.tmp"
-        install -m 0600 "$f" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
-        warn "Spool: systemd-creds nicht nutzbar, Zugang des Brokers liegt nur root-lesbar in $BROKER_CREDSTORE_PLAIN"
+        install -m 0600 "$f" "$BROKER_CREDSTORE_PLAIN/pocket-broker.$cred"
+        warn "Spool: systemd-creds nicht nutzbar, pocket-broker.$cred liegt nur root-lesbar in $BROKER_CREDSTORE_PLAIN"
       fi
     elif deliver_target_ok "$svc"; then
       user="$(systemctl show -p User --value "$svc.service" 2>/dev/null || true)"
@@ -169,6 +171,7 @@ case $cmd in
     systemctl stop pocket-broker.service openbao.service
     [[ -d /var/lib/openbao/data ]] && mv /var/lib/openbao/data "/var/lib/openbao/data.bak-$stamp"
     rm -f "$BROKER_CREDSTORE/pocket-broker.openbao-approle" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
+    rm -f "$BROKER_CREDSTORE/pocket-broker.github-oauth" "$BROKER_CREDSTORE_PLAIN/pocket-broker.github-oauth"
     systemctl start openbao.service pocket-broker.service
     log "OpenBao ist leer (alte Daten: /var/lib/openbao/data.bak-$stamp). Auf /broker/ neu initialisieren und Geheimnisse neu eintragen."
     ;;

@@ -6,7 +6,7 @@ ausgeliefert, der sie bei Änderung ohne Neustart neu liest (``server/ghauth.py`
 
 Regeln: numerische Konto-ID entscheidet (Login nur Anzeige); genau ein Eigentümer, immer mit allen Seiten, nicht
 entfernbar, übertragbar; das erste Konto wird Eigentümer; das letzte Konto bleibt; Seiten „alle“ (``*``) oder
-eine Auswahl, nie ``broker`` (``/broker/`` gehört nur dem Eigentümer, und öffentlich gibt es die Seite nicht).
+eine Auswahl, nie ``broker`` (``/broker/`` gehört nur dem Eigentümer, auch von außen, Spec 018).
 Übernahme: Ist die Liste leer und gibt es den Dienst-Zugang ``github-oauth`` mit ``PDC_GITHUB_ALLOWED_ID``, wird
 diese ID (bei entsperrtem Tresor) als Eigentümer übernommen.
 """

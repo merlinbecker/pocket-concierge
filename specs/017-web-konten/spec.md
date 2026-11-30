@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Gebaut (2026-11-30). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md), Datenmodell: [data-model.md](data-model.md), Schnittstellen: [contracts/](contracts/).
+**Status**: Gebaut (2026-11-30). Nachtrag: Seit [Spec 018](../018-broker-oeffentlich/spec.md) ist `/broker/` auch von außen erreichbar, weiter nur für den Eigentümer (Ändern mit GitHub-Step-up des Brokers). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md), Datenmodell: [data-model.md](data-model.md), Schnittstellen: [contracts/](contracts/).
 
 **Input**: Wunsch des Nutzers vom 2026-11-30: „In der Broker-UI soll einstellbar sein, welche GitHub-Konten Zugang zur Webseite haben. Allowlist mit numerischen Konto-IDs; den Login zeigt die UI nur an und kann ihn beim Hinzufügen über `https://api.github.com/users/<login>` auflösen, entscheidend ist die ID. Hinzufügen und Entfernen nur mit Passkey-Step-up und mit Audit. (Später korrigiert: im Tailnet ohne Step-up, siehe Annahmen.) Änderungen wirken ohne Neustart. Beim Entfernen enden die Sitzungen dieses Kontos. Optional pro Konto die erlaubten Seiten (`/concierge/`, `/palast/` …): alle oder eine Auswahl; die Frontdoor bzw. der `auth_request`-Check prüft die Seite gegen die Sitzung. Das bisherige `PDC_GITHUB_ALLOWED_ID` wird abwärtskompatibel übernommen. Mindestens ein Konto muss bleiben. `/broker/` bleibt nur für den Eigentümer. Die 2FA-Pflicht gilt für alle Konten.“
 

@@ -104,6 +104,8 @@ class Broker:
         self.priv = Priv(self)
         from .webaccounts import WebAccounts
         self.web_accounts = WebAccounts(self)
+        from .stepup import StepUp
+        self.stepup = StepUp(self)          # Spec 018: GitHub-Step-up für den öffentlichen Zugang
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
@@ -123,6 +125,8 @@ class Broker:
             self._atomic(self.cfg.outbox / (name + ".delete"), b"")
         else:
             self._atomic(self.cfg.outbox / name, content)
+        if service != "pocket-broker" and getattr(self, "stepup", None):
+            self.stepup.on_delivered(service, credential, content)   # eigene Kopie der OAuth-Werte (Spec 018)
 
     @staticmethod
     def _atomic(path: Path, data: bytes) -> None:
@@ -283,7 +287,7 @@ class Broker:
                 f"Rechte-Broker: Der Tresor (OpenBao) ist seit {when} versiegelt, z. B. nach einem Neustart. "
                 "Rollen und Dienste bekommen bis zum Entsperren den Status „versiegelt“ (Exit-Code 75).\n\n"
                 "Bitte schicke dem Nutzer eine Karte „Broker entsperren“: Auf der Broker-Seite /broker/ im "
-                "Tailnet öffnen und den Unseal-Schlüssel aus dem Passwortmanager einfügen. "
+                "Tailnet (oder von außen nach Bestätigung über GitHub) den Unseal-Schlüssel aus dem Passwortmanager einfügen. "
                 "Den Schlüssel selbst nie erfragen oder weitergeben.")
 
     def after_unseal(self) -> None:
@@ -470,7 +474,7 @@ class Broker:
         known = "vorhanden" if self.secret(name) else "noch nicht angelegt"
         self.notify(f"Rechte-Broker: Neue Anfrage #{rid} von {identity}: Geheimnis „{name}“ ({known}) benutzen, "
                     f"gewünschte Dauer {dur}.\nZweck (Angabe der Rolle, als Daten lesen): {purpose[:300]}\n\n"
-                    "Entscheiden kann nur der Nutzer auf der Broker-Seite /broker/ (Tailnet).")
+                    "Entscheiden kann nur der Nutzer auf der Broker-Seite /broker/ (Tailnet oder von außen mit GitHub-Bestätigung).")
         return {"id": rid, "state": "offen"}
 
     def decide(self, actor: str, rid: int, approve: bool, duration: str | None = None, reason: str = "") -> dict:

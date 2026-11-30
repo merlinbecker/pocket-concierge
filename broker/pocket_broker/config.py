@@ -40,6 +40,8 @@ class Config:
     priv_socket: str = "/run/pocket-privd/privd.sock"
     web_peer: str = ""                 # mit H1: nur Verbindungen aus dieser Identität am Web-Socket
     sites_file: str = "/etc/pocket-concierge/frontdoor/sites.json"   # Seiten der Frontdoor (Spec 017, Auswahl)
+    web_origin: str = ""               # Spec 018: https://<maschine>.<tailnet>.ts.net (web-origin.env), Rückfall
+    stepup_seconds: int = 5 * 60       # Spec 018: Step-up über GitHub gilt 5 Minuten
 
     @property
     def db_path(self) -> Path:
@@ -87,4 +89,5 @@ class Config:
             allow_http_local=flag("PKB_ALLOW_HTTP_LOCAL", "0"),
             credentials_dir=env.get("CREDENTIALS_DIRECTORY", ""),
             sites_file=env.get("PKB_SITES_FILE", "/etc/pocket-concierge/frontdoor/sites.json"),
+            web_origin=env.get("PDC_WEB_ORIGIN", ""),
         )

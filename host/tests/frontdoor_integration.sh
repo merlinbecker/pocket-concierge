@@ -54,6 +54,7 @@ echo 'unterseite' > "$W/home/projekt2/dist/sub/index.html"
 printf 'NAME=ohne\nTYPE=static\nTARGET=%s\nSPA=0\n' "$W/home/projekt2/dist" > "$W/sites/ohne.conf"
 printf 'NAME=dienst\nTITLE=Dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:%s\nZONE=tailnet-only\nSTRIP=1\n' "$UP" > "$W/sites/dienst.conf"
 printf 'NAME=offen\nTYPE=upstream\nTARGET=http://127.0.0.1:%s\n' "$UP" > "$W/sites/offen.conf"
+printf 'NAME=privat\nTITLE=Privat\nTYPE=upstream\nTARGET=http://127.0.0.1:%s\nZONE=owner-only\n' "$UP" > "$W/sites/privat.conf"
 
 # --- Test-Dienst: gibt Pfad und Kopfzeilen als JSON zurück ------------------------
 cat > "$W/echo.py" <<'EOF'
@@ -135,6 +136,25 @@ expect "öffentlich ohne Sitzung: /concierge/api → 401" "$(pub /concierge/api/
 expect "/login offen" "$(pub /login -o /dev/null -w '%{http_code}')" 200
 expect "/ ohne Sitzung → Anmeldung" "$(pub / -o /dev/null -w '%{http_code}')" 302
 
+# Grundsatz (Spec 018, arc42 Kap. 2 und 8): keine Seite ist je ohne Anmeldung erreichbar, auch keine Assets.
+# Von außen ohne Sitzung: 401 bzw. Weiterleitung zur Anmeldung, oder 404 (gibt es von außen nicht).
+no_login_paths=(/ /concierge/ /concierge/app.js /concierge/style.css /concierge/gfx/fonts/x.fnt /concierge/api/inbox
+  /broker/ /broker/static/app.js /broker/api/state /auth/home.js /auth/session)
+while IFS= read -r n; do
+  no_login_paths+=("/$n/" "/$n/index.html" "/$n/assets/app.js" "/$n/sub/file.txt" "/$n/x")
+done < <(sed -n 's/.*"name": "\([a-z0-9-]*\)".*/\1/p' "$W/out/sites.json")
+check_no_login() {   # $1 = Beschreibung, dann curl-Argumente für den Eingang
+  local label="$1" p c c2; shift
+  for p in "${no_login_paths[@]}"; do
+    c="$(curl -s -o /dev/null -w '%{http_code}' "$@$p")"
+    c2="$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$@$p")"
+    if [[ $c =~ ^(302|401|404)$ && $c2 =~ ^(302|401|404)$ ]]; then ok "$label ohne Sitzung $p ($c/$c2)"
+    else fail "$label ohne Sitzung $p erreichbar ($c/$c2)"; fi
+  done
+}
+
+check_no_login "öffentlich" "${PUB[@]}" "http://127.0.0.1:$FPP"
+
 # --- öffentlich: nie intern ----------------------------------------------------------------
 for p in /internal/cards /health /auth/check /inbox /task-text /events /rec/x /assets/x.png /dienst/ /.env; do
   expect "öffentlich $p → 404" "$(pub "$p" -o /dev/null -w '%{http_code}' -H "X-Token: geraet" -H "Tailscale-User-Login: $LOGIN" -H "X-PDC-Zone: tailnet")" 404
@@ -185,7 +205,13 @@ expect "Neu-Build: altes Asset weg" "$(pub /ohne/assets/x.js -o /dev/null -w '%{
 expect "statisch nur lesend (POST → 403)" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC")" 403
 expect "tailnet-only öffentlich auch mit Sitzung 404" "$(pub /dienst/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
 has "Startseite listet öffentliche Seite" "$(pub / -H "Cookie: $PC")" 'href="/testseite/"'
-hasnt "Startseite öffentlich ohne tailnet-only" "$(pub / -H "Cookie: $PC")" 'href="/dienst/"'
+home_pub="$(pub / -H "Cookie: $PC")"
+hasnt "Startseite öffentlich: tailnet-only ohne Link" "$home_pub" 'href="/dienst/"'
+has "Startseite öffentlich: tailnet-only grau (Spec 018)" "$home_pub" 'nur im Tailnet'
+has "Startseite öffentlich: Etikett von außen" "$home_pub" 'auch von außen (GitHub-Login)'
+has "Startseite öffentlich: Broker für den Eigentümer" "$home_pub" 'href="/broker/"'
+has "Startseite öffentlich: owner-only für den Eigentümer" "$home_pub" 'href="/privat/"'
+expect "owner-only: Eigentümer" "$(pub /privat/x -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 200
 has "Web-UI unter /concierge/" "$(pub /concierge/ -H "Cookie: $PC")" 'id="screen"'
 has "SSE über die Frontdoor" "$(pub '/concierge/api/events?once=1' -D - -H "Cookie: $PC")" "text/event-stream"
 echo_pub="$(pub /offen/x -H "Cookie: $PC; fremd=1" -H "Tailscale-User-Login: $LOGIN")"
@@ -202,9 +228,14 @@ expect "Gast: andere Seite → 403" "$(pub /ohne/ -o /dev/null -w '%{http_code}'
 expect "Gast: kodierter Pfad zur anderen Seite → 403" "$(pub /%6fhne/ --path-as-is -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
 expect "Gast: Dienst → 403" "$(pub /offen/x -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
 expect "Gast: Web-UI → 403" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: owner-only → 403" "$(pub /privat/x -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: Broker → 403" "$(pub /broker/api/state -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: Broker mit gefälschter Seitenzone → 403" "$(pub /broker/api/state -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST" -H 'X-PDC-Site-Zone: public' -H 'X-PDC-Site: testseite')" 403
 page="$(pub / -H "Cookie: $GUEST")"
 has "Gast: Startseite mit erlaubter Seite" "$page" 'href="/testseite/"'
 hasnt "Gast: Startseite ohne Web-UI" "$page" 'href="/concierge/"'
+hasnt "Gast: Startseite ohne Broker" "$page" '/broker/'
+hasnt "Gast: Startseite ohne owner-only" "$page" 'Privat'
 expect "Eigentümer: andere Seite" "$(pub /ohne/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 200
 expect "unbekanntes Konto: keine Sitzung" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $(gh_session 6161)")" 401
 
@@ -233,8 +264,22 @@ expect "alter Pfad /index.html → 308" "$(tsn /index.html -o /dev/null -w '%{ht
 # --- Rechte-Broker über die Frontdoor ---------------------------------------------------------------
 for _ in $(seq 50); do [[ -S $W/brun/web.sock ]] && break; sleep 0.2; done
 UNSEAL='UNSEAL-INTEGRATION-TESTSCHLUESSEL-0123456789'
-expect "Broker öffentlich mit Sitzung → 404" "$(pub /broker/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
-expect "Broker öffentlich API → 404" "$(pub /broker/api/state -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+# Spec 018: von außen für den Eigentümer ansehen, ändern nur mit Step-up
+has "Broker öffentlich Eigentümer: Seite" "$(pub /broker/ -H "Cookie: $PC")" "Rechte-Broker"
+resp="$(pub /broker/api/state -i -H "Cookie: $PC" -H "Tailscale-User-Login: $LOGIN" -H 'X-PDC-Zone: tailnet')"
+has "Broker öffentlich: Zone public trotz gefälschter Kopfzeilen" "$resp" '"zone":"public"'
+has "Broker öffentlich: Akteur ohne Step-up" "$resp" '"actor":"github:?"'
+PBC="$(printf '%s\n' "$resp" | sed -n 's/^set-cookie: \(__Host-pkb=[^;]*\).*/\1/Ip' | tr -d '\r' | head -1)"
+pcsrf="$(printf '%s\n' "$resp" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
+has "Broker öffentlich: Ändern ohne Step-up → stepup" "$(pub /broker/api/lock -X POST -H "Cookie: $PC; $PBC" -H "X-PKB-CSRF: $pcsrf" -H "Origin: http://127.0.0.1:$FPP" -H 'Content-Type: application/json' -H "Tailscale-User-Login: $LOGIN" --data '{}')" '"error":"stepup"'
+expect "Broker öffentlich: Ändern fremde Herkunft → 403" "$(pub /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC; $PBC" -H "X-PKB-CSRF: $pcsrf" -H 'Origin: https://evil.example' --data '{}')" 403
+cb="$(pub '/auth/github/callback/broker?code=x&state=y' -w '\n%{http_code}')"
+has "Rückruf /auth/github/callback/broker erreicht den Broker ohne Sitzung" "$cb" "Bestätigung über GitHub abgelehnt"
+has "Rückruf ohne Ablauf-Cookie → 403" "$cb" "403"
+has "Rückruf: Query-String kommt beim Broker an" "$(pub '/auth/github/callback/broker?code=x&state=y' -H 'Cookie: __Host-pkb-flow=unbekannt')" "Bestätigung unbekannt"
+expect "Rückruf nur GET" "$(pub '/auth/github/callback/broker?code=x&state=y' -o /dev/null -w '%{http_code}' -X POST)" 403
+expect "Rückruf im Tailnet nicht beim Broker" "$(tsn '/auth/github/callback/broker?code=x&state=y' -o /dev/null -w '%{http_code}')" 404
+has "Protokoll des Brokers: abgelehnter Step-up" "$(tsn /broker/api/audit -H "Cookie: $TC")" '"event":"step-up"'
 expect "Broker Tailnet ohne Web-Sitzung: Ansehen erlaubt" "$(tsn /broker/api/state -o /dev/null -w '%{http_code}')" 200
 expect "Broker fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: fremd@example.org' -H "Cookie: $TC" "http://127.0.0.1:$FP/broker/")" 403
 resp="$(tsn /broker/api/state -i -H "Cookie: $TC")"
@@ -250,7 +295,6 @@ expect "Broker: Step-up-Endpunkte gibt es nicht mehr" "$(tsn /broker/api/stepup/
 has "Broker: Akteur im Tailnet" "$(tsn /broker/api/state -H "Cookie: $BC")" "\"actor\":\"tailnet:$LOGIN\""
 expect "Broker: Alles sperren ohne Bestätigung" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
 has "Startseite im Tailnet mit Broker" "$(tsn / -H "Cookie: $TC")" 'href="/broker/"'
-hasnt "Startseite öffentlich ohne Broker" "$(pub / -H "Cookie: $PC")" 'href="/broker/"'
 
 # --- Abmelden gilt für alle Seiten -------------------------------------------------------------
 csrf="$(pub /auth/session -H "Cookie: $PC" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
@@ -271,7 +315,9 @@ for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$FE/login" && brea
 expect "gemeinsam: kein Port $FPP-Ersatz" "$(grep -c "listen 127.0.0.1" "$W/out2/nginx.conf")" 1
 gx() { local p="$1"; shift; curl -s "$@" "http://127.0.0.1:$FE$p"; }
 FUN=(-H "Tailscale-Funnel-Request: ?1" -H "X-Forwarded-For: 203.0.113.9" -H "X-Forwarded-Proto: https")
-for p in /inbox /task-text /events /rec/x /internal/cards /health /auth/check /broker/ /dienst/ "/auth/emergency?t=x"; do
+check_no_login "gemeinsam Funnel" "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $TC" "http://127.0.0.1:$FE"
+check_no_login "gemeinsam ohne Kopfzeilen" "http://127.0.0.1:$FE"
+for p in /inbox /task-text /events /rec/x /internal/cards /health /auth/check /dienst/ "/auth/emergency?t=x"; do
   expect "gemeinsam Funnel+Login $p → 404" "$(gx "$p" -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H 'X-Token: geraet' -H "Cookie: $TC")" 404
   expect "gemeinsam ohne Kopfzeilen $p → 404" "$(gx "$p" -o /dev/null -w '%{http_code}' -H 'X-Token: geraet' -H "Cookie: $TC")" 404
 done
@@ -281,6 +327,7 @@ expect "gemeinsam: Tailnet-Sitzung gilt öffentlich nicht" "$(gx /concierge/api/
 expect "gemeinsam Tailnet: Geräte-API" "$(gx /inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H 'X-Token: geraet')" 200
 expect "gemeinsam Tailnet: tailnet-only-Seite" "$(gx /dienst/ -o /dev/null -w '%{http_code}' "${TS[@]}" -H "Cookie: $TC")" 200
 has "gemeinsam Tailnet: Broker" "$(gx /broker/ "${TS[@]}" -H "Cookie: $TC")" "Rechte-Broker"
+has "gemeinsam Tailnet: Broker ohne Step-up" "$(gx /broker/api/state "${TS[@]}")" "\"actor\":\"tailnet:$LOGIN\""
 hasnt "gemeinsam Tailnet: kein HSTS" "$(gx /testseite/ -D - -o /dev/null "${TS[@]}" -H "Cookie: $TC")" "Strict-Transport-Security"
 echo_g="$(gx /dienst/x "${TS[@]}" -H "Cookie: $TC")"
 has "gemeinsam Tailnet: Identität beim Dienst" "$echo_g" "\"tailscale-user-login\": \"$LOGIN\""
@@ -293,7 +340,9 @@ echo_p="$(gx /offen/x "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: 
 hasnt "gemeinsam öffentlich: keine Tailscale-Identität beim Dienst" "$echo_p" "tailscale-user-login"
 has "gemeinsam öffentlich: Zone public" "$echo_p" '"x-pdc-zone": "public"'
 expect "gemeinsam Tailnet: ohne Sitzung über die Identität" "$(gx /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}")" 200
-hasnt "gemeinsam öffentlich: Startseite ohne tailnet-only" "$(gx / "${FUN[@]}" -H "Cookie: $GC")" 'href="/dienst/"'
+hasnt "gemeinsam öffentlich: Startseite ohne tailnet-only-Link" "$(gx / "${FUN[@]}" -H "Cookie: $GC")" 'href="/dienst/"'
+has "gemeinsam öffentlich: Broker für den Eigentümer" "$(gx /broker/api/state "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $GC")" '"zone":"public"'
+expect "gemeinsam öffentlich: Broker für den Gast → 403" "$(gx /broker/api/state -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Cookie: $(gh_session 5151)")" 403
 # Notzugang: Einmal-Link nur lokal (SSH-Tunnel direkt auf pocket-server), nie über die Frontdoor
 ET="$("$PYTHON" -I "$REPO/server/webauth.py" emergency --db "$W/data/pdc.db")"
 expect "Notzugang öffentlich → 404" "$(gx "/auth/emergency?t=$ET" -o /dev/null -w '%{http_code}' "${FUN[@]}")" 404

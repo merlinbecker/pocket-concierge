@@ -17,7 +17,8 @@ Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte 
 
 - **Eine Adresse für alles (später):** `https://<maschine>.<tailnet>.ts.net/`, ohne Port, im Tailnet und aus dem Internet. Der bisherige öffentliche Eingang mit `:8443` entfällt, aber erst nach einer erfolgreichen Probe-Anmeldung.
 - **Aus dem Internet nur mit GitHub**, im Tailnet ohne Anmeldung. Zugelassen ist dein Konto, erkannt an seiner Nummer (Konto-ID), nicht am Namen; weitere Konten siehe „Weitere Konten“. Jedes Konto muss die Zwei-Faktor-Anmeldung eingeschaltet haben.
-- **Der Broker** (`/broker/`) bleibt nur im Tailnet; dort reicht die Tailscale-Identität, auch für Änderungen. Passkeys gibt es nicht mehr.
+- **Der Broker** (`/broker/`): im Tailnet reicht die Tailscale-Identität, auch für Änderungen. Aus dem Internet ([Spec 018](../specs/018-broker-oeffentlich/spec.md)) nur für das Eigentümerkonto; ansehen mit der GitHub-Sitzung, ändern nur nach **Mit GitHub bestätigen** (höchstens 5 Minuten alt, mit Zwei-Faktor-Anmeldung). Gastkonten sehen den Broker nie. Passkeys gibt es nicht mehr.
+- **Keine Seite ist je ohne Anmeldung erreichbar**, auch keine Bilder oder Skripte einer Seite: im Tailnet zählt die Tailscale-Identität, aus dem Internet der GitHub-Login. Die Startseite nennt das so: „auch von außen (GitHub-Login)“, „auch von außen (nur Eigentümer)“ und grau „nur im Tailnet“ (ohne Link).
 
 ### Kurz zu Ports bei Tailscale Funnel
 
@@ -39,7 +40,7 @@ Funnel macht eine Adresse aus dem Internet erreichbar, aber nur auf den Ports **
 | **Application name** | `Pocket Concierge <maschine>` (frei wählbar, sehen nur du und GitHub) |
 | **Homepage URL** | `https://<maschine>.<tailnet>.ts.net/` |
 | **Application description** | leer lassen oder „Anmeldung an meinem Pocket Concierge“ |
-| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende. |
+| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende. Der Broker nutzt für seine Bestätigung den Unterpfad `…/auth/github/callback/broker`; GitHub erlaubt Unterpfade der eingetragenen Rückruf-URL, du trägst dafür nichts zusätzlich ein. |
 | **Enable Device Flow** | **aus** (kein Häkchen) |
 | **Expire user access tokens** (falls angezeigt) | **an** lassen |
 
@@ -133,17 +134,18 @@ Die **Rückruf-Basis** ist die Adresse, an die GitHub nach der Anmeldung zurück
    | Aufruf | Erwartung |
    | --- | --- |
    | `https://<maschine>.<tailnet>.ts.net/` | Anmeldeseite nur mit **Mit GitHub anmelden**; Anmeldung klappt |
-   | `…/inbox`, `…/health`, `…/internal/cards`, `…/broker/`, `…/auth/emergency` | 404 |
+   | `…/inbox`, `…/health`, `…/internal/cards`, `…/auth/emergency` | 404 |
+   | `…/broker/` | ohne Anmeldung: Weiterleitung zur Anmeldung; mit dem Eigentümerkonto: Broker zum Ansehen |
    | `https://<maschine>.<tailnet>.ts.net:8443/` | nicht mehr erreichbar |
 
-   Im Tailnet funktionieren unter derselben Adresse weiter Geräte-API, `/broker/` und Seiten „nur Tailnet“.
+   Im Tailnet funktionieren unter derselben Adresse weiter Geräte-API, `/broker/` (ohne Bestätigung) und Seiten „nur im Tailnet“.
 5. In der OAuth App (Schritt 2) die Rückruf-URL auf `https://<maschine>.<tailnet>.ts.net/auth/github/callback` (ohne Port) ändern.
 
 Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo pocket-update`.
 
 ## Weitere Konten
 
-Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker, nur im Tailnet:
+Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker (im Tailnet oder von außen nach **Mit GitHub bestätigen**):
 
 1. `https://<maschine>.<tailnet>.ts.net/broker/` öffnen, Abschnitt **Webseite: GitHub-Konten**. Beim ersten Öffnen übernimmt der Broker dein Konto aus `PDC_GITHUB_ALLOWED_ID` als **Eigentümer** (Tresor muss entsperrt sein).
 2. Bei **GitHub-Login oder ID** den Login der Person eintragen und **Auflösen** klicken. Die Seite zeigt „<login> → ID <zahl>“; entscheidend ist die Zahl.
@@ -154,7 +156,7 @@ Danach meldet sich die Person über **Mit GitHub anmelden** an (mit Zwei-Faktor-
 
 - **Seiten ändern:** in der Zeile des Kontos „alle“ bzw. die Häkchen setzen, **Seiten speichern**.
 - **Entfernen:** **Entfernen**; laufende Sitzungen des Kontos enden sofort.
-- **Eigentümer:** genau ein Konto, immer alle Seiten, als Einziges auch `/broker/` (öffentlich gibt es die Seite ohnehin nicht). Übertragen mit **Zum Eigentümer machen**. Der Eigentümer und das letzte Konto lassen sich nicht entfernen, damit du dich nicht aussperrst.
+- **Eigentümer:** genau ein Konto, immer alle Seiten, als Einziges auch `/broker/` und andere Seiten der Zone „nur Eigentümer“. Übertragen mit **Zum Eigentümer machen**. Der Eigentümer und das letzte Konto lassen sich nicht entfernen, damit du dich nicht aussperrst.
 - Sobald die Liste existiert, wertet pocket-server `PDC_GITHUB_ALLOWED_ID` nicht mehr aus.
 
 ## Notzugang
@@ -171,7 +173,9 @@ Er gilt 10 Minuten, nur einmal und nur **lokal** über einen SSH-Tunnel (der Bef
 
 | Meldung bzw. Lage | Was tun |
 | --- | --- |
-| GitHub meldet „redirect_uri is not associated with this application“ | Die Rückruf-URL in Schritt 2 stimmt nicht genau (Port, Schreibweise, Schrägstrich am Ende). |
+| GitHub meldet „redirect_uri is not associated with this application“ | Die Rückruf-URL in Schritt 2 stimmt nicht genau (Port, Schreibweise, Schrägstrich am Ende). Tritt es nur bei **Mit GitHub bestätigen** im Broker auf: GitHub lässt den Unterpfad `/auth/github/callback/broker` in dieser App nicht zu; Rückruf-URL genau prüfen (Host und Port müssen gleich sein) und das melden. |
+| Broker: „Nur ansehen: GitHub-Zugangsdaten fehlen dem Broker“ | Tresor einmal entsperren oder den Dienst-Zugang `github-oauth` neu speichern; der Broker legt sich dann eine eigene Kopie an ([anleitung-broker.md](anleitung-broker.md)). |
+| Broker: Bestätigung „ist nicht der Eigentümer“ | Im Browser ist bei GitHub ein anderes Konto angemeldet; GitHub zeigt die Kontoauswahl, dort das Eigentümerkonto wählen. |
 | „Dieses Konto ist nicht freigegeben“ | Falsche Konto-ID in Schritt 5 oder im Browser ist ein anderes GitHub-Konto angemeldet. |
 | „Bitte bei GitHub die Zwei-Faktor-Anmeldung einschalten“ | Schritt 1. |
 | „GitHub hat keine Angabe zur Zwei-Faktor-Anmeldung geliefert“ | GitHub liefert das Feld nicht; ohne diese Angabe lässt der Server niemanden herein. Melde das; Spec 015, „Offene Punkte“. |

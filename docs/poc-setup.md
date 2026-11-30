@@ -110,7 +110,7 @@ Seit [Spec 011](../specs/011-frontdoor/spec.md) steht vor pocket-server eine **F
 | `/` | Startseite mit allen Seiten |
 | `/login` | gemeinsame Anmeldung über GitHub (öffentlich), Abmelden gilt für alle Seiten |
 | `/concierge/` | Web-UI des Concierge (früher `/`; alte Pfade leiten weiter) |
-| `/broker/` | Rechte-Broker (nur Tailnet, [anleitung-broker.md](anleitung-broker.md)) |
+| `/broker/` | Rechte-Broker (Tailnet; von außen nur Eigentümer, Ändern mit GitHub-Bestätigung, [anleitung-broker.md](anleitung-broker.md)) |
 | `/<name>/` | Seiten von Rollen bzw. Projekten |
 
 `sudo pocket-update` installiert nginx (der Systemdienst `nginx.service` bleibt aus) und erzeugt die Konfiguration aus `/etc/pocket-concierge/sites.d/`. Eine Seite anmelden (Build-Ordner im Home des Pocket-Benutzers):

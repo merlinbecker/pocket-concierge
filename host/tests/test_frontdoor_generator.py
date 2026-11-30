@@ -259,15 +259,69 @@ def test_nginx_accepts_config(tmp_path, home):
 
 # ---------- Rechte-Broker (Spec 005) ----------
 
-def test_broker_only_in_tailnet(tmp_path, home):
+def test_broker_public_owner_only(tmp_path, home):
+    """Spec 018: /broker/ auch öffentlich, nur Eigentümer (X-PDC-Site-Zone), Rückruf ohne auth_request."""
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
     assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/pocket-broker/web.sock")) == 0
     tail, pub = blocks(conf_of(tmp_path))
     assert "location /broker/ {" in tail and "proxy_pass http://unix:/run/pocket-broker/web.sock;" in tail
     assert "client_body_buffer_size 1m;" in tail and "auth_request /_pdc_auth;" in tail
-    assert "unix:" not in pub and "location ~ ^/broker(/|$) {" in pub
+    assert "location /broker/ {" in pub and "location ~ ^/broker(/|$) {" not in pub
+    b = pub[pub.index("location /broker/ {"):]
+    b = b[:b.index("}")]
+    assert "set $pdc_site_zone owner-only;" in b and "auth_request /_pdc_auth;" in b
+    assert "proxy_set_header X-PDC-Zone public;" in b and 'proxy_set_header Tailscale-User-Login "";' in b
+    cb = pub[pub.index("location = /auth/github/callback/broker {"):]
+    cb = cb[:cb.index("\n    }")]
+    assert "proxy_pass http://unix:/run/pocket-broker/web.sock:/broker/api/stepup/callback;" in cb
+    assert "auth_request" not in cb and "limit_except GET" in cb and "X-PDC-Zone public" in cb
+    assert "/auth/github/callback/broker" not in tail
+    for block in (tail, pub):
+        assert "proxy_set_header X-PDC-Site-Zone $pdc_site_zone;" in block and 'set $pdc_site_zone "";' in block
     sites = json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]
-    assert sites[0] == {"name": "broker", "title": "Rechte-Broker", "type": "broker", "zone": "tailnet-only"}
+    assert sites[0] == {"name": "broker", "title": "Rechte-Broker", "type": "broker", "zone": "owner-only"}
+
+
+def test_broker_public_switch_off(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/pocket-broker/web.sock",
+                               "--broker-public", "0")) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "location /broker/ {" in tail
+    assert "unix:" not in pub and "location ~ ^/broker(/|$) {" in pub
+    assert "location = /auth/github/callback/broker {\n        return 404;" in pub
+    sites = json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]
+    assert sites[0]["zone"] == "tailnet-only"
+
+
+def test_site_zones(tmp_path, home):
+    """Spec 018: owner-only öffentlich mit $pdc_site_zone, tailnet-only öffentlich gar nicht."""
+    dist = home / "rolle/app/dist"
+    site(tmp_path, "privat", static("privat", dist, "ZONE=owner-only\nSPA=0\n"))
+    site(tmp_path, "offen", static("offen", dist))
+    d = site(tmp_path, "intern", "NAME=intern\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nZONE=tailnet-only\n")
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "location /privat/ {" in pub and pub.count("set $pdc_site_zone owner-only;") == 2
+    assert "location /offen/ {" in pub and "/intern/" not in pub and "location /intern/" in tail
+    priv = pub[pub.index("location /privat/ {"):]
+    priv = priv[:priv.index("}")]
+    assert priv.index("alias ") < priv.index("try_files") and "set $pdc_site privat;" in priv
+    sites = {s["name"]: s["zone"] for s in json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]}
+    assert sites == {"intern": "tailnet-only", "offen": "public", "privat": "owner-only"}
+    with pytest.raises(fd.SiteError):
+        fd.make_site({"NAME": "x", "TYPE": "static", "TARGET": str(dist), "ZONE": "intern"}, str(home), PORTS)
+
+
+def test_zone_command(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist", "ZONE=tailnet-only\n"))
+    base = ["--sites-dir", str(d), "--root", str(home)]
+    assert fd.main(["zone", *base, "--name", "app", "--zone", "public"]) == 0
+    text = (d / "app.conf").read_text()
+    assert "ZONE=public" in text and f"TARGET={home / 'rolle/app/dist'}" in text and "TITLE=Titel" in text
+    assert fd.main(["zone", *base, "--name", "app", "--zone", "intern"]) == 2
+    assert fd.main(["zone", *base, "--name", "fehlt", "--zone", "public"]) == 2
+    assert "ZONE=public" in (d / "app.conf").read_text()
 
 
 def test_broker_off(tmp_path, home):
@@ -312,7 +366,8 @@ def test_shared_entry(tmp_path, home):
     assert "proxy_set_header Tailscale-User-Login $pdc_entry_login;" in entry
     assert 'proxy_set_header X-PDC-Zone "";' in entry
     # Zonen-Blöcke unverändert: Sperren der öffentlichen Zone, Broker und tailnet-only nur im Tailnet
-    assert "task-text" in public and "location ~ ^/broker(/|$)" in public and "location = /auth/emergency" in public
+    assert "task-text" in public and "location = /auth/emergency" in public
+    assert "location /broker/" in public and "location = /auth/github/callback/broker" in public   # Spec 018
     assert "/intern/" not in public and "location /intern/" in tailnet and "location /broker/" in tailnet
     assert "proxy_set_header X-PDC-Zone public;" in public
 
@@ -348,4 +403,4 @@ def test_site_name_passed_to_auth_check(tmp_path, home):
         assert "proxy_set_header X-PDC-Site $pdc_site;" in block
         assert block.count("set $pdc_site app;") == 2          # location = /app/ und location /app/
         assert "set $pdc_site dienst;" in block and "set $pdc_site concierge;" in block
-    assert "set $pdc_site broker;" in tailnet and "set $pdc_site broker;" not in public
+    assert "set $pdc_site broker;" in tailnet and "set $pdc_site broker;" in public   # Spec 018

@@ -11,11 +11,29 @@ Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte 
 | `<benutzer>` | Admin-Kennung auf dem Server |
 | `<rolle>` | Name einer Rolle, z. B. die Bau-Rolle |
 
-Die Seite des Brokers: **`https://<maschine>.<tailnet>.ts.net/broker/`**, nur im Tailnet. Aus dem Internet (Funnel) gibt es sie nicht.
+Die Seite des Brokers: **`https://<maschine>.<tailnet>.ts.net/broker/`**. Im Tailnet für dich mit vollen Rechten; von außen (Funnel, [Spec 018](../specs/018-broker-oeffentlich/spec.md)) nur nach dem GitHub-Login mit dem Eigentümerkonto, und Ändern nur nach einer frischen Bestätigung über GitHub. Ohne Anmeldung ist sie nie erreichbar.
 
 ## Wer was darf
 
-**Im Tailnet darfst du alles**, allein über deine Tailscale-Identität aus der Allowlist: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen, freigeben, verlängern, Sperre aufheben, privilegierte Aktionen (mit H1). Eine zusätzliche Bestätigung gibt es nicht; der Tailscale-Login läuft selbst über GitHub. Im Protokoll steht als Akteur `tailnet:<dein-login>`. Aus dem Internet gibt es `/broker/` nicht. Passkeys gibt es nicht mehr (Entscheidung vom 2026-11-30); alte Passkeys entfernt der Broker beim ersten Start nach dem Update und vermerkt das im Protokoll.
+**Im Tailnet darfst du alles**, allein über deine Tailscale-Identität aus der Allowlist: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen, freigeben, verlängern, Sperre aufheben, privilegierte Aktionen (mit H1). Eine zusätzliche Bestätigung gibt es nicht; der Tailscale-Login läuft selbst über GitHub. Im Protokoll steht als Akteur `tailnet:<dein-login>`. Passkeys gibt es nicht mehr (Entscheidung vom 2026-11-30); alte Passkeys entfernt der Broker beim ersten Start nach dem Update und vermerkt das im Protokoll.
+
+**Von außen (ohne Tailscale)** gilt:
+
+| Wer | Ansehen | Ändern |
+| --- | --- | --- |
+| Eigentümerkonto mit GitHub-Sitzung | ja (Zustand, Anfragen, Freigaben, Namen der Geheimnisse, Protokoll) | nur nach **Mit GitHub bestätigen** (höchstens 5 Minuten alt, Konto-ID des Eigentümers, Zwei-Faktor-Anmeldung bei GitHub) |
+| Gastkonto (weitere GitHub-Konten aus Spec 017) | nein, `/broker/` erscheint nicht einmal auf der Startseite | nein |
+| ohne Anmeldung | nein (Weiterleitung zur Anmeldung) | nein |
+
+„Ändern“ heißt hier alles, was etwas verändert: Eintragen, Löschen, Freigeben, Ablehnen, Verlängern, Entziehen, Entsperren, Sperren und Sperre aufheben, privilegierte Aktionen, Kontenänderungen. Im Protokoll steht dann `github:<dein-login>`. Die Bestätigung prüft der Broker selbst bei GitHub (eigener Anmeldeablauf, nicht über pocket-server). Abschalten lässt sich der Zugang von außen mit `POCKET_FRONTDOOR_BROKER_PUBLIC=0` in `/etc/pocket-concierge/pocket-concierge.env` und `sudo pocket-update`; dann gibt es `/broker/` von außen nicht (404).
+
+### Von außen ändern: Mit GitHub bestätigen
+
+1. `https://<maschine>.<tailnet>.ts.net/` öffnen, mit GitHub anmelden, auf der Startseite **Rechte-Broker** („auch von außen (nur Eigentümer)“) wählen. Oben steht „Von außen, GitHub-Login (Eigentümer)“ und „Nur ansehen“.
+2. **Mit GitHub bestätigen** klicken. GitHub zeigt dein Konto (gegebenenfalls Anmeldung und zweiter Faktor) und schickt dich zurück. Oben steht „Bestätigt als <dein-login> (noch 5 min)“.
+3. Innerhalb von 5 Minuten ändern. Danach wieder bestätigen.
+
+Fehlt der Knopf und steht dort „Nur ansehen: GitHub-Zugangsdaten fehlen dem Broker“, hat der Broker noch keine eigene Kopie der GitHub-Werte. Das löst sich, sobald der Tresor einmal entsperrt ist (der Broker liest die Werte dann selbst) oder du den Dienst-Zugang `github-oauth` neu speicherst. Ist der Tresor versiegelt und die Kopie fehlt, entsperrst du einmal im Tailnet.
 
 ## Was du brauchst
 
@@ -107,7 +125,7 @@ pocket-secret http bilderrahmen-wohnzimmer PUT '/api/push/v1/frames/{frame_id}/i
 
 Nach jedem Neustart des Servers (oder von OpenBao) ist der Tresor **versiegelt**. Rollen bekommen bis dahin „versiegelt“, nichts wird gesendet. Der Concierge schickt dir eine Karte **„Broker entsperren“**.
 
-1. Im Tailnet `/broker/` öffnen.
+1. Im Tailnet `/broker/` öffnen (von außen: anmelden und erst **Mit GitHub bestätigen**).
 2. Unter **Tresor entsperren** den Unseal-Schlüssel aus dem Passwortmanager einfügen, **Entsperren**.
 3. Oben steht „Tresor: entsperrt“. Freigaben und Geheimnisse sind unverändert.
 
@@ -117,7 +135,7 @@ Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock ba
 
 ## 7. Protokoll
 
-Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `rolle:<name>`, `admin`, `broker`), filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.
+Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `github:<login>` von außen, `rolle:<name>`, `admin`, `broker`); Bestätigungen über GitHub stehen als Ereignis `step-up` (ok, abgelehnt mit Grund), filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.
 
 ## 8. Notfall und Wiederherstellung
 
@@ -125,7 +143,8 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 | --- | --- |
 | Verdacht, dass etwas missbraucht wird | `/broker/` → **Alles sperren**, oder am Terminal `sudo pocket-broker lock`. Zusätzlich den Tresor versiegeln: `sudo pocket-broker seal`. Danach Protokoll ansehen, betroffene Tokens beim Dienst neu erzeugen und im Broker ersetzen. |
 | Token irgendwo im Klartext gesehen (Chat, Datei) | Gilt als kompromittiert: beim Dienst ein neues erzeugen, im Broker ersetzen, das alte beim Dienst widerrufen. |
-| Kein Zugang zum Tailnet | Erst Tailscale wieder in Ordnung bringen (der Login läuft über GitHub). Am Terminal gehen `sudo pocket-broker lock` und `seal`. |
+| Kein Zugang zum Tailnet | Von außen anmelden, mit GitHub bestätigen und dort sperren. Sonst Tailscale wieder in Ordnung bringen (der Login läuft über GitHub). Am Terminal gehen `sudo pocket-broker lock` und `seal`. |
+| GitHub-Konto des Eigentümers kompromittiert | Sofort `sudo pocket-broker lock` und `seal` am Terminal oder im Tailnet sperren; `POCKET_FRONTDOOR_BROKER_PUBLIC=0` und `sudo pocket-update`; bei GitHub Passwort und zweiten Faktor erneuern und die Autorisierung der OAuth-App widerrufen. |
 | Unseal-Schlüssel nur noch auf Papier | Damit entsperren und neu in den Passwortmanager übertragen. |
 | Unseal-Schlüssel ganz verloren | Die Geheimniswerte sind nicht wiederherstellbar (gewollt). `sudo pocket-broker reset-vault --yes` legt die alten Tresordaten beiseite und startet OpenBao leer. Dann Schritt 3 (neu initialisieren) und alle Tokens bei den Diensten neu erzeugen und eintragen. Freigaben und Protokoll im Broker bleiben. |
 | Einrichtung meldet „unvollständig“ | Wie „Unseal-Schlüssel verloren“: `sudo pocket-broker reset-vault --yes`, dann neu initialisieren. |
@@ -136,6 +155,7 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 
 - **Was der Broker schützt:** Geheimnisse liegen nicht mehr in Dateien oder Chats der Rollen, erscheinen nicht in Verläufen und gehen nur an das freigegebene Ziel. Eine Kopie der Platte oder ein Snapshot verrät ohne den Unseal-Schlüssel nichts.
 - **Tailnet als einziger Faktor:** Wer im Tailnet mit einem Login aus der Allowlist ist, darf alles. Schütze deshalb dein Tailscale- bzw. GitHub-Konto (Zwei-Faktor-Anmeldung) und die Geräte im Tailnet.
+- **Von außen: GitHub-Konto plus 2FA:** Von außen ist dein GitHub-Konto (mit Zwei-Faktor-Anmeldung) der einzige Schlüssel, zweimal geprüft (Anmeldung bei pocket-server und Bestätigung beim Broker). GitHub fragt bei einer schon erlaubten App nicht jedes Mal nach dem Passwort: Die Bestätigung beweist „das Eigentümerkonto hat gerade eben in diesem Browser bei GitHub zugestimmt“, nicht eine neue Passworteingabe. Wer deine GitHub-Sitzung im Browser übernimmt, könnte also bestätigen. Wer das nicht will, schaltet den Zugang von außen ab (`POCKET_FRONTDOOR_BROKER_PUBLIC=0`).
 - **Was er (noch) nicht schützt:** Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo` ohne Passwort und könnte den Speicher des entsperrten Brokers lesen. Außerdem kann ein Prozess auf dem Server die Kopfzeilen von Tailscale über `127.0.0.1` nachahmen und hätte dann dieselben Rechte wie du im Tailnet. Deshalb ist für H1 eine nicht fälschbare Zonenbindung Vorbedingung (`tailscale serve` auf einen Unix-Socket der Frontdoor; noch nicht gebaut, `sudo pocket-hardening check` meldet es).
 
 ## Für Neugierige

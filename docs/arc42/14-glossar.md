@@ -5,7 +5,7 @@
 | Begriff | Bedeutung |
 | --- | --- |
 | Admin-Kennung | Mit H1: eigene Unix-Kennung des Menschen mit sudo; Voraussetzung und Rückweg der Härtung. |
-| Akteur | Wer im Protokoll des Brokers etwas getan hat: `tailnet:<login>` (Nutzer im Tailnet), `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`. |
+| Akteur | Wer im Protokoll des Brokers etwas getan hat: `tailnet:<login>` (Nutzer im Tailnet), `github:<login>` (Eigentümer von außen nach Step-up, Spec 018), `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`. |
 | Allowlist (sudo) | Mit H1: wenige Befehle mit festen Argumenten, die die Agenten-Kennung ohne Rückfrage per sudo ausführen darf (`/etc/sudoers.d/60-pocket-agent`). |
 | AppRole | Anmeldeverfahren von OpenBao für Dienste: `role_id` plus `secret_id` ergeben ein kurzlebiges Token mit fester Policy. Der Broker nutzt es nach dem Entsperren. |
 | Bilderrahmen-Dienst | Externer Dienst, an den der Broker das Bild für einen E-Ink-Bilderrahmen hochlädt (Bearer-Token je Rahmen). |
@@ -14,7 +14,7 @@
 | Dienst-Zugang | Geheimnis für einen Systemdienst (z. B. `github-oauth` für pocket-server), das der Broker als Credential-Datei 0600 nur an diesen Dienst ausliefert. Einziger Weg, auf dem Klartext den Broker verlässt. |
 | Eigentümer | Das eine GitHub-Konto mit allen Seiten und `/broker/`; nicht entfernbar, übertragbar (Spec 017). |
 | Einmal-Link | Kurz gültiger, nur einmal nutzbarer Link, den root am Terminal erzeugt (`pocket-web-login emergency`): Notzugang zur Web-UI, nur lokal über einen SSH-Tunnel, Sitzung 12 h. |
-| Entsperren (Unseal) | OpenBao nach dem Start den Unseal-Schlüssel geben, damit es seine Daten entschlüsseln kann. Bei uns auf `/broker/` im Tailnet oder am Terminal. |
+| Entsperren (Unseal) | OpenBao nach dem Start den Unseal-Schlüssel geben, damit es seine Daten entschlüsseln kann. Bei uns auf `/broker/` im Tailnet, von außen nach Step-up über GitHub, oder am Terminal. |
 | Freigabe | Erlaubnis des Nutzers für genau eine Identität, ein Geheimnis, eine Nutzungsart und eine Dauer; jederzeit entziehbar. Bei privilegierten Aktionen: einmalig oder Zeitspanne für denselben Hash. |
 | Frontdoor | Eigene nginx-Instanz vor allen Webseiten; fragt vor jeder Seite `/auth/check` (Spec 011). |
 | Funnel | Tailscale-Funktion, die einen Port des Servers aus dem Internet erreichbar macht (nur 443, 8443, 10000, nur HTTPS). |
@@ -40,8 +40,9 @@
 | Seitenrechte | Welche Seiten der Frontdoor ein GitHub-Konto öffnen darf („alle“ oder Auswahl); geprüft in `/auth/check` (Spec 017). |
 | Shamir-Siegel | Der Unseal-Schlüssel wird in Anteile zerlegt, eine Schwelle von Anteilen öffnet den Tresor (bei uns 1 von 1). |
 | Spool | Ordner, in den der Broker Hinweise und auszuliefernde Dateien schreibt; ein root-Helfer stellt sie zu. |
-| Step-up | Zusätzliche Bestätigung für ändernde Aktionen. Gab es im Broker als Passkey und kurz als frische GitHub-Anmeldung; seit 2026-11-30 entfallen (ADR 47). |
+| Step-up | Zusätzliche Bestätigung für ändernde Aktionen. Im Tailnet entfallen (ADR 47). Von außen (Spec 018, ADR 52): frische Zustimmung des Eigentümerkontos mit 2FA bei GitHub, die der Broker selbst prüft, 5 Minuten gültig. |
 | Versiegelt | Zustand von OpenBao nach dem Start: Daten liegen verschlüsselt vor, nichts ist lesbar, bis entsperrt wird. |
 | Watcher | `pocket-watch`: weckt Rollen bei neuen Aufträgen und respektiert die Quota-Pause. |
 | Zone | Herkunft einer Web-Anfrage: „Tailnet“ (Tailscale-Identität aus der Allowlist, reicht als Zugang), „öffentlich“ (über Funnel oder ohne Identität, nur mit GitHub-Anmeldung) oder „lokal“ (direkt an pocket-server). Bestimmt, was erreichbar ist. |
+| Zone einer Seite | Bewusst gesetztes Attribut einer Seite hinter der Frontdoor (Spec 018): `public` („auch von außen (GitHub-Login)“), `owner-only` („auch von außen (nur Eigentümer)“), `tailnet-only` („nur im Tailnet“). Keine Zone heißt „ohne Anmeldung“. |
 | Zonenbindung, nicht fälschbare | Tailnet-Zone, die ein lokaler Prozess nicht nachahmen kann, weil `tailscale serve` auf einen Unix-Socket der Frontdoor zeigt (ADR 48, nicht gebaut). |

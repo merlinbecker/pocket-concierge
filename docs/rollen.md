@@ -237,7 +237,17 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 
 ## Webseiten von Rollen
 
-Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner einer Web-App oder einen kleinen Dienst auf `127.0.0.1`. Alle Seiten liegen hinter der **Frontdoor** ([Spec 011](../specs/011-frontdoor/spec.md)) unter `/<name>/` derselben Adresse wie die Web-UI (`/concierge/`) und sind nur mit demselben Zugang erreichbar: im Tailnet reicht die Tailscale-Identität aus der Allowlist, öffentlich einmal über GitHub anmelden und alle Seiten nutzen, im Internet nur, wenn Funnel an ist und die Seite die Zone `public` hat.
+Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner einer Web-App oder einen kleinen Dienst auf `127.0.0.1`. Alle Seiten liegen hinter der **Frontdoor** ([Spec 011](../specs/011-frontdoor/spec.md)) unter `/<name>/` derselben Adresse wie die Web-UI (`/concierge/`) und sind nur mit demselben Zugang erreichbar. **Keine Seite ist je ohne Anmeldung erreichbar, auch keine Assets:** im Tailnet zählt die Tailscale-Identität aus der Allowlist, von außen (Funnel) der GitHub-Login.
+
+**Zone einer Seite** ([Spec 018](../specs/018-broker-oeffentlich/spec.md)) wird bewusst gesetzt; die Startseite zeigt sie mit verständlichem Etikett:
+
+| Zone | Etikett auf der Startseite | im Tailnet | von außen |
+| --- | --- | --- | --- |
+| `public` (Standard) | „auch von außen (GitHub-Login)“ | ja | nach GitHub-Login, Seitenrechte je Konto (Spec 017) |
+| `owner-only` | „auch von außen (nur Eigentümer)“ | ja | nur das Eigentümerkonto (so auch `/broker/`) |
+| `tailnet-only` | „nur im Tailnet“, von außen grau und ohne Link | ja | gibt es nicht (404) |
+
+Eine Seite wird nicht automatisch von außen erreichbar, nur weil sie keine Geräte-API ist: Ein lokaler Dienst kann eine API ohne eigene Anmeldung haben. Zone umstellen (macht der Nutzer bzw. der Concierge auf seinen Wunsch): `sudo pocket-site zone <name> public|owner-only|tailnet-only`.
 
 **So kommt eine Seite dazu:**
 
@@ -246,8 +256,9 @@ Rollen bzw. Projekte können Webseiten bereitstellen, etwa den Build-Ordner eine
 3. Der Nutzer (oder der Concierge auf seinen Wunsch) führt aus:
 
    ```bash
-   sudo pocket-site add <name> --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "<Titel>" [--no-spa] [--zone tailnet-only]
-   sudo pocket-site add <name> --upstream http://127.0.0.1:<port> --title "<Titel>" [--strip]
+   sudo pocket-site add <name> --static /home/<benutzer>/roles/<rolle>/<projekt>/dist --title "<Titel>" [--no-spa] [--zone public|owner-only|tailnet-only]
+   sudo pocket-site add <name> --upstream http://127.0.0.1:<port> --title "<Titel>" [--strip] [--zone …]
+   sudo pocket-site zone <name> tailnet-only      # nur die Zone ändern
    ```
 
 4. Danach ist die Seite sofort unter `/<name>/` erreichbar und steht auf der Startseite `/`. Neu-Builds gelten ohne weiteren Schritt.

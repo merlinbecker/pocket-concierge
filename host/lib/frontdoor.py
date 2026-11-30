@@ -8,6 +8,8 @@ und den Tests genutzt.
     frontdoor.py validate --sites-dir D [--name N]                            # Exit 0 = alles gültig
     frontdoor.py list     --sites-dir D
     frontdoor.py write    --sites-dir D --name N --type static|upstream --target T [--title …] [--zone …]
+                          (Zone: public | owner-only | tailnet-only, Spec 018)
+    frontdoor.py zone     --sites-dir D --name N --zone Z                       # nur die Zone ändern (Spec 018)
                           [--spa 0|1] [--strip 0|1] [--replace]               # Exit 2 ungültig, 3 vergeben
 
 Seitendateien (sites.d/<name>.conf) werden nie von einer Shell eingelesen, nur hier geparst.
@@ -34,6 +36,15 @@ KEYS = {"NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"}
 DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets")
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
+# Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
+# owner-only = öffentlich, aber nur für den Eigentümer, tailnet-only = öffentlich 404 (Startseite grau)
+ZONES = ("public", "owner-only", "tailnet-only")
+OWNER_ONLY = "owner-only"
+# Etiketten für Menschen (Spec 018): keine Seite ist je ohne Anmeldung erreichbar, „von außen“ heißt GitHub-Login
+ZONE_LABEL = {"public": "auch von außen (GitHub-Login)", "owner-only": "auch von außen (nur Eigentümer)",
+              "tailnet-only": "nur im Tailnet"}
+# Rückruf von GitHub für den Step-up des Brokers (Unterpfad der Callback-URL der OAuth-App, Spec 018)
+BROKER_CALLBACK = "/auth/github/callback/broker"
 
 
 class SiteError(ValueError):
@@ -108,8 +119,8 @@ def make_site(fields: dict, root: str, reserved_ports: set[int]) -> Site:
     name = check_name(fields.get("NAME", ""))
     kind = fields.get("TYPE", "")
     zone = fields.get("ZONE", "public") or "public"
-    if zone not in ("public", "tailnet-only"):
-        raise SiteError("ZONE muss public oder tailnet-only sein")
+    if zone not in ZONES:
+        raise SiteError("ZONE muss public, owner-only oder tailnet-only sein")
     if kind == "static":
         target = check_static(fields.get("TARGET", ""), root)
     elif kind == "upstream":
@@ -203,6 +214,9 @@ def site_locations(s: Site, zone: str) -> list[str]:
     out += block(f"location = /{s.name}", [f"return 301 /{s.name}/;"] + security(zone, True))
     # $pdc_site: Seitenname für die Prüfung der Seitenrechte in /auth/check (Spec 017, X-PDC-Site)
     common = [f"set $pdc_site {s.name};", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"]
+    if s.zone == OWNER_ONLY:
+        # Spec 018: nur der Eigentümer; pocket-server prüft X-PDC-Site-Zone in /auth/check
+        common.insert(1, f"set $pdc_site_zone {OWNER_ONLY};")
     if s.type == "static":
         # Kein Präfix-Entfernen nötig: alias bildet /<name>/x auf <ziel>/x ab (Build mit base "/<name>/").
         # Jede Anfrage liest das Dateisystem neu (kein open_file_cache), ein Neu-Build gilt sofort.
@@ -213,12 +227,13 @@ def site_locations(s: Site, zone: str) -> list[str]:
             "limit_except GET { deny all; }",
             "add_header Cache-Control $pdc_static_cache always;",
         ] + security(zone, True)
+        n = len(common) + 2   # nach alias und disable_symlinks
         if s.spa:
-            lines = static[:5] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[5:]
+            lines = static[:n] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[n:]
         else:
             # ohne SPA-Rückfall: index.html nur für /<name>/ selbst, sonst nur vorhandene Dateien
-            out += block(f"location = /{s.name}/", static[:5] + ["index index.html;"] + static[5:])
-            lines = static[:5] + ["try_files $uri =404;"] + static[5:]
+            out += block(f"location = /{s.name}/", static[:n] + ["index index.html;"] + static[n:])
+            lines = static[:n] + ["try_files $uri =404;"] + static[n:]
     else:
         lines = common + [
             f"proxy_pass http://{s.target}{'/' if s.strip else ''};",
@@ -237,35 +252,51 @@ def site_locations(s: Site, zone: str) -> list[str]:
     return out
 
 
-def broker_locations(socket_path: str) -> list[str]:
-    """Rechte-Broker (Spec 005) unter /broker/: nur Tailnet, Unix-Socket, Body nur im Speicher."""
-    out = ["    # Rechte-Broker (Spec 005): nur Tailnet; Eingaben (Token, Unseal-Schlüssel) bleiben im Speicher"]
-    out += block("location = /broker", ["return 301 /broker/;"] + security("tailnet", True))
+def broker_locations(socket_path: str, zone: str = "tailnet") -> list[str]:
+    """Rechte-Broker (Spec 005) unter /broker/: Unix-Socket, Body nur im Speicher.
+
+    Tailnet wie bisher. Öffentlich (Spec 018) nur für den Eigentümer (X-PDC-Site-Zone owner-only an
+    /auth/check), Ändern prüft der Broker selbst per GitHub-Step-up; dazu der Rückruf von GitHub an den
+    Broker ohne auth_request (die Strict-Cookies kommen beim Rücksprung nicht mit, der Broker prüft
+    Ablauf-Cookie, state, PKCE, Konto und 2FA selbst)."""
+    note = "nur Tailnet" if zone == "tailnet" else "öffentlich nur Eigentümer, Ändern mit GitHub-Step-up"
+    out = [f"    # Rechte-Broker (Spec 005, 018): {note}; Eingaben (Token, Unseal-Schlüssel) bleiben im Speicher"]
+    out += block("location = /broker", ["return 301 /broker/;"] + security(zone, True))
     out += block("location /broker/", [
-        "set $pdc_site broker;", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
+        "set $pdc_site broker;", f"set $pdc_site_zone {OWNER_ONLY};", "auth_request /_pdc_auth;",
+        "error_page 401 = @pdc_login;",
         "client_max_body_size 1m;", "client_body_buffer_size 1m;",
         f"proxy_pass http://unix:{socket_path};", "proxy_http_version 1.1;",
         'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
-        "proxy_set_header X-Forwarded-Prefix /broker;"] + forward("tailnet") + [
+        "proxy_set_header X-Forwarded-Prefix /broker;"] + forward(zone) + [
         "proxy_buffering off;", "proxy_read_timeout 120s;"] + HIDE + ["proxy_hide_header Referrer-Policy;"]
-        + security("tailnet", True))
+        + security(zone, True))
+    if zone == "public":
+        out += block(f"location = {BROKER_CALLBACK}", [
+            "limit_except GET { deny all; }",
+            f"proxy_pass http://unix:{socket_path}:/broker/api/stepup/callback;", "proxy_http_version 1.1;",
+            'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
+            'proxy_set_header Content-Length "";', "proxy_pass_request_body off;"] + forward(zone) + [
+            "proxy_read_timeout 30s;"] + HIDE + ["proxy_hide_header Referrer-Policy;"] + security(zone, True))
     return out
 
 
 def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
-                 listen: str = "") -> list[str]:
+                 listen: str = "", broker_public: bool = True) -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
     listen = listen or f"127.0.0.1:{port}"
     out = ["", f"  # Zone {zone}: Eingang {listen}, pocket-server {server}", "  server {",
            f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};", '    set $pdc_site "";',
+           '    set $pdc_site_zone "";',
            "    absolute_redirect off;", ""]
     out += block("location = /_pdc_auth", [
         "internal;", f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
         'proxy_set_header Content-Length "";', "proxy_set_header X-Original-Method $request_method;",
         "proxy_set_header X-Original-URI $request_uri;",
-        "proxy_set_header X-PDC-Site $pdc_site;"] + forward(zone))
+        "proxy_set_header X-PDC-Site $pdc_site;",
+        "proxy_set_header X-PDC-Site-Zone $pdc_site_zone;"] + forward(zone))
     out += block("location @pdc_login", [
         "default_type text/plain;", 'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
         "if ($pdc_navigate) { return 302 /login?next=$request_uri; }", 'return 401 "Anmeldung noetig\\n";'])
@@ -276,9 +307,13 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
     out += block("location = /health", ["return 404;"])
     out += block("location = /auth/check", ["return 404;"])
     if zone == "public":
-        out += ["    # Geräte-API und Rechte-Broker nur im Tailnet"]
+        out += ["    # Geräte-API nur im Tailnet"]
         out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
-        out += block("location ~ ^/broker(/|$)", ["return 404;"])
+        if broker_socket and broker_public:
+            out += broker_locations(broker_socket, "public")
+        else:
+            out += block("location ~ ^/broker(/|$)", ["return 404;"])
+            out += block(f"location = {BROKER_CALLBACK}", ["return 404;"])
         out += ["    # Notzugang (Spec 015) nur im Tailnet oder lokal"]
         out += block("location = /auth/emergency", ["return 404;"])
     elif broker_socket:
@@ -287,7 +322,7 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
     out += block("location /concierge/", ["set $pdc_site concierge;", "auth_request /_pdc_auth;",
                                           "error_page 401 = @pdc_login;"] + to_server)
     for s in sites:
-        if zone == "tailnet" or s.zone == "public":
+        if zone == "tailnet" or s.zone != "tailnet-only":
             out += site_locations(s, zone)
     out += ["    # Startseite, Anmeldung, alte Pfade" + (", Geräte-API" if zone == "tailnet" else "")]
     out += block("location /", to_server)
@@ -338,11 +373,13 @@ def render(sites: list[Site], a) -> str:
     if a.entrance == "shared":
         lines += entry_block(a.port, rt)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock")
-        lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock")
+        lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock",
+                              broker_public(a))
         lines.insert(0, SHARED_MARK)
     else:
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket)
-        lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket)
+        lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket,
+                              broker_public=broker_public(a))
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -383,10 +420,15 @@ def entry_block(port: int, rt: str) -> list[str]:
     return out
 
 
-def sites_json(sites: list[Site], broker: bool = False) -> str:
+def broker_public(a) -> bool:
+    return str(getattr(a, "broker_public", "1")) != "0"
+
+
+def sites_json(sites: list[Site], broker: bool = False, public: bool = True) -> str:
     items = [{"name": s.name, "title": s.title, "type": s.type, "zone": s.zone} for s in sites]
     if broker:
-        items.insert(0, {"name": "broker", "title": "Rechte-Broker", "type": "broker", "zone": "tailnet-only"})
+        items.insert(0, {"name": "broker", "title": "Rechte-Broker", "type": "broker",
+                         "zone": OWNER_ONLY if public else "tailnet-only"})
     return json.dumps({"sites": items}, ensure_ascii=False, indent=1) + "\n"
 
 
@@ -420,7 +462,7 @@ def reserved(a) -> set[int]:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="frontdoor.py")
-    p.add_argument("command", choices=["render", "validate", "list", "write"])
+    p.add_argument("command", choices=["render", "validate", "list", "write", "zone"])
     p.add_argument("--sites-dir", default="/etc/pocket-concierge/sites.d")
     p.add_argument("--root", default=os.path.expanduser("~"), help="erlaubte Wurzel für statische Seiten")
     p.add_argument("--port", type=int, default=8080)
@@ -432,6 +474,8 @@ def main(argv=None) -> int:
     p.add_argument("--mime-types", default="/etc/nginx/mime.types")
     p.add_argument("--access-log", default="syslog", help="syslog, off oder ein Dateipfad")
     p.add_argument("--broker-socket", default="", help="Web-Socket des Rechte-Brokers (leer = aus)")
+    p.add_argument("--broker-public", choices=["0", "1"], default="1",
+                   help="Rechte-Broker öffentlich für den Eigentümer (Spec 018); 0 = nur Tailnet")
     p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
                    help="separate: Tailnet und öffentlich an eigenen Ports; shared: ein Eingang an --port (Spec 015)")
     p.add_argument("--name", default="")
@@ -463,6 +507,21 @@ def main(argv=None) -> int:
         atomic_write(path, site_file(fields))
         return 0
 
+    if a.command == "zone":
+        path = os.path.join(a.sites_dir, f"{a.name}.conf")
+        try:
+            check_name(a.name)
+            if not os.path.isfile(path):
+                raise SiteError(f"Seite '{a.name}' gibt es nicht")
+            fields = parse_file(path)
+            fields["ZONE"] = a.zone
+            make_site(fields, a.root, reserved(a))
+        except (SiteError, OSError, UnicodeDecodeError) as e:
+            print(f"pocket-site: {e}", file=sys.stderr)
+            return 2
+        atomic_write(path, site_file(fields))
+        return 0
+
     sites, errors = load_sites(a.sites_dir, a.root, reserved(a))
     if a.command == "validate":
         if a.name:
@@ -471,10 +530,10 @@ def main(argv=None) -> int:
             print(f"ungültig: {fn}: {err}", file=sys.stderr)
         return 1 if errors else 0
     if a.command == "list":
-        print(f"{'NAME':<16} {'TYP':<9} {'ZONE':<13} {'TITEL':<24} ZIEL")
+        print(f"{'NAME':<16} {'TYP':<9} {'ZONE':<13} {'ERREICHBAR':<32} {'TITEL':<24} ZIEL")
         for s in sites:
             target = s.target if s.type == "static" else f"http://{s.target}"
-            print(f"{s.name:<16} {s.type:<9} {s.zone:<13} {s.title[:24]:<24} {target}")
+            print(f"{s.name:<16} {s.type:<9} {s.zone:<13} {ZONE_LABEL[s.zone]:<32} {s.title[:24]:<24} {target}")
         for fn, err in errors:
             print(f"{fn:<16} UNGÜLTIG: {err}")
         return 0
@@ -486,7 +545,7 @@ def main(argv=None) -> int:
         print(f"Frontdoor: Seite übersprungen: {fn}: {err}", file=sys.stderr)
     os.makedirs(a.out_dir, exist_ok=True)
     atomic_write(os.path.join(a.out_dir, "nginx.conf"), render(sites, a))
-    atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites, bool(a.broker_socket)))
+    atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites, bool(a.broker_socket), broker_public(a)))
     return 0
 
 

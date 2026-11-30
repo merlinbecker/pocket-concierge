@@ -241,7 +241,7 @@ setup_broker() {
   systemctl enable pocket-broker.service pocket-broker-spool.path >/dev/null 2>&1 || true
   systemctl restart pocket-broker.service || warn "Broker: Dienst startet nicht (journalctl -u pocket-broker)"
   systemctl restart pocket-broker-spool.path || true
-  log "Broker: läuft (Seite /broker/ nur im Tailnet, Rollen: pocket-secret). Status: pocket-broker status"
+  log "Broker: läuft (Seite /broker/: Tailnet, von außen nur Eigentümer mit GitHub-Step-up; Rollen: pocket-secret). Status: pocket-broker status"
 }
 
 # Für pocket-status: eine Zeile ohne Namen von Geheimnissen.

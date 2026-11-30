@@ -1121,12 +1121,20 @@ def site_of_uri(uri: str) -> str:
     return path.lstrip("/").split("/", 1)[0].lower()
 
 
-def may_open(row, site: str) -> bool:
-    """Darf diese Sitzung die Seite öffnen (Spec 017)? Passwort und Notzugang gehören dem Eigentümer."""
+OWNER_ONLY_ZONE = "owner-only"
+
+
+def may_open(row, site: str, zone: str = "") -> bool:
+    """Darf diese Sitzung die Seite öffnen (Spec 017)? Passwort und Notzugang gehören dem Eigentümer.
+    zone owner-only (Spec 018, aus X-PDC-Site-Zone bzw. sites.json): nur das Eigentümerkonto."""
     if not site or row["origin"] != "github":
         return True
     account = WEB.account_of(row)
-    return bool(account and account.may(site))
+    if not account:
+        return False
+    if zone == OWNER_ONLY_ZONE:
+        return account.owner
+    return account.may(site)
 
 
 @app.get("/auth/check")
@@ -1135,7 +1143,8 @@ def auth_check(request: Request):
 
     Eingang und Allowlist prüft schon die Middleware (Tailnet: fremder Login 403). Seitenrechte (Spec 017):
     Seite aus X-PDC-Site (von der Frontdoor je location gesetzt) und aus X-Original-URI; beide müssen für das
-    Konto der Sitzung erlaubt sein, /broker/ nur für den Eigentümer, sonst 403. Für verändernde Anfragen an
+    Konto der Sitzung erlaubt sein, /broker/ nur für den Eigentümer, sonst 403. Seitenzone (Spec 018) aus
+    X-PDC-Site-Zone (von der Frontdoor gesetzt): owner-only nur für den Eigentümer. Für verändernde Anfragen an
     Seiten (X-Original-Method) muss die Herkunft stimmen (CSRF wie Spec 008), sonst 403.
     """
     sess = request.scope.get("pdc_session")
@@ -1143,7 +1152,8 @@ def auth_check(request: Request):
         return Response(status_code=401)
     sites = {site_of_uri(request.headers.get("x-original-uri") or "/"),
              (request.headers.get("x-pdc-site") or "").strip().lower()}
-    denied = sorted(s for s in sites if not may_open(sess[1], s))
+    zone = (request.headers.get("x-pdc-site-zone") or "").strip().lower()
+    denied = sorted(s for s in sites if not may_open(sess[1], s, zone))
     if denied:
         account = WEB.account_of(sess[1])
         log.warning("Seite nicht freigegeben: seite=%s konto=%s", ",".join(denied)[:60],
@@ -1155,8 +1165,16 @@ def auth_check(request: Request):
     return Response(status_code=204)
 
 
-def load_sites(entrance: str) -> list[tuple[str, str, str]]:
-    """Seiten der Frontdoor aus PDC_SITES_FILE: (Name, Titel, Zone); öffentlich nur Zone public."""
+SITE_ZONES = ("public", "owner-only", "tailnet-only")
+# Etiketten auf der Startseite (Spec 018): „öffentlich“ klang nach „ohne Login“; keine Seite ist je ohne Anmeldung
+# erreichbar (Tailnet: Tailscale-Identität, von außen: GitHub-Login).
+ZONE_LABEL = {"public": "auch von außen (GitHub-Login)", "owner-only": "auch von außen (nur Eigentümer)",
+              "tailnet-only": "nur im Tailnet"}
+
+
+def load_sites(entrance: str = "") -> list[tuple[str, str, str]]:
+    """Seiten der Frontdoor aus PDC_SITES_FILE: (Name, Titel, Zone), alle Zonen (Spec 018); unbekannte Zone gilt
+    als tailnet-only. entrance wird nicht mehr ausgewertet (die Startseite entscheidet über Link oder grau)."""
     try:
         data = json.loads(SITES_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1166,25 +1184,30 @@ def load_sites(entrance: str) -> list[tuple[str, str, str]]:
     for s in sites if isinstance(sites, list) else []:
         if not isinstance(s, dict) or not SITE_NAME.fullmatch(str(s.get("name", ""))):
             continue
-        zone = "public" if s.get("zone") == "public" else "tailnet-only"
-        if entrance == "public" and zone != "public":
-            continue
+        zone = s.get("zone") if s.get("zone") in SITE_ZONES else "tailnet-only"
         out.append((s["name"], cardlib.clean(str(s.get("title") or s["name"]), 60), zone))
     return out
 
 
 @app.get("/", dependencies=[Depends(require_session)])
 def home(request: Request):
-    """Startseite der Frontdoor: Web-UI und angemeldete Seiten (Spec 011, FR-003), nur die erlaubten (Spec 017)."""
+    """Startseite der Frontdoor: Web-UI und angemeldete Seiten (Spec 011, FR-003), nur die erlaubten (Spec 017).
+
+    Spec 018: öffentlich erscheinen alle Seiten, die das Konto öffnen darf; tailnet-only grau mit „nur im Tailnet“
+    und ohne Link, owner-only (z. B. der Rechte-Broker) nur für den Eigentümer."""
     row = request.scope["pdc_session"][1]
+    public = request.scope.get("pdc_entrance", "") == "public"
     items = []
     if may_open(row, "concierge"):
         items.append('<li><a href="/concierge/">Concierge</a><span class="zone">Web-UI</span></li>')
-    for name, title, zone in load_sites(request.scope.get("pdc_entrance", "")):
-        if not may_open(row, name):
+    for name, title, zone in load_sites():
+        if not may_open(row, name, zone):
             continue
-        label = "öffentlich" if zone == "public" else "nur Tailnet"
-        items.append(f'<li><a href="/{name}/">{html.escape(title)}</a><span class="zone">{label}</span></li>')
+        if public and zone == "tailnet-only":
+            items.append(f'<li class="off" aria-disabled="true"><span class="title">{html.escape(title)}</span>'
+                         '<span class="zone">nur im Tailnet</span></li>')
+            continue
+        items.append(f'<li><a href="/{name}/">{html.escape(title)}</a><span class="zone">{ZONE_LABEL[zone]}</span></li>')
     page = (
         '<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'

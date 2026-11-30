@@ -119,3 +119,5 @@ body.typing .text-form { display: flex; position: fixed; z-index: 5; left: 8px; 
 .sites li { margin: 0 0 10px; }
 .sites a { font-size: 18px; }
 .sites .zone { font-size: 12px; margin-left: 8px; opacity: .7; }
+.sites li.off { opacity: .45; }
+.sites li.off .title { font-size: 18px; }

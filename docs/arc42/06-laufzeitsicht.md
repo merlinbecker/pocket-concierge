@@ -321,7 +321,7 @@ Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Brows
 
 ## Zugang und Rechte
 
-Die folgenden Szenarien zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über GitHub gibt es nicht mehr (ADR 47, 49, 50).
+Die folgenden Szenarien zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über pocket-server gibt es nicht mehr (ADR 47, 49, 50); von außen gibt es seit Spec 018 einen Step-up, den der Broker selbst prüft (Szenario V, ADR 52).
 
 | Szenario | Inhalt | Stand |
 | --- | --- | --- |
@@ -330,6 +330,7 @@ Die folgenden Szenarien zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08
 | N | Anmeldung öffentlich über GitHub-OAuth | gebaut |
 | K | Seite über die Frontdoor, mit Seitenrechten | gebaut |
 | U | Weiteres GitHub-Konto zulassen | gebaut |
+| V | Broker von außen: ansehen und Step-up über GitHub | gebaut (Spec 018) |
 | R | Ersteinrichtung des Brokers | gebaut |
 | S | Dienst-Zugang für pocket-server | gebaut |
 | O | Anfrage, Freigabe und Nutzung eines Geheimnisses | gebaut |
@@ -456,6 +457,13 @@ sequenceDiagram
     F-->>N: 403
     N->>F: GET /internal/cards, /health, /inbox, /<nur-tailnet>/
     F-->>N: 404
+    N->>F: GET /broker/ bzw. /<owner-only>/
+    F->>S: /auth/check (X-PDC-Site: broker, X-PDC-Site-Zone: owner-only)
+    S-->>F: 403 (nur Eigentümer)
+    F-->>N: 403
+    N->>F: GET / (Startseite)
+    F->>S: weiter an pocket-server
+    S-->>N: nur erlaubte Seiten; tailnet-only grau „nur im Tailnet“ ohne Link; kein Broker
     Note over N,S: Abmelden (POST /auth/logout) löscht die Sitzung: jede weitere Prüfung ergibt 401, für alle Seiten
 ```
 
@@ -488,6 +496,46 @@ sequenceDiagram
 ```
 
 Eigentümer und letztes Konto lassen sich nicht entfernen; der Eigentümer lässt sich auf ein anderes Konto übertragen.
+
+### Szenario V: Broker von außen, Step-up über GitHub (Spec 018)
+
+**Stand:** gebaut. Der Eigentümer ist unterwegs ohne Tailscale, mit GitHub angemeldet (Szenario N), und will eine Anfrage freigeben.
+
+```mermaid
+sequenceDiagram
+    actor E as Eigentümer (Browser im Internet)
+    participant F as Frontdoor (öffentlich)
+    participant S as pocket-server
+    participant B as pocket-broker
+    participant G as GitHub
+    E->>F: GET /broker/api/state (Cookie __Host-pdc-pub)
+    F->>S: /auth/check (X-PDC-Site: broker, X-PDC-Site-Zone: owner-only)
+    S-->>F: 204 (Sitzung des Eigentümerkontos)
+    F->>B: X-PDC-Zone: public, Tailscale-Kopfzeilen leer
+    B-->>E: Zustand, CSRF, stepup 0 („Nur ansehen“)
+    E->>B: POST requests/7/approve
+    B-->>E: 403 stepup
+    E->>B: POST stepup/github (CSRF)
+    B->>B: state, PKCE-Verifier, Ablauf an Broker-Sitzung gebunden
+    B-->>E: Adresse bei GitHub, Cookie __Host-pkb-flow (Lax, 10 min)
+    E->>G: authorize (client_id, redirect_uri …/auth/github/callback/broker, state, code_challenge, prompt=select_account)
+    G-->>E: Zustimmung bzw. Anmeldung mit 2FA, Rücksprung mit code, state
+    E->>F: GET /auth/github/callback/broker?code&state (Cookie __Host-pkb-flow)
+    F->>B: /broker/api/stepup/callback (ohne auth_request)
+    B->>B: Ablauf-Cookie und state passen? einmalig, ≤ 10 min
+    B->>G: Code tauschen (Client-Secret aus eigener Kopie, code_verifier)
+    G-->>B: Token
+    B->>G: GET /user
+    G-->>B: id, login, two_factor_authentication
+    B->>G: Token widerrufen
+    B->>B: id = Eigentümer der eigenen Kontenliste? 2FA true? → Step-up 5 min, Protokoll step-up (github:<login>)
+    B-->>E: kleine Seite, gleich-sitzige Weiterleitung zu /broker/?bestaetigt=1
+    E->>B: POST requests/7/approve (innerhalb von 5 min)
+    B-->>E: 200, Protokoll freigabe (github:<login>)
+    Note over E,B: Nach 5 Minuten wieder 403 stepup. Falsches Konto, ohne 2FA, fremder state, fehlendes Ablauf-Cookie oder zweites Einlösen: abgelehnt und protokolliert.
+```
+
+Im Tailnet gibt es den Step-up nicht (`stepup/*` 404); dort gilt Szenario O mit `tailnet:<login>`.
 
 ### Szenario R: Ersteinrichtung des Brokers
 

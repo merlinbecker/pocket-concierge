@@ -21,7 +21,8 @@
 - Frisch installierter Server, noch keine GitHub-Werte: Der Nutzer richtet den Broker im Tailnet ohne weitere Anmeldung ein; der öffentliche Eingang bleibt zu, bis die Datei `github-oauth` ausgeliefert ist.
 - Funnel ist an, GitHub noch nicht eingerichtet: Aus dem Internet ist außer der Anmeldeseite „nicht eingerichtet“ nichts erreichbar (404).
 - Der Broker fällt aus: Alle Rollen laufen weiter, nur `pocket-secret` meldet „Broker nicht erreichbar“ (Exit-Code 69).
-- Ein Angreifer schickt über Funnel Anfragen mit gefälschtem `Tailscale-User-Login` an `/broker/` oder die Geräte-API: `tailscaled` löscht die Kopfzeile, die Anfrage gilt als öffentlich, Antwort 404.
+- Ein Angreifer schickt über Funnel Anfragen mit gefälschtem `Tailscale-User-Login` an die Geräte-API: `tailscaled` löscht die Kopfzeile, die Anfrage gilt als öffentlich, Antwort 404. An `/broker/` ohne Sitzung: Weiterleitung zur Anmeldung bzw. 401; mit Gast-Sitzung 403; mit Sitzung des Eigentümers nur Lesen, Ändern 403 bis zum Step-up über GitHub (Spec 018).
+- Jemand ruft von außen ohne Anmeldung eine beliebige Seite oder ein Asset einer Seite ab (`/<seite>/assets/…`, `/concierge/app.js`, `/broker/static/app.js`): 401, Weiterleitung oder 404, nie Inhalt (Integrationstest, Grundsatz aus Kapitel 2).
 - Der Eigentümer entfernt ein Gast-Konto auf `/broker/`: Bei der nächsten Anfrage des Gasts antwortet die Frontdoor mit 401 bzw. leitet zur Anmeldung, ohne Neustart von pocket-server; die Sitzung des Eigentümers bleibt (Spec 017).
 - Ein Gast mit Freigabe nur für eine Seite öffnet `/concierge/`: 403; die Startseite zeigt ihm nur seine Seite.
 - Der Nutzer will H1 einschalten, `tailscale serve` zeigt noch auf TCP: `pocket-hardening check` nennt die fehlende Zonenbindung, sudo der Rollen bleibt unverändert, niemand wird ausgesperrt.
