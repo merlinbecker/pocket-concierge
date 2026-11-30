@@ -1,4 +1,4 @@
-"""Prüfung von Karten: Adapter „Kartenprofil 400×240“ (Karten-DSL v1, Stand 1.3, docs/karten-dsl.md).
+"""Prüfung von Karten: Adapter „Kartenprofil 400×240“ (Karten-DSL v1, Stand 1.4, docs/karten-dsl.md).
 
 Alles, was ein Agent schickt, läuft hier durch. Gültiges bleibt, Kaputtes wird repariert,
 Unbrauchbares wird zur Textkarte. Keine Funktion hier wirft bei schlechten Eingaben.
@@ -37,7 +37,8 @@ DAYTYPES = {"urlaub": "urlaub", "arbeit": "arbeit", "frei": "frei",
             "vacation": "urlaub", "holiday": "urlaub", "work": "arbeit", "off": "frei", "free": "frei"}
 WEEKDAYS = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
 MONTHS = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"]
-MAX_DAY_ROWS = 3
+MAX_DAY_ROWS = 3    # Einträge je Liste im Profil 400×240 und in den Rückfall-elements
+MAX_DAY_KEEP = 6    # Einträge je Liste, die der Server behält (Profil picpak-400x300 zeigt bis zu 6, Spec 014)
 MAX_THEME = 24
 MAX_THEME_WORDS = 3
 MAX_TIME = 8
@@ -137,7 +138,7 @@ def _element(e, report: Report):
 
 
 def _rows(raw, report: Report, name: str, extra: tuple = ()) -> tuple[list[dict], int]:
-    """Einträge als Text oder {"s", …} → (höchstens 3 bereinigte Einträge, Zahl der überzähligen)."""
+    """Einträge als Text oder {"s", …} → (höchstens 6 bereinigte Einträge, Zahl der überzähligen)."""
     if raw is None:
         return [], 0
     out = []
@@ -161,9 +162,9 @@ def _rows(raw, report: Report, name: str, extra: tuple = ()) -> tuple[list[dict]
                 if v:
                     row[key] = v
         out.append(row)
-    if len(out) > MAX_DAY_ROWS:
+    if len(out) > MAX_DAY_KEEP:
         report.add(f"{name} gekürzt ({len(out)} Einträge)")
-    return out[:MAX_DAY_ROWS], max(0, len(out) - MAX_DAY_ROWS)
+    return out[:MAX_DAY_KEEP], max(0, len(out) - MAX_DAY_KEEP)
 
 
 def _phase_now(now: dt.datetime) -> str:
@@ -217,7 +218,7 @@ def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None)
 
 
 def _fallback_elements(layout: str, day: dict) -> list[dict]:
-    """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate."""
+    """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate: je Liste 3 Einträge."""
     cal = day["cal"]
     head = f"*{cal['wd']} {cal['d']}. {cal['mon']}* · {PHASE_LABEL[day['phase']]}"
     if day.get("daytype"):
@@ -225,23 +226,26 @@ def _fallback_elements(layout: str, day: dict) -> list[dict]:
     out = [{"t": "text", "s": head}]
     if day.get("theme"):
         out.append({"t": "text", "s": f"Thema: {day['theme']}"})
+    keys = ("events", "todos") if layout == "day" else ("done", "postponed")
+    a, b = (day[k][:MAX_DAY_ROWS] for k in keys)
+    hidden = sum(len(day[k]) for k in keys) - len(a) - len(b)
     if layout == "day":
-        if day["events"]:
-            out.append({"t": "list", "items": [clean(f"{e.get('time', '')} {e['s']}", MAX_LINE)
-                                               for e in day["events"]]})
+        if a:
+            out.append({"t": "list", "items": [clean(f"{e.get('time', '')} {e['s']}", MAX_LINE) for e in a]})
         else:
             out.append({"t": "text", "s": "Keine Termine mehr"})
-        if day["todos"]:
-            out.append({"t": "checklist", "items": [dict(t) for t in day["todos"]]})
+        if b:
+            out.append({"t": "checklist", "items": [dict(t) for t in b]})
     else:
-        if day["done"]:
-            out += [{"t": "text", "s": "*Erledigt*"}, {"t": "list", "items": [r["s"] for r in day["done"]]}]
-        if day["postponed"]:
+        if a:
+            out += [{"t": "text", "s": "*Erledigt*"}, {"t": "list", "items": [r["s"] for r in a]}]
+        if b:
             out += [{"t": "text", "s": "*Verschoben*"},
                     {"t": "list", "items": [clean(r["s"] + (f" → {r['to']}" if r.get("to") else ""), MAX_LINE)
-                                            for r in day["postponed"]]}]
-    if day["more"]:
-        out.append({"t": "text", "s": f"_+{day['more']} weitere_"})
+                                            for r in b]}]
+    more = day["more"] + hidden
+    if more:
+        out.append({"t": "text", "s": f"_+{more} weitere_"})
     return out
 
 

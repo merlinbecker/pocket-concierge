@@ -68,13 +68,20 @@ def test_overflow_goes_to_more_and_texts_are_cut():
     c["day"]["todos"] += ["a", "b", "c"]
     c["day"]["todos"][0]["s"] = "Sehr langer Eintrag " * 5
     c["day"]["events"][0]["time"] = "Samstag 13:00"
+    c["day"]["todos"] += ["d", "e"]
     card, rep = check(c)
     d = card["day"]
-    assert len(d["events"]) == 3 and len(d["todos"]) == 3
-    assert d["more"] == 4 + 2 + 3
+    # Spec 014: der Server behält bis zu 6 je Liste, more zählt nur den Rest
+    assert len(d["events"]) == 5 and len(d["todos"]) == 6
+    assert d["more"] == 4 + 2
     assert len(d["todos"][0]["s"]) <= cards.MAX_LINE and d["todos"][0]["s"].endswith("…")
     assert len(d["events"][0]["time"]) <= cards.MAX_TIME
-    assert any("day.events gekürzt" in r for r in rep) and any("day.todos gekürzt" in r for r in rep)
+    assert any("day.todos gekürzt" in r for r in rep) and not any("day.events gekürzt" in r for r in rep)
+    # Rückfall-elements zeigen je 3 und zählen den Rest dazu
+    els = card["elements"]
+    assert len(next(e for e in els if e["t"] == "list")["items"]) == 3
+    assert len(next(e for e in els if e["t"] == "checklist")["items"]) == 3
+    assert {"t": "text", "s": "_+11 weitere_"} in els
 
 
 def test_theme_three_words_24_chars():
@@ -152,14 +159,15 @@ def test_revalidation_is_stable():
 
 def test_summary():
     card, rep = check(SUMMARY)
-    assert rep == ["day.done gekürzt (4 Einträge)"]
+    assert rep == []
     assert card["title"] == "Abend" and card["key"] == "abend-2026-12-02" and card["kind"] == "status"
     d = card["day"]
     assert d["phase"] == "abend" and "events" not in d and "todos" not in d
-    assert [r["s"] for r in d["done"]] == ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"]
+    assert len(d["done"]) == 4 and [r["s"] for r in d["done"][:3]] == ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"]
     assert d["postponed"] == [{"s": "Nachsendeauftrag stellen", "to": "Do"}, {"s": "Keller aufräumen"}]
-    assert d["more"] == 1
+    assert d["more"] == 0
     els = card["elements"]
+    assert {"t": "text", "s": "_+1 weitere_"} in els
     assert {"t": "list", "items": ["Nachsendeauftrag stellen → Do", "Keller aufräumen"]} in els
     assert not any(e["t"] == "checklist" for e in els)
 
