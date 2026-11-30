@@ -44,6 +44,8 @@ PDC_URL=http://127.0.0.1:9123
 EOF
 export POCKET_CARD_ENV="$WORK/card.env"
 unset PDC_CARD_TOKEN PDC_URL
+# Umgebung isolieren: nie die echten Sockets des Servers (Kartenverteiler) erwischen
+export PKK_ROLE_SOCKET="$WORK/karten-rolle.sock"
 
 # 1. Karte von stdin, Token und URL aus card.env
 out="$(echo '{"v":1,"title":"Hallo","elements":[]}' | "$CARD" --job abc123 2>&1)"; rc=$?

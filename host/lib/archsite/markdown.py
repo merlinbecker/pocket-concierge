@@ -8,14 +8,16 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Callable
+from urllib.parse import unquote
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
 DIAGRAM_INFO = {"plantuml", "puml"}
 
-# resolve(href, kind) → neue URL oder None (dann wird der Link zu Text); kind: "link" | "image"
-Resolver = Callable[[str, str], "str | None"]
+# resolve(href, kind, line) → neue URL oder None (dann wird der Link zu Text); kind: "link" | "image",
+# line: Zeile im Markdown (1-basiert, ungefähr: erste Zeile des Blocks, die das Ziel enthält)
+Resolver = Callable[[str, str, int], "str | None"]
 # diagram(source) → HTML-Schnipsel (vom Generator erzeugt, schon escaped)
 DiagramHook = Callable[[str], str]
 
@@ -69,6 +71,7 @@ def render(text: str, resolve: Resolver, diagram: DiagramHook) -> Rendered:
     out = Rendered("")
     seen: dict[str, int] = {}
     plain: list[str] = []
+    lines = text.splitlines()
 
     for i, tok in enumerate(tokens):
         if tok.type == "heading_open":
@@ -85,7 +88,7 @@ def render(text: str, resolve: Resolver, diagram: DiagramHook) -> Rendered:
             out.headings.append((level, label, anchor))
         elif tok.type == "inline" and tok.children:
             _task_item(tokens, i)
-            _rewrite_inline(tok.children, resolve)
+            _rewrite_inline(tok.children, resolve, lines, tok.map)
             plain.append(" ".join(c.content for c in tok.children if c.type in ("text", "code_inline")))
         elif tok.type == "fence" and _info(tok) == "mermaid":
             out.mermaid += 1
@@ -136,15 +139,29 @@ def _task_item(tokens: list[Token], i: int) -> None:
     children.insert(0, mark)
 
 
-def _rewrite_inline(children: list[Token], resolve: Resolver) -> None:
+def _line_of(href: str, lines: list[str], span: list[int] | None) -> int:
+    """Zeile (1-basiert) im Block, in der das Ziel steht; sonst die erste Zeile des Blocks."""
+    if not span:
+        return 0
+    start, end = span
+    needles = {href, unquote(href)}
+    for n in range(start, min(end, len(lines))):
+        if any(x and x in lines[n] for x in needles):
+            return n + 1
+    return start + 1
+
+
+def _rewrite_inline(children: list[Token], resolve: Resolver, lines: list[str] | None = None,
+                    span: list[int] | None = None) -> None:
     stack: list[Token] = []
+    lines = lines or []
     for idx, t in enumerate(children):
         if t.type == "html_inline" and not t.content.startswith('<span class="task'):
             # kann bei html=False nicht entstehen; sicherheitshalber als Text
             t.type, t.tag = "text", ""
         elif t.type == "link_open":
             href = t.attrGet("href") or ""
-            new = resolve(href, "link")
+            new = resolve(href, "link", _line_of(href, lines, span))
             if new is None:
                 t.tag = "span"
                 t.attrs = {"class": "nolink", "title": "Link nicht verfügbar"}
@@ -160,7 +177,7 @@ def _rewrite_inline(children: list[Token], resolve: Resolver) -> None:
         elif t.type == "image":
             src = t.attrGet("src") or ""
             alt = "".join(c.content for c in (t.children or []))
-            new = resolve(src, "image")
+            new = resolve(src, "image", _line_of(src, lines, span))
             if new is None:
                 children[idx] = _text(f"[Bild: {alt}]" if alt else "[Bild]")
             else:

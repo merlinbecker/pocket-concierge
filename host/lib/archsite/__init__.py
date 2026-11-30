@@ -5,4 +5,4 @@ Diagramme lokal mit PlantUML (tools/plantuml/pumldoc.py) und schreibt eine stati
 unter /architektur/ ausliefert. Keine Netzzugriffe, keine Geheimnisse, keine Pfade des Servers in der Ausgabe.
 """
 
-GENERATOR_VERSION = "1"
+GENERATOR_VERSION = "2"

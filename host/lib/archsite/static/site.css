@@ -129,3 +129,5 @@ details.src summary, details.assumptions summary { cursor: pointer; color: var(-
   .top, .side, .toc, .pager, .foot { display: none; }
   .layout { display: block; }
 }
+.side .group summary { font-weight: 500; color: var(--muted); }
+.count.err { background: var(--err-bg); color: var(--err); }

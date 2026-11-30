@@ -6,7 +6,8 @@ Stand: gebaut, **standardmäßig an** (`POCKET_CONCIERGE_ARCHITEKTUR=1`). Spec: 
 
 - **Seitenleiste**: je Repo der Bau-Rolle ein Eintrag mit Übersicht, Specs und den arc42-Kapiteln. Neue Repos erscheinen automatisch, sobald die Bau-Rolle sie in ihr Arbeitsverzeichnis klont (innerhalb von etwa einer Minute).
 - **Specs**: offene Specs oben mit Phase (`specify`, `plan`, `tasks`, `implement k/n`), offenen Fragen und Annahmen; abgeschlossene kompakt mit was, warum, wann. Jede Spec ist mit Plan, Recherche, Aufgaben usw. lesbar.
-- **Architektur**: jedes arc42-Kapitel (`docs/arc42/NN-….md`) als eigene Seite mit Inhaltsverzeichnis und vor/zurück. Diagramme (```` ```plantuml ````-Blöcke) werden auf dem Server gerendert.
+- **Architektur**: jedes arc42-Kapitel (`docs/arc42/NN-….md`) als eigene Seite mit Inhaltsverzeichnis und vor/zurück. Diagramme (```` ```plantuml ````-Blöcke) werden auf dem Server gerendert. Unterordner bis zwei Ebenen tief (z. B. `docs/arc42/adr/` mit Einzel-ADRs) erscheinen im Menü als aufklappbare Gruppe, nach Dateinamen sortiert; ein Link auf den Ordner führt zu dessen `README.md`. Relative Links zwischen Kapiteln und ADRs zeigen auf die erzeugten Seiten.
+- **Kaputte Links**: Beim Bau prüft der Generator jeden relativen Link und jedes Bild in den angezeigten Dateien (arc42 und Specs) gegen den committeten Stand. Kaputte stehen je Repo auf einer eigenen Seite (Datei, Zeile, Ziel), die Anzahl als rote Plakette im Menü, in der Übersicht und auf der Startseite. Externe Links werden nicht abgerufen.
 - **Startseite**: Kästen „Laufend“ und „Freigaben nötig“. Heute nur aus lokalen Quellen: ein laufendes `pocket-update` bzw. Wartungsfenster und offene Anfragen oder privilegierte Aktionen im Rechte-Broker (nur Zahlen, mit Link auf `/broker/`). Der Status aus GitHub (PRs, Deploys) folgt mit dem Konzept „GitHub nur über den Broker“.
 - **Suche** über alle Repos (Titel, Überschriften, Text), im Browser, ohne Serveranfrage.
 
@@ -40,8 +41,14 @@ Prüfen:
 ```sh
 pocket-status                                  # Zeile „Architektur: /architektur/ zuletzt gebaut …“
 systemctl list-timers pocket-architektur.timer
-journalctl -u pocket-architektur -n 20         # „gebaut: n Repos, … Diagramme, … fehlerhaft“
-pocket-architektur check                       # gefundene Repos, Specs, Kapitel (als <benutzer>)
+journalctl -u pocket-architektur -n 20         # „gebaut: n Repos, … Diagramme, … fehlerhaft, … kaputte Links“
+pocket-architektur check                       # gefundene Repos, Specs, Kapitel, kaputte Links (als <benutzer>)
+```
+
+Kaputte Links eines Repos lokal ausgeben (beliebiger Checkout, Stand an `HEAD`, schreibt nichts):
+
+```sh
+pocket-architektur links ~/roles/<rolle>/<repo>   # Datei:Zeile → Ziel; Exit 1, wenn es kaputte gibt
 ```
 
 Dann im Browser `https://<server>/architektur/` öffnen.

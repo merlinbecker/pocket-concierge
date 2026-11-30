@@ -375,3 +375,148 @@ def test_status_local_sources(tmp_path):
 def test_slugify_and_first_heading():
     assert mdr.slugify("Ablauf A: Grüße!") == "ablauf-a-grüße"
     assert mdr.first_heading("```\n# kein Titel\n```\n# 5. Bausteine #\n") == "5. Bausteine"
+
+
+# ---------- Unterordner in arc42 und kaputte Links (Nachtrag 2026-11-30) ----------
+
+KAP1 = """# 1. Einführung
+
+Siehe [ADR 1](adr/0001-erste.md#kontext) und [alle ADRs](adr/).
+
+Kaputt: [fehlt](fehlt.md) und [raus](../../../etc/passwd).
+Extern [web](https://example.org/nicht-da.md), Anker [oben](#einführung), Spec [ok](../../specs/001-a/spec.md).
+
+![fehlendes Bild](bilder/weg.png)
+"""
+
+ADR1 = """# ADR 1: Erste Entscheidung
+
+## Kontext
+
+Zurück zu [Kapitel 1](../01-einfuehrung.md) und [ADR 2](0002-zweite.md).
+Alt: [ADR 3](alt/0003-dritte.md).
+"""
+
+
+@pytest.fixture
+def adr_world(tmp_path):
+    roles = tmp_path / "roles"
+    repo = make_repo(roles / "bau1" / "adr-app", {
+        "docs/arc42/01-einfuehrung.md": KAP1,
+        "docs/arc42/02-zwei.md": "# 2. Zwei\n",
+        "docs/arc42/adr/0002-zweite.md": "# ADR 2: Zweite\n\n[kaputt](../nicht-da.md)\n",
+        "docs/arc42/adr/0001-erste.md": ADR1,
+        "docs/arc42/adr/README.md": "# Entscheidungen\n",
+        "docs/arc42/adr/alt/0003-dritte.md": "# ADR 3: Dritte\n",
+        "docs/arc42/adr/alt/tief/0004-zu-tief.md": "# Zu tief\n",
+        "docs/arc42/adr/gross.md": "# Groß\n" + "x" * (1024 * 1024 + 10),
+        "docs/arc42/glossar/a.md": "# A\n",
+        "specs/001-a/spec.md": "# Feature Specification: A\n\nPlan [hier](plan.md), [weg](tasks.md).\n",
+        "specs/001-a/plan.md": "# Plan\n",
+    }, origin="git@github.com:beispiel/adr-app.git")
+    os.symlink("0001-erste.md", repo / "docs" / "arc42" / "adr" / "0009-link.md")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "symlink")
+    (repo / "docs" / "arc42" / "adr" / "0010-ungetrackt.md").write_text("# ungetrackt\n")
+    return tmp_path
+
+
+def adr_build(world):
+    repos, warnings = discover(str(world / "roles"), ENV)
+    data = [b.load_repo(r, warnings) for r in repos]
+    return b.build_site(data, None, now=1796000000), data[0], warnings
+
+
+def test_arc42_subfolders_pages_nav_and_limits(adr_world):
+    site, d, warnings = adr_build(adr_world)
+    f = site.files
+    base = "r/adr-app/arc42/"
+    for p in ["01-einfuehrung.html", "adr/0001-erste.html", "adr/0002-zweite.html", "adr/README.html",
+              "adr/alt/0003-dritte.html", "glossar/a.html"]:
+        assert base + p in f, p
+    assert base + "adr/alt/tief/0004-zu-tief.html" not in f, "höchstens zwei Ebenen"
+    assert base + "adr/gross.html" not in f and any("1 MB" in w for w in warnings)
+    assert base + "adr/0009-link.html" not in f, "keine Symlinks"
+    assert base + "adr/0010-ungetrackt.html" not in f, "nur committeter Stand"
+    assert [c.path.rsplit("/", 1)[1] for c in d.groups["adr"]] == ["0001-erste.md", "0002-zweite.md", "README.md"]
+    assert list(d.groups) == ["adr", "adr/alt", "glossar"]
+    nav = f[base + "adr/0002-zweite.html"].decode().split('<nav id="nav"')[1].split("</nav>")[0]
+    assert '<li class="group"><details open><summary>adr/</summary>' in nav
+    assert '<summary>glossar/</summary>' in nav and "<details open><summary>glossar/" not in nav
+    assert nav.index("0001-erste.html") < nav.index("0002-zweite.html") < nav.index("README.html")
+    index = f[base + "index.html"].decode()
+    assert "Ordner <code>adr/</code>" in index and "adr/0001-erste.html" in index
+    page = f[base + "adr/0001-erste.html"].decode()
+    pager = page.split('class="pager"')[1].split("</nav>")[0]
+    assert "0002-zweite.html" in pager and "01-einfuehrung" not in pager, "Blättern nur im Ordner"
+    assert 'href="../index.html">adr/</a>' not in page and 'href="README.html">adr/</a>' in page
+
+
+def test_arc42_links_rewritten_between_chapters_and_adrs(adr_world):
+    site, d, _ = adr_build(adr_world)
+    f = site.files
+    kap = f["r/adr-app/arc42/01-einfuehrung.html"].decode()
+    assert 'href="adr/0001-erste.html#kontext"' in kap
+    assert 'href="adr/README.html"' in kap, "Ordner-Link zeigt auf die README des Ordners"
+    assert 'href="../spec/001-a/index.html"' in kap
+    adr = f["r/adr-app/arc42/adr/0001-erste.html"].decode()
+    assert 'href="../01-einfuehrung.html"' in adr and 'href="0002-zweite.html"' in adr
+    assert 'href="alt/0003-dritte.html"' in adr
+    alt = f["r/adr-app/arc42/adr/alt/0003-dritte.html"].decode()
+    assert 'href="../../../../../static/site.css"' in alt and 'href="../../../../../index.html"' in alt
+
+
+def test_broken_links_detected_listed_and_counted(adr_world):
+    site, d, _ = adr_build(adr_world)
+    got = [(x.file, x.line, x.target) for x in d.broken]
+    assert got == [
+        ("docs/arc42/01-einfuehrung.md", 5, "fehlt.md"),
+        ("docs/arc42/01-einfuehrung.md", 5, "../../../etc/passwd"),
+        ("docs/arc42/01-einfuehrung.md", 8, "bilder/weg.png"),
+        ("docs/arc42/adr/0002-zweite.md", 3, "../nicht-da.md"),
+        ("specs/001-a/spec.md", 3, "tasks.md"),
+    ]
+    assert site.counters["broken"] == 5
+    links = site.files["r/adr-app/links.html"].decode()
+    assert "5 kaputte Links" in links and "<code>../../../etc/passwd</code>" in links
+    assert 'href="arc42/01-einfuehrung.html">docs/arc42/01-einfuehrung.md</a>' in links
+    assert "example.org/nicht-da" not in links, "externe Links werden nicht geprüft"
+    assert '<span class="count err">5</span>' in site.files["r/adr-app/index.html"].decode()
+    assert "5 kaputte Links</span>" in site.files["index.html"].decode()
+    assert "3 kaputte Links" in site.files["r/adr-app/arc42/01-einfuehrung.html"].decode()
+    assert "1 kaputter Link" in site.files["r/adr-app/arc42/adr/0002-zweite.html"].decode()
+    blob = b"".join(site.files.values())
+    assert str(adr_world).encode() not in blob, "keine Serverpfade"
+    assert b"root:" not in blob
+
+
+def test_no_broken_links_page(world):
+    site, data, _ = build(world)
+    z = site.files["r/zweites/links.html"].decode()
+    assert "Keine kaputten Links" in z
+    nav = site.files["r/zweites/index.html"].decode().split("<summary>zweites</summary>")[1].split("</details>")[0]
+    assert "Kaputte Links" not in nav, "Menüeintrag nur bei kaputten Links"
+    assert "keine kaputten Links" in site.files["r/zweites/index.html"].decode()
+
+
+def test_cli_links_and_status(adr_world, tmp_path, capsys, monkeypatch):
+    repo = adr_world / "roles" / "bau1" / "adr-app"
+    assert cli.main(["links", str(repo)]) == 1
+    out, err = capsys.readouterr()
+    assert "docs/arc42/01-einfuehrung.md:5 → fehlt.md" in out and "specs/001-a/spec.md:3 → tasks.md" in out
+    assert "5 kaputte Links" in err
+    ok = make_repo(tmp_path / "ok", {"docs/arc42/01-a.md": "# A\n\n[B](02-b.md)\n", "docs/arc42/02-b.md": "# B\n"})
+    assert cli.main(["links", str(ok)]) == 0
+    assert cli.main(["links", str(tmp_path / "gibtsnicht")]) == 2
+    capsys.readouterr()
+    out_dir, cache = tmp_path / "site", tmp_path / "cache"
+    for k, v in {"POCKET_ARCHITEKTUR_OUT": out_dir, "POCKET_ARCHITEKTUR_CACHE": cache,
+                 "POCKET_ARCHITEKTUR_ROLES_DIR": adr_world / "roles", "POCKET_ARCHITEKTUR_CONF": tmp_path / "x.conf",
+                 "POCKET_ARCHITEKTUR_BROKER_STATUS": tmp_path / "x.json", **ENV}.items():
+        monkeypatch.setenv(k, str(v))
+    monkeypatch.delenv("PLANTUML_JAR", raising=False)
+    assert cli.main(["build"]) == 0
+    log = capsys.readouterr().out
+    assert "adr-app: 5 kaputte Links" in log and ", 5 kaputte Links," in log
+    assert cli.main(["status"]) == 0
+    assert "5 kaputte Links" in capsys.readouterr().out

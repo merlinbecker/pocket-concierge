@@ -20,6 +20,8 @@ from .gitread import MAX_IMAGE, MAX_MARKDOWN, GitError, GitRepo
 from .specs import PHASE_LABEL, Spec, analyze, doc_label
 
 ARC42_DIR = "docs/arc42/"
+ARC42_MAX_DEPTH = 2          # Unterordner unter docs/arc42/, höchstens zwei Ebenen (z. B. adr/ oder adr/alt/)
+ARC42_MAX_FILES = 500        # Markdown-Dateien je Repo unter docs/arc42/
 SPECS_DIR = "specs/"
 IMAGE_EXT = {".png": "png", ".svg": "svg", ".jpg": "jpg", ".jpeg": "jpg", ".gif": "gif", ".webp": "webp"}
 SEARCH_TEXT_LIMIT = 4000
@@ -42,6 +44,15 @@ class Chapter:
     title: str = ""
     number: str = ""
     text: str = ""
+    group: str = ""    # Unterordner relativ zu docs/arc42/ ("" = Kapitel direkt im Ordner)
+
+
+@dataclass
+class BrokenLink:
+    file: str          # Pfad im Repo
+    line: int
+    target: str        # Ziel so, wie es im Markdown steht
+    page: str = ""     # Seite in der Ausgabe, auf der die Datei erscheint
 
 
 @dataclass
@@ -59,10 +70,23 @@ class RepoData:
     texts: dict[str, str] = field(default_factory=dict)       # Pfad im Repo → Markdown
     tree: dict[str, int] = field(default_factory=dict)
     git: GitRepo | None = None
+    broken: list[BrokenLink] = field(default_factory=list)
 
     @property
     def has_arc42(self) -> bool:
         return bool(self.chapters) or self.arc42_readme is not None
+
+    @property
+    def top_chapters(self) -> list[Chapter]:
+        return [c for c in self.chapters if not c.group]
+
+    @property
+    def groups(self) -> dict[str, list[Chapter]]:
+        """Unterordner → Seiten, Ordner und Dateien nach Namen sortiert."""
+        out: dict[str, list[Chapter]] = {}
+        for c in sorted((c for c in self.chapters if c.group), key=lambda c: (c.group, posixpath.basename(c.path))):
+            out.setdefault(c.group, []).append(c)
+        return out
 
 
 def _decode(data: bytes) -> str | None:
@@ -89,10 +113,11 @@ def load_repo(repo: Repo, warnings: list[str]) -> RepoData:
         warnings.append(f"{repo.key}: {e}")
         return d
     wanted = []
-    for path, size in d.tree.items():
+    arc42_count = 0
+    for path, size in sorted(d.tree.items()):
         if not path.endswith(".md"):
             continue
-        in_arc42 = path.startswith(ARC42_DIR) and "/" not in path[len(ARC42_DIR):]
+        in_arc42 = path.startswith(ARC42_DIR) and path[len(ARC42_DIR):].count("/") <= ARC42_MAX_DEPTH
         parts = path.split("/")
         in_specs = parts[0] == "specs" and 3 <= len(parts) <= 4
         if not (in_arc42 or in_specs):
@@ -100,6 +125,12 @@ def load_repo(repo: Repo, warnings: list[str]) -> RepoData:
         if size > MAX_MARKDOWN:
             warnings.append(f"{repo.key}: Datei über 1 MB übersprungen")
             continue
+        if in_arc42:
+            arc42_count += 1
+            if arc42_count > ARC42_MAX_FILES:
+                if arc42_count == ARC42_MAX_FILES + 1:
+                    warnings.append(f"{repo.key}: mehr als {ARC42_MAX_FILES} arc42-Dateien, Rest übersprungen")
+                continue
         wanted.append(path)
     try:
         blobs = git.read_many(sorted(wanted))
@@ -113,12 +144,17 @@ def load_repo(repo: Repo, warnings: list[str]) -> RepoData:
             d.texts[path] = text
     key = repo.key
     for path in sorted(p for p in d.texts if p.startswith(ARC42_DIR)):
-        name = path[len(ARC42_DIR):]
-        if name.lower() == "readme.md":
+        rel = path[len(ARC42_DIR):]
+        group, name = posixpath.split(rel)
+        if not group and name.lower() == "readme.md":
             d.arc42_readme = path
             continue
         stem = name[:-3]
-        safe = re.sub(r"[^A-Za-z0-9._-]", "-", stem)
+        safe = _safe(stem)
+        if group:
+            folder = "/".join(_safe(x) for x in group.split("/"))
+            d.chapters.append(Chapter(path, f"r/{key}/arc42/{folder}/{safe}.html", group=group))
+            continue
         if safe == "index":
             safe = "index-kapitel"
         m = re.match(r"^(\d+)", stem)
@@ -135,6 +171,11 @@ def load_repo(repo: Repo, warnings: list[str]) -> RepoData:
         last = git.commit_date(f"{SPECS_DIR}{dirname}")
         d.specs.append(analyze(dirname, by_dir[dirname], last))
     return d
+
+
+def _safe(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "-", name).strip(".") or "seite"
+    return safe
 
 
 def sanitize_svg(svg: str) -> str:
@@ -157,7 +198,8 @@ class Site:
         self.now = now
         self.stamp = datetime.fromtimestamp(now, timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M")
         self.page_of: dict[tuple[str, str], str] = {}      # (repo key, Pfad im Repo) → Seite
-        self.counters = {"diagrams": 0, "errors": 0, "mermaid": 0}
+        self.counters = {"diagrams": 0, "errors": 0, "mermaid": 0, "broken": 0}
+        self._dirs: dict[str, set[str]] = {}
 
     # ---------- Hilfen ----------
 
@@ -192,7 +234,12 @@ class Site:
     def resolver(self, d: RepoData, src: str, page: str):
         key = d.repo.key
 
-        def resolve(href: str, kind: str) -> str | None:
+        def broken(href: str, line: int) -> None:
+            item = BrokenLink(src, line, unquote(href), page)
+            if all((x.file, x.line, x.target) != (item.file, item.line, item.target) for x in d.broken):
+                d.broken.append(item)
+
+        def resolve(href: str, kind: str, line: int = 0) -> str | None:
             href = href.strip()
             if not href:
                 return None
@@ -213,7 +260,11 @@ class Site:
             else:
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(src), path)) if path else src
             if target == "." or target.startswith("../") or target == "..":
+                broken(href, line)          # zeigt aus dem Repo heraus
                 return None
+            exists = target in d.tree or target in self.dirs_of(d)
+            if not exists:
+                broken(href, line)          # nur gegen den committeten Stand, nie Netz
             if kind == "image":
                 ext = posixpath.splitext(target)[1].lower()
                 if ext not in IMAGE_EXT or self_size(d, target) is None or self_size(d, target) > MAX_IMAGE:
@@ -233,12 +284,25 @@ class Site:
             page_target = self.page_of.get((key, target)) or self.page_of.get((key, target.rstrip("/")))
             if page_target:
                 return quote(self.rel(page, page_target)) + frag
-            if d.github and (target in d.tree or any(p.startswith(target + "/") for p in d.tree)):
+            if d.github and exists:
                 kind_url = "blob" if target in d.tree else "tree"
                 return f"https://github.com/{d.github}/{kind_url}/{d.head}/{quote(target)}{frag}"
             return None
 
         return resolve
+
+    def dirs_of(self, d: RepoData) -> set[str]:
+        key = d.repo.key
+        if key not in self._dirs:
+            dirs: set[str] = set()
+            for p in d.tree:
+                while "/" in p:
+                    p = p.rsplit("/", 1)[0]
+                    if p in dirs:
+                        break
+                    dirs.add(p)
+            self._dirs[key] = dirs
+        return self._dirs[key]
 
     def render_md(self, d: RepoData, src: str, page: str):
         stats = {"diagrams": 0, "errors": 0}
@@ -302,15 +366,24 @@ class Site:
             open_specs = sum(1 for s in d.specs if not s.is_done)
             chapters = "".join(
                 f'<li>{link(c.page, (c.number + " " if c.number else "") + (c.title or posixpath.basename(c.path)))}</li>'
-                for c in d.chapters)
+                for c in d.top_chapters)
+            for group, pages in d.groups.items():
+                is_open = any(c.page == page for c in pages)
+                items = "".join(f"<li>{link(c.page, c.title or posixpath.basename(c.path))}</li>" for c in pages)
+                chapters += (f'<li class="group"><details{" open" if is_open else ""}><summary>{esc(group)}/</summary>'
+                             f'<ul>{items}</ul></details></li>')
             badge = f' <span class="count">{open_specs}</span>' if open_specs else ""
+            links_li = ""
+            if d.broken:
+                count = f' <span class="count err">{len(d.broken)}</span>'
+                links_li = f'<li>{link(f"r/{key}/links.html", "Kaputte Links", count)}</li>'
             out.append(
                 f'<li class="repo"><details{" open" if is_cur else ""}><summary>{esc(d.repo.title)}</summary><ul>'
                 f'<li>{link(f"r/{key}/index.html", "Übersicht")}</li>'
                 f'<li>{link(f"r/{key}/specs.html", "Specs", badge)}</li>'
                 f'<li>{link(f"r/{key}/arc42/index.html", "Architektur")}'
                 f'{"<ul class=chapters>" + chapters + "</ul>" if chapters else ""}</li>'
-                f'</ul></details></li>')
+                f'{links_li}</ul></details></li>')
         out.append("</ul>")
         return "".join(out)
 
@@ -387,6 +460,14 @@ class Site:
                 heading = mdr.first_heading(d.texts[c.path])
                 c.title = re.sub(r"^\d+[.:]?\s*", "", heading) if c.number else heading
                 c.title = c.title or posixpath.basename(c.path)
+            for group, pages in d.groups.items():
+                readme = [c for c in pages if posixpath.basename(c.path).lower() == "readme.md"]
+                self.page_of[(key, ARC42_DIR + group)] = (readme or pages)[0].page
+        for d in self.repos:              # Links vorab prüfen, damit Menü und Plaketten die Zahl kennen
+            for src, page in self.displayed(d):
+                mdr.render(d.texts[src], self.resolver(d, src, page), lambda _s: "")
+            d.broken.sort(key=lambda x: (x.file, x.line))
+            self.counters["broken"] += len(d.broken)
         for d in self.repos:
             self.build_repo(d)
         self.build_start()
@@ -396,31 +477,46 @@ class Site:
             with open(os.path.join(STATIC_DIR, name), "rb") as f:
                 self.add(f"static/{name}", f.read())
 
+    def displayed(self, d: RepoData) -> list[tuple[str, str]]:
+        """(Pfad im Repo, Seite) aller Markdown-Dateien, die die Seite anzeigt."""
+        out = [(c.path, c.page) for c in d.chapters]
+        if d.arc42_readme:
+            out.append((d.arc42_readme, f"r/{d.repo.key}/arc42/index.html"))
+        for s in d.specs:
+            out += [(f"specs/{s.dirname}/{doc}", self.spec_page(d, s, doc)) for doc in s.docs]
+        return out
+
     def build_repo(self, d: RepoData) -> None:
         key, title = d.repo.key, d.repo.title
         # arc42
         chapter_stats = {}
-        for i, c in enumerate(d.chapters):
-            r, stats = self.render_md(d, c.path, c.page)
-            chapter_stats[c.path] = (stats, r.mermaid)
-            c.text = r.text
-            nav = ['<nav class="pager">']
-            if i > 0:
-                p = d.chapters[i - 1]
-                nav.append(f'<a class="prev" href="{esc(self.rel(c.page, p.page))}">← {esc(p.title)}</a>')
-            if i + 1 < len(d.chapters):
-                n = d.chapters[i + 1]
-                nav.append(f'<a class="next" href="{esc(self.rel(c.page, n.page))}">{esc(n.title)} →</a>')
-            nav.append("</nav>")
-            badges = self.page_badges(stats, r.mermaid)
-            crumb = self.crumb(c.page, d, [("Architektur", f"r/{key}/arc42/index.html")])
-            self.add(c.page, self.layout(c.page, f"{c.title} – {title}", crumb + badges + r.html + "".join(nav), key, r.headings))
-            self.index_entry(c.page, (c.number + " " if c.number else "") + c.title, title, r.text)
+        sequences = [d.top_chapters] + list(d.groups.values())
+        for seq in sequences:
+            for i, c in enumerate(seq):
+                r, stats = self.render_md(d, c.path, c.page)
+                chapter_stats[c.path] = (stats, r.mermaid)
+                c.text = r.text
+                nav = ['<nav class="pager">']
+                if i > 0:
+                    p = seq[i - 1]
+                    nav.append(f'<a class="prev" href="{esc(self.rel(c.page, p.page))}">← {esc(p.title)}</a>')
+                if i + 1 < len(seq):
+                    n = seq[i + 1]
+                    nav.append(f'<a class="next" href="{esc(self.rel(c.page, n.page))}">{esc(n.title)} →</a>')
+                nav.append("</nav>")
+                badges = self.page_badges(stats, r.mermaid, broken=self.broken_on(d, c.path))
+                trail = [("Architektur", f"r/{key}/arc42/index.html")]
+                if c.group:
+                    trail.append((f"{c.group}/", self.page_of[(key, ARC42_DIR + c.group)]))
+                crumb = self.crumb(c.page, d, trail)
+                self.add(c.page, self.layout(c.page, f"{c.title} – {title}", crumb + badges + r.html + "".join(nav), key, r.headings))
+                label = (c.number + " " if c.number else "") + c.title
+                self.index_entry(c.page, f"{c.group}/{label}" if c.group else label, title, r.text)
         page = f"r/{key}/arc42/index.html"
         crumb = self.crumb(page, d, [])
         if d.arc42_readme:
             r, stats = self.render_md(d, d.arc42_readme, page)
-            body = crumb + self.page_badges(stats, r.mermaid) + r.html
+            body = crumb + self.page_badges(stats, r.mermaid, broken=self.broken_on(d, d.arc42_readme)) + r.html
             self.index_entry(page, f"arc42 – {title}", title, r.text)
             toc = r.headings
         else:
@@ -428,11 +524,16 @@ class Site:
             toc = None
             if not d.has_arc42:
                 body += '<p class="note">Kein arc42 in diesem Repo (<code>docs/arc42/</code> fehlt im committeten Stand).</p>'
-        if d.chapters:
+        if d.top_chapters:
             body += "<h2 id=\"kapitel\">Kapitel</h2><ol class=\"chapters-list\">" + "".join(
                 f'<li><a href="{esc(self.rel(page, c.page))}">{esc((c.number + " ") if c.number else "")}{esc(c.title)}</a>'
-                f'{self.page_badges(*chapter_stats[c.path], inline=True)}</li>' for c in d.chapters) + "</ol>"
+                f'{self.page_badges(*chapter_stats[c.path], inline=True)}</li>' for c in d.top_chapters) + "</ol>"
+        for group, pages in d.groups.items():
+            body += f'<h2 id="ordner-{esc(mdr.slugify(group))}">Ordner <code>{esc(group)}/</code></h2><ul class="chapters-list">' + "".join(
+                f'<li><a href="{esc(self.rel(page, c.page))}">{esc(c.title)}</a>'
+                f'{self.page_badges(*chapter_stats[c.path], inline=True)}</li>' for c in pages) + "</ul>"
         self.add(page, self.layout(page, f"Architektur – {title}", body, key, toc))
+        self.build_links_page(d)
         # Specs
         for s in d.specs:
             self.build_spec(d, s)
@@ -459,7 +560,13 @@ class Site:
         open_ = sorted((s for s in d.specs if not s.is_done), key=lambda s: s.dirname, reverse=True)
         body = self.crumb(page, d, [], last=False) + f"<h1>{esc(title)}</h1>" + self.repo_meta(d, page)
         body += f'<ul class="facts"><li><a href="specs.html">{len(d.specs)} Specs</a>, davon {len(open_)} offen</li>'
-        body += f'<li><a href="arc42/index.html">{len(d.chapters)} arc42-Kapitel</a></li></ul>'
+        body += f'<li><a href="arc42/index.html">{len(d.top_chapters)} arc42-Kapitel</a>'
+        if d.groups:
+            body += f', {len(d.chapters) - len(d.top_chapters)} Seiten in Unterordnern'
+        body += '</li>'
+        body += (f'<li><a href="links.html">{len(d.broken)} kaputte Link{"s" if len(d.broken) != 1 else ""}</a></li>'
+                 if d.broken else '<li><a href="links.html">keine kaputten Links</a></li>')
+        body += '</ul>'
         if open_:
             body += '<h2 id="offene-specs">Offene Specs</h2>' + "".join(self.spec_card(d, s, page) for s in open_[:10])
         self.add(page, self.layout(page, title, body, key))
@@ -480,7 +587,8 @@ class Site:
                     f'<nav class="tabs" aria-label="Dokumente der Spec">{tabs}</nav>')
             label = f"{s.number} {s.title}".strip()
             self.add(page, self.layout(page, f"{label} ({doc_label(doc)}) – {title}",
-                                       head + self.page_badges(stats, r.mermaid) + r.html, key, r.headings))
+                                       head + self.page_badges(stats, r.mermaid, broken=self.broken_on(d, src)) + r.html,
+                                       key, r.headings))
             self.index_entry(page, f"{label} · {doc_label(doc)}", title, r.text)
 
     def crumb(self, page: str, d: RepoData, trail: list[tuple[str, str]], last: bool = True) -> str:
@@ -489,8 +597,33 @@ class Site:
         return '<p class="crumb">' + " / ".join(items) + "</p>" if last or trail else ""
 
     @staticmethod
-    def page_badges(stats: dict, mermaid: int, inline: bool = False) -> str:
+    def broken_on(d: RepoData, src: str) -> int:
+        return sum(1 for x in d.broken if x.file == src)
+
+    def build_links_page(self, d: RepoData) -> None:
+        """Liste der kaputten relativen Links (Datei, Zeile, Ziel), geprüft gegen den committeten Stand."""
+        key, title = d.repo.key, d.repo.title
+        page = f"r/{key}/links.html"
+        body = self.crumb(page, d, []) + f"<h1>Kaputte Links – {esc(title)}</h1>"
+        body += ('<p class="lead">Relative Links in den angezeigten Markdown-Dateien (arc42 und Specs), deren Ziel es im '
+                 'committeten Stand nicht gibt. Externe Links werden nicht geprüft. Lokal: '
+                 '<code>pocket-architektur links &lt;repo&gt;</code>.</p>')
+        if not d.broken:
+            body += '<p class="note">Keine kaputten Links.</p>'
+        else:
+            rows = "".join(
+                f'<tr><td><a href="{esc(self.rel(page, x.page))}">{esc(x.file)}</a></td><td class="nowrap">{x.line or ""}</td>'
+                f'<td><code>{esc(x.target)}</code></td></tr>' for x in d.broken)
+            body += (f'<p><span class="badge err">{len(d.broken)} kaputte Link{"s" if len(d.broken) != 1 else ""}</span></p>'
+                     f'<div class="table-wrap"><table class="links"><thead><tr><th>Datei</th><th>Zeile</th><th>Ziel</th></tr></thead>'
+                     f'<tbody>{rows}</tbody></table></div>')
+        self.add(page, self.layout(page, f"Kaputte Links – {title}", body, key))
+
+    @staticmethod
+    def page_badges(stats: dict, mermaid: int, inline: bool = False, broken: int = 0) -> str:
         out = []
+        if broken:
+            out.append(f'<span class="badge err">{broken} kaputte{"r" if broken == 1 else ""} Link{"s" if broken != 1 else ""}</span>')
         if stats.get("errors"):
             out.append(f'<span class="badge err">{stats["errors"]} Diagramm{"e" if stats["errors"] != 1 else ""} fehlerhaft</span>')
         if mermaid:
@@ -517,6 +650,8 @@ class Site:
                 badges.append('<span class="badge muted">kein arc42</span>')
             if not d.has_specs and not d.problem:
                 badges.append('<span class="badge muted">kein Spec Kit</span>')
+            if d.broken:
+                badges.append(f'<span class="badge err">{len(d.broken)} kaputte Link{"s" if len(d.broken) != 1 else ""}</span>')
             mer = sum(1 for p, t in d.texts.items() if "```mermaid" in t)
             if mer:
                 badges.append(f'<span class="badge warn">Mermaid in {mer} Datei{"en" if mer != 1 else ""}</span>')

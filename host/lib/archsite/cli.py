@@ -3,6 +3,8 @@
     pocket-architektur build [--force]   Repos prüfen, bei neuem HEAD neu bauen, status.json immer schreiben
     pocket-architektur status            eine Zeile für pocket-status
     pocket-architektur check             Repos und Diagramme prüfen, nichts schreiben
+    pocket-architektur links <repo>      kaputte relative Links eines Repos ausgeben (Datei:Zeile → Ziel), nur lesen;
+                                         <repo> ist ein Pfad zu einem Git-Checkout, Exit 1 bei kaputten Links
 
 Umgebung (setzt die Unit): POCKET_ARCHITEKTUR_OUT (Ausgabe), POCKET_ARCHITEKTUR_CACHE (Cache),
 POCKET_ARCHITEKTUR_ROLES_DIR (Standard ~/roles), POCKET_ARCHITEKTUR_CONF (Standard /etc/pocket-concierge/architektur.conf),
@@ -17,7 +19,8 @@ import sys
 import time
 
 from . import build as b
-from .discover import Conf, discover, parse_conf
+from .discover import Conf, Repo, discover, parse_conf
+from .gitread import is_repo_dir
 from .status import collect
 
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "plantuml")
@@ -100,10 +103,14 @@ def cmd_build(s: dict, force: bool, env: dict) -> int:
             log(f"Hinweis: {w}")
         site = b.build_site(data, render)
         written, removed = b.sync_output(site.files, s["out"], keep={"status.json"})
-        write_json(state_path, {"fingerprint": fp, "built": int(time.time())})
         c = site.counters
+        write_json(state_path, {"fingerprint": fp, "built": int(time.time()), "broken_links": c["broken"]})
+        for d in data:
+            if d.broken:
+                log(f"{d.repo.key}: {len(d.broken)} kaputte Links")
         log(f"gebaut: {len(data)} Repos, {len(site.files)} Dateien ({written} neu, {removed} entfernt), "
             f"{c['diagrams']} Diagramme, {c['errors']} fehlerhaft, {c['mermaid']} nicht migriert, "
+            f"{c['broken']} kaputte Links, "
             f"{time.time() - t0:.1f} s{'' if render else ', ohne PlantUML'}")
     write_json(os.path.join(s["out"], "status.json"), collect(broker_status=s["broker_status"]))
     return 0
@@ -112,13 +119,16 @@ def cmd_build(s: dict, force: bool, env: dict) -> int:
 def cmd_status(s: dict) -> int:
     try:
         with open(os.path.join(s["cache"], "state.json"), encoding="utf-8") as f:
-            built = int(json.load(f).get("built", 0))
+            state = json.load(f)
+        built = int(state.get("built", 0))
+        broken = state.get("broken_links")
     except (OSError, ValueError, TypeError, AttributeError):
         print("Architektur: noch nicht gebaut")
         return 0
     stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(built))
     jar = "mit PlantUML" if s["jar"] and os.path.isfile(s["jar"]) else "ohne PlantUML"
-    print(f"Architektur: /architektur/ zuletzt gebaut {stamp} ({jar})")
+    links = f", {broken} kaputte Links" if isinstance(broken, int) and not isinstance(broken, bool) else ""
+    print(f"Architektur: /architektur/ zuletzt gebaut {stamp} ({jar}{links})")
     return 0
 
 
@@ -126,10 +136,33 @@ def cmd_check(s: dict, env: dict) -> int:
     repos, warnings = discover(s["roles"], env, load_conf(s["conf"]))
     for r in repos:
         d = b.load_repo(r, warnings)
-        print(f"{r.key}: {d.problem or 'ok'}, {len(d.specs)} Specs, {len(d.chapters)} Kapitel")
+        b.build_site([d], None)
+        print(f"{r.key}: {d.problem or 'ok'}, {len(d.specs)} Specs, {len(d.chapters)} Kapitel, "
+              f"{len(d.broken)} kaputte Links")
     for w in warnings:
         print(f"Hinweis: {w}")
     return 0
+
+
+def cmd_links(path: str) -> int:
+    """Kaputte relative Links eines Repos (committeter Stand an HEAD), ohne Netz, ohne zu schreiben."""
+    path = os.path.abspath(path)
+    if not is_repo_dir(path) and not os.path.exists(os.path.join(path, ".git")):
+        print(f"kein Git-Checkout: {path}", file=sys.stderr)
+        return 2
+    warnings: list[str] = []
+    d = b.load_repo(Repo("repo", os.path.basename(path), path, ""), warnings)
+    for w in warnings:
+        print(f"Hinweis: {w}", file=sys.stderr)
+    if d.problem:
+        print(f"Fehler: {d.problem}", file=sys.stderr)
+        return 2
+    site = b.build_site([d], None)
+    for x in d.broken:
+        print(f"{x.file}:{x.line} → {x.target}")
+    print(f"{len(d.broken)} kaputte Links ({len(site.displayed(d))} Dateien geprüft, Stand {d.head[:7]})",
+          file=sys.stderr)
+    return 1 if d.broken else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +172,11 @@ def main(argv: list[str] | None = None) -> int:
     bp.add_argument("--force", action="store_true")
     sub.add_parser("status")
     sub.add_parser("check")
+    lp = sub.add_parser("links", help="kaputte relative Links eines Repos ausgeben")
+    lp.add_argument("repo", help="Pfad zu einem Git-Checkout")
     a = p.parse_args(argv)
+    if a.cmd == "links":
+        return cmd_links(a.repo)
     env = dict(os.environ)
     s = settings(env)
     os.umask(0o022)

@@ -51,6 +51,15 @@
 - [x] T026 arc42 4, 5, 6, 7, 8, 9 (nächste freie ADR-Nummern), 11, 12, 13, 14
 - [x] T027 `docs/anleitung-architektur.md`, `docs/rollen.md`, `docs/bootstrap.md`, Devlog 2026-11-30, Backlog
 
+## Nachtrag 2026-11-30: Unterordner, kaputte Links, Testfix (FR-070 bis FR-076)
+
+- [x] T030 `host/lib/archsite/build.py`: Unterordner von `docs/arc42/` bis zwei Ebenen (Seiten, Gruppen im Menü, Übersicht, Blättern im Ordner, Ordner-Links), Grenze 500 Dateien
+- [x] T031 `host/lib/archsite/markdown.py`, `build.py`: Zeile je Link, Prüfung relativer Links und Bilder gegen den Baum an `HEAD`, Seite `links.html`, Plaketten in Menü, Übersicht, Startseite und Seite
+- [x] T032 `host/lib/archsite/cli.py`: `pocket-architektur links <pfad>`, Anzahl in Log, `status` und `check`
+- [x] T033 [P] `host/tests/test_archsite.py`: Unterordner und Grenzen, Link-Umschreibung, Erkennung kaputter Links mit Zeile, keine Pfade außerhalb, CLI
+- [x] T034 [P] `host/tests/test-pocket-card.sh`: `PKK_ROLE_SOCKET` im Testverzeichnis
+- [x] T035 Doku: `docs/anleitung-architektur.md`, Devlog 2026-11-30; kaputte Links in pocket-concierge außerhalb von `docs/arc42/` (keine gefunden)
+
 ## Zurückgestellt (Phase 5, Entscheidung des Nutzers)
 
 - Sammler mit GitHub über den Broker (Konzept „Fähigkeit statt Geheimnis“ steht aus)

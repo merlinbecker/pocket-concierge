@@ -239,3 +239,24 @@ Alle beantwortet am 2026-11-30 (siehe Clarifications): 1 zurückgestellt (kein L
 ## Betroffene arc42-Kapitel (nach Freigabe)
 
 4 (Lösungsstrategie: Architektur-UI, Diagramm-Regel), 5 (Bausteine: Generator, Sammler, `pocket-activity`, Broker `/v1/pending`), 6 (Abläufe: Bau, Status), 7 (Verteilung: Dienst und Timer, Pakete), 8 (Konzepte: Doku und Diagramme, Datenschutz der UI), 9 (Arbeitsnummern ADR 53, 54; endgültig ADR 55, 56, 57), 10, 11 (Risiken), 12, 13, 14 (Glossar: C4, PlantUML). Alle Kapitel mit Diagrammen durch die Migration.
+
+## Nachtrag 2026-11-30: Unterordner in arc42, kaputte Links, Testfix
+
+**Input**: Auftrag des Concierge vom 2026-11-30. (a) Der Generator zeigt auch Unterordner von `docs/arc42/` (z. B. `docs/arc42/adr/` mit Einzel-ADRs). (b) Er prüft beim Bau alle relativen Links der angezeigten Markdown-Dateien gegen den Repo-Stand und zeigt je Repo eine Liste „Kaputte Links“; dazu ein CLI für die Bau-Rolle. (c) `host/tests/test-pocket-card.sh` isoliert seine Umgebung von echten Sockets des Servers.
+
+### Anforderungen
+
+- **FR-070**: Markdown-Dateien in Unterordnern von `docs/arc42/` bis zu zwei Ebenen tief (`docs/arc42/adr/x.md`, `docs/arc42/adr/alt/x.md`) erscheinen als eigene Seiten unter `r/<repo>/arc42/<ordner>/<datei>.html`. Tiefere Ebenen werden übersprungen. Es gelten dieselben Schutzregeln wie für Kapitel: nur committeter Stand an `HEAD`, keine Symlinks, höchstens 1 MB je Datei, dazu höchstens 500 arc42-Dateien je Repo.
+- **FR-071**: In der Seitenleiste steht je Repo unter „Architektur“ nach den Kapiteln je Unterordner eine aufklappbare Gruppe (`adr/`, `adr/alt/`), Gruppen und Seiten nach Namen sortiert; die Gruppe der aktuellen Seite ist offen. Die arc42-Übersicht listet die Ordner, Blättern geht innerhalb eines Ordners.
+- **FR-072**: Relative Links zwischen Kapiteln und Seiten in Unterordnern (auch auf einen Ordner, z. B. `adr/`) werden auf die erzeugten Seiten umgeschrieben. Ein Link auf einen Ordner zeigt auf dessen `README.md`, sonst auf die erste Seite.
+- **FR-073**: Beim Bau prüft der Generator jeden relativen Link und jedes relative Bild in den angezeigten Markdown-Dateien (arc42 und Specs) gegen den committeten Stand: Kaputt ist ein Ziel, das es dort weder als Datei noch als Ordner gibt oder das aus dem Repo herauszeigt. Externe Links (`http`, `https`, `mailto`) werden nicht abgerufen, Anker innerhalb von Seiten nicht geprüft.
+- **FR-074**: Je Repo gibt es die Seite `r/<repo>/links.html` mit Datei, Zeile und Ziel jedes kaputten Links. Menü, Übersicht des Repos, Startseite und die betroffene Seite zeigen die Anzahl als Plakette. Das Log des Baus nennt die Anzahl je Repo und gesamt, `pocket-architektur status` die Gesamtzahl.
+- **FR-075**: `pocket-architektur links <pfad>` gibt die kaputten Links eines beliebigen Git-Checkouts (Stand an `HEAD`) als `Datei:Zeile → Ziel` aus, ohne zu schreiben; Exit 0 ohne, 1 mit kaputten Links, 2 bei Fehlern. `pocket-architektur check` nennt die Anzahl je Repo.
+- **FR-076**: `host/tests/test-pocket-card.sh` setzt `PKK_ROLE_SOCKET` auf einen Pfad im Testverzeichnis, damit der Test auf dem Server nicht den echten Socket des Kartenverteilers erwischt. pocket-card nutzt keine weiteren Sockets (Eingang, Broker).
+
+### Annahmen
+
+- Die Zeile eines Links ist die erste Zeile seines Absatzes bzw. seiner Tabellenzeile, in der das Ziel steht; bei Referenz-Links die erste Zeile des Absatzes.
+- Ein Link auf eine vorhandene Datei, die die Seite nicht anzeigt (z. B. Code), ist nicht kaputt; er führt wie bisher zu GitHub oder wird Text.
+- Das ältere Layout `arc42/` im Wurzelverzeichnis wird nicht unterstützt (nicht mehr nötig).
+- Erste Ebene eines Unterordners ohne `README.md` bekommt keine eigene Indexseite; die arc42-Übersicht listet ihn.
