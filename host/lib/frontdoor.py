@@ -236,9 +236,9 @@ def site_locations(s: Site, zone: str) -> list[str]:
         if s.spa:
             lines = static[:n] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[n:]
         else:
-            # ohne SPA-Rückfall: index.html nur für /<name>/ selbst, sonst nur vorhandene Dateien
+            # ohne SPA-Rückfall: vorhandene Dateien und index.html in Unterordnern, kein Listing
             out += block(f"location = /{s.name}/", static[:n] + ["index index.html;"] + static[n:])
-            lines = static[:n] + ["try_files $uri =404;"] + static[n:]
+            lines = static[:n] + ["try_files $uri $uri/index.html =404;"] + static[n:]
     else:
         lines = common + [
             f"proxy_pass http://{s.target}{'/' if s.strip else ''};",

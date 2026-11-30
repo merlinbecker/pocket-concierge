@@ -188,7 +188,7 @@ def test_render_static_options(tmp_path, home):
     fd.main(render_args(tmp_path, home, d))
     tailnet, _ = blocks(conf_of(tmp_path))
     assert "try_files $uri $uri/ /spa/index.html;" in tailnet
-    assert "location = /ohne/ {" in tailnet and "try_files $uri =404;" in tailnet
+    assert "location = /ohne/ {" in tailnet and "try_files $uri $uri/index.html =404;" in tailnet
     assert "disable_symlinks on from=$document_root;" in tailnet and "autoindex off;" in tailnet
     assert "limit_except GET { deny all; }" in tailnet
     assert "add_header Cache-Control $pdc_static_cache always;" in tailnet

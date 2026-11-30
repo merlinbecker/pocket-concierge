@@ -190,7 +190,8 @@ expect "ohne SPA: /ohne → 301" "$(pub /ohne -o /dev/null -w '%{http_code}' -H 
 has "ohne SPA: index.html für /ohne/" "$(pub /ohne/ -H "Cookie: $PC")" "Ohne SPA v1"
 has "ohne SPA: Asset" "$(pub /ohne/assets/x.js -H "Cookie: $PC")" "asset-v1"
 expect "ohne SPA: unbekannter Pfad 404" "$(pub /ohne/route -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
-expect "ohne SPA: index.html nur für /ohne/" "$(pub /ohne/sub/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+has "ohne SPA: Unterordner liefert index.html" "$(pub /ohne/sub/ -H "Cookie: $PC")" "unterseite"
+expect "ohne SPA: Ordner ohne index.html 404, kein Listing" "$(pub /ohne/assets/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
 has "Cache: index no-store" "$(pub /ohne/ -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: no-store"
 has "Cache: Asset privat" "$(pub /ohne/assets/x.js -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: private, no-cache"
 has "Cache: 404 privat" "$(pub /ohne/route -D - -o /dev/null -H "Cookie: $PC")" "Cache-Control: private, no-cache"
