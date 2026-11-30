@@ -14,6 +14,7 @@ _CLAR = re.compile(r"\[NEEDS CLARIFICATION:\s*([^\]]+)\]")
 _QA = re.compile(r"^\s*[-*]\s+Q:\s*(.+?)\s*(?:(?:→|->)\s*A:\s*(.*))?$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _OPEN_HEAD = re.compile(r"(?i)\b(offene fragen|open questions)\b")
+_ANSWERED = re.compile(r"(?i)\b(beantwortet|erledigt|geklärt|entschieden|answered|resolved)\b")
 _ISO = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _DE = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 _PREFIX = re.compile(r"^(?:feature specification|spezifikation|spec)\s*:\s*", re.I)
@@ -111,7 +112,7 @@ def _open_question_items(text: str) -> list[str]:
             lv = len(m.group(1))
             if level and lv <= level:
                 level = 0
-            if _OPEN_HEAD.search(m.group(2)):
+            if _OPEN_HEAD.search(m.group(2)) and not _ANSWERED.search(m.group(2)):
                 level = lv
             continue
         if level:
@@ -162,7 +163,8 @@ def analyze(dirname: str, files: dict[str, str], last_commit: str = "") -> Spec:
                 spec.assumptions.append((first_sentence(qa.group(1), 240), first_sentence(qa.group(2), 300)))
     if not spec.is_done:
         for name in ("spec.md", "plan.md"):
-            spec.open_questions += [first_sentence(x, 240) for x in _CLAR.findall(files.get(name, ""))]
+            prose = re.sub(r"(?s)(`+).*?\1", "", re.sub(r"(?ms)^ {0,3}(```|~~~).*?^ {0,3}\1", "", files.get(name, "")))
+            spec.open_questions += [first_sentence(x, 240) for x in _CLAR.findall(prose)]
         spec.open_questions += _open_question_items(spec_text)
         spec.open_questions = list(dict.fromkeys(spec.open_questions))
     else:
