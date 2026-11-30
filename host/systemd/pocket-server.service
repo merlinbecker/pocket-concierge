@@ -25,8 +25,13 @@ Environment=PDC_PORT=@SERVER_PORT@
 Environment=PDC_PUBLIC_PORT=@PUBLIC_PORT@
 # Seiten der Frontdoor für die Startseite (Spec 011)
 Environment=PDC_SITES_FILE=/etc/pocket-concierge/frontdoor/sites.json
+# Anmeldung über GitHub (Spec 015): Zugangsdaten liefert der Rechte-Broker (0600, Dienstnutzer); der Server liest
+# die Datei bei Änderung neu. Ohne Datei oder im Modus password (Standard) bleibt GitHub aus.
+Environment=PDC_GITHUB_CREDENTIAL_FILE=/etc/pocket-concierge/credentials/pocket-server/github-oauth
 EnvironmentFile=-/etc/pocket-concierge/server.env
 EnvironmentFile=-/etc/pocket-concierge/card.env
+# Adresse für den Rückruf von GitHub (PDC_WEB_ORIGIN), von setup-host.sh aus dem Tailscale-Namen erzeugt
+EnvironmentFile=-/etc/pocket-concierge/web-origin.env
 ExecStart=@REPO_DIR@/server/.venv/bin/python serve.py
 Restart=always
 RestartSec=10
