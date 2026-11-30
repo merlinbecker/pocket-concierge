@@ -137,7 +137,7 @@ class WebAuth:
         self.configured = hash_is_valid(self.password_hash)   # Passwort gesetzt (Spec 008)
         self.pw_tag = hashlib.sha256(self.password_hash.encode()).hexdigest()[:16] if self.configured else ""
         self.mode = mode if mode in MODES else "password"
-        self.github_tag = ""   # setzt main.py, solange gültige GitHub-Zugangsdaten vorliegen
+        self.github_tags: dict = {}   # Tag → Konto (ghauth.Account); setzt main.py aus der aktuellen Kontenliste
         self.lifetime = max(1.0, min(float(session_days), 365.0)) * 86400
         self.github_lifetime = max(1.0, min(float(github_days), 365.0)) * 86400
         self.not_before = float(not_before or 0)
@@ -159,12 +159,13 @@ class WebAuth:
 
     @property
     def github_allowed(self) -> bool:
-        return bool(self.github_tag) and self.mode in ("both", "github")
+        return bool(self.github_tags) and self.mode in ("both", "github")
 
     def _tag_for(self, origin: str) -> str:
-        """Erwartete Bindung einer Sitzung dieser Herkunft im aktuellen Zustand, '' = ungültig."""
+        """Erwartete Bindung einer Sitzung dieser Herkunft im aktuellen Zustand, '' = ungültig.
+        GitHub-Sitzungen sind je Konto gebunden (siehe account_of)."""
         if origin == "github":
-            return self.github_tag if self.github_allowed else ""
+            return ""
         if origin in (None, "", "password"):
             return self.pw_tag if self.password_allowed else ""
         if origin == "emergency":
@@ -201,13 +202,15 @@ class WebAuth:
     def csrf_for(secret: str) -> str:
         return hmac.new(secret.encode(), b"csrf", hashlib.sha256).hexdigest()
 
-    def create_session(self, entrance: str, origin: str = "password") -> tuple[str, float]:
+    def create_session(self, entrance: str, origin: str = "password", tag: str = "") -> tuple[str, float]:
+        """Neue Sitzung; bei origin='github' ist tag die Bindung an das Konto (ghauth.Account.tag)."""
         now = self.now()
         secret = secrets.token_urlsafe(32)
         expires = now + {"github": self.github_lifetime, "emergency": EMERGENCY_SESSION}.get(origin, self.lifetime)
         self.q("DELETE FROM web_sessions WHERE expires<=?", (now,))
         self.q("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
-               "VALUES (?,?,?,?,?,?,?)", (self._id(secret), now, expires, now, entrance, self._tag_for(origin), origin))
+               "VALUES (?,?,?,?,?,?,?)", (self._id(secret), now, expires, now, entrance,
+                                          tag if origin == "github" else self._tag_for(origin), origin))
         return secret, expires
 
     def session(self, secret: str | None, entrance: str):
@@ -218,9 +221,13 @@ class WebAuth:
         if not rows:
             return None
         row, now = rows[0], self.now()
-        tag = self._tag_for(row["origin"])
+        if row["origin"] == "github":
+            valid = self.account_of(row) is not None
+        else:
+            tag = self._tag_for(row["origin"])
+            valid = bool(tag) and hmac.compare_digest(row["pw_tag"] or "", tag)
         if (row["expires"] <= now or row["created"] < self.not_before or row["entrance"] != entrance
-                or not tag or not hmac.compare_digest(row["pw_tag"] or "", tag)):
+                or not valid):
             return None
         if now - (row["last_used"] or 0) > 60:
             self.q("UPDATE web_sessions SET last_used=? WHERE id_hash=?", (now, row["id_hash"]))
@@ -228,6 +235,23 @@ class WebAuth:
 
     def delete_session(self, secret: str):
         self.q("DELETE FROM web_sessions WHERE id_hash=?", (self._id(secret),))
+
+    def account_of(self, row):
+        """Konto einer GitHub-Sitzung (ghauth.Account) oder None (andere Herkunft, Konto nicht mehr erlaubt)."""
+        if not row or row["origin"] != "github" or not self.github_allowed:
+            return None
+        return self.github_tags.get(row["pw_tag"] or "")
+
+    def drop_github_sessions(self, keep_tags) -> int:
+        """GitHub-Sitzungen löschen, deren Konto nicht mehr in der Liste steht (Spec 017, FR-006)."""
+        keep = list(keep_tags)
+        sql = "SELECT COUNT(*) AS n FROM web_sessions WHERE origin='github'"
+        cond = f" AND pw_tag NOT IN ({','.join('?' * len(keep))})" if keep else ""
+        n = self.q(sql + cond, keep)[0]["n"]
+        if n:
+            self.q("DELETE FROM web_sessions WHERE origin='github'" + cond, keep)
+            log.warning("%d GitHub-Sitzung(en) beendet: Konto nicht mehr erlaubt", n)
+        return n
 
     # --- Bremse ---
 
@@ -349,7 +373,9 @@ class WebAuth:
 
     def stats(self) -> dict:
         now = self.now()
-        tags = [t for t in (self._tag_for("password"), self._tag_for("github"), EMERGENCY_TAG) if t]
+        tags = [t for t in (self._tag_for("password"), EMERGENCY_TAG) if t]
+        if self.github_allowed:
+            tags += list(self.github_tags)
         sessions = self.q(f"SELECT COUNT(*) AS n FROM web_sessions WHERE expires>? AND created>=? AND pw_tag IN "
                           f"({','.join('?' * len(tags))})", (now, self.not_before, *tags))[0]["n"] if tags else 0
         locks = self.q("SELECT COUNT(*) AS n FROM web_locks WHERE until>?", (now,))[0]["n"]

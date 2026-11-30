@@ -6,15 +6,23 @@ Format `SCHLÜSSEL=wert`, die systemd per `LoadCredential=` bereitstellt (`$CRED
 oder deren Pfad `PDC_GITHUB_CREDENTIAL_FILE` nennt; später liefert sie der Rechte-Broker (Spec 005).
 
 Schlüssel der Datei:
-    PDC_GITHUB_CLIENT_ID, PDC_GITHUB_CLIENT_SECRET, PDC_GITHUB_ALLOWED_ID (numerisch),
+    PDC_GITHUB_CLIENT_ID, PDC_GITHUB_CLIENT_SECRET, PDC_GITHUB_ALLOWED_ID (numerisch, ohne Kontenliste),
     optional PDC_GITHUB_REQUIRE_2FA (Standard 1), PDC_WEB_ORIGIN (sonst aus der Umgebung).
+
+Weitere Konten (Spec 017): Der Broker liefert daneben die Kontenliste ``github-accounts`` (JSON, keine
+Geheimnisse; Pfad ``PDC_GITHUB_ACCOUNTS_FILE``, sonst neben der Credential-Datei). Liegt sie vor, gilt nur sie;
+sonst ist ``PDC_GITHUB_ALLOWED_ID`` das einzige Konto (Eigentümer, alle Seiten). Eine kaputte Liste schaltet
+die GitHub-Anmeldung ab (fail closed).
 
 Werte dieser Datei erscheinen nie in Protokollen, Fehlermeldungen oder Antworten.
 """
 import base64
+import dataclasses
 import hashlib
+import json
 import logging
 import os
+import re
 import secrets
 import stat
 from dataclasses import dataclass, field
@@ -34,6 +42,11 @@ TIMEOUT = 10.0
 KEYS = {"PDC_GITHUB_CLIENT_ID", "PDC_GITHUB_CLIENT_SECRET", "PDC_GITHUB_ALLOWED_ID", "PDC_GITHUB_REQUIRE_2FA",
         "PDC_WEB_ORIGIN"}
 
+ACCOUNTS_NAME = "github-accounts"
+MAX_ACCOUNTS = 50
+SITE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
+OWNER_ONLY = "broker"     # Seite nur für den Eigentümer (Spec 017, FR-009)
+
 # In Tests durch httpx.MockTransport ersetzt; None = echtes Netz.
 TRANSPORT: httpx.BaseTransport | None = None
 
@@ -42,22 +55,57 @@ class GitHubError(Exception):
     """Fehler beim Gespräch mit GitHub. Die Meldung enthält nie Code, Token oder Secret."""
 
 
+def account_tag(account_id: int) -> str:
+    """Bindung einer Sitzung an ihr Konto (wie Spec 015): fehlt das Konto in der Liste, endet die Sitzung."""
+    return hashlib.sha256(f"github:{account_id}".encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Account:
+    """Ein GitHub-Konto mit Zugang zur Webseite. sites=None heißt alle Seiten."""
+    id: int
+    login: str = ""
+    owner: bool = False
+    sites: tuple[str, ...] | None = None
+
+    @property
+    def tag(self) -> str:
+        return account_tag(self.id)
+
+    def may(self, site: str) -> bool:
+        """Darf dieses Konto die Seite öffnen? /broker/ nur der Eigentümer, sonst „alle“ oder Auswahl."""
+        if not site:
+            return True
+        if site == OWNER_ONLY:
+            return self.owner
+        return self.owner or self.sites is None or site in self.sites
+
+
 @dataclass(frozen=True)
 class GitHubConfig:
     client_id: str
     client_secret: str = field(repr=False)
-    allowed_id: int
+    allowed_id: int            # PDC_GITHUB_ALLOWED_ID aus github-oauth, 0 = keine (dann gilt die Kontenliste)
     origin: str
     require_2fa: bool = True
+    accounts: tuple[Account, ...] = ()
 
     @property
     def redirect_uri(self) -> str:
         return self.origin + CALLBACK_PATH
 
     @property
-    def tag(self) -> str:
-        """Bindung der Sitzungen an die erlaubte Konto-ID: ändert sie sich, enden die Sitzungen."""
-        return hashlib.sha256(f"github:{self.allowed_id}".encode()).hexdigest()[:16]
+    def tags(self) -> dict[str, Account]:
+        """Tag → Konto für alle erlaubten Konten."""
+        return {a.tag: a for a in self.accounts}
+
+    def account(self, account_id) -> Account | None:
+        if not isinstance(account_id, int) or isinstance(account_id, bool):
+            return None
+        for a in self.accounts:
+            if a.id == account_id:
+                return a
+        return None
 
 
 def clean_origin(value: str) -> str:
@@ -98,9 +146,9 @@ def make_config(values: dict[str, str], default_origin: str = "") -> tuple[GitHu
     client_id = values.get("PDC_GITHUB_CLIENT_ID", "")
     secret = values.get("PDC_GITHUB_CLIENT_SECRET", "")
     allowed = values.get("PDC_GITHUB_ALLOWED_ID", "")
-    if not client_id or not secret or not allowed:
-        return None, "Client-ID, Client-Secret oder erlaubte Konto-ID fehlt"
-    if not allowed.isdigit() or int(allowed) <= 0:
+    if not client_id or not secret:
+        return None, "Client-ID oder Client-Secret fehlt"
+    if allowed and (not allowed.isdigit() or int(allowed) <= 0):
         return None, "PDC_GITHUB_ALLOWED_ID ist keine Zahl"
     if not all(ch.isprintable() and not ch.isspace() for ch in client_id + secret):
         return None, "Client-ID oder Client-Secret enthält Leer- oder Steuerzeichen"
@@ -108,7 +156,82 @@ def make_config(values: dict[str, str], default_origin: str = "") -> tuple[GitHu
     if not origin:
         return None, "PDC_WEB_ORIGIN fehlt oder ist keine https-Adresse ohne Pfad"
     require = values.get("PDC_GITHUB_REQUIRE_2FA", "1").strip() != "0"
-    return GitHubConfig(client_id, secret, int(allowed), origin, require), ""
+    allowed_id = int(allowed) if allowed else 0
+    accounts = (Account(allowed_id, owner=True),) if allowed_id else ()
+    return GitHubConfig(client_id, secret, allowed_id, origin, require, accounts), ""
+
+
+def parse_accounts(text: str) -> tuple[tuple[Account, ...] | None, str]:
+    """Kontenliste des Brokers (contracts/github-accounts.md): (Konten, '') oder (None, Grund)."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None, "Kontenliste ist kein JSON"
+    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("accounts"), list):
+        return None, "Kontenliste: Format unbekannt"
+    raw = data["accounts"]
+    if not raw:
+        return None, "Kontenliste ist leer"
+    if len(raw) > MAX_ACCOUNTS:
+        return None, "Kontenliste: zu viele Konten"
+    out, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            return None, "Kontenliste: Eintrag ungültig"
+        aid = item.get("id")
+        if not isinstance(aid, int) or isinstance(aid, bool) or aid <= 0 or aid in seen:
+            return None, "Kontenliste: Konto-ID ungültig oder doppelt"
+        seen.add(aid)
+        login = item.get("login") or ""
+        login = "".join(ch for ch in str(login) if ch.isprintable())[:40]
+        sites = item.get("sites", "*")
+        if sites == "*":
+            names = None
+        elif isinstance(sites, list) and all(isinstance(x, str) and SITE_NAME.fullmatch(x) for x in sites):
+            names = tuple(x for x in sites if x != OWNER_ONLY)
+        else:
+            return None, "Kontenliste: Seiten ungültig"
+        out.append(Account(aid, login, item.get("owner") is True, names))
+    owners = [i for i, a in enumerate(out) if a.owner]
+    first = owners[0] if owners else 0
+    # Genau ein Eigentümer (der erste markierte, sonst der erste Eintrag), immer mit allen Seiten.
+    out = [dataclasses.replace(a, owner=(i == first), sites=None if i == first else a.sites)
+           for i, a in enumerate(out)]
+    return tuple(out), ""
+
+
+class AccountsFile:
+    """Kontenliste als Datei; Neu-Einlesen bei Änderung. load() → ('missing'|'ok'|'error', Konten, Grund)."""
+
+    def __init__(self, path: Path | None, strict: bool = True):
+        self.path = Path(path) if path else None
+        self.strict = strict
+        self._key = None
+        self._result = ("missing", None, "")
+
+    def load(self):
+        if not self.path:
+            return "missing", None, ""
+        try:
+            st = self.path.stat()
+        except OSError:
+            self._key, self._result = None, ("missing", None, "")
+            return self._result
+        key = (st.st_mtime_ns, st.st_size, st.st_mode, st.st_uid)
+        if key == self._key:
+            return self._result
+        self._key = key
+        if self.strict and (st.st_mode & (stat.S_IRWXG | stat.S_IRWXO) or st.st_uid not in (0, os.getuid())):
+            self._result = ("error", None, "Kontenliste ist für andere lesbar oder gehört nicht root bzw. dem Dienst")
+        else:
+            try:
+                accounts, problem = parse_accounts(self.path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError):
+                accounts, problem = None, "Kontenliste nicht lesbar"
+            self._result = ("ok", accounts, "") if accounts else ("error", None, problem)
+        if self._result[0] == "error":
+            log.warning("GitHub-Anmeldung aus: %s", self._result[2])
+        return self._result
 
 
 class CredentialSource:
@@ -134,48 +257,78 @@ class FileCredentialSource(CredentialSource):
     sein (FR-015). Credentials von systemd liegen ohnehin in einem nur für den Dienst lesbaren Ordner.
     """
 
-    def __init__(self, path: Path, default_origin: str = "", strict: bool = True):
+    def __init__(self, path: Path, default_origin: str = "", strict: bool = True,
+                 accounts_path: Path | None = None):
         self.path = Path(path)
         self.default_origin = default_origin
         self.strict = strict
+        self.accounts = AccountsFile(accounts_path, strict=strict)
         self.problem = ""
         self._key = None
         self._cfg = None
+        self._cfg_problem = ""
+        self._combined = None   # (Schlüssel, Ergebnis): gleiche Eingaben → gleiches Objekt
 
-    def load(self):
+    def _load_credentials(self):
         try:
             st = self.path.stat()
         except OSError:
-            self._key, self._cfg, self.problem = None, None, "Credential-Datei fehlt"
+            self._key, self._cfg, self._cfg_problem = None, None, "Credential-Datei fehlt"
             return None
         key = (st.st_mtime_ns, st.st_size, st.st_mode, st.st_uid)
         if key == self._key:
             return self._cfg
         self._key, self._cfg = key, None
         if self.strict and (st.st_mode & (stat.S_IRWXG | stat.S_IRWXO) or st.st_uid not in (0, os.getuid())):
-            self.problem = "Credential-Datei ist für andere lesbar oder gehört nicht root bzw. dem Dienst"
-            log.warning("GitHub-Anmeldung aus: %s", self.problem)
+            self._cfg_problem = "Credential-Datei ist für andere lesbar oder gehört nicht root bzw. dem Dienst"
+            log.warning("GitHub-Anmeldung aus: %s", self._cfg_problem)
             return None
         try:
             text = self.path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
-            self.problem = "Credential-Datei nicht lesbar"
+            self._cfg_problem = "Credential-Datei nicht lesbar"
             return None
-        self._cfg, self.problem = make_config(parse_credentials(text), self.default_origin)
+        self._cfg, self._cfg_problem = make_config(parse_credentials(text), self.default_origin)
         if not self._cfg:
-            log.warning("GitHub-Anmeldung aus: %s", self.problem)
+            log.warning("GitHub-Anmeldung aus: %s", self._cfg_problem)
         return self._cfg
+
+    def load(self):
+        cfg = self._load_credentials()
+        state, accounts, why = self.accounts.load()
+        key = (cfg, state, accounts)
+        if self._combined and self._combined[0] == key:
+            self.problem = self._combined[2]
+            return self._combined[1]
+        if not cfg:
+            result, problem = None, self._cfg_problem
+        elif state == "error":
+            result, problem = None, why
+        elif state == "ok":
+            result, problem = dataclasses.replace(cfg, accounts=accounts), ""
+        elif cfg.accounts:
+            result, problem = cfg, ""
+        else:
+            result, problem = None, "keine erlaubte Konto-ID (PDC_GITHUB_ALLOWED_ID oder Kontenliste des Brokers)"
+        self._combined = (key, result, problem)
+        self.problem = problem
+        return result
 
 
 def source_from_env(env=os.environ) -> CredentialSource:
-    """PDC_GITHUB_CREDENTIAL_FILE, sonst $CREDENTIALS_DIRECTORY/github-oauth (systemd), sonst keine."""
+    """PDC_GITHUB_CREDENTIAL_FILE, sonst $CREDENTIALS_DIRECTORY/github-oauth (systemd), sonst keine.
+
+    Kontenliste (Spec 017): PDC_GITHUB_ACCOUNTS_FILE, sonst github-accounts im selben Ordner."""
     origin = env.get("PDC_WEB_ORIGIN", "")
+    accounts = env.get("PDC_GITHUB_ACCOUNTS_FILE", "").strip()
     path = env.get("PDC_GITHUB_CREDENTIAL_FILE", "").strip()
     if path:
-        return FileCredentialSource(Path(path), origin, strict=True)
+        return FileCredentialSource(Path(path), origin, strict=True,
+                                    accounts_path=Path(accounts) if accounts else Path(path).parent / ACCOUNTS_NAME)
     creds = env.get("CREDENTIALS_DIRECTORY", "").strip()
     if creds:
-        return FileCredentialSource(Path(creds) / "github-oauth", origin, strict=False)
+        return FileCredentialSource(Path(creds) / "github-oauth", origin, strict=False,
+                                    accounts_path=Path(accounts) if accounts else Path(creds) / ACCOUNTS_NAME)
     return NoCredentials()
 
 

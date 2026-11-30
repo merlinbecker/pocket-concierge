@@ -16,6 +16,7 @@ import json
 import logging
 import html
 import os
+import posixpath
 import re
 import shlex
 import sqlite3
@@ -26,7 +27,7 @@ import uuid
 import wave
 from pathlib import Path
 
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -108,9 +109,14 @@ WEB = webauth.WebAuth(q, os.environ.get("PDC_WEB_PASSWORD_HASH", ""), env_number
 
 
 def github_config() -> ghauth.GitHubConfig | None:
-    """Aktuelle GitHub-Konfiguration, nur in den Modi both und github; hält WEB.github_tag aktuell."""
+    """Aktuelle GitHub-Konfiguration, nur in den Modi both und github; hält WEB.github_tags aktuell.
+
+    Ändert sich die Kontenliste (Spec 017), enden die Sitzungen entfernter Konten sofort."""
     cfg = GITHUB.load() if LOGIN_MODE in ("both", "github") else None
-    WEB.github_tag = cfg.tag if cfg else ""
+    tags = cfg.tags if cfg else {}
+    if cfg and tags.keys() != WEB.github_tags.keys():
+        WEB.drop_github_sessions(tags)
+    WEB.github_tags = tags
     return cfg
 
 
@@ -283,6 +289,9 @@ class AccessMiddleware:
                 message = dict(message, headers=kept + cache + extra)
             await send(message)
 
+        if row and path.startswith(UI) and not may_open(row, "concierge"):
+            return await JSONResponse({"detail": "Seite für dieses Konto nicht freigegeben"},
+                                      status_code=403)(scope, receive, send_web)
         target = legacy_target(path)
         if target:   # alte Pfade: 308 erhält Methode und Body
             qs = scope.get("query_string", b"").decode("latin-1")
@@ -1050,7 +1059,8 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
     if result != "ok":
         return login_redirect("github")
     uid = user.get("id")
-    if not isinstance(uid, int) or isinstance(uid, bool) or uid != cfg.allowed_id:
+    account = cfg.account(uid)
+    if account is None:
         WEB.failure(source, entrance)
         login = "".join(ch for ch in str(user.get("login", "?")) if ch.isprintable())[:40]
         log.warning("GitHub-Anmeldung abgelehnt: fremdes Konto id=%s login=%s eingang=%s quelle=%s",
@@ -1067,8 +1077,9 @@ async def github_callback(request: Request, code: str = "", state: str = "", err
     old = request.scope.get("pdc_session")
     if old:
         WEB.delete_session(old[0])
-    secret, expires = WEB.create_session(entrance, origin="github")
-    log.info("Login über GitHub: eingang=%s quelle=%s 2fa=%s", label, source, two_fa)
+    secret, expires = WEB.create_session(entrance, origin="github", tag=account.tag)
+    log.info("Login über GitHub: eingang=%s quelle=%s konto=%s 2fa=%s%s", label, source, account.id, two_fa,
+             " (Eigentümer)" if account.owner else "")
     resp = HTMLResponse(continue_page(safe_next(flow["next"])))
     resp.delete_cookie(OAUTH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     resp.set_cookie(COOKIE[entrance], secret, max_age=round(expires - WEB.now()), path="/",
@@ -1106,15 +1117,41 @@ def emergency(request: Request, t: str = ""):
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
+def site_of_uri(uri: str) -> str:
+    """Seitenname aus X-Original-URI so, wie nginx die location wählt: dekodiert, normalisiert, erstes Segment."""
+    path = unquote((uri or "/").split("?", 1)[0].split("#", 1)[0])
+    path = posixpath.normpath("/" + path.lstrip("/"))
+    return path.lstrip("/").split("/", 1)[0].lower()
+
+
+def may_open(row, site: str) -> bool:
+    """Darf diese Sitzung die Seite öffnen (Spec 017)? Passwort und Notzugang gehören dem Eigentümer."""
+    if not site or row["origin"] != "github":
+        return True
+    account = WEB.account_of(row)
+    return bool(account and account.may(site))
+
+
 @app.get("/auth/check")
 def auth_check(request: Request):
     """Prüfstelle für die Frontdoor (nginx auth_request, Spec 011): 204 mit Sitzung, sonst 401.
 
-    Eingang und Allowlist prüft schon die Middleware (Tailnet: fremder Login 403). Für verändernde
-    Anfragen an Seiten (X-Original-Method) muss die Herkunft stimmen (CSRF wie Spec 008), sonst 403.
+    Eingang und Allowlist prüft schon die Middleware (Tailnet: fremder Login 403). Seitenrechte (Spec 017):
+    Seite aus X-PDC-Site (von der Frontdoor je location gesetzt) und aus X-Original-URI; beide müssen für das
+    Konto der Sitzung erlaubt sein, /broker/ nur für den Eigentümer, sonst 403. Für verändernde Anfragen an
+    Seiten (X-Original-Method) muss die Herkunft stimmen (CSRF wie Spec 008), sonst 403.
     """
-    if not request.scope.get("pdc_session"):
+    sess = request.scope.get("pdc_session")
+    if not sess:
         return Response(status_code=401)
+    sites = {site_of_uri(request.headers.get("x-original-uri") or "/"),
+             (request.headers.get("x-pdc-site") or "").strip().lower()}
+    denied = sorted(s for s in sites if not may_open(sess[1], s))
+    if denied:
+        account = WEB.account_of(sess[1])
+        log.warning("Seite nicht freigegeben: seite=%s konto=%s", ",".join(denied)[:60],
+                    account.id if account else "-")
+        return Response(status_code=403)
     method = (request.headers.get("x-original-method") or "GET").upper()
     if method not in SAFE_METHODS and not same_origin(request):
         return Response(status_code=403)
@@ -1141,9 +1178,14 @@ def load_sites(entrance: str) -> list[tuple[str, str, str]]:
 
 @app.get("/", dependencies=[Depends(require_session)])
 def home(request: Request):
-    """Startseite der Frontdoor: Web-UI und angemeldete Seiten (Spec 011, FR-003)."""
-    items = ['<li><a href="/concierge/">Concierge</a><span class="zone">Web-UI</span></li>']
+    """Startseite der Frontdoor: Web-UI und angemeldete Seiten (Spec 011, FR-003), nur die erlaubten (Spec 017)."""
+    row = request.scope["pdc_session"][1]
+    items = []
+    if may_open(row, "concierge"):
+        items.append('<li><a href="/concierge/">Concierge</a><span class="zone">Web-UI</span></li>')
     for name, title, zone in load_sites(request.scope.get("pdc_entrance", "")):
+        if not may_open(row, name):
+            continue
         label = "öffentlich" if zone == "public" else "nur Tailnet"
         items.append(f'<li><a href="/{name}/">{html.escape(title)}</a><span class="zone">{label}</span></li>')
     page = (
