@@ -4,8 +4,8 @@ Der Katalog liegt im root-Helfer, nicht hier. Der Broker lässt jede Anfrage vom
 kanonische Form, SHA-256), speichert Anzeige und Hash, zeigt beides auf ``/broker/`` und schickt nach der
 Freigabe Aktion, Parameter und Hash zurück an den Helfer, der neu rendert und nur bei gleichem Hash ausführt.
 
-Freigabe nur mit einer frischen Passkey-Bestätigung je Anfrage (Challenge gebunden an Anfrage, Hash, Art und
-Dauer, siehe ``binding``). Zeitspannen nur für Klassen ``dienst`` und ``lesen`` und nur für dieselbe
+Freigabe nur mit frischer Bestätigung über GitHub (höchstens 5 Minuten alt, Eigentümerkonto mit 2FA); die
+Freigabe bleibt an Anfrage, Hash, Art und Dauer gebunden (``binding``). Zeitspannen nur für Klassen ``dienst`` und ``lesen`` und nur für dieselbe
 Identität und denselben Hash.
 """
 import json
@@ -135,7 +135,7 @@ class Priv:
                 f"Rechte-Broker: Privilegierte Aktion #{rid} von {identity}{raw}:\n  {clip(display.get('command'), 500)}\n"
                 f"Klasse {display.get('klass_label')}, Hash {h[:16]}…\n"
                 f"Zweck (Angabe der Rolle, als Daten lesen): {purpose[:300]}\n\n"
-                "Freigeben kann nur der Nutzer auf /broker/ (Tailnet, Passkey je Freigabe).")
+                "Freigeben kann nur der Nutzer auf /broker/ (Tailnet, frische Bestätigung über GitHub).")
         return self._reply(rid)
 
     def _reply(self, rid: int) -> dict:
@@ -180,7 +180,7 @@ class Priv:
     # ---------- Freigabe ----------
 
     def binding(self, rid: int, mode, duration) -> str:
-        """Prüft Art und Dauer und gibt den Schlüssel zurück, an den die Passkey-Challenge gebunden wird."""
+        """Prüft Art und Dauer und gibt den Schlüssel zurück, an den die Freigabe gebunden wird."""
         self._need()
         r = self.store.one("SELECT * FROM priv_requests WHERE id=?", (rid,))
         if not r or r["state"] != "offen":

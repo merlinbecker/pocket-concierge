@@ -8,7 +8,6 @@
 #   POCKET_CONCIERGE_BROKER=1               Broker und OpenBao (Standard 1; 0 = aus, Daten bleiben)
 #   POCKET_OPENBAO_VERSION=2.7.3            Version von OpenBao (Standard: unten festgelegt)
 #   POCKET_OPENBAO_SHA256=…                 Pflicht, wenn die Version abweicht (SHA-256 des tar.gz)
-#   POCKET_CONCIERGE_BROKER_SETUP_MODE=1    erster Passkey ohne Step-up, solange keiner existiert
 #   POCKET_CONCIERGE_BROKER_DELIVER=pocket-server   Dienste, die Credential-Dateien bekommen dürfen
 # Mit Härtung H1 (Spec 016, HARDENING_ACTIVE=1 aus host/lib/hardening.sh) zusätzlich PKB_HARDENING=1.
 
@@ -162,9 +161,9 @@ PKB_ALLOWED_LOGINS=$logins
 PKB_ROLES=${POCKET_CONCIERGE_ROLES:-}
 PKB_CONCIERGE_ROLE=${POCKET_CONCIERGE_BROKER_CONCIERGE:-concierge}
 PKB_DELIVER_TARGETS=${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}
-PKB_SETUP_MODE=${POCKET_CONCIERGE_BROKER_SETUP_MODE:-1}
+PKB_SERVER_URL=http://127.0.0.1:${SERVER_PORT:-${POCKET_CONCIERGE_SERVER_PORT:-8000}}
 EOF
-  # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor, erster Passkey nur mit Code.
+  # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor, Ersteinrichtung nur mit Code.
   # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
   if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then
     printf 'PKB_HARDENING=1\n'
@@ -190,6 +189,8 @@ broker_venv() {
   log "Broker: Python-Umgebung ($venv)"
   [[ -x $venv/bin/python ]] || python3 -m venv "$venv" || return 1
   "$venv/bin/pip" install --quiet --disable-pip-version-check -r "$dir/requirements.txt" || return 1
+  # Passkeys entfallen (Nachtrag 2026-11-30): py_webauthn aus einer älteren Umgebung entfernen
+  "$venv/bin/pip" uninstall --quiet --yes webauthn >/dev/null 2>&1 || true
   echo "$sum" > "$venv/.requirements.sha256"
 }
 
@@ -258,9 +259,10 @@ broker_status_line() {
     "Broker:  läuft, OpenBao \($bao), Tresor " +
     ({"ready":"entsperrt","sealed":"VERSIEGELT seit \(.sealed_since | t) (entsperren auf /broker/)","uninitialized":"nicht eingerichtet (auf /broker/ initialisieren)","unavailable":"nicht erreichbar","no_login":"entsperrt, Broker nicht angemeldet"}[.vault] // .vault) +
     (if .locked then ", ALLES GESPERRT" else "" end) +
-    ", offene Anfragen \(.open_requests), Freigaben \(.active_grants), Passkeys \(.passkeys)" +
+    ", offene Anfragen \(.open_requests), Freigaben \(.active_grants), Bestätigung " +
+    (if .github_ready == true then "über GitHub" elif .github_ready == false then "einfach (GitHub fehlt)" else "unbekannt (pocket-server?)" end) +
     (if .hardening then ", privilegierte Anfragen offen \(.priv_open // 0)" else "" end) +
-    (if .setup_open then " (Einrichtungsmodus offen)" else "" end) +
+    (if .setup_open then " (Ersteinrichtung offen)" else "" end) +
     ", Protokoll " + (if .audit_ok then "unverändert" else "GESTÖRT" end)' "$file" 2>/dev/null \
     || printf 'Broker:  läuft (Status nicht lesbar)\n'
 }

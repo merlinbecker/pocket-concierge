@@ -1,18 +1,22 @@
 """Seite ``/broker/`` hinter der Frontdoor (nur Tailnet).
 
-Zugang (alle drei nötig):
-1. Frontdoor-Sitzung: nginx fragt vor jeder Anfrage ``/auth/check`` bei pocket-server (auth_request);
-   für verändernde Anfragen prüft pocket-server dort auch die Herkunft (CSRF wie Spec 008).
+Zugang:
+1. Frontdoor: nginx fragt vor jeder Anfrage ``/auth/check`` bei pocket-server (auth_request); im Tailnet reicht
+   seit dem Nachtrag zu Spec 015 die Tailscale-Identität aus der Allowlist, ohne Web-Sitzung. Für verändernde
+   Anfragen prüft pocket-server dort die Herkunft (CSRF wie Spec 008).
 2. Zone ``tailnet`` (Kopfzeile ``X-PDC-Zone`` der Frontdoor; der öffentliche Eingang kennt ``/broker/`` nicht)
-   und Tailscale-Login aus ``PKB_ALLOWED_LOGINS``.
-3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) mit CSRF-Token; für Eintragen, Freigeben, Verlängern,
-   Entsperren und Aufheben der Sperre zusätzlich Passkey-Step-up (15 Minuten).
+   und Tailscale-Login aus ``PKB_ALLOWED_LOGINS``. Damit ist Ansehen erlaubt.
+3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) mit CSRF-Token; alles, was Rechte erweitert oder den Tresor
+   öffnet (Einrichten, Entsperren, Eintragen, Freigeben, Verlängern, Sperre aufheben, privilegierte Aktionen),
+   braucht einen Step-up: eine frische GitHub-Anmeldung des Eigentümerkontos mit 2FA, höchstens 5 Minuten alt
+   (über pocket-server, ``/auth/github/start?stepup=…``). Passkeys gibt es nicht mehr (Nachtrag 2026-11-30).
+   Ersteinrichtung: Solange pocket-server keine gültigen GitHub-Werte hat, reicht im Tailnet eine einfache
+   Bestätigung ohne zweiten Faktor (im Protokoll vermerkt), mit Härtung H1 nur mit Einmal-Code vom Terminal.
 
 Grenze: Ein lokaler Prozess unter der Kennung der Rollen kann Kopfzeilen 1 und 2 fälschen (über die Frontdoor),
-den Passkey nicht. Darum hängt alles, was Rechte erweitert, am Passkey. Mit Härtung H1 (Spec 016) nimmt der
-Web-Socket nur Verbindungen aus der cgroup der Frontdoor an (``serve.py``), die Frontdoor läuft unter eigener
-Kennung, privilegierte Aktionen brauchen je Freigabe eine eigene Passkey-Bestätigung (Challenge gebunden an
-Anfrage, Hash, Art und Dauer), und der erste Passkey nur mit Einmal-Code vom Terminal.
+eine GitHub-Anmeldung des Eigentümers nicht. In der Ersteinrichtung (ohne GitHub) fehlt dieser Schutz; darum
+ist sie mit H1 an den Einmal-Code gebunden. Mit H1 nimmt der Web-Socket nur Verbindungen aus der cgroup der
+Frontdoor an (``serve.py``), privilegierte Aktionen bleiben an Anfrage, Hash, Art und Dauer gebunden.
 """
 import hashlib
 import hmac
@@ -20,12 +24,11 @@ import logging
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 
-from . import passkey
 from .core import Broker, BrokerError
 
 log = logging.getLogger("pkb.web")
@@ -33,7 +36,7 @@ log = logging.getLogger("pkb.web")
 PREFIX = "/broker"
 COOKIE = "__Host-pkb"
 SESSION_TTL = 12 * 3600
-CHALLENGE_TTL = 300
+NONCE_TTL = 600
 MAX_SESSIONS = 200
 STATIC = Path(__file__).resolve().parent / "static"
 HEADERS = {
@@ -71,7 +74,8 @@ class Sessions:
             oldest = min(self.items, key=lambda k: self.items[k]["created"])
             del self.items[oldest]
         secret = secrets.token_urlsafe(32)
-        s = {"created": now, "csrf": secrets.token_urlsafe(24), "stepup_until": 0.0, "challenge": None}
+        s = {"created": now, "csrf": secrets.token_urlsafe(24), "stepup_until": 0.0, "stepup_kind": "",
+             "nonce": None}
         self.items[self._key(secret)] = s
         return secret, s
 
@@ -126,20 +130,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     def need_stepup(request: Request) -> None:
         if stepup_left(request) <= 0:
-            raise BrokerError("stepup", "Bitte zuerst mit dem Passkey bestätigen")
-
-    def rp(request: Request) -> tuple[str, str]:
-        """(rp_id, origin): beim ersten Passkey aus Host festgehalten, danach nur noch dieser."""
-        host = request.headers.get("host", "").strip().lower()
-        hostname = urlsplit("//" + host).hostname or ""
-        pinned = broker.store.get_state("rp_id")
-        if pinned:
-            if hostname != pinned:
-                raise BrokerError("forbidden", "Adresse passt nicht zum registrierten Passkey")
-            return pinned, broker.store.get_state("origin")
-        if not hostname or "." not in hostname and hostname != "localhost":
-            raise BrokerError("bad_request", "Hostname der Frontdoor unbekannt")
-        return hostname, "https://" + host
+            raise BrokerError("stepup", "Bitte zuerst über GitHub bestätigen (höchstens 5 Minuten alt)")
 
     async def body(request: Request) -> dict:
         try:
@@ -176,13 +167,12 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def state(request: Request):
         st = broker.status()
         return ok(
-            csrf=request.state.session["csrf"], stepup=stepup_left(request), status=st,
+            csrf=request.state.session["csrf"], stepup=stepup_left(request),
+            stepup_kind=request.state.session["stepup_kind"] if stepup_left(request) else "", status=st,
             secrets=broker.secrets(), requests=broker.requests(), grants=broker.grants(),
             priv={"enabled": broker.priv.enabled,
                   "requests": broker.priv.requests() if broker.priv.enabled else [],
                   "grants": broker.priv.grants() if broker.priv.enabled else []},
-            passkeys=[{"id": p["id"], "name": p["name"], "created": p["created"], "last_used": p["last_used"]}
-                      for p in broker.passkeys()],
             roles=cfg.roles, services=cfg.deliver_targets, now=int(now()))
 
     @app.get(PREFIX + "/api/audit")
@@ -190,109 +180,58 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         ok_, msg = broker.store.verify_audit()
         return ok(entries=broker.store.audit_entries(limit, actor, secret, event), chain_ok=ok_, chain=msg)
 
-    # ---------- Passkeys ----------
+    # ---------- Step-up: frische GitHub-Anmeldung, in der Ersteinrichtung einfache Bestätigung ----------
 
-    @app.post(PREFIX + "/api/passkey/options")
-    async def passkey_options(request: Request):
+    @app.post(PREFIX + "/api/stepup/github")
+    def stepup_github(request: Request):
+        """Neue Kennung für eine Bestätigung über GitHub; die Seite öffnet danach die Anmeldung bei GitHub."""
+        nonce = secrets.token_urlsafe(32)
+        request.state.session["nonce"] = (nonce, now() + NONCE_TTL)
+        return ok(url="/auth/github/start?" + urlencode({"stepup": nonce, "next": PREFIX + "/"}))
+
+    @app.post(PREFIX + "/api/stepup/github/check")
+    def stepup_github_check(request: Request):
+        sess = request.state.session
+        pending = sess.get("nonce")
+        if not pending or pending[1] < now():
+            raise BrokerError("bad_request", "Keine Bestätigung angefordert oder abgelaufen, bitte neu starten")
+        st = broker.github_stepup(pending[0])
+        if st is None:
+            raise BrokerError("unavailable", "pocket-server antwortet nicht")
+        got = st.get("confirmed")
+        if not got:
+            broker.store.audit("nutzer", "step-up", result="nicht bestätigt", detail="GitHub")
+            raise BrokerError("forbidden", "Keine frische Bestätigung über GitHub gefunden (Eigentümerkonto mit 2FA, "
+                                           "höchstens 5 Minuten)")
+        sess["nonce"] = None
+        until = min(float(got["ts"]) + cfg.stepup_seconds, now() + cfg.stepup_seconds)
+        if until <= now():
+            raise BrokerError("forbidden", "Bestätigung älter als 5 Minuten, bitte neu")
+        sess["stepup_until"], sess["stepup_kind"] = until, "github"
+        broker.store.audit("nutzer", "step-up", result="ok", detail=f"GitHub, Konto {int(got['account'])}")
+        return ok(stepup=int(until - now()))
+
+    @app.post(PREFIX + "/api/stepup/simple")
+    async def stepup_simple(request: Request):
+        """Ersteinrichtung (Henne-Ei): Ohne gültige GitHub-Werte gibt es keinen zweiten Faktor. Dann reicht im
+        Tailnet eine einfache Bestätigung, mit Härtung H1 nur mit Einmal-Code vom Terminal."""
         data = await body(request)
-        purpose = data.get("purpose")
-        rp_id, _origin = rp(request)
-        creds = [p["cred_id"] for p in broker.passkeys()]
-        if purpose == "register":
-            if creds:
-                need_stepup(request)
-            elif not broker.setup_open():
-                raise BrokerError("forbidden", "Einrichtungsmodus aus (PKB_SETUP_MODE=0)")
-            options, challenge = passkey.registration_options(rp_id, creds)
-        elif purpose == "stepup":
-            if not creds:
-                raise BrokerError("bad_request", "Noch kein Passkey: zuerst anlegen")
-            options, challenge = passkey.authentication_options(rp_id, creds)
-        else:
-            raise BrokerError("bad_request", "purpose: register oder stepup")
-        request.state.session["challenge"] = (purpose, challenge, now() + CHALLENGE_TTL)
-        return ok(options=options)
-
-    def take_challenge(request: Request, purpose: str) -> bytes:
-        ch = request.state.session.get("challenge")
-        request.state.session["challenge"] = None
-        if not ch or ch[0] != purpose or ch[2] < now():
-            raise BrokerError("bad_request", "Bestätigung abgelaufen, bitte neu starten")
-        return ch[1]
-
-    @app.post(PREFIX + "/api/passkey/register")
-    async def passkey_register(request: Request):
-        data = await body(request)
-        challenge = take_challenge(request, "register")
-        rp_id, origin = rp(request)
-        first = not broker.passkeys()
-        if first and not broker.setup_open():
-            raise BrokerError("forbidden", "Einrichtungsmodus aus")
-        if first and cfg.hardening and not broker.take_setup_code(data.get("setup_code")):
-            broker.store.audit("nutzer", "passkey-registrierung", result="Einrichtungscode falsch")
+        if not broker.setup_open():
+            raise BrokerError("forbidden", "Einfache Bestätigung nur, solange GitHub nicht eingerichtet ist")
+        if cfg.hardening and not broker.take_setup_code(data.get("setup_code")):
+            broker.store.audit("nutzer", "step-up", result="Einrichtungscode falsch", detail="einfach")
             raise BrokerError("setup_code", "Einrichtungscode fehlt oder falsch (sudo pocket-broker setup-code)")
-        if not first:
-            need_stepup(request)
-        try:
-            v = passkey.verify_registration(data.get("credential") or {}, challenge, rp_id, origin)
-        except passkey.PasskeyError as e:
-            broker.store.audit("nutzer", "passkey-registrierung", result="abgelehnt", detail=str(e))
-            raise BrokerError("forbidden", str(e)) from None
-        name = "".join(ch for ch in str(data.get("name") or "Passkey") if ch.isprintable())[:40] or "Passkey"
-        with broker.lock:
-            if first and broker.passkeys():
-                raise BrokerError("conflict", "Inzwischen gibt es schon einen Passkey; mit diesem bestätigen")
-            broker.store.x("INSERT INTO passkeys(cred_id, public_key, sign_count, name, created) VALUES(?,?,?,?,?)",
-                           (v["cred_id"], v["public_key"], v["sign_count"], name, now()))
-            if first:
-                broker.store.set_state("rp_id", rp_id)
-                broker.store.set_state("origin", origin)
-        broker.store.audit("nutzer", "passkey-angelegt", detail=f"{name}{' (erster, Einrichtungsmodus)' if first else ''}")
-        if first:
-            broker.notify(f"Rechte-Broker: Der erste Passkey „{name}“ wurde angelegt (Einrichtungsmodus jetzt zu). "
-                          "Falls das nicht der Nutzer war: am Terminal sudo pocket-broker passkey-reset.")
-        request.state.session["stepup_until"] = now() + cfg.stepup_seconds
-        return ok(first=first)
-
-    def verify_passkey(request: Request, cred, challenge: bytes, event: str) -> dict:
-        rp_id, origin = rp(request)
-        cred = cred if isinstance(cred, dict) else {}
-        row = broker.store.one("SELECT * FROM passkeys WHERE cred_id=?", (str(cred.get("id", "")),))
-        if not row:
-            broker.store.audit("nutzer", event, result="unbekannter Passkey")
-            raise BrokerError("forbidden", "Passkey unbekannt")
-        try:
-            count = passkey.verify_authentication(cred, challenge, rp_id, origin, row["public_key"], row["sign_count"])
-        except passkey.PasskeyError as e:
-            broker.store.audit("nutzer", event, result="abgelehnt", detail=str(e))
-            raise BrokerError("forbidden", str(e)) from None
-        broker.store.x("UPDATE passkeys SET sign_count=?, last_used=? WHERE id=?", (count, now(), row["id"]))
-        return row
-
-    @app.post(PREFIX + "/api/passkey/stepup")
-    async def passkey_stepup(request: Request):
-        data = await body(request)
-        challenge = take_challenge(request, "stepup")
-        row = verify_passkey(request, data.get("credential"), challenge, "step-up")
-        request.state.session["stepup_until"] = now() + cfg.stepup_seconds
-        broker.store.audit("nutzer", "step-up", result="ok", detail=row["name"])
+        sess = request.state.session
+        sess["stepup_until"], sess["stepup_kind"] = now() + cfg.stepup_seconds, "einfach"
+        broker.store.audit("nutzer", "step-up", result="ok",
+                           detail="einfache Bestätigung ohne zweiten Faktor (Ersteinrichtung, Tailnet)")
         return ok(stepup=cfg.stepup_seconds)
-
-    @app.post(PREFIX + "/api/passkey/{pid}/delete")
-    def passkey_delete(pid: int, request: Request):
-        need_stepup(request)
-        if len(broker.passkeys()) <= 1:
-            raise BrokerError("bad_request", "Der letzte Passkey bleibt (sonst: sudo pocket-broker passkey-reset)")
-        broker.store.x("DELETE FROM passkeys WHERE id=?", (pid,))
-        broker.store.audit("nutzer", "passkey-entfernt", detail=str(pid))
-        return ok()
 
     # ---------- Tresor ----------
 
     @app.post(PREFIX + "/api/init")
     def init(request: Request):
-        if broker.passkeys():
-            need_stepup(request)
+        need_stepup(request)
         key = broker.initialize("nutzer")
         # Der Schlüssel steht nur in dieser einen Antwort (no-store) und nirgends sonst.
         return JSONResponse({"ok": True, "unseal_key": key}, headers=HEADERS)
@@ -360,25 +299,12 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     # ---------- Privilegierte Aktionen (Spec 016, nur mit Härtung H1) ----------
 
-    @app.post(PREFIX + "/api/priv/{rid}/options")
-    async def priv_options(rid: int, request: Request):
-        data = await body(request)
-        key = broker.priv.binding(rid, data.get("mode"), data.get("duration"))
-        rp_id, _origin = rp(request)
-        creds = [p["cred_id"] for p in broker.passkeys()]
-        if not creds:
-            raise BrokerError("bad_request", "Noch kein Passkey")
-        options, challenge = passkey.authentication_options(rp_id, creds)
-        # Die Challenge gilt genau für diese Anfrage, diesen Hash, diese Art und Dauer.
-        request.state.session["challenge"] = (key, challenge, now() + CHALLENGE_TTL)
-        return ok(options=options)
-
     @app.post(PREFIX + "/api/priv/{rid}/approve")
     async def priv_approve(rid: int, request: Request):
+        """Freigabe mit frischem Step-up über GitHub; gebunden an Anfrage, Hash, Art und Dauer."""
+        need_stepup(request)
         data = await body(request)
         key = broker.priv.binding(rid, data.get("mode"), data.get("duration"))
-        challenge = take_challenge(request, key)
-        verify_passkey(request, data.get("credential"), challenge, "priv-bestätigung")
         return ok(**broker.priv.approve("nutzer", rid, data.get("mode"), data.get("duration"), key))
 
     @app.post(PREFIX + "/api/priv/{rid}/deny")

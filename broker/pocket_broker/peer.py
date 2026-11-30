@@ -2,7 +2,7 @@
 
 - Prozesse einer Rolle laufen in ``system.slice/pocket-role@<name>.service`` → ``rolle:<name>``
 - andere systemd-Dienste → ``dienst:<unit ohne .service>``
-- root außerhalb eines Dienstes → ``admin`` (nur für ``pocket-broker`` am Terminal: sperren, Passkeys zurücksetzen)
+- root außerhalb eines Dienstes → ``admin`` (nur für ``pocket-broker`` am Terminal: sperren, Einrichtungscode)
 - alles andere (Shell per SSH, Nutzer-Sitzungen) → ``nutzer:<uid>``
 
 Angaben des Aufrufers zählen nie. Gegen Wiederverwendung einer PID wird die Startzeit des Prozesses vor

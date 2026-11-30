@@ -3,10 +3,9 @@
 # hier stehen Status, Notfall und die Zustellung des Spools.
 #
 #   pocket-broker status [--short]      Dienste, Tresor, Sperre, Anfragen (ohne Namen von Geheimnissen)
-#   sudo pocket-broker lock             „Alles sperren“ (aufheben nur auf /broker/ mit Passkey)
+#   sudo pocket-broker lock             „Alles sperren“ (aufheben nur auf /broker/ mit Bestätigung über GitHub)
 #   sudo pocket-broker seal             Tresor sofort versiegeln (OpenBao neu starten)
-#   sudo pocket-broker passkey-reset    alle Passkeys löschen, Einrichtungsmodus wieder offen
-#   sudo pocket-broker setup-code       mit Härtung H1: Einmal-Code (15 min) für den ersten Passkey (nur Admin-Kennung)
+#   sudo pocket-broker setup-code       mit Härtung H1: Einmal-Code (15 min) für die Ersteinrichtung ohne GitHub (nur Admin-Kennung)
 #   sudo pocket-broker reset-vault --yes   OpenBao neu aufsetzen (Daten werden beiseitegelegt, nicht gelöscht)
 #   sudo pocket-broker spool            Spool zustellen (läuft automatisch über pocket-broker-spool.path)
 
@@ -154,17 +153,15 @@ case $cmd in
     ;;
   lock)
     need_root lock
-    admin_call /v1/admin/lock >/dev/null && log "Alles gesperrt. Aufheben nur auf /broker/ mit Passkey."
+    admin_call /v1/admin/lock >/dev/null && log "Alles gesperrt. Aufheben nur auf /broker/ mit Bestätigung über GitHub."
     ;;
   seal)
     need_root seal
     systemctl restart openbao.service && log "OpenBao neu gestartet: Tresor versiegelt. Entsperren auf /broker/."
     ;;
   passkey-reset)
-    need_root passkey-reset
-    read -r -p "Alle Passkeys des Brokers löschen und den Einrichtungsmodus öffnen? (ja/nein) " answer
-    [[ $answer == ja ]] || { echo "Abgebrochen."; exit 1; }
-    admin_call /v1/admin/passkey-reset >/dev/null && log "Passkeys gelöscht. Neuen Passkey auf /broker/ anlegen."
+    warn "Passkeys gibt es nicht mehr: Bestätigt wird über eine frische GitHub-Anmeldung (docs/anleitung-broker.md)."
+    exit 2
     ;;
   setup-code)
     need_root setup-code
@@ -172,7 +169,7 @@ case $cmd in
     code="$(jq -r '.code // empty' <<<"$out")"
     [[ -n $code ]] || { warn "Kein Code erhalten: $out"; exit 1; }
     log "Einrichtungscode (15 Minuten, einmal): $code"
-    log "Auf /broker/ beim ersten Passkey eingeben. Den Code nicht weitergeben (nicht in Chat oder Inbox)."
+    log "Auf /broker/ bei der einfachen Bestätigung (Ersteinrichtung) eingeben. Den Code nicht weitergeben (nicht in Chat oder Inbox)."
     ;;
   reset-vault)
     need_root reset-vault "$@"

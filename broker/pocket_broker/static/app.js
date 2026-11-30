@@ -21,62 +21,40 @@ async function call(path, body, method) {
   try { data = await r.json(); } catch (e) { data = { message: "HTTP " + r.status }; }
   if (!r.ok) {
     if (data.error === "stepup") {
-      say("Bitte zuerst mit dem Passkey bestätigen …");
-      if (await stepup()) return call(path, body, method);
+      say(state && state.status.setup_open ? "Bitte zuerst bestätigen (Ersteinrichtung: einfache Bestätigung)." : "Bitte zuerst über GitHub bestätigen (Knopf oben), dann noch einmal.", true);
+      const err = new Error(data.message || "Bestätigung nötig"); err.code = "stepup"; throw err;
     }
     const err = new Error(data.message || ("HTTP " + r.status)); err.code = data.error; throw err;
   }
   return data;
 }
 
-// ---------- WebAuthn ----------
-const b64u = {
-  dec: (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer; },
-  enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""),
-};
-
-function creationOptions(o) {
-  if (window.PublicKeyCredential && PublicKeyCredential.parseCreationOptionsFromJSON) return PublicKeyCredential.parseCreationOptionsFromJSON(o);
-  o.challenge = b64u.dec(o.challenge); o.user.id = b64u.dec(o.user.id);
-  (o.excludeCredentials || []).forEach((c) => { c.id = b64u.dec(c.id); });
-  return o;
-}
-
-function requestOptions(o) {
-  if (window.PublicKeyCredential && PublicKeyCredential.parseRequestOptionsFromJSON) return PublicKeyCredential.parseRequestOptionsFromJSON(o);
-  o.challenge = b64u.dec(o.challenge);
-  (o.allowCredentials || []).forEach((c) => { c.id = b64u.dec(c.id); });
-  return o;
-}
-
-function credJSON(c) {
-  if (typeof c.toJSON === "function") return c.toJSON();
-  const r = c.response, out = { id: c.id, rawId: b64u.enc(c.rawId), type: c.type, clientExtensionResults: c.getClientExtensionResults(), response: { clientDataJSON: b64u.enc(r.clientDataJSON) } };
-  if (r.attestationObject) { out.response.attestationObject = b64u.enc(r.attestationObject); if (r.getTransports) out.response.transports = r.getTransports(); }
-  if (r.authenticatorData) { out.response.authenticatorData = b64u.enc(r.authenticatorData); out.response.signature = b64u.enc(r.signature); if (r.userHandle) out.response.userHandle = b64u.enc(r.userHandle); }
-  return out;
-}
-
+// ---------- Step-up: frische GitHub-Anmeldung (höchstens 5 Minuten), Ersteinrichtung einfach ----------
 async function stepup() {
   try {
-    const o = await call("passkey/options", { purpose: "stepup" });
-    const cred = await navigator.credentials.get({ publicKey: requestOptions(o.options) });
-    await call("passkey/stepup", { credential: credJSON(cred) });
-    say("Bestätigt für 15 Minuten.");
-    await load();
-    return true;
-  } catch (e) { say("Bestätigung fehlgeschlagen: " + e.message, true); return false; }
+    const r = await call("stepup/github", {});
+    $("btn-stepup-check").hidden = false;
+    location.assign(r.url);   // zurück kommt die Seite mit ?bestaetigt=github
+  } catch (e) { say("Bestätigung nicht gestartet: " + e.message, true); }
 }
 
-async function registerPasskey(name) {
+async function stepupCheck(quiet) {
   try {
-    const o = await call("passkey/options", { purpose: "register" });
-    const cred = await navigator.credentials.create({ publicKey: creationOptions(o.options) });
-    const r = await call("passkey/register", { credential: credJSON(cred), name, setup_code: $("setup-code").value.trim() });
-    $("setup-code").value = "";
-    say(r.first ? "Erster Passkey angelegt. Einrichtungsmodus ist jetzt zu." : "Passkey angelegt.");
+    await call("stepup/github/check", {});
+    say("Über GitHub bestätigt (5 Minuten).");
+    if (location.search) history.replaceState(null, "", location.pathname);
     await load();
-  } catch (e) { say("Passkey nicht angelegt: " + e.message, true); }
+  } catch (e) { if (!quiet || e.code !== "bad_request") say("Bestätigung: " + e.message, true); }
+}
+
+async function stepupSimple() {
+  if (!confirm("Einfach bestätigen, ohne zweiten Faktor? Das geht nur, solange GitHub nicht eingerichtet ist, und steht im Protokoll.")) return;
+  try {
+    await call("stepup/simple", { setup_code: $("setup-code").value.trim() });
+    $("setup-code").value = "";
+    say("Bestätigt (einfach, 5 Minuten).");
+    await load();
+  } catch (e) { say("Nicht bestätigt: " + e.message, true); }
 }
 
 // ---------- Anzeige ----------
@@ -98,12 +76,12 @@ function render() {
   const v = $("vault"); v.textContent = "Tresor: " + (labels[st.vault] || st.vault) + (st.sealed_since ? " seit " + fmt(st.sealed_since) : ""); v.className = "state-" + st.vault;
   const l = $("lockstate"); l.textContent = st.locked ? "ALLES GESPERRT" : ""; l.className = st.locked ? "state-locked" : "";
   $("btn-lock").hidden = st.locked; $("btn-unlock").hidden = !st.locked;
-  $("stepup").textContent = state.stepup > 0 ? "Passkey bestätigt (" + Math.ceil(state.stepup / 60) + " min)" : "";
-  $("btn-stepup").hidden = state.passkeys.length === 0;
+  const kinds = { github: "über GitHub", einfach: "einfach, ohne zweiten Faktor" };
+  $("stepup").textContent = state.stepup > 0 ? "Bestätigt " + (kinds[state.stepup_kind] || "") + " (noch " + Math.ceil(state.stepup / 60) + " min)" : "";
+  $("btn-stepup").hidden = st.github_ready !== true;
 
-  const noPasskey = state.passkeys.length === 0;
-  $("setup").hidden = !(noPasskey || st.vault === "uninitialized") && $("init-key").hidden;
-  $("setup-passkey").hidden = !(noPasskey && st.setup_open);
+  $("setup").hidden = !(st.setup_open || st.vault === "uninitialized") && $("init-key").hidden;
+  $("setup-simple").hidden = !st.setup_open;
   $("setup-code-field").hidden = !st.setup_code_required;
   $("setup-init").hidden = st.vault !== "uninitialized";
   $("unseal").hidden = st.vault !== "sealed";
@@ -143,13 +121,6 @@ function render() {
   state.services.forEach((s) => { const o = el("option"); o.value = "dienst:" + s; dl.appendChild(o); });
   const sv = $("svc-service"); if (!sv.options.length) state.services.forEach((s) => { const o = el("option", s); o.value = s; sv.appendChild(o); });
 
-  const pk = $("passkeys"); pk.textContent = "";
-  state.passkeys.forEach((p) => {
-    const li = el("li", p.name + " – angelegt " + fmt(p.created) + ", zuletzt " + fmt(p.last_used) + " ");
-    if (state.passkeys.length > 1) li.appendChild(button("Entfernen", "secondary", action(() => call("passkey/" + p.id + "/delete", {}), "Entfernt.")));
-    pk.appendChild(li);
-  });
-  $("btn-pk-add").disabled = noPasskey;
   renderPriv();
 }
 
@@ -157,10 +128,8 @@ function render() {
 const PRIV_DURATIONS = [["1h", "1 Stunde"], ["1d", "1 Tag"], ["7d", "7 Tage"]];
 
 async function approvePriv(id, mode, duration) {
-  // Eigene Passkey-Bestätigung je Freigabe; die Challenge gilt nur für diese Anfrage, Art und Dauer.
-  const o = await call("priv/" + id + "/options", { mode, duration });
-  const cred = await navigator.credentials.get({ publicKey: requestOptions(o.options) });
-  await call("priv/" + id + "/approve", { mode, duration, credential: credJSON(cred) });
+  // Braucht eine frische Bestätigung über GitHub; die Freigabe gilt nur für diese Anfrage, Art und Dauer.
+  await call("priv/" + id + "/approve", { mode, duration });
 }
 
 function infoBlock(info) {
@@ -196,7 +165,7 @@ function renderPriv() {
     card.appendChild(el("p", "Hash " + r.hash, "mono"));
     card.appendChild(infoBlock(d.info));
     const row = el("div", undefined, "row");
-    row.appendChild(button("Einmal freigeben (Passkey)", "", action(() => approvePriv(r.id, "once"), "Freigegeben, wird ausgeführt.")));
+    row.appendChild(button("Einmal freigeben", "", action(() => approvePriv(r.id, "once"), "Freigegeben, wird ausgeführt.")));
     if (!d.once_only) {
       const sel = el("select"); PRIV_DURATIONS.forEach(([v, t]) => { const o = el("option", t); o.value = v; sel.appendChild(o); });
       row.appendChild(sel);
@@ -253,10 +222,10 @@ function svcPreset() {
 }
 
 $("btn-stepup").onclick = stepup;
+$("btn-stepup-check").onclick = () => stepupCheck(false);
+$("btn-simple").onclick = stepupSimple;
 $("btn-lock").onclick = action(() => call("lock", {}), "Alles gesperrt.");
 $("btn-unlock").onclick = action(() => call("unlock", {}), "Sperre aufgehoben.");
-$("btn-pk-first").onclick = () => registerPasskey($("pk-first-name").value);
-$("btn-pk-add").onclick = () => registerPasskey($("pk-name").value);
 $("svc-preset").onchange = svcPreset;
 $("svc-add").onclick = () => svcField("");
 
@@ -310,5 +279,5 @@ $("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) 
 
 durationSelect($("grant-duration"));
 svcPreset();
-load();
+load().then(() => { if (/[?&]bestaetigt=github/.test(location.search)) stepupCheck(true); });
 setInterval(() => { if (document.visibilityState === "visible" && $("init-key").hidden) load(); }, 30000);

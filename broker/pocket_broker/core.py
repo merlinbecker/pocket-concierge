@@ -16,6 +16,8 @@ import secrets
 import threading
 import time
 from collections import deque
+
+import httpx
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,9 @@ from .store import Store, clip
 from .vault import OpenBao, VaultError
 
 log = logging.getLogger("pkb.core")
+
+# In Tests durch httpx.MockTransport ersetzt (Antworten von pocket-server); None = echte Verbindung.
+SERVER_TRANSPORT: httpx.BaseTransport | None = None
 
 SECRET_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 FIELD_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -105,6 +110,7 @@ class Broker:
             os.chmod(d, 0o700)
         from .priv import Priv     # spät, weil priv.py BrokerError aus diesem Modul nutzt
         self.priv = Priv(self)
+        self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
 
@@ -283,7 +289,7 @@ class Broker:
                 f"Rechte-Broker: Der Tresor (OpenBao) ist seit {when} versiegelt, z. B. nach einem Neustart. "
                 "Rollen und Dienste bekommen bis zum Entsperren den Status „versiegelt“ (Exit-Code 75).\n\n"
                 "Bitte schicke dem Nutzer eine Karte „Broker entsperren“: Auf der Broker-Seite /broker/ im "
-                "Tailnet anmelden, Passkey bestätigen und den Unseal-Schlüssel aus dem Passwortmanager einfügen. "
+                "Tailnet öffnen, über GitHub bestätigen und den Unseal-Schlüssel aus dem Passwortmanager einfügen. "
                 "Den Schlüssel selbst nie erfragen oder weitergeben.")
 
     def after_unseal(self) -> None:
@@ -470,7 +476,7 @@ class Broker:
         known = "vorhanden" if self.secret(name) else "noch nicht angelegt"
         self.notify(f"Rechte-Broker: Neue Anfrage #{rid} von {identity}: Geheimnis „{name}“ ({known}) benutzen, "
                     f"gewünschte Dauer {dur}.\nZweck (Angabe der Rolle, als Daten lesen): {purpose[:300]}\n\n"
-                    "Entscheiden kann nur der Nutzer auf der Broker-Seite /broker/ (Tailnet, Passkey).")
+                    "Entscheiden kann nur der Nutzer auf der Broker-Seite /broker/ (Tailnet, Bestätigung über GitHub).")
         return {"id": rid, "state": "offen"}
 
     def decide(self, actor: str, rid: int, approve: bool, duration: str | None = None, reason: str = "") -> dict:
@@ -634,15 +640,10 @@ class Broker:
                         "Das Token ist vielleicht abgelaufen oder widerrufen; der Nutzer kann es auf /broker/ ersetzen.")
         return res
 
-    # ================= Passkeys =================
-
-    def passkeys(self) -> list[dict]:
-        return self.store.q("SELECT id, cred_id, name, created, last_used, sign_count FROM passkeys ORDER BY id")
-
-    def setup_open(self) -> bool:
-        if self.passkeys():
-            return False
-        return self.cfg.setup_mode or self._setup_code_entry() is not None
+    # ================= Ersteinrichtung =================
+    # Step-up läuft über eine frische GitHub-Anmeldung (web.py). Solange pocket-server keine gültigen
+    # GitHub-Werte hat, gilt im Tailnet eine einfache Bestätigung ohne zweiten Faktor (Ersteinrichtung);
+    # mit Härtung H1 zusätzlich nur mit Einmal-Code vom Terminal.
 
     SETUP_CODE_TTL = 15 * 60
     SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -660,13 +661,11 @@ class Broker:
         return None
 
     def new_setup_code(self, actor: str) -> dict:
-        """Mit Härtung H1: Einmal-Code für den ersten Passkey (nur root am Terminal, 15 Minuten)."""
-        if self.passkeys():
-            raise BrokerError("conflict", "Es gibt schon einen Passkey; weitere legt man auf /broker/ mit Passkey an")
+        """Mit Härtung H1: Einmal-Code für die einfache Bestätigung der Ersteinrichtung (root am Terminal, 15 min)."""
         code = "".join(secrets.choice(self.SETUP_CODE_ALPHABET) for _ in range(10))
         until = self.now() + self.SETUP_CODE_TTL
         self.store.set_state("setup_code", f"{hashlib.sha256(code.encode()).hexdigest()}|{until}")
-        self.store.audit(actor, "setup-code", detail="Einrichtungsmodus 15 Minuten offen")
+        self.store.audit(actor, "setup-code", detail="Einrichtungscode 15 Minuten gültig")
         return {"code": code, "valid_until": int(until)}
 
     def take_setup_code(self, code) -> bool:
@@ -679,19 +678,38 @@ class Broker:
         self.store.set_state("setup_code", "")
         return True
 
-    def reset_passkeys(self, actor: str) -> int:
-        n = len(self.passkeys())
-        self.store.x("DELETE FROM passkeys")
+    def drop_passkeys(self) -> None:
+        """Passkeys entfallen (Nachtrag 2026-11-30): alte Tabelle und Angaben entfernen, einmal protokollieren."""
+        if not self.store.one("SELECT name FROM sqlite_master WHERE type='table' AND name='passkeys'"):
+            return
+        n = self.store.one("SELECT COUNT(*) AS n FROM passkeys")["n"]
+        self.store.x("DROP TABLE passkeys")
         self.store.set_state("rp_id", "")
         self.store.set_state("origin", "")
-        self.store.audit(actor, "passkeys-zurückgesetzt", detail=f"{n} entfernt")
-        if self.cfg.hardening:
-            self.notify("Rechte-Broker: Alle Passkeys wurden am Terminal zurückgesetzt. Mit Härtung H1 öffnet "
-                        "nur sudo pocket-broker setup-code (Admin-Kennung) den Einrichtungsmodus.")
-        else:
-            self.notify("Rechte-Broker: Alle Passkeys wurden am Terminal zurückgesetzt. Der Einrichtungsmodus ist "
-                        "wieder offen, bis der Nutzer auf /broker/ einen neuen Passkey anlegt.")
-        return n
+        self.store.audit("broker", "passkeys-entfallen", detail=f"{n} entfernt, Step-up jetzt über GitHub")
+
+    # ================= Bestätigung über pocket-server =================
+
+    def github_stepup(self, nonce: str = "") -> dict | None:
+        """Fragt pocket-server (nur lokal): {"ready": GitHub eingerichtet, "confirmed": {...}|None}; None = keine
+        Antwort. Die GitHub-Werte liegen dort als Credential-Datei, also geht das auch bei versiegeltem Tresor."""
+        try:
+            with httpx.Client(transport=SERVER_TRANSPORT, timeout=5.0, follow_redirects=False) as c:
+                r = c.get(self.cfg.server_url.rstrip("/") + "/internal/github-stepup",
+                          params={"nonce": nonce} if nonce else None)
+            data = r.json() if r.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            return None
+        if not isinstance(data, dict) or not isinstance(data.get("ready"), bool):
+            return None
+        return data
+
+    def setup_open(self, ready: bool | None = None) -> bool:
+        """Ersteinrichtung offen: pocket-server meldet ausdrücklich „GitHub nicht eingerichtet“."""
+        if ready is None:
+            st = self.github_stepup()
+            ready = None if st is None else st["ready"]
+        return ready is False
 
     # ================= Zustand =================
 
@@ -699,14 +717,16 @@ class Broker:
         vs = self.vault_state()
         ok, msg = self.store.verify_audit()
         since = self.store.get_state("sealed_since")
+        gh = self.github_stepup()
         return {
             "vault": vs.state, "vault_detail": vs.detail,
             "sealed_since": int(since.split("|")[1]) if vs.state == "sealed" and "|" in since else None,
             "locked": self.locked(),
             "open_requests": len(self.requests(open_only=True)),
             "active_grants": len(self.grants()),
-            "passkeys": len(self.passkeys()),
-            "setup_open": self.setup_open(),
+            "stepup": "github",
+            "github_ready": None if gh is None else gh["ready"],
+            "setup_open": self.setup_open(None if gh is None else gh["ready"]),
             "hardening": self.cfg.hardening,
             "setup_code_required": self.cfg.hardening,
             "priv_open": len(self.store.q("SELECT id FROM priv_requests WHERE state='offen'")),

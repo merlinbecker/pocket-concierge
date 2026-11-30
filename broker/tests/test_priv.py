@@ -56,7 +56,7 @@ def runner():
 @pytest.fixture
 def hcfg(tmp_path):
     return Config(data_dir=tmp_path / "data", run_dir=tmp_path / "run", allowed_logins={LOGIN},
-                  roles=["bauen", "wissen"], hardening=True, setup_mode=False, web_peer="dienst:pocket-frontdoor")
+                  roles=["bauen", "wissen"], hardening=True, web_peer="dienst:pocket-frontdoor")
 
 
 @pytest.fixture
@@ -65,10 +65,6 @@ def hb(hcfg, vault, clock, runner):
     b = Broker(hcfg, vault=vault, now=clock)
     b.priv.client = InProcessClient(pd.Helper(runner=runner, path_problem=lambda p: "", log=lambda t: None))
     b.priv.spawn = lambda fn, *a: fn(*a)          # synchron für Tests
-    b.store.x("INSERT INTO passkeys(cred_id, public_key, sign_count, name, created) VALUES('cred-1', x'00', 0, "
-              "'Test', 0)")
-    b.store.set_state("rp_id", HOST)
-    b.store.set_state("origin", f"https://{HOST}")
     return b
 
 
@@ -178,88 +174,67 @@ def test_helper_unreachable(hcfg, vault, clock):
 
 
 def test_setup_code(hb, clock):
-    hb.store.x("DELETE FROM passkeys")
-    assert not hb.setup_open()
     code = hb.new_setup_code("admin")["code"]
-    assert hb.setup_open() and not hb.take_setup_code("FALSCH")
+    assert not hb.take_setup_code("FALSCH")
     assert hb.take_setup_code(code.lower()) and not hb.take_setup_code(code)
-    hb.new_setup_code("admin")
+    code = hb.new_setup_code("admin")["code"]
     clock.advance(15 * 60 + 1)
-    assert not hb.setup_open()
+    assert not hb.take_setup_code(code)
 
 
 # ---------- Webseite ----------
 
 @pytest.fixture
-def ui(hb, clock, monkeypatch):
-    from pocket_broker import passkey
-    monkeypatch.setattr(passkey, "authentication_options", lambda rp_id, c: ({"rpId": rp_id}, os.urandom(32)))
-    monkeypatch.setattr(passkey, "registration_options", lambda rp_id, ex: ({"rp": {"id": rp_id}}, b"c" * 32))
-    monkeypatch.setattr(passkey, "verify_registration",
-                        lambda cred, ch, rp_id, origin: {"cred_id": cred["id"], "public_key": b"pk", "sign_count": 0})
-
-    def auth(cred, challenge, rp_id, origin, public_key, sign_count):
-        if cred.get("ok") != 1:
-            raise passkey.PasskeyError("Bestätigung abgelehnt: Test")
-        return sign_count + 1
-    monkeypatch.setattr(passkey, "verify_authentication", auth)
+def ui(hb, clock):
     c = TestClient(web.create_app(hb, now=clock), base_url=f"https://{HOST}")
     c.headers.update(H)
     c.token = c.get("/broker/api/state").json()["csrf"]
     return c
 
 
+def github_stepup(ui, pserver, clock, age=0):
+    url = post(ui, "stepup/github").json()["url"]
+    pserver.confirm(url.split("stepup=", 1)[1].split("&", 1)[0], clock() - age)
+    return post(ui, "stepup/github/check")
+
+
 def post(c, path, body=None):
     return c.post("/broker/api/" + path, json=body or {}, headers={"X-PKB-CSRF": c.token})
 
 
-def test_web_approve_needs_fresh_bound_passkey(ui, hb, runner):
+def test_web_approve_needs_fresh_github_stepup(ui, hb, runner, clock, pserver):
     r = hb.priv.request(ROLE, "systemctl", ["restart", "nginx.service"], "Konfiguration neu laden")
     hb.priv.client.helper.run_quiet = lambda argv, timeout=30: "LoadState=loaded\nFragmentPath=/lib/x\n"
     st = ui.get("/broker/api/state").json()
     assert st["priv"]["enabled"] and st["priv"]["requests"][0]["display"]["command"] == \
         "/usr/bin/systemctl restart -- nginx.service"
-    # Step-up allein reicht nicht
-    assert post(ui, "passkey/options", {"purpose": "stepup"}).status_code == 200
-    assert post(ui, "passkey/stepup", {"credential": {"id": "cred-1", "ok": 1}}).status_code == 200
-    a = post(ui, f"priv/{r['id']}/approve", {"mode": "once", "credential": {"id": "cred-1", "ok": 1}})
+    # ohne Step-up nichts
+    a = post(ui, f"priv/{r['id']}/approve", {"mode": "once"})
+    assert a.status_code == 401 and runner.calls == []
+    # zu alte GitHub-Anmeldung zählt nicht
+    assert github_stepup(ui, pserver, clock, age=6 * 60).status_code == 403
+    assert post(ui, f"priv/{r['id']}/approve", {"mode": "once"}).status_code == 401
+    assert github_stepup(ui, pserver, clock).status_code == 200
+    # Bindung bleibt: Art und Dauer werden geprüft
+    a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "99d"})
     assert a.status_code == 400 and runner.calls == []
-    # Challenge für „einmalig“ gilt nicht für „Zeitspanne“
-    assert post(ui, f"priv/{r['id']}/options", {"mode": "once"}).status_code == 200
-    a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "1d",
-                                             "credential": {"id": "cred-1", "ok": 1}})
-    assert a.status_code == 400 and runner.calls == []
-    # falscher Passkey
-    assert post(ui, f"priv/{r['id']}/options", {"mode": "once"}).status_code == 200
-    assert post(ui, f"priv/{r['id']}/approve", {"mode": "once", "credential": {"id": "cred-1", "ok": 0}}).status_code == 403
-    # richtig
-    assert post(ui, f"priv/{r['id']}/options", {"mode": "window", "duration": "1h"}).status_code == 200
-    a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "1h",
-                                             "credential": {"id": "cred-1", "ok": 1}})
+    a = post(ui, f"priv/{r['id']}/approve", {"mode": "window", "duration": "1h"})
     assert a.status_code == 200, a.text
     assert runner.calls == [["/usr/bin/systemctl", "restart", "--", "nginx.service"]]
     gid = ui.get("/broker/api/state").json()["priv"]["grants"][0]["id"]
     assert post(ui, f"priv/grants/{gid}/revoke").status_code == 200
     assert hb.priv.grants() == []
+    # die Bestätigung gilt 5 Minuten, danach nicht mehr
+    r2 = hb.priv.request(ROLE, "systemctl", ["restart", "nginx.service"], "noch einmal")
+    clock.advance(5 * 60 + 1)
+    assert post(ui, f"priv/{r2['id']}/approve", {"mode": "once"}).status_code == 401
 
 
-def test_web_deny_without_passkey(ui, hb):
+def test_web_deny_without_stepup(ui, hb):
     r = hb.priv.request(ROLE, "raw", ["/usr/bin/id"], "Test")
     assert ui.get("/broker/api/state").json()["priv"]["requests"][0]["display"]["raw"] is True
     assert post(ui, f"priv/{r['id']}/deny", {"reason": "nein"}).status_code == 200
     assert hb.priv.get(ROLE, r["id"])["state"] == "abgelehnt"
-
-
-def test_web_first_passkey_needs_setup_code(ui, hb):
-    hb.store.x("DELETE FROM passkeys")
-    assert post(ui, "passkey/options", {"purpose": "register"}).status_code == 403     # Einrichtungsmodus zu
-    code = hb.new_setup_code("admin")["code"]
-    assert post(ui, "passkey/options", {"purpose": "register"}).status_code == 200
-    r = post(ui, "passkey/register", {"credential": {"id": "neu"}, "setup_code": "FALSCHFALS"})
-    assert r.status_code == 403 and r.json()["error"] == "setup_code"
-    assert post(ui, "passkey/options", {"purpose": "register"}).status_code == 200
-    r = post(ui, "passkey/register", {"credential": {"id": "neu"}, "setup_code": code})
-    assert r.status_code == 200 and r.json()["first"]
 
 
 # ---------- Rollen-API mit pocket-priv ----------
@@ -346,13 +321,10 @@ def test_admin_endpoints_with_hardening(hb, role_socket):
         r = c.getresponse()
         return r.status, json.loads(r.read())
     who["uid"] = 0                                  # Rolle mit sudo-Allowlist: uid 0, aber Rollen-cgroup
-    assert post_admin("/v1/admin/passkey-reset")[0] == 403
+    assert post_admin("/v1/admin/passkey-reset")[0] == 404
     assert post_admin("/v1/admin/setup-code")[0] == 403
     assert post_admin("/v1/admin/lock")[0] == 200
     who["identity"] = "admin"
-    status, data = post_admin("/v1/admin/setup-code")
-    assert status == 409                            # es gibt schon einen Passkey
-    assert post_admin("/v1/admin/passkey-reset")[0] == 200
     status, data = post_admin("/v1/admin/setup-code")
     assert status == 200 and len(data["code"]) == 10
 
@@ -416,7 +388,8 @@ def _server_state():
 
 
 def test_config_from_env():
-    c = Config.from_env({"PKB_HARDENING": "1", "PKB_SETUP_MODE": "1"})
-    assert c.hardening and not c.setup_mode and c.web_peer == "dienst:pocket-frontdoor"
+    c = Config.from_env({"PKB_HARDENING": "1", "PKB_SERVER_URL": "http://127.0.0.1:18000"})
+    assert c.hardening and c.web_peer == "dienst:pocket-frontdoor" and c.server_url == "http://127.0.0.1:18000"
     c = Config.from_env({})
-    assert not c.hardening and c.setup_mode and c.web_peer == ""
+    assert not c.hardening and c.web_peer == "" and c.server_url == "http://127.0.0.1:8000"
+    assert c.stepup_seconds == 300

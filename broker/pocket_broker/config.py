@@ -27,10 +27,10 @@ class Config:
     roles: list[str] = field(default_factory=list)
     deliver_targets: list[str] = field(default_factory=lambda: ["pocket-server"])
     concierge: str = "concierge"
-    setup_mode: bool = True            # erster Passkey ohne Step-up, solange keiner existiert
     allow_http_local: bool = False     # nur Tests: http://127.0.0.1 als Ziel
     credentials_dir: str = ""
-    stepup_seconds: int = 15 * 60
+    stepup_seconds: int = 5 * 60       # Step-up: frische GitHub-Anmeldung bzw. einfache Bestätigung, 5 Minuten
+    server_url: str = "http://127.0.0.1:8000"   # pocket-server (nur lokal): Bestätigung über GitHub
     request_timeout: float = 60.0
     max_upload: int = 20 * 1024 * 1024
     max_response: int = 5 * 1024 * 1024
@@ -85,7 +85,7 @@ class Config:
             deliver_targets=[s for s in _list(env.get("PKB_DELIVER_TARGETS", "pocket-server"))
                              if SERVICE_NAME.fullmatch(s)],
             concierge=env.get("PKB_CONCIERGE_ROLE", "concierge") or "concierge",
-            setup_mode=flag("PKB_SETUP_MODE", "1") and not hardening,
+            server_url=env.get("PKB_SERVER_URL", "http://127.0.0.1:8000") or "http://127.0.0.1:8000",
             allow_http_local=flag("PKB_ALLOW_HTTP_LOCAL", "0"),
             credentials_dir=env.get("CREDENTIALS_DIRECTORY", ""),
         )

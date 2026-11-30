@@ -140,3 +140,36 @@ def files_text(*dirs) -> bytes:
             if p.is_file():
                 out += p.read_bytes()
     return out
+
+
+class FakeServer:
+    """Attrappe für pocket-server /internal/github-stepup: GitHub eingerichtet?, Bestätigungen je Kennung."""
+
+    OWNER = 4242
+
+    def __init__(self):
+        self.ready = True
+        self.up = True
+        self.confirmed: dict[str, dict] = {}   # nonce → {"account", "ts"}
+        self.calls = 0
+
+    def confirm(self, nonce, ts, account=OWNER):
+        self.confirmed[nonce] = {"account": account, "ts": ts}
+
+    def handler(self, request):
+        import httpx
+        self.calls += 1
+        if not self.up:
+            raise httpx.ConnectError("aus")
+        assert request.url.path == "/internal/github-stepup"
+        nonce = request.url.params.get("nonce", "")
+        return httpx.Response(200, json={"ready": self.ready, "confirmed": self.confirmed.pop(nonce, None)})
+
+
+@pytest.fixture(autouse=True)
+def pserver(monkeypatch):
+    import httpx
+    from pocket_broker import core
+    fake = FakeServer()
+    monkeypatch.setattr(core, "SERVER_TRANSPORT", httpx.MockTransport(fake.handler))
+    return fake
