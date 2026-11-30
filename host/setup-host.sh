@@ -22,6 +22,8 @@
 #   7. Rechte-Broker (Spec 005, POCKET_CONCIERGE_BROKER=1 Standard): Systemnutzer pocket-broker und openbao,
 #      OpenBao (festgelegte Version, Signatur und SHA-256 geprüft, nur Unix-Socket), pocket-broker, Spool;
 #      Seite /broker/ nur im Tailnet. OpenBao bleibt uninitialisiert, bis der Nutzer es auf /broker/ einrichtet.
+#   6c. Bilderrahmen-Upload (Spec 020, POCKET_CONCIERGE_FRAME_PUSH, Standard aus): pocket-frame-push.service,
+#      Identität dienst:pocket-frame-push beim Broker
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
 #      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
@@ -42,6 +44,8 @@ source "$HOST_DIR/lib/broker.sh"
 source "$HOST_DIR/lib/weblogin.sh"
 # shellcheck source=/dev/null  # host/lib/hardening.sh (Härtung H1, Spec 016)
 source "$HOST_DIR/lib/hardening.sh"
+# shellcheck source=/dev/null  # host/lib/framepush.sh (Bilderrahmen-Upload, Spec 020)
+source "$HOST_DIR/lib/framepush.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -569,6 +573,9 @@ else
   setup_funnel
   update_web_origin
 fi
+
+# --- 6c. Bilderrahmen-Upload (Spec 020, Standard aus) ------------------------------------
+frame_push_apply || true
 
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings

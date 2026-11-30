@@ -97,6 +97,8 @@ Frontdoor (Spec 011): eigene nginx-Instanz `pocket-frontdoor.service` (Ubuntu-Pa
 
 Erinnerungen (Spec 009): `pocket-remind.timer` und `pocket-remind.service` laufen als Pocket-Benutzer im Minutentakt; Zustand unter `~/.local/state/pocket-concierge/reminders/`, Einstellungen optional in `/etc/pocket-concierge/remind.env` (Zeitzone, Frist, Takt).
 
+Bilderrahmen-Upload (Spec 020): `pocket-frame-push.service` läuft als Pocket-Benutzer dauerhaft (Python der Server-Venv), nur wenn `POCKET_CONCIERGE_FRAME_PUSH` in `pocket-concierge.env` gesetzt ist; liest `pdc.db` nur lesend, spricht nur mit `role.sock` des Brokers (Identität `dienst:pocket-frame-push`) und per `pocket-inbox` mit dem Concierge. Zustand `~/.local/state/pocket-concierge/frame-push.json`.
+
 Quota (Spec 003): `pocket-quota.timer` und `pocket-quota.service` laufen als Pocket-Benutzer alle 5 Minuten; `pocket-watch.service` liest zusätzlich `remind.env` und `quota.env`. Zustand unter `~/.local/state/pocket-concierge/quota/` (`state.json`, Lesestand der Verläufe, Statuszeilen-Werte je Rolle) und wie bisher `paused-until`. Einstellungen optional in `/etc/pocket-concierge/quota.env`. `setup-host.sh` trägt in `~/.claude/settings.json` die Statuszeile `/usr/local/bin/pocket-quota statusline` ein, wenn keine gesetzt ist.
 
 Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbst mit Pillow aus `server/requirements.txt` im venv des Servers; `setup-host.sh` installiert es bei geänderter Prüfsumme der Anforderungen (`sudo pocket-update`). Kein node und kein Browser auf dem Server. Fehlt Pillow, antwortet nur der Bild-Endpunkt mit 503.

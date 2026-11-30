@@ -282,6 +282,7 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 - Eine Anfrage erzeugt einen Hinweis an den Concierge (ohne Geheimnis); freigeben kann nur der Nutzer, mit Dauer und jederzeit entziehbar.
 - Nach jedem Neustart ist der Tresor versiegelt. Der Broker meldet das einmal an den Concierge; der Concierge schickt dem Nutzer eine Karte „Broker entsperren“.
 - Dienste des Servers (z. B. pocket-server für die GitHub-Anmeldung) können Zugangsdaten als Datei bekommen, die nur der Dienst lesen kann; an Rollen geht nie Klartext.
+- Dienste des Servers mit eigener Unit nutzen `pocket-secret` unter eigener Identität `dienst:<unit>`, z. B. der Bilderrahmen-Upload `dienst:pocket-frame-push` (Spec 020, `POCKET_CONCIERGE_FRAME_PUSH`, Standard aus; [Anleitung](anleitung-broker.md), Abschnitt 7). Eine Freigabe für eine Rolle gilt nicht für den Dienst und umgekehrt.
 - Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
 
 ## Härtung H1: Rollen ohne allgemeines sudo

@@ -173,7 +173,7 @@ curl -fsS -H "X-Card-Token: $PDC_CARD_TOKEN" \
   "http://127.0.0.1:8000/internal/render/picpak?key=heute-2026-12-02" -o heute.png   # neueste Karte zum Schlüssel
 ```
 
-Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute. Vorschau in der Web-UI: `/concierge/?profile=picpak`. Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder in `server/tests/fixtures/picpak/` (Spec 014). Den Upload zum Bilderrahmen-Dienst übernimmt später der Rechte-Broker (Spec 005).
+Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute. Vorschau in der Web-UI: `/concierge/?profile=picpak`. Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder in `server/tests/fixtures/picpak/` (Spec 014). Den Upload zum Bilderrahmen-Dienst übernimmt der Dienst `pocket-frame-push` über den Rechte-Broker (Spec 020, standardmäßig aus; Einrichtung: [anleitung-broker.md](anleitung-broker.md), Abschnitt 7).
 
 ## Interaktionen
 

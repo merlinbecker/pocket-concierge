@@ -44,6 +44,8 @@ jobs:
         run: bash host/tests/test-pocket-site.sh
       - name: Test Rechte-Broker (OpenBao-Prüfung, Spool, Units)
         run: bash host/tests/test-broker.sh
+      - name: Test Bilderrahmen-Upload (Unit, Ein/Aus, Statuszeile)
+        run: bash host/tests/test-frame-push.sh
       - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
         run: bash host/tests/test-hardening.sh
       - name: sudoers der Härtung mit dem echten visudo

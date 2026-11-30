@@ -1,0 +1,30 @@
+# Pocket Concierge: Tages- und Abendkarte automatisch auf den Bilderrahmen laden (Spec 020).
+# Eigene Unit, damit der Rechte-Broker den Dienst an seiner cgroup als dienst:pocket-frame-push erkennt;
+# er braucht je Zugang eine Freigabe „benutzen“ für diese Identität (docs/anleitung-broker.md, Abschnitt 7).
+# Ein nur mit POCKET_CONCIERGE_FRAME_PUSH in pocket-concierge.env (setup-host.sh, Standard aus).
+# Im Journal stehen Zugang, Kartenschlüssel, Hash-Anfang und Ergebnis, nie Token oder Kartentext.
+
+[Unit]
+Description=Pocket Concierge: Karten auf den Bilderrahmen laden
+After=network-online.target pocket-broker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO_DIR@/server
+EnvironmentFile=/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+Environment=PDC_DATA=@USER_HOME@/.local/share/pocket-concierge/server
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@REPO_DIR@/server/.venv/bin/python @REPO_DIR@/server/framepush.py run
+Restart=on-failure
+RestartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

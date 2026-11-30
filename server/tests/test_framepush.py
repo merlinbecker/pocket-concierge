@@ -1,0 +1,401 @@
+"""pocket-frame-push (Spec 020): Auswahl, 05:30, Rate, Hash, Fehlerwege. Attrappen für pocket-secret und pocket-inbox."""
+import datetime as dt
+import hashlib
+import json
+import sqlite3
+import sys
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+import cards as cardlib
+import framepush as fp
+
+TZ = ZoneInfo("Europe/Berlin")
+FRAME = "rahmen-beispiel"
+
+FAKE_SECRET = r'''#!PYTHON
+import json, os, pathlib, sys
+work = pathlib.Path(os.environ["FAKE_WORK"])
+args = sys.argv[1:]
+with open(work / "calls.jsonl", "a") as f:
+    rec = {"args": args}
+    if "--data-file" in args:
+        import hashlib
+        rec["sha"] = hashlib.sha256(pathlib.Path(args[args.index("--data-file") + 1]).read_bytes()).hexdigest()
+    f.write(json.dumps(rec) + "\n")
+if args[0] == "request":
+    print("Anfrage #7 gestellt: wartet auf Freigabe durch den Nutzer.")
+    sys.exit(int((work / "request-rc").read_text()) if (work / "request-rc").exists() else 0)
+plan = json.loads((work / "plan.json").read_text()) if (work / "plan.json").exists() else []
+step = plan.pop(0) if plan else {"rc": 0, "status": 200}
+(work / "plan.json").write_text(json.dumps(plan))
+if "-o" in args and step.get("body") is not None:
+    pathlib.Path(args[args.index("-o") + 1]).write_text(step["body"])
+for line in step.get("stderr", []):
+    print(line, file=sys.stderr)
+if "status" in step:
+    print(f"HTTP {step['status']}", file=sys.stderr)
+for k, v in step.get("headers", {}).items():
+    print(f"< {k}: {v}", file=sys.stderr)
+sys.exit(step["rc"])
+'''
+
+FAKE_INBOX = r'''#!/usr/bin/env bash
+[[ -f "$FAKE_WORK/inbox-fails" ]] && exit 1
+printf '%s\n' "${@: -1}" >> "$FAKE_WORK/inbox.txt"
+echo "---" >> "$FAKE_WORK/inbox.txt"
+'''
+
+
+def ts(y, mo, d, h, mi, s=0):
+    return dt.datetime(y, mo, d, h, mi, s, tzinfo=TZ).timestamp()
+
+
+def day_card(key, theme="Fokus", layout="day"):
+    date = key.split("-", 1)[1]
+    return {"v": 1, "kind": "result", "title": "Heute", "key": key, "layout": layout,
+            "day": {"date": date, "phase": "morgen", "theme": theme,
+                    "todos": [{"id": "t1", "text": f"Aufgabe {theme}"}]}}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setenv("FAKE_WORK", str(work))
+    secret = tmp_path / "pocket-secret"
+    secret.write_text(FAKE_SECRET.replace("#!PYTHON", f"#!{sys.executable}"))
+    secret.chmod(0o755)
+    inbox = tmp_path / "pocket-inbox"
+    inbox.write_text(FAKE_INBOX)
+    inbox.chmod(0o755)
+    data = tmp_path / "data"
+    data.mkdir()
+    db = sqlite3.connect(data / "pdc.db")
+    db.execute("CREATE TABLE cards (seq INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, body TEXT, ts REAL)")
+    db.commit()
+
+    class Env:
+        pass
+
+    e = Env()
+    e.work, e.db, e.tmp = work, db, tmp_path
+    e.vars = {"POCKET_CONCIERGE_FRAME_PUSH": FRAME, "POCKET_CONCIERGE_TZ": "Europe/Berlin", "PDC_DATA": str(data),
+              "PDC_FRAME_PUSH_STATE": str(tmp_path / "state" / "frame-push.json"),
+              "PDC_FRAME_PUSH_SECRET_CMD": str(secret), "PDC_FRAME_PUSH_INBOX_CMD": str(inbox), "HOME": str(tmp_path)}
+
+    def add(key, theme="Fokus", layout=None):
+        layout = layout or ("day-summary" if key.startswith("abend-") else "day")
+        card = cardlib.parse_payload(json.dumps(day_card(key, theme, layout)), "concierge")[0][0]
+        db.execute("INSERT INTO cards(job, body, ts) VALUES('concierge', ?, 0)", (json.dumps(card),))
+        db.commit()
+
+    def plan(*steps):
+        (work / "plan.json").write_text(json.dumps(list(steps)))
+
+    def calls(kind="http"):
+        p = work / "calls.jsonl"
+        rows = [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+        return [r for r in rows if r["args"][0] == kind]
+
+    def inbox_msgs():
+        p = work / "inbox.txt"
+        return [m for m in p.read_text().split("---\n") if m.strip()] if p.exists() else []
+
+    def pusher(clock=None, **extra):
+        logs = []
+        cfg = fp.load_config({**e.vars, **extra})
+        p = fp.Pusher(cfg, log=logs.append, clock=clock or (lambda: e.now))
+        p.logs = logs
+        return p
+
+    e.add, e.plan, e.calls, e.inbox, e.pusher = add, plan, calls, inbox_msgs, pusher
+    e.now = ts(2026, 12, 1, 8, 0)
+    return e
+
+
+def run(e, p, at):
+    e.now = at
+    return p.step(at)
+
+
+# ---------- Konfiguration und Zeit ----------
+
+def test_config_list_profiles_and_problems():
+    cfg = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": "a-rahmen, b-rahmen:picpak c:other BAD a-rahmen",
+                          "POCKET_CONCIERGE_FRAME_PUSH_MORNING": "25:00", "POCKET_CONCIERGE_TZ": "Mars/Base",
+                          "HOME": "/nirgends"})
+    assert cfg.frames == [("a-rahmen", "picpak-400x300"), ("b-rahmen", "picpak-400x300")]
+    assert cfg.morning == dt.time(5, 30) and cfg.tz.key == "Europe/Berlin"
+    assert len(cfg.problems) == 4
+    assert cfg.path == "/api/push/v1/frames/{frame_id}/image?dither=none"
+    assert fp.load_config({"HOME": "/x"}).frames == []
+
+
+def test_frame_day_switches_at_0530():
+    m = dt.time(5, 30)
+    assert fp.frame_day(ts(2026, 12, 2, 5, 29, 59), TZ, m) == dt.date(2026, 12, 1)
+    assert fp.frame_day(ts(2026, 12, 2, 5, 30), TZ, m) == dt.date(2026, 12, 2)
+    assert fp.frame_day(ts(2026, 12, 1, 23, 59), TZ, m) == dt.date(2026, 12, 1)
+    assert fp.next_morning(ts(2026, 12, 1, 22, 0), TZ, m) == ts(2026, 12, 2, 5, 30)
+    assert fp.next_morning(ts(2026, 12, 2, 5, 30), TZ, m) == ts(2026, 12, 3, 5, 30)
+    # Zeitzone der Instanz, nicht die des Systems: 08:00 in Berlin ist 02:00 in New York
+    ny = ZoneInfo("America/New_York")
+    assert fp.next_morning(ts(2026, 12, 1, 8, 0), ny, m) == dt.datetime(2026, 12, 1, 5, 30, tzinfo=ny).timestamp()
+
+
+def test_retry_after_parsing():
+    assert fp.parse_retry_after("40", 0) == 40
+    assert fp.parse_retry_after(None, 0) == 60
+    assert fp.parse_retry_after("99999", 0) == 3600
+    assert 115 <= fp.parse_retry_after("Thu, 01 Jan 1970 00:02:00 GMT", 0) <= 120
+    assert fp.parse_retry_after("quatsch", 0) == 60
+
+
+# ---------- Auswahl und Upload ----------
+
+def test_new_day_card_is_uploaded_with_broker_call(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 0, "status": 200, "body": '{"etag":"e1","applied_at":"x","next_poll_eta":"y"}'})
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    (c,) = env.calls()
+    a = c["args"]
+    assert a[:5] == ["http", FRAME, "PUT", "/api/push/v1/frames/{frame_id}/image?dither=none", "--data-file"]
+    assert "Content-Type: image/png" in a and "-v" in a
+    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert state["hash"] == c["sha"] and state["card"].startswith("heute-2026-12-01#")
+    assert state["last_result"] == "ok HTTP 200"
+    assert any("etag e1" in line for line in p.logs)
+    # gleiche Karte: kein zweiter Upload
+    run(env, p, ts(2026, 12, 1, 8, 5))
+    assert len(env.calls()) == 1
+
+
+def test_same_png_after_replacement_is_not_uploaded(env):
+    env.add("heute-2026-12-01")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    env.add("heute-2026-12-01")          # ersetzt, aber gleiches Bild
+    run(env, p, ts(2026, 12, 1, 8, 5))
+    assert len(env.calls()) == 1
+    # auch nach Neustart des Dienstes nicht
+    p2 = env.pusher()
+    run(env, p2, ts(2026, 12, 1, 8, 10))
+    assert len(env.calls()) == 1
+
+
+def test_debounce_at_most_one_per_minute_latest_wins(env):
+    env.add("heute-2026-12-01", "Eins")
+    p = env.pusher()
+    t0 = ts(2026, 12, 1, 8, 0)
+    run(env, p, t0)
+    env.add("heute-2026-12-01", "Zwei")
+    wait = run(env, p, t0 + 10)
+    env.add("heute-2026-12-01", "Drei")
+    run(env, p, t0 + 30)
+    assert len(env.calls()) == 1
+    assert wait <= fp.POLL
+    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert state["next"] == t0 + 60
+    run(env, p, t0 + 59.9)
+    assert len(env.calls()) == 1
+    run(env, p, t0 + 60)
+    calls = env.calls()
+    assert len(calls) == 2
+    expected = hashlib.sha256(fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db",
+                                                       dt.date(2026, 12, 1)), "picpak-400x300")).hexdigest()
+    assert calls[1]["sha"] == expected      # letzter Stand („Drei“)
+    assert calls[0]["sha"] != expected
+
+
+def test_evening_card_and_switch_at_0530(env):
+    env.add("heute-2026-12-01", "Tag")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    env.add("abend-2026-12-01", "Abend")
+    run(env, p, ts(2026, 12, 1, 21, 0))
+    assert len(env.calls()) == 2
+    evening = env.calls()[1]["sha"]
+    # Tageskarte für morgen schon in der Nacht: bis 05:30 bleibt die Abendkarte
+    env.add("heute-2026-12-02", "Neu")
+    run(env, p, ts(2026, 12, 2, 4, 0))
+    run(env, p, ts(2026, 12, 2, 5, 29, 59))
+    assert len(env.calls()) == 2
+    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert state["next"] == ts(2026, 12, 2, 5, 30)
+    run(env, p, ts(2026, 12, 2, 5, 30))
+    assert len(env.calls()) == 3 and env.calls()[2]["sha"] != evening
+
+
+def test_no_card_of_new_day_keeps_evening_card(env):
+    env.add("abend-2026-12-01", "Abend")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 21, 0))
+    run(env, p, ts(2026, 12, 2, 5, 31))
+    run(env, p, ts(2026, 12, 2, 9, 0))
+    assert len(env.calls()) == 1
+    # Tageskarte von heute neuer als die Abendkarte von gestern
+    env.add("heute-2026-12-02")
+    run(env, p, ts(2026, 12, 2, 9, 1))
+    assert len(env.calls()) == 2
+
+
+def test_newer_day_card_replaces_evening_card(env):
+    env.add("heute-2026-12-01", "Tag")
+    env.add("abend-2026-12-01", "Abend")
+    env.add("heute-2026-12-01", "Spaet")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 22, 0))
+    expected = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
+    assert expected.key == "heute-2026-12-01"
+
+
+# ---------- Fehlerwege ----------
+
+def test_429_respects_retry_after(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 1, "status": 429, "headers": {"retry-after": "40"}}, {"rc": 0, "status": 200})
+    p = env.pusher()
+    t0 = ts(2026, 12, 1, 8, 0)
+    run(env, p, t0)
+    run(env, p, t0 + 39)
+    assert len(env.calls()) == 1
+    run(env, p, t0 + 40)
+    assert len(env.calls()) == 2
+    assert env.inbox() == []
+
+
+def test_5xx_and_network_backoff_grows(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 1, "status": 503}, {"rc": 1, "stderr": ["pocket-secret: upstream: Ziel nicht erreichbar"]},
+             {"rc": 69, "stderr": ["pocket-secret: Broker nicht erreichbar"]}, {"rc": 0, "status": 200})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, p, t)
+    run(env, p, t + 59)
+    assert len(env.calls()) == 1
+    run(env, p, t + 60)                  # nach 60 s
+    run(env, p, t + 60 + 119)
+    assert len(env.calls()) == 2
+    run(env, p, t + 180)                 # nach 120 s
+    assert len(env.calls()) == 3
+    run(env, p, t + 180 + 240)           # nach 240 s
+    assert len(env.calls()) == 4
+    st = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert st["failures"] == 0 and st["last_result"] == "ok HTTP 200"
+    assert any("HTTP 503" in line for line in p.logs)
+
+
+def test_sealed_notifies_once_then_uploads_latest(env):
+    env.add("heute-2026-12-01", "Eins")
+    sealed = {"rc": 75, "stderr": ["pocket-secret: sealed: Tresor versiegelt"]}
+    env.plan(*[sealed] * 5, {"rc": 0, "status": 200})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    for i in range(5):
+        run(env, p, t + i * 300)
+        if i == 2:
+            env.add("heute-2026-12-01", "Zwei")
+    assert len(env.calls()) == 5
+    msgs = env.inbox()
+    assert len(msgs) == 1 and "versiegelt" in msgs[0] and FRAME in msgs[0]
+    run(env, p, t + 5 * 300)
+    assert len(env.calls()) == 6
+    latest = fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)), "picpak-400x300")
+    assert env.calls()[-1]["sha"] == hashlib.sha256(latest).hexdigest()
+    # nach Erfolg darf derselbe Fehler wieder melden
+    env.add("heute-2026-12-01", "Drei")
+    env.plan(sealed)
+    run(env, p, t + 5 * 300 + 60)
+    assert len(env.inbox()) == 2
+
+
+def test_rate_limited_by_broker_is_silent(env):
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 75, "stderr": ["pocket-secret: rate_limited: Zu viele Aufrufe je Minute"]})
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, p, t)
+    run(env, p, t + 59)
+    assert len(env.calls()) == 1 and env.inbox() == []
+    run(env, p, t + 60)
+    assert len(env.calls()) == 2
+
+
+def test_no_grant_requests_once_and_notifies_once(env):
+    env.add("heute-2026-12-01")
+    nogrant = {"rc": 77, "stderr": ["pocket-secret: no_grant: Keine Freigabe"]}
+    env.plan(nogrant, nogrant, nogrant)
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, p, t)
+    run(env, p, t + 600)
+    assert len(env.calls()) == 1                       # 30 min Pause
+    run(env, p, t + 1800)
+    run(env, p, t + 3600)
+    assert len(env.calls()) == 3
+    req = env.calls("request")
+    assert len(req) == 1 and req[0]["args"][:2] == ["request", FRAME]
+    assert "--dauer" in req[0]["args"] and "unbefristet" in req[0]["args"]
+    msgs = env.inbox()
+    assert len(msgs) == 1 and "dienst:pocket-frame-push" in msgs[0] and "#7" in msgs[0]
+
+
+def test_failed_inbox_is_retried_on_next_error(env):
+    env.add("heute-2026-12-01")
+    sealed = {"rc": 75, "stderr": ["pocket-secret: sealed: x"]}
+    env.plan(sealed, sealed)
+    (env.work / "inbox-fails").write_text("")
+    p = env.pusher()
+    t = ts(2026, 12, 1, 8, 0)
+    run(env, p, t)
+    assert env.inbox() == []
+    (env.work / "inbox-fails").unlink()
+    run(env, p, t + 300)
+    assert len(env.inbox()) == 1
+
+
+def test_two_frames_have_own_state(env):
+    env.vars["POCKET_CONCIERGE_FRAME_PUSH"] = f"{FRAME} rahmen-zwei:picpak"
+    env.add("heute-2026-12-01")
+    env.plan({"rc": 0, "status": 200}, {"rc": 1, "status": 429, "headers": {"retry-after": "120"}})
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    st = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"]
+    assert st[FRAME]["hash"] and not st["rahmen-zwei"]["hash"]
+    assert [c["args"][1] for c in env.calls()] == [FRAME, "rahmen-zwei"]
+
+
+def test_missing_database_does_not_crash(env, tmp_path):
+    p = env.pusher(PDC_DATA=str(tmp_path / "fehlt"))
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    run(env, p, ts(2026, 12, 1, 8, 0, 5))
+    assert len([x for x in p.logs if "nicht lesbar" in x]) == 1
+    assert env.calls() == []
+
+
+def test_logs_without_card_text(env):
+    env.add("heute-2026-12-01", "Geheimtermin")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    assert p.logs and not any("Geheimtermin" in x for x in p.logs)
+
+
+# ---------- Status ----------
+
+def test_status_lines(env):
+    cfg = fp.load_config(env.vars)
+    assert fp.status_lines(cfg, ts(2026, 12, 1, 7, 0))[0].startswith(f"  {FRAME} (picpak-400x300): letzter Upload noch keiner")
+    env.add("heute-2026-12-01")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    (line,) = fp.status_lines(cfg, ts(2026, 12, 1, 8, 1))
+    assert "letzter Upload 01.12. 08:00, heute-2026-12-01" in line
+    assert "Ergebnis ok HTTP 200 (01.12. 08:00)" in line and "nächster geplant 02.12. 05:30" in line
+    off = fp.load_config({**env.vars, "POCKET_CONCIERGE_FRAME_PUSH": ""})
+    assert fp.status_lines(off)[0].startswith("Bilderrahmen: aus")
+    gone = fp.load_config({**env.vars, "POCKET_CONCIERGE_FRAME_PUSH": "", "PDC_FRAME_PUSH_STATE": "/nirgends/x"})
+    assert fp.status_lines(gone) == []

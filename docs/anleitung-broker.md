@@ -137,11 +137,39 @@ Der Broker reicht den Schlüssel direkt an OpenBao weiter und speichert oder pro
 
 Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock bao operator unseal`.
 
-## 7. Protokoll
+## 7. Automatischer Upload auf den Bilderrahmen
 
-Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `github:<login>` von außen, `rolle:<name>`, `admin`, `broker`); Bestätigungen über GitHub stehen als Ereignis `step-up` (ok, abgelehnt mit Grund), filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.
+Der Dienst `pocket-frame-push` lädt Tages- und Abendkarte von selbst auf einen E-Ink-Bilderrahmen (Spec 020). Er ist eine eigene systemd-Unit; der Broker erkennt ihn daran als **`dienst:pocket-frame-push`**, unabhängig von jeder Rolle. Er braucht deshalb eine eigene Freigabe.
 
-## 8. Notfall und Wiederherstellung
+1. HTTP-Zugang für den Bilderrahmen-Dienst eintragen (Abschnitt 4), z. B. Name `rahmen-beispiel`, Methode `PUT`, Pfadmuster `/api/push/v1/frames/{frame_id}/image`, Attribut `frame_id=<id-des-rahmens>`.
+2. In `/etc/pocket-concierge/pocket-concierge.env` eintragen und einspielen:
+
+```bash
+POCKET_CONCIERGE_FRAME_PUSH=rahmen-beispiel                 # mehrere: "rahmen-a rahmen-b", leer = aus
+# optional:
+# POCKET_CONCIERGE_FRAME_PUSH_PROFILE=picpak-400x300       # einziges Profil; je Rahmen auch rahmen-a:picpak
+# POCKET_CONCIERGE_FRAME_PUSH_PATH=/api/push/v1/frames/{frame_id}/image?dither=none
+# POCKET_CONCIERGE_FRAME_PUSH_MORNING=05:30                # Wechsel auf den neuen Tag (Zeitzone POCKET_CONCIERGE_TZ)
+```
+
+```bash
+sudo pocket-update
+```
+
+3. Beim ersten Upload fehlt die Freigabe: Der Dienst stellt selbst **eine** Anfrage (`dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`), und der Concierge bekommt einen Hinweis. Auf `/broker/` unter **Offene Anfragen** freigeben, Dauer am besten **bis Widerruf**. Alternativ ohne Anfrage: **Aktive Freigaben** → „Freigabe direkt anlegen“ mit Identität `dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`, benutzen. Spätestens nach 30 Minuten lädt der Dienst von selbst hoch (oder sofort mit `sudo systemctl restart pocket-frame-push`).
+4. Prüfen: `pocket-status` (Zeile „Bilderrahmen“: letzter Upload, Ergebnis, nächster geplanter Zeitpunkt) und `journalctl -u pocket-frame-push`.
+
+**Welche Karte gilt:** Ab 05:30 die neueste Karte des Tages, also morgens und tagsüber die Tageskarte (`heute-<Datum>`), abends die Abendkarte (`abend-<Datum>`), bis eine neuere Tageskarte kommt. Über Nacht bis 05:30 bleibt die Karte des Vortags stehen, auch wenn schon eine Tageskarte für den neuen Tag da ist. Gibt es um 05:30 noch keine Karte des neuen Tages, bleibt das alte Bild.
+
+**Wann hochgeladen wird:** sobald sich das Bild ändert (Prüfsumme), höchstens einmal pro Minute je Rahmen; was innerhalb der Minute kommt, wird zum neuesten Stand zusammengefasst. Antwortet der Bilderrahmen-Dienst mit 429, wartet der Dienst die angegebene Zeit ab; bei 5xx oder Netzfehlern mit wachsendem Abstand bis 30 Minuten. Ist der Tresor versiegelt oder fehlt die Freigabe, gibt es **einen** Hinweis an den Concierge, danach prüft der Dienst still weiter. Im Journal stehen Zugang, Kartenschlüssel, Prüfsumme und Ergebnis, nie das Token oder Kartentexte.
+
+**Ausschalten:** Zeile leeren, `sudo pocket-update`. Entziehen der Freigabe auf `/broker/` stoppt den Upload sofort.
+
+## 8. Protokoll
+
+Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `github:<login>` von außen, `rolle:<name>`, `dienst:<unit>` wie `dienst:pocket-frame-push`, `admin`, `broker`); Bestätigungen über GitHub stehen als Ereignis `step-up` (ok, abgelehnt mit Grund), filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.
+
+## 9. Notfall und Wiederherstellung
 
 | Lage | Was tun |
 | --- | --- |

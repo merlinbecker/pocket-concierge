@@ -177,6 +177,7 @@ stateDiagram-v2
 | `pocket-card` | Concierge schickt Karten zu einer Job-ID an den Server |
 | `pocket-remind` | Erinnerungen anlegen, auflisten, verschieben, löschen, quittieren (Concierge, ohne sudo); `tick` stellt fällige zu: dringender Auftrag an den Concierge, Rückfallkarte per `pocket-card` bei Quota-Pause oder nach der Frist; Zustand als JSON-Dateien im Zustandsordner (Spec 009) |
 | `pocket-remind.timer` | Scheduler für Erinnerungen, Takt eine Minute |
+| `pocket-frame-push.service` | Bilderrahmen-Upload (Spec 020, Standard aus), siehe unten |
 | `pocket-watch` | Watcher: weckt Rollen bei Aufträgen per tmux (einzige Stelle, die in Sitzungen tippt); fragt `pocket-quota` nach Pause, Stufe und Weck-Reihenfolge; nach dem Reset nacheinander mit Abbruch bei neuem Limit, Anstoß für unterbrochene Rollen; quittiert Geräte-Aufträge während der Pause (Spec 003) |
 | `pocket-quota` (`host/lib/quota.py`) | Quota-Zustand und Auswertung (Spec 003): liest Verläufe inkrementell (Limit-Einträge, Token je Antwort), Terminaltext vom Watcher und die Statuszeile (`pocket-quota statusline`); Pause, unterbrochene Rollen, Stufen, Warnungen, Budget der Nachtwartung; `status`, `stats`, `card`, `pause`, `resume` für den Concierge ohne sudo; Zustand unter `~/.local/state/pocket-concierge/quota/` |
 | `pocket-quota.timer` | Quota-Takt alle 5 Minuten: Limits nachlesen, Warnstufen, Budget der Nachtwartung, feste Quota-Karte (nur bei Änderung) |
@@ -231,11 +232,12 @@ Quellen: [Spec 017](../../specs/017-web-konten/spec.md), [plan.md](../../specs/0
 | pocket-server (`ghauth.AccountsFile`, `/auth/check`, Startseite) | Liste lesen und bei Änderung neu einlesen, Sitzungen je Konto, Seitenrechte, gefilterte Startseite | gebaut |
 | Frontdoor (`frontdoor.py`) | `set $pdc_site <name>` je `location`, `X-PDC-Site` an `/_pdc_auth` | gebaut |
 
-### Geplant: Upload-Dienst
+### Bilderrahmen-Upload (Spec 020, gebaut, standardmäßig aus)
 
-Quellen: [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
+Quellen: [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), [plan.md](../../specs/020-bilderrahmen-upload/plan.md), Vertrag [frame-push](../../specs/020-bilderrahmen-upload/contracts/frame-push.md); Vorarbeit [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
 
-| Baustein | Aufgabe | Stand |
-| --- | --- | --- |
-| Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005, Weg gebaut, Dienst offen |
+| Baustein | Aufgabe |
+| --- | --- |
+| `pocket-frame-push.service` (`server/framepush.py`, Pocket-Benutzer, Python der Server-Venv) | Dauerläufer: alle 5 s neueste gültige Karte aus `pdc.db` (nur lesend; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, neueste von `heute-T`/`abend-T`), rendert sie bei neuer `seq` mit `picpak.render_png`, vergleicht SHA-256 je Rahmen, lädt höchstens einmal je 60 s per `pocket-secret http <zugang> PUT …?dither=none -v` hoch; Sperrfristen aus `Retry-After` bzw. Backoff; bei 75/77 ein Hinweis per `pocket-inbox`, bei `no_grant` einmal eigene Anfrage. Broker-Identität `dienst:pocket-frame-push`. Zustand `~/.local/state/pocket-concierge/frame-push.json`; `framepush.py status` für `pocket-status` |
+| `host/lib/framepush.sh` | `frame_push_apply` (setup-host.sh: ein nur mit `POCKET_CONCIERGE_FRAME_PUSH`, sonst `disable --now`), `frame_push_status` (pocket-status) |
 

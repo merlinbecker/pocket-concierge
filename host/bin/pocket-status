@@ -112,6 +112,21 @@ if [[ -r $here/../lib/broker.sh ]] && [[ -n $(systemctl list-unit-files pocket-b
   broker_status_line
 fi
 
+# Bilderrahmen-Upload (Spec 020): je Rahmen letzter Upload, Ergebnis, nächster geplanter Zeitpunkt
+if [[ -r $here/../lib/framepush.sh ]]; then
+  repo="$(dirname "$(dirname "$here")")"
+  py="$repo/server/.venv/bin/python"
+  [[ -x $py ]] || py=python3
+  fp_tz="${POCKET_CONCIERGE_TZ:-$(sed -n 's/^POCKET_CONCIERGE_TZ=//p' "$(dirname "$env_file")/remind.env" 2>/dev/null | tail -1)}"
+  fp_tz="${fp_tz//[\"\' ]/}"
+  # shellcheck source=/dev/null  # host/lib/framepush.sh
+  source "$here/../lib/framepush.sh"
+  frame_push_status "$repo" as_agent env POCKET_CONCIERGE_FRAME_PUSH="${POCKET_CONCIERGE_FRAME_PUSH:-}" \
+    POCKET_CONCIERGE_FRAME_PUSH_PROFILE="${POCKET_CONCIERGE_FRAME_PUSH_PROFILE:-}" \
+    POCKET_CONCIERGE_FRAME_PUSH_MORNING="${POCKET_CONCIERGE_FRAME_PUSH_MORNING:-}" \
+    POCKET_CONCIERGE_TZ="$fp_tz" HOME="$home" "$py"
+fi
+
 # Härtung H1 (Spec 016)
 if [[ -r $here/../lib/hardening.sh ]]; then
   log() { :; }

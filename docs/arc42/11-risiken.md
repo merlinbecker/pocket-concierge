@@ -67,6 +67,8 @@
 | Rückruf-Pfad des Brokers ist ein Unterpfad der Callback-URL (ADR 52) | Lehnt GitHub den Unterpfad ab (Einstellung der App, künftige Änderung), geht der Step-up nicht; Ansehen bleibt | GitHub-Doku „Authorizing OAuth apps“ (Redirect URLs: Host und Port gleich, Pfad als Unterverzeichnis) erlaubt es; Fehlermeldung in der Anleitung; im Tailnet geht alles ohne Step-up |
 | Broker hat keine Kopie der GitHub-Werte (bestehende Instanz, Tresor versiegelt) | Von außen kein Step-up, also auch kein Entsperren von außen | Kopie entsteht beim ersten entsperrten Tresor bzw. beim Speichern des Dienst-Zugangs und überdauert Neustarts als verschlüsseltes Credential; die Seite nennt den Grund |
 | Rollen-Socket des Brokers ist 0666 | Jeder lokale Prozess kann Anfragen stellen | Identität kommt aus `SO_PEERCRED` und cgroup (nur Rollen unter `system.slice`), nicht aus der Anfrage; Nutzung nur mit Freigabe; Admin-Endpunkte mit H1 nur für root außerhalb einer Rolle |
+| Bilderrahmen zeigt ein veraltetes Bild (Spec 020) | Nach versiegeltem Tresor, fehlender Freigabe, 429-Sperren oder Ausfall des Bilderrahmen-Dienstes bleibt das alte Bild stehen, ohne Hinweis auf dem Rahmen | Je ein Hinweis an den Concierge bei 75/77, `pocket-status` zeigt letzten Upload und Ergebnis, Backoff höchstens 30 min; Hinweis „Stand <Zeit>“ auf dem Bild bleibt offen (Kapitel 13) |
+| Dienst-Identität hängt an der cgroup (Spec 020) | Ein Prozess derselben Kennung mit root bzw. `sudo` (ohne H1) könnte eine Unit gleichen Namens starten und die Freigabe von `dienst:pocket-frame-push` nutzen | Freigabe gilt nur für den Bilderrahmen-Zugang mit fester Ziel-Bindung (`PUT` auf den Bild-Pfad); jederzeit entziehbar; mit H1 kein allgemeines sudo; Protokoll zeigt jede Nutzung |
 
 ## Technische Schulden
 
@@ -77,4 +79,3 @@
 | `pocket-web-password` ist abgekündigt, steht aber noch in der H1-Allowlist (`--status`) | Ein Befehl mehr in sudoers | Mit dem nächsten Umbau der Allowlist entfernen |
 | `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_LOGIN_MODE` und Altlasten in SQLite (Tabellen `web_stepup`, `passkeys`) werden nur ignoriert bzw. beim Start gelöscht | Toter Konfigurationsballast | nach einer Übergangszeit Code für das Löschen entfernen |
 | Broker ist noch kein MCP-Server; die Bau-Rolle nutzt ihr PAT direkt in `gh` (ADR 22) | Ein Token liegt noch außerhalb des Brokers | Nutzungsart „übergeben“ und MCP-Anbindung (Kapitel 12, Meilenstein 6) |
-| Upload-Dienst für den Bilderrahmen fehlt | Bild kommt nur auf Zuruf zum Rahmen | Kleiner Dienst `dienst:<unit>` mit `pocket-secret http` (Spec 005, research.md 13) |

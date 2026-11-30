@@ -296,26 +296,41 @@ sequenceDiagram
 
 ## Szenario M: Tageskarte als Bild für den Bilderrahmen
 
-Seit [Spec 014](../../specs/014-profil-picpak/spec.md) zeichnet der Server eine Karte im Profil `picpak-400x300` als PNG. Hochladen kann eine Rolle oder ein Dienst über den Rechte-Broker (Spec 005, gebaut), ohne das Token zu sehen; der Upload-Dienst, der das automatisch tut, ist noch offen.
+Seit [Spec 014](../../specs/014-profil-picpak/spec.md) zeichnet der Server eine Karte im Profil `picpak-400x300` als PNG; seit [Spec 020](../../specs/020-bilderrahmen-upload/spec.md) lädt der Dienst `pocket-frame-push` sie von selbst über den Rechte-Broker hoch (standardmäßig aus). **Auswahlregel:** Rahmentag T = Datum von „jetzt minus 05:30“ (Ortszeit der Instanz); es gilt die neueste Karte mit Schlüssel `heute-T` oder `abend-T`; gibt es keine, bleibt das Bild.
 
 ```mermaid
 sequenceDiagram
     participant C as Concierge
-    participant S as pocket-server
-    participant U as Upload (Rolle oder Dienst, pocket-secret)
+    participant S as pocket-server (pdc.db)
+    participant F as pocket-frame-push (dienst:pocket-frame-push)
     participant B as pocket-broker
     participant D as Bilderrahmen-Dienst
     participant R as E-Ink-Rahmen 400×300
-    C->>S: pocket-card: Tageskarte (layout day, bis zu 6 Termine und To-dos)
-    U->>S: GET /internal/render/picpak?key=heute-<Datum> (localhost, Card-Token)
-    S->>S: neueste Karte zum Schlüssel, picpak.py: 9 Listenzeilen, PNG 1 Bit
-    S-->>U: image/png 400×300
-    U->>B: http <rahmen> PUT /api/push/v1/frames/{frame_id}/image --data-file bild.png
+    C->>S: pocket-card: Tageskarte heute-<T> (später Abendkarte abend-<T>)
+    loop alle 5 s
+        F->>S: SELECT neueste Karte heute-T / abend-T (nur lesend)
+    end
+    F->>F: neue seq → picpak.render_png, SHA-256; gleich wie letzter Erfolg → nichts
+    F->>F: ≥ 60 s seit letztem Erfolg und keine Sperrfrist? sonst warten (neuester Stand gewinnt)
+    F->>B: pocket-secret http <zugang> PUT …/frames/{frame_id}/image?dither=none -v (role.sock)
+    B->>B: Identität aus cgroup system.slice/pocket-frame-push.service, Freigabe, Ziel-Bindung
     B->>D: PUT mit Bearer-Token aus OpenBao (nur beim Broker)
+    D-->>B: 200 {etag, applied_at, next_poll_eta} bzw. 429 Retry-After
+    B-->>F: Status, bereinigte Antwort
+    alt 200
+        F->>F: Hash, Zeit, Ergebnis in frame-push.json
+    else 429
+        F->>F: Sperrfrist = Retry-After
+    else 5xx, Netz, Broker fehlt
+        F->>F: Backoff 1, 2, 4 … 30 min
+    else versiegelt (75) bzw. keine Freigabe (77)
+        F->>B: bei no_grant einmal: pocket-secret request <zugang> --dauer unbefristet
+        F->>C: einmal pocket-inbox „Bilderrahmen wartet …“ (bis zum nächsten Erfolg nicht erneut)
+    end
     D-->>R: Bild beim nächsten Abruf des Rahmens
 ```
 
-**Stand:** Broker und `pocket-secret http` sind gebaut und gegen eine Attrappe des Bilderrahmen-Dienstes getestet. Offen ist der kleine Upload-Dienst (`dienst:<unit>`), der das PNG regelmäßig holt und nur bei geänderter Prüfsumme hochlädt. Ist der Tresor versiegelt, endet der Aufruf mit `sealed` (Exit-Code 75), der Dienst merkt sich nur das neueste Bild und lädt es nach dem Entsperren hoch (Szenario P).
+Um 05:30 wechselt der Rahmentag: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Abendkarte des Vortags. Nach dem Entsperren des Tresors (Szenario P) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 
