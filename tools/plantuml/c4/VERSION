@@ -1,0 +1,6 @@
+# Lokale Kopie von C4-PlantUML (MIT, siehe LICENSE), unverändert.
+# Quelle: https://github.com/plantuml-stdlib/C4-PlantUML/releases/tag/v2.14.0
+# Archiv: https://codeload.github.com/plantuml-stdlib/C4-PlantUML/tar.gz/refs/tags/v2.14.0
+C4_VERSION=v2.14.0
+C4_ARCHIVE_SHA256=de39296c2aaba1c026f09a6c1d655350495e461ce1fb5b994375c308e5e1f5e8
+# Includes untereinander nur relativ: pumldoc.py setzt -DRELATIVE_INCLUDE=. (die URL-Zweige werden nie ausgewertet).

@@ -1,0 +1,55 @@
+# Prüft Doku und Diagramme (Spec 019, Verfassung Prinzip VIII): Alle ```plantuml-Blöcke in den Markdown-Dateien
+# werden lokal gerendert (Java und Graphviz aus apt, plantuml.jar in der MIT-Variante mit festgelegter Version und
+# SHA-256 aus tools/plantuml/plantuml.lock), müssen fehlerfrei sein und auf DIN A4 hochkant passen (≤ 800 × 1200 px).
+# Mermaid ist nicht erlaubt. Dazu die Tests von pumldoc und vom Generator der Architektur-Seite.
+# Kein fremder Online-Renderer; PlantUML läuft mit dem Sicherheitsprofil ALLOWLIST und nur lokalen Includes.
+
+name: Docs
+
+on:
+  push:
+    paths: ["**.md", "tools/plantuml/**", "host/lib/archsite/**", "host/lib/architektur.sh", "host/bin/pocket-architektur",
+            "host/tests/test_archsite.py", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["**.md", "tools/plantuml/**", "host/lib/archsite/**", "host/lib/architektur.sh", "host/bin/pocket-architektur",
+            "host/tests/test_archsite.py", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Java, Graphviz und Schrift (wie auf dem Server)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends default-jre-headless graphviz fonts-dejavu-core fontconfig
+          java -version 2>&1 | head -1
+          dot -V
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/plantuml
+          key: plantuml-${{ hashFiles('tools/plantuml/plantuml.lock') }}
+      - name: plantuml.jar laden und prüfen (wie setup-host.sh)
+        run: |
+          set -euo pipefail
+          log() { echo "$*"; }
+          warn() { echo "WARNUNG: $*" >&2; }
+          REPO_DIR="$PWD"
+          source host/lib/architektur.sh
+          arch_fetch_jar "$HOME/.cache/plantuml"
+          echo "PLANTUML_JAR=$HOME/.cache/plantuml/plantuml.jar" >> "$GITHUB_ENV"
+      - name: Diagramme rendern und prüfen (kein Mermaid, A4 hochkant)
+        run: python tools/plantuml/pumldoc.py check --require-render
+      - name: Python-Pakete
+        run: pip install --quiet pytest "markdown-it-py==3.*"
+      - name: pytest (pumldoc mit echtem PlantUML, Generator der Architektur-Seite)
+        run: python -m pytest -q tools/plantuml host/tests/test_archsite.py
+      - name: JavaScript-Syntax der Architektur-Seite
+        run: for f in host/lib/archsite/static/*.js; do node --check "$f"; done
