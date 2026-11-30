@@ -44,8 +44,8 @@ Rel_R(ar, anthropic, "Modell")
 | Container | Verantwortung |
 | --- | --- |
 | Device-Gateway | Einziger Eingang. Geräte-Registry mit Token und Fähigkeiten, Ingest (chunked, idempotent), Push bzw. Pull, Ausgabe-Adapter |
-| Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf |
-| Intake-Agent | Transkribiert, bereinigt, erkennt Bezug und Dringlichkeit. Kein Tool-Zugriff außer der Queue |
+| Eingangs-Queue | Speichert jede Eingabe dauerhaft, bevor ein Modell beteiligt ist. Zustände und Verlauf, Themen und Reihenfolge, Ausgang. Gebaut als Dienst `pocket-eingang` (Spec 024, siehe unten) |
+| Intake-Agent | Transkribiert (pocket-server, `stt.py`) und ordnet ein (Triage mit Haiku im Dienst `pocket-eingang`, Spec 024): Thema, Art, Dringlichkeit, Ziel-Rolle. Ohne Werkzeuge, erledigt nichts |
 | Main-Agent | Claude Code mit fortgesetzter Session. Holt Batches, ordnet Projekten zu, delegiert an Subagenten |
 | Rechte- und Tool-Broker | Hält alle externen Tokens (Werte in OpenBao), Rollen fragen an und nutzen Geheimnisse nur über ihn; später MCP-Server mit den erlaubten Tools. MVP gebaut (Spec 005): siehe „Rechte-Broker“ unten |
 | Scheduler | Startet Nachtwartung und zeitgesteuerte Erinnerungen außerhalb des Agenten. Umgesetzt als systemd-Timer: Wartungsfenster (Spec 001) und Erinnerungen (`pocket-remind.timer`, Spec 009) |
@@ -130,10 +130,10 @@ Das Bild zeigt, warum nichts verloren geht und ein Quota-Ende nichts kaputt mach
 hide empty description
 [*] --> received : Gerät liefert
 received --> transcribed : Audio transkribiert
-received --> prepared : Text-Eingabe
-transcribed --> prepared : Intake-Agent
-prepared --> queued
-queued --> in_progress : Main-Agent holt Batch
+received --> triaged : Text-Eingabe
+transcribed --> triaged : Triage (Haiku)\noder Regel
+triaged --> queued : Thema, Platz
+queued --> in_progress : Concierge holt Batch
 in_progress --> done
 in_progress --> parked : Rückfrage, Bestätigung\noder Quota leer
 parked --> queued : Antwort da oder\nQuota-Reset (Spec 003)
@@ -143,7 +143,7 @@ done --> [*]
 @enduml
 ```
 
-Geparkt wird mit Grund (`park_reason`); automatisch zurück in die Warteschlange kommen nur Einträge mit `park_reason: quota` nach dem Quota-Reset (Spec 003), die übrigen erst, wenn die Antwort da ist.
+Spec 024 hat `prepared` durch `triaged` ersetzt. Zusätzlich erlaubt: `queued → done` (ohne Batch erledigt, zusammengelegt), `queued → parked`, `in_progress → queued` (wieder eingereiht, Zeitgrenze), `parked → done | error`, `received`/`transcribed → error` (Transkription endgültig gescheitert). Geparkt wird mit Grund (`park_reason`); automatisch zurück in die Warteschlange kommen nur Einträge mit `park_reason: quota` nach dem Quota-Reset (Spec 003), die übrigen erst, wenn die Antwort da ist.
 
 ## POC-Bausteine
 
@@ -358,6 +358,46 @@ Rel_U(ui, wahl, "")
 | `pocket-card` | liefert zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`) |
 | `host/lib/karten.sh` | Unit an/aus (`POCKET_CONCIERGE_KARTEN`), PicPak-Übergabe (`POCKET_CONCIERGE_KARTEN_PICPAK=upload` schaltet `pocket-frame-push` ab), Status |
 | Frontdoor | `/karten/` (`owner-only`, Web-Socket), `/geraet/` in der Geräte-Zone (öffentlich 404) |
+
+### Eingangs-Queue (Spec 024, gebaut; Umleiten per Schalter)
+
+Quellen: [Spec 024](../../specs/024-eingangs-queue-triage/spec.md), [plan.md](../../specs/024-eingangs-queue-triage/plan.md), [data-model.md](../../specs/024-eingangs-queue-triage/data-model.md), Verträge unter [contracts/](../../specs/024-eingangs-queue-triage/contracts/), [Anleitung](../anleitung-eingang.md). Setzt Spec 002 um (mit `triaged` statt `prepared`).
+
+Das Bild zeigt, warum Ablegen nie auf ein Modell wartet: Ablage und Quittung sind eine Transaktion, Triage, Benachrichtigung und Aufräumen laufen getrennt im Takt, und gesteuert wird nur mit der Identität am Socket.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Container(ps, "pocket-server", "", "Ingest, STT, Weiche")
+Container(con, "Concierge", "", "pocket-queue")
+Container(rollen, "Rollen", "", "pocket-ausgang")
+Container_Boundary(eq, "Eingangs-Queue") {
+  Component(ablage, "Ablage", "rolle.sock", "Idempotenz, Maskierung, Verlauf")
+  Component(triage, "Triage", "claude -p, Haiku", "geprüftes JSON, Rückfall")
+  Component(ordnung, "Ordnung", "", "Themen, Platz, Batches, Eingriffe")
+  Component(takt, "Takt", "", "Karte, Hinweis, Zeitgrenze, 90 Tage")
+  Component(aus, "Ausgang", "", "Meldungen, Fragen")
+  Component(ui, "UI", "/eingang/", "Ziehen, Knöpfe, Quota")
+}
+Rel_D(ps, ablage, "ablegen, Transkript")
+Rel_D(ablage, triage, "")
+Rel_D(triage, ordnung, "Thema")
+Rel_R(takt, ordnung, "")
+Rel_U(con, ordnung, "claim, done")
+Rel_U(rollen, aus, "add")
+Rel_U(ui, ordnung, "")
+@enduml
+```
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `pocket-eingang.service` (`eingang/pocket_eingang/`, Pocket-Benutzer, Python der Server-Venv, SQLite `eingang.db`) | `core`: Ablegen (Idempotenz über ID und Inhalt-Hash, Maskierung von Token-Mustern), Übergänge mit Verlauf, Themen und Positionen, Platz, Claim (dringend zuerst, sonst ein Thema, Quota-Modus), Eingriffe (umordnen, Thema, Priorität, parken, zusammenlegen, Notiz), Zeitgrenze, Aufbewahrung 90 Tage, Benachrichtigung mit Sammelfenster. `triage`: Aufruf, Prüfung, Rückfall, Regeln für Interaktionen, Verbrauch in `eingang-triage.jsonl`. `ausgang`: Meldungen, Fragen, Status, Zeile, Import. `worker`: Takt, Quota-Modus aus `pocket-quota`. `app`: Rollen-Socket mit Rechten je Identität, Web-API mit Zone und CSRF |
+| Weiche in pocket-server (`PDC_EINGANG_MODE`, `server/eingang_client.py`) | `inbox` (Standard): wie bisher. `queue`: `submit_input` für Text, Sprache (sofort ablegen, dann transkribieren, Ergebnis nachmelden, Wiederaufnahme nach 2 min), Interaktionen (auch vom Kartenverteiler) und Erinnerungs-Nachträge; Statuskarte „Abgelegt“ mit Schlüssel `eingang-<id>`; Rückfall auf den heutigen Weg, wenn die Queue fehlt |
+| `pocket-queue`, `pocket-ausgang` (`client.py`, Standardbibliothek) | CLI über den Rollen-Socket, Exit 75 bei Quota-Pause |
+| `host/lib/eingang.sh`, `pocket-eingang-mode` | Unit an/aus (`POCKET_CONCIERGE_EINGANG`), Schalter mit Probe und Rückweg (`eingang-mode.env`), Status |
+| `host/lib/quota.py` | zählt den Triage-Verbrauch als Rolle `triage`, Auftragsart `eingang` |
+| Frontdoor | `/eingang/` (Zone `public`, Seitenrecht `eingang`, Web-Socket) |
 
 ### Architektur-Seite (Spec 019, gebaut, standardmäßig an)
 

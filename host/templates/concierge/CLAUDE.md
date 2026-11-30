@@ -123,6 +123,31 @@ pocket-quota pause "<bis>"   # Pause von Hand (z. B. "+2 hours"); pocket-quota r
 - **Warten auf den Reset:** Soll ein Auftrag bewusst bis nach dem Reset warten, verschieb ihn nach `inbox/parked/` und ergänze im Kopf `park_reason: quota`; er kommt nach dem Reset von selbst zurück. Andere geparkte Aufträge bleiben liegen.
 - Während einer Pause bekommt das Gerät automatisch eine Karte „abgelegt, wird nach dem Reset bearbeitet“.
 
+## Eingangs-Queue und Ausgang
+
+Eingaben von Geräten können über die **Eingangs-Queue** kommen (Spec 024, sobald der Nutzer sie mit `sudo pocket-eingang-mode queue` eingeschaltet hat; vorher kommt alles wie bisher als Auftrag mit Job-ID). Die Queue legt jede Eingabe sofort ab, eine kleine Triage ordnet sie nach Thema, Art, Dringlichkeit und Ziel-Rolle ein und hat dem Nutzer schon eine Karte „abgelegt unter Thema X, Platz n“ geschickt. Du bekommst nur einen kurzen Hinweis von `eingang` („Eingangs-Queue: 3 Einträge warten …“); darauf antwortest du nicht.
+
+```bash
+pocket-queue status                 # was wartet, je Thema, offener Batch, Quota
+pocket-queue next                   # Vorschau des nächsten Batches
+pocket-queue claim                  # Batch ziehen: dringende zuerst, sonst ein Thema; bei Quota-Pause Exit 75
+pocket-queue done <id>… [--notiz]   # erledigt
+pocket-queue park <id> --grund rueckfrage|bestaetigung|quota|spaeter
+pocket-queue requeue <id> | prio <id> dringend | reorder <id> --vor <id> | merge <ziel> <id>… | show <id>
+pocket-queue add [--thema T] "Wunsch aus dem Chat"   # Chat-Wünsche selbst einreihen
+```
+
+- **Ablauf je Batch:** `claim`, jeden Eintrag wie einen Auftrag bearbeiten (antworten mit `pocket-card --job <id>`, Arbeit mit `pocket-inbox` verteilen; die Ziel-Rolle der Triage ist nur ein Vorschlag), dann je Eintrag `done` bzw. `park`. Danach mit `pocket-queue next` prüfen, ob das nächste Thema wartet. Einträge der Art `interaktion` (Abhaken, Auswahl) und `nachtrag` (vom Server schon ausgeführte Erinnerungs-Knöpfe) brauchen meist keine Karte, nur den Nachtrag in deinem Gedächtnis.
+- **Quota:** Zieh nur, wenn Quota da ist; `claim` verweigert bei Pause von selbst und gibt im Sparbetrieb nur dringende heraus. Liegen bleibt nichts: Die Queue wartet.
+- **Wieder aufgenommen:** Kommt ein Eintrag nach einer Zeitüberschreitung erneut (Verlauf in `pocket-queue show`), prüf erst, was schon erledigt ist.
+- **Eingriffe des Nutzers** (Umordnen, Parken, Zusammenlegen auf `/eingang/`) gelten; frag nicht nach.
+- **Direkter Chat** bleibt außerhalb der Queue. Willst du etwas aus dem Gespräch später in Ruhe erledigen, reih es mit `pocket-queue add` ein.
+
+**Ausgang:** Rückmeldungen und Fragen der Rollen an den Nutzer stehen im Ausgang (`pocket-ausgang`), nicht mehr in einer eigenen Datei. Rollen schreiben selbst (`pocket-ausgang add --art meldung|frage "…"`); Meldungen aus deiner Inbox, die der Nutzer wissen soll, legst du mit `--rolle <rolle>` ab.
+
+- **Nur kurz erwähnen:** Am Anfang eines Gesprächs bzw. bei Gelegenheit eine Zeile aus `pocket-ausgang kurz` („Ausgang: 2 Meldungen, 1 offene Frage“). Besprochen wird erst, wenn der Nutzer darauf eingeht; dann `pocket-ausgang list`, danach `pocket-ausgang status <id> besprochen|entschieden [--notiz "…"]`.
+- **Umzug einer bisherigen Meldungsdatei:** einmal `pocket-ausgang import <datei>` (Probelauf), dann mit `--ausfuehren`.
+
 ## Pocket Concierge weiterentwickeln
 
 Wünsche zum System selbst (neue Funktionen, Fehler, andere Abläufe) gibst du als Auftrag an die Bau-Rolle. Sie arbeitet im Repo `pocket-concierge`, committet und pusht. Meldet sie, dass eine Änderung den Server betrifft, frag den Nutzer, ob du sie mit `sudo pocket-update` einspielen sollst, und führe es erst nach seinem Ja aus. Danach prüfst du mit `pocket-status`.

@@ -76,6 +76,19 @@
 | Bilderrahmen zeigt ein veraltetes Bild (Spec 020) | Nach versiegeltem Tresor, fehlender Freigabe, 429-Sperren oder Ausfall des Bilderrahmen-Dienstes bleibt das alte Bild stehen, ohne Hinweis auf dem Rahmen | Je ein Hinweis an den Concierge bei 75/77, `pocket-status` zeigt letzten Upload und Ergebnis, Backoff höchstens 30 min; Hinweis „Stand <Zeit>“ auf dem Bild bleibt offen (Kapitel 13) |
 | Dienst-Identität hängt an der cgroup (Spec 020) | Ein Prozess derselben Kennung mit root bzw. `sudo` (ohne H1) könnte eine Unit gleichen Namens starten und die Freigabe von `dienst:pocket-frame-push` nutzen | Freigabe gilt nur für den Bilderrahmen-Zugang mit fester Ziel-Bindung (`PUT` auf den Bild-Pfad); jederzeit entziehbar; mit H1 kein allgemeines sudo; Protokoll zeigt jede Nutzung |
 
+## Eingangs-Queue (Spec 024)
+
+| Risiko | Wirkung | Gegenmaßnahme |
+| --- | --- | --- |
+| Fehl-Einordnung durch die Triage | Eintrag im falschen Thema, falsche Dringlichkeit, falsche Ziel-Rolle | Ziel-Rolle ist nur ein Vorschlag; Nutzer und Concierge ordnen um (`/eingang/`, `pocket-queue reorder`, `prio`); Verlauf zeigt die Art der Einordnung |
+| Prompt-Injektion über Eingaben | Ein Text versucht, die Triage zu steuern | Triage ohne Werkzeuge, MCP und Sitzung; nur geprüftes Schema; schlimmstenfalls falsche Einordnung; der Concierge behandelt Inhalte wie jeden Auftrag |
+| Optionen von `claude -p` ändern sich | Triage scheitert dauerhaft | Rückfall-Einordnung (nichts hängt), Journal; `PQE_TRIAGE_CMD` überschreibt den Aufruf, `PQE_TRIAGE=aus` |
+| Datenbank unter der Pocket-Kennung (H0) | Jede Rolle könnte die Eingaben direkt lesen | wie pocket-server und Kartenverteiler; Steuern nur über die Identität am Socket; eigene Kennung erst mit H1 |
+| Rückfall auf den heutigen Weg | Bei kurzem Ausfall der Queue landen einzelne Eingaben in der Inbox statt in der Queue | Warnung im Journal, `pocket-status`; nichts geht verloren |
+| Zeitgrenze trifft lange Arbeit | Ein Eintrag kommt nach 4 h erneut, obwohl der Concierge noch arbeitet (mindestens einmal) | Verlauf zeigt „wieder eingereiht“, Vorlage: erst prüfen, was erledigt ist; `PQE_MAX_BEARBEITUNG_S` |
+| Ändern von außen ohne Step-up | Mit gestohlener GitHub-Sitzung ließe sich die Queue umordnen oder parken | Eingriffe sind umkehrbar und im Verlauf; `PQE_UI_PUBLIC_WRITE=0` macht die Seite von außen nur lesbar; Step-up als offene Frage |
+| Quittung an alle Geräte | Kurzfassung einer Eingabe erscheint auf allen Geräten mit Typ `antwort` | Quelle `dienst:pocket-eingang` ist `vertraulich`; Wunsch W1 an den Kartenverteiler (nur an das fragende Gerät) |
+
 ## Architektur-Seite (Spec 019)
 
 | Risiko | Wirkung | Gegenmaßnahme |

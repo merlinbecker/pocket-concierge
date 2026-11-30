@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28
 
-**Status**: Spec geklärt (2026-11-28), bereit für `/speckit-plan`
+**Status**: Spec geklärt (2026-11-28); umgesetzt als eigener Dienst mit Triage in [Spec 024](../024-eingangs-queue-triage/spec.md) (2026-11-30, `prepared` heißt dort `triaged`)
 
 **Input**: `docs/vision.md` Abschnitt 3.3 „Eingangs-Queue“ und Backlog-Eintrag „Eingangs-Queue: dauerhaftes Ablegen, Zustände, Batches“. Auftrag: Jede Eingabe wird dauerhaft abgelegt, bevor ein Modell beteiligt ist. Quittung „abgelegt“ sofort. Zustandsmodell `received → transcribed → prepared → queued → in_progress → done/parked/error` mit Verlauf. Abarbeitung in Batches, nach Projekt bzw. Thema gruppiert. Idempotenz. Wiederaufnahme nach Neustart. Schnittstellen zu Quota-Management (Spec 003) und Device-Gateway (Spec 004), Bezug zum heutigen Inbox-Mechanismus der Rollen.
 

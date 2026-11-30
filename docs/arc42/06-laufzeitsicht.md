@@ -17,6 +17,8 @@ Dieses Kapitel zeigt zehn Abläufe. Jeder erklärt eine Entscheidung: warum etwa
 | 9 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-9-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | O, P, R, S, E |
 | 10 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-10-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | Q, Q2 |
 | 12 | [Kartenverteiler: verteilen und überall abhaken](#ablauf-12-kartenverteiler-verteilen-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | – |
+| 13 | [Eingabe bis Quittung](#ablauf-13-eingabe-bis-quittung) | Ablegen wartet auf kein Modell; die Triage sagt, wo es liegt | – |
+| 14 | [Concierge zieht Batch](#ablauf-14-concierge-zieht-batch) | Arbeit nach Themen, nur mit Quota, jeder Eintrag einzeln abgeschlossen | – |
 
 Ältere Specs verweisen noch auf die Buchstaben der früheren Szenarien; die letzte Spalte zeigt, wo deren Inhalt jetzt steht.
 
@@ -646,6 +648,71 @@ C -> K : bestätigte Karte
 ```
 
 Einzelheiten: Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
+
+### Ablauf 13: Eingabe bis Quittung
+
+**Warum:** Das Versprechen „abladen, später abarbeiten“ hält nur, wenn das Ablegen an nichts hängt, was ausfallen oder Quota kosten kann. Deshalb speichert die Eingangs-Queue zuerst (eine Transaktion, Token-Muster schon maskiert) und quittiert sofort; erst danach transkribiert pocket-server und ordnet die Triage mit einem kleinen Modell ein. Ihre Karte ersetzt die Quittung über denselben Schlüssel ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md)).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Gerät" as G
+participant "pocket-\nserver" as S
+participant "Eingangs-\nQueue" as Q
+participant "Triage\n(Haiku)" as T
+G -> S : Text bzw.\nAufnahme fertig
+S -> Q : ablegen
+Q -> Q : speichern,\nmaskieren
+Q --> S : Quittung
+S --> G : „Abgelegt“ (< 1 s)
+opt Sprache
+  S -> S : transkribieren
+  S -> Q : Transkript
+end
+alt Quota da
+  Q -> T : Text, Themen,\nRollen
+  T --> Q : JSON (geprüft)
+else Pause
+  Q -> Q : wartet,\nQuittung bleibt
+end
+Q -> Q : Thema, Platz,\neingereiht
+Q -> S : Karte „Thema X,\nPlatz n“
+S --> G : ersetzt „Abgelegt“
+@enduml
+```
+
+Einzelheiten: Weiche `PDC_EINGANG_MODE=queue` (Standard `inbox`, heutiger Weg; umstellen mit `sudo pocket-eingang-mode`). Kaputtes JSON, Fehler oder Zeitüberschreitung der Triage ergeben die Rückfall-Einordnung („allgemein“, Art nach Regeln). Interaktionen und Erinnerungs-Nachträge werden ohne Modell eingeordnet und bekommen keine Karte. Fehlt die Queue, nimmt pocket-server den heutigen Weg. Die Karte geht per `pocket-card` (Quelle `dienst:pocket-eingang`) und damit auch an den Kartenverteiler.
+
+### Ablauf 14: Concierge zieht Batch
+
+**Warum:** Der Concierge soll zusammenhängende Eingaben in einem Durchgang bearbeiten und nie in eine Quota-Pause hinein arbeiten. Deshalb weckt ihn die Queue nicht selbst, sondern hinterlegt nach einem Sammelfenster einen kurzen Hinweis in seiner Inbox (der Watcher weckt nur ohne Pause), und `claim` gibt nur heraus, was der Quota-Modus erlaubt.
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Eingangs-\nQueue" as Q
+participant "Watcher" as W
+participant "Concierge" as C
+participant "Rolle" as R
+Q -> Q : Sammelfenster\n(dringend sofort)
+Q -> W : Hinweis\n(pocket-inbox)
+W -> C : wecken\n(nicht bei Pause)
+C -> Q : claim
+Q -> Q : Quota-Modus,\ndringend zuerst,\nsonst ein Thema
+Q --> C : Batch
+loop je Eintrag
+  C -> R : Auftrag\n(bei Bedarf)
+  C -> Q : done bzw. park
+end
+C -> Q : next
+@enduml
+```
+
+Einzelheiten: Bei Pause antwortet `claim` mit Exit 75, im Sparbetrieb nur mit dringenden. Solange ein Batch offen ist, gibt es keinen neuen Hinweis; nach dem Batch kommt einer, wenn noch etwas wartet, sonst nach einer Stunde eine Erinnerung. Ein Eintrag, der länger als 4 Stunden in Arbeit steht, kommt zurück (nach dem dritten Mal „Fehler“). Eingriffe des Nutzers auf `/eingang/` (umordnen, parken, zusammenlegen) wirken auf den nächsten `claim`.
 
 ## Architektur-Seite neu bauen (Spec 019)
 

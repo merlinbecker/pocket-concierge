@@ -39,9 +39,9 @@ Format: `[ID] [P?] [Story] Beschreibung`
 
 ## Phase 5: Doku
 
-- [ ] T020 `docs/anleitung-eingang.md`, `docs/rollen.md`, Vorlage der Concierge-Rolle, `CLAUDE.md`
-- [ ] T021 arc42 5, 6 (zwei Sequenzen), 7, 8, 9 (ADR), 11, 12, 13; Spec 002 Status
-- [ ] T022 Devlog, Backlog
+- [x] T020 `docs/anleitung-eingang.md`, `docs/rollen.md`, Vorlage der Concierge-Rolle, `CLAUDE.md`
+- [x] T021 arc42 5, 6 (zwei Sequenzen), 7, 8, 9 (ADR), 11, 12, 13; Spec 002 Status
+- [x] T022 Devlog, Backlog
 
 ## Später
 

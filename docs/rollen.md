@@ -118,7 +118,17 @@ Regeln:
 - Ergebnisse und Rückfragen gehen als neuer Auftrag an `reply_to`.
 - Die Inboxen sind privat und liegen nicht in einem öffentlichen Repo.
 
-Später ersetzt die Eingangs-Queue die Dateien. Das Protokoll bleibt gleich: Absender, Empfänger, Priorität, Status.
+Eingaben von Geräten können vor dem Concierge in der **Eingangs-Queue** landen (Spec 024, siehe unten); die Inboxen zwischen den Rollen bleiben Dateien. Ihre Felder (Absender, Empfänger, Priorität, Status) lassen sich verlustfrei auf die Queue abbilden, falls sie später dorthin umziehen.
+
+## Eingangs-Queue und Ausgang
+
+Eine eigene Komponente vor dem Concierge ([Spec 024](../specs/024-eingangs-queue-triage/spec.md), Dienst `pocket-eingang`, Anleitung [anleitung-eingang.md](anleitung-eingang.md)):
+
+- **Eingang:** Text, Sprache und Interaktionen von Geräten werden sofort dauerhaft abgelegt und quittiert (unter 1 s, auch ohne Quota). Eine Triage mit einem kleinen Modell (Haiku, ohne Werkzeuge) ordnet jede Eingabe ein (Thema, Art, Dringlichkeit, Ziel-Rolle) und schickt eine Karte „abgelegt unter Thema X, Platz n“; sie erledigt nichts. Der Concierge bekommt nur einen kurzen Hinweis von `eingang` und zieht mit `pocket-queue claim` Themen-Batches, solange Quota da ist. Umgeleitet wird erst mit `sudo pocket-eingang-mode queue` (Standard `inbox`, heutiger Weg).
+- **Ausgang:** Rückmeldungen und Fragen an den Nutzer legen Rollen mit `pocket-ausgang add --art meldung|frage "…"` ab; die Rolle ergibt sich aus der Sitzung. Der Concierge erwähnt nur die Zeile aus `pocket-ausgang kurz`, besprochen wird, wenn der Nutzer darauf eingeht.
+- **Seite `/eingang/`** (hinter dem Login, Zone `public`): Einträge nach Thema mit Zustand, Gerät, Transkript und Triage, Umordnen per Ziehen, Priorisieren, Parken, Zusammenlegen, Quota und Ausgang.
+- **Rechte:** Steuern dürfen nur Concierge, Admin und der Nutzer am Terminal; pocket-server nur ablegen; andere Rollen nur in den Ausgang schreiben und ihn lesen.
+- **Datenschutz:** Eingaben und Transkripte liegen nur auf dem Server, Token-Muster werden vor dem Speichern maskiert, Erledigtes wird nach 90 Tagen gelöscht.
 
 ## Sitzungen wecken
 

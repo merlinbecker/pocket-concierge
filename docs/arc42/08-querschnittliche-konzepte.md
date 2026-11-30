@@ -360,3 +360,15 @@ Alle Rollen teilen sich eine Abo-Quota (Spec 003). Grundsätze:
 - **Stufen:** Warnung ab 80 %, Sparbetrieb ab 95 % der Woche, nur mit echten Werten aus der Statuszeile; ohne Daten keine Stufe.
 - **Schätzungen kennzeichnen:** Anteile je Rolle, Auftragsart (`kind` im Auftragskopf) und Tag aus Token-Zahlen sind immer als Schätzung markiert; echte Werte nennen ihre Quelle. Fehlen Daten, steht „nicht verfügbar“.
 - **Keine Inhalte:** Statistik, Journal, Warnungen und Karten enthalten nur Zahlen, Rollen, Auftragsarten und Zeiten.
+- **Triage getrennt gezählt (Spec 024):** Die Triage der Eingangs-Queue läuft ohne gespeicherte Sitzung; ihr Verbrauch steht als Zeile (Zeit, Modell, Token) in `eingang-triage.jsonl` und erscheint in `pocket-quota stats` als Rolle `triage`, Auftragsart „Eingangs-Triage“. Sie läuft nur im Modus `normal` oder Sparbetrieb, nie bei Pause.
+
+## Eingangs-Queue: Ablegen, Triage, Ausgang (Spec 024)
+
+- **Erst ablegen, dann denken.** Jede Eingabe wird in einer Transaktion gespeichert (SQLite, `synchronous=FULL`) und quittiert, bevor Transkription, Triage oder Concierge beteiligt sind. Idempotent über die ID des Geräts und einen Hash des Inhalts.
+- **Kleines Modell mit Rückfall.** Die Triage (`claude -p`, Haiku, ohne Werkzeuge und MCP, Eingabe per stdin, festes JSON-Schema) liefert nur eine Einordnung; jedes Feld wird geprüft, Ungültiges durch Regeln ersetzt, Unlesbares ergibt die Rückfall-Einordnung „allgemein“. Sie erledigt nichts und hat keinen Zugriff auf andere Daten.
+- **Themen statt Zeitstrahl.** Die Queue ist nach Themen geordnet (Reihenfolge änderbar), innerhalb eines Themas nach Position; dringend geht beim Ziehen vor. Der Concierge zieht ein Thema als Batch; was er tut, meldet er je Eintrag.
+- **Identität statt Angabe.** Wer die Queue steuert, ergibt sich aus der Prozess-Identität am Socket (`rolle:concierge`, `admin`, `nutzer:*`); pocket-server darf nur ablegen, andere Rollen nur in den Ausgang schreiben. Die Rolle eines Ausgangs-Eintrags kommt aus der Identität.
+- **Keine Geheimnisse.** Token-Muster werden vor dem Speichern maskiert (wie beim Kartenverteiler, dort abgelehnt, hier ersetzt, damit nichts verloren geht); die Quittung warnt.
+- **Datenschutz und Aufbewahrung.** Eingaben, Transkripte und Ausgang liegen nur auf dem Server; Journal und Verbrauchsdatei enthalten nur IDs, Themen, Zahlen. Erledigtes und Fehler samt Verlauf und Aufnahme werden nach 90 Tagen gelöscht, Geparktes nie automatisch.
+- **Schalter mit Rückfall.** Umgeleitet wird nur mit `sudo pocket-eingang-mode queue`; fehlt die Queue, nimmt pocket-server den heutigen Weg.
+- **Ausgang nur erwähnen.** Rückmeldungen und Fragen der Rollen sammeln sich im Ausgang; der Concierge nennt nur eine Zeile, besprochen wird, wenn der Nutzer darauf eingeht.
