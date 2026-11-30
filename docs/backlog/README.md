@@ -17,3 +17,4 @@ Beschriebene Vorhaben, die die Bau-Rolle plant und umsetzt. Ältere Vorhaben als
 | [`specs/011-frontdoor/`](../../specs/011-frontdoor/spec.md) | Frontdoor: mehrere Webseiten unter Unterpfaden mit gemeinsamem Login (nginx, `pocket-site`) | umgesetzt (Betrieb prüfen) |
 | [`specs/012-kartendarstellung/`](../../specs/012-kartendarstellung/spec.md) | Kartendarstellung: bildschirmfüllend und scharf, dezenter Rahmen, Aktionen-Overlay statt Knöpfen | umgesetzt (Gerätetest offen) |
 | [`specs/013-karte-heute/`](../../specs/013-karte-heute/spec.md) | Karte „Heute“ als festes Layout und Ergebniskarte am Abend (Karten-DSL 1.3, neue Tiles) | umgesetzt (Ansicht im Browser offen) |
+| [`specs/014-profil-picpak/`](../../specs/014-profil-picpak/spec.md) | Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen: PNG 1 Bit vom Server, Vorschau im Web, Karten-DSL 1.4 | umgesetzt (Upload über den Broker offen) |

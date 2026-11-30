@@ -6,7 +6,14 @@
 
 Der Agent beschreibt Ausgaben geräteunabhängig: Titel, eine Kernaussage, optionale Details, auswählbare nächste Schritte, Tagesthemen. Jedes Gerät meldet bei der Registrierung seine Fähigkeiten (Eingabe: Sprache, Text, Auswahl; Ausgabe: HTML, 1-Bit-Karte, Kurztext, Bild). Der passende Adapter kürzt und rendert. Der Playdate nutzt dafür die [Karten-DSL](../karten-dsl.md).
 
-Im POC gibt es genau einen Adapter, das **Kartenprofil 400×240** (1 Bit, Tileset `std`, DSL v1): Er prüft und kürzt jede Karte nach den Grenzen der DSL (`server/cards.py`). Web-UI, Playdate und G1 zeigen zum Start dieselbe Darstellung. Weitere Adapter (Kurztext für die Brille, HTML für das Dashboard, Bild für E-Ink) und die Herabstufung je Geräteversion folgen mit Spec 004 und 006.
+Im POC prüft und kürzt ein Adapter jede Karte nach den Grenzen der DSL (`server/cards.py`); gezeichnet wird in **Kartenprofilen** (Spec 014, ADR 36):
+
+| Profil | Gerät | Darstellung |
+| --- | --- | --- |
+| `playdate-400x240` | Web-UI, Playdate, später G1 | 1 Bit, bedienbar (Aktionen, Fokus, Overlay); Client zeichnet |
+| `picpak-400x300` | E-Ink-Bilderrahmen (PicPak bzw. open-picpak) | 1 Bit, reine Darstellung; der Server zeichnet ein PNG (`server/picpak.py`), die Web-UI zeigt eine Vorschau |
+
+Ein Profil legt Größe, Bedienung und die Zahl der Listenzeilen in Layout-Karten fest; die Karte und ihre Daten sind für alle Profile gleich. Der Server behält deshalb so viele Einträge, wie das größte Profil zeigt (6 je Liste), und jedes Profil zählt, was es nicht zeigt, zu „+n weitere“. Zwei Renderer zeichnen dasselbe Profil (Web für die Vorschau, Python für das Bild); sie bleiben pixelgleich, weil beide in der CI dieselben Referenzbilder treffen müssen (`server/tests/fixtures/picpak/`). Weitere Adapter (Kurztext für die Brille, HTML für das Dashboard) und die Herabstufung je Geräteversion folgen mit Spec 004 und 006.
 
 Antwort-Vorlagen: Jede Karte trägt nächste Schritte passend zum Kontext als `choices` (z. B. „Erinnere mich morgen“, „Erledigt“, „Später“), To-dos als `checklist`. Auswahl und Abhaken gehen als Interaktion an den Concierge zurück; Abhaken erscheint sofort als „vorgemerkt“.
 

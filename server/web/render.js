@@ -1,6 +1,9 @@
-// Referenz-Renderer der Karten-DSL v1 (Stand 1.3) im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
+// Referenz-Renderer der Karten-DSL v1 (Stand 1.4) im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
 // Layout-Karten (`layout: "day"`, `"day-summary"`) zeichnet er in einem festen Layout (Spec 013).
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
+// Zweites Profil picpak-400x300 (Spec 014): E-Ink-Bilderrahmen, reine Darstellung ohne Aktionen, Fokus
+// und Overlay, 9 Listenzeilen in Layout-Karten. server/picpak.py zeichnet es pixelgleich nach
+// (Paritätstest mit server/tests/fixtures/picpak/); Änderungen am Profil immer an beiden Stellen.
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
 // Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
 // pocket-8x16 (normal und fett, .fnt + Bildtabelle). Nach dem Zeichnen wird jedes Pixel per
@@ -8,7 +11,17 @@
 "use strict";
 
 const Render = (() => {
-  const W = 400, H = 240, HEADER = 24, FOOTER = 20, PAD = 8;
+  const W = 400, HEADER = 24, FOOTER = 20, PAD = 8;
+  // Kartenprofile (Spec 014). rows: Listenzeilen der Layout-Karten zusammen, max: je Liste,
+  // fixed: untere Liste an fester Stelle (3 + 3) statt direkt unter der oberen
+  const PROFILES = {
+    "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, rows: 6, max: 3, fixed: true },
+    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 9, max: 6, fixed: false },
+  };
+  const ALIASES = { picpak: "picpak-400x300", playdate: "playdate-400x240" };
+  const DEFAULT = PROFILES["playdate-400x240"];
+  function profileOf(name) { return PROFILES[ALIASES[name] || name] || DEFAULT; }
+  let H = DEFAULT.H, prof = DEFAULT;                // gesetzt von draw()
   const LINE = 18;                                  // Zeilenhöhe: 16 Glyph + 2
   const HINT = "A Aktionen", HINT_OPEN = "↑↓ wählen · A ok · B zurück";
   // Overlay „Aktionen“ (Spec 012): Kasten über dem Inhalt, unten bündig über der Fußzeile
@@ -245,7 +258,23 @@ const Render = (() => {
   // Maße wie specs/013-karte-heute/plan.md, Entscheidung 4. Invertiert wird durch Umfärben.
 
   const DAY = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 116, WEEK_CW: 24, RIGHT_X: 290, RIGHT_W: 108, BAND_Y: 60,
-    SEC1: 66, SEC2: 142, ROW: 18, ROW_X: 28, FOOT: H - FOOTER };
+    SEC1: 66, ROW: 18, ROW_X: 28, GAP: 4, MIN: 3 };
+
+  // Zeilen der beiden Listen (Spec 014): zuerst je bis zu 3; im Profil mit freien Zeilen gehen diese
+  // zuerst an die obere, dann an die untere Liste (je höchstens prof.max). Eine leere Liste belegt
+  // eine Zeile für ihren Hinweis.
+  function dayRows(a, b, p) {
+    let x = Math.min(a, DAY.MIN), y = Math.min(b, DAY.MIN);
+    if (p.fixed) return [x, y];
+    let free = p.rows - Math.max(x, 1) - Math.max(y, 1);
+    const dx = Math.max(0, Math.min(free, Math.min(a, p.max) - x));
+    x += dx; free -= dx;
+    y += Math.max(0, Math.min(free, Math.min(b, p.max) - y));
+    return [x, y];
+  }
+
+  // Lage des unteren Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der oberen Liste
+  function sec2Y(x, p) { return DAY.SEC1 + DAY.ROW + (p.fixed ? DAY.MIN : Math.max(x, 1)) * DAY.ROW + DAY.GAP; }
   const WEEK_LETTERS = "MDMDFSS";
 
   // Text ohne *fett*/_kursiv_-Zeichen; das Layout setzt die Stile selbst
@@ -332,35 +361,42 @@ const Render = (() => {
 
   function emptyRow(c, y, s) { txt(c, s, 10, y, "#000", false); }
 
-  // Inhalt einer Layout-Karte; Fokusziele und Treffer wie bei checklist
+  // Inhalt einer Layout-Karte; Fokusziele und Treffer wie bei checklist (nur in Profilen mit Bedienung).
+  // Rückgabe: Zahl der nicht gezeigten Einträge.
   function drawLayout(c, card, view, pending, hits, focusables) {
     const day = card.day && typeof card.day === "object" ? card.day : {};
-    const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object").slice(0, 3) : []);
+    const live = prof.interactive;
+    const list = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
     dayHead(c, day);
-    if (card.layout === "day-summary") {
+    const summary = card.layout === "day-summary";
+    const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
+    const [nx, ny] = dayRows(top.length, bottom.length, prof);
+    const SEC2 = sec2Y(nx, prof);
+    const hidden = top.length - nx + bottom.length - ny;
+    if (summary) {
       daySection(c, DAY.SEC1, 2, "ERLEDIGT");
-      const done = rows(day.done);
+      const done = top.slice(0, nx);
       if (!done.length) emptyRow(c, rowY(DAY.SEC1, 0), "Nichts erledigt");
       done.forEach((r, i) => {
         const y = rowY(DAY.SEC1, i);
         checkbox(c, "done", 6, y, "#000");
         txt(c, fit(r.s, W - 4 - DAY.ROW_X, false), DAY.ROW_X, y, "#000", false);
       });
-      daySection(c, DAY.SEC2, 4, "VERSCHOBEN");
-      const later = rows(day.postponed);
-      if (!later.length) emptyRow(c, rowY(DAY.SEC2, 0), "Nichts verschoben");
+      daySection(c, SEC2, 4, "VERSCHOBEN");
+      const later = bottom.slice(0, ny);
+      if (!later.length) emptyRow(c, rowY(SEC2, 0), "Nichts verschoben");
       later.forEach((r, i) => {
-        const y = rowY(DAY.SEC2, i);
+        const y = rowY(SEC2, i);
         checkbox(c, "open", 6, y, "#000");
         const to = r.to ? fit(r.to, 64, true) : "";
         const tw = to ? textWidth(to, true) : 0;
         if (to) txt(c, to, W - 6 - tw, y, "#000", true);
         txt(c, fit(r.s, W - 6 - DAY.ROW_X - (tw ? tw + 8 : 0), false), DAY.ROW_X, y, "#000", false);
       });
-      return;
+      return hidden;
     }
     daySection(c, DAY.SEC1, 4, "TERMINE");
-    const events = rows(day.events);
+    const events = top.slice(0, nx);
     if (!events.length) emptyRow(c, rowY(DAY.SEC1, 0), "Keine Termine mehr");
     events.forEach((e, i) => {
       const y = rowY(DAY.SEC1, i), next = i === 0, col = next ? "#fff" : "#000";
@@ -369,23 +405,25 @@ const Render = (() => {
       const tx = Math.max(x + 12, 74);
       txt(c, fit(e.s, W - 8 - tx, false), tx, y, col, false);
     });
-    daySection(c, DAY.SEC2, TILE.BOX_DONE, "TO-DO");
-    const todos = rows(day.todos);
-    if (!todos.length) emptyRow(c, rowY(DAY.SEC2, 0), "Nichts offen");
+    daySection(c, SEC2, TILE.BOX_DONE, "TO-DO");
+    const todos = bottom.slice(0, ny);
+    if (!todos.length) emptyRow(c, rowY(SEC2, 0), "Nichts offen");
     todos.forEach((it, i) => {
-      const y = rowY(DAY.SEC2, i), f = focusables.length;
-      focusables.push({ type: "item", item: it });
-      const p = pending[it.id];
+      const y = rowY(SEC2, i), f = focusables.length;
+      const p = live ? pending[it.id] : undefined;
       const done = p ? p === "check" : !!it.done;
       checkbox(c, done && !p ? "done" : p === "check" ? "pending" : "open", 6, y, "#000");
       if (p) icon(c, 4, W - 24, y, "#000"); // vorgemerkt: Uhr rechts
       const s = fit(it.s, W - 8 - DAY.ROW_X - (p ? 24 : 0), false);
       txt(c, s, DAY.ROW_X, y, "#000", false);
       if (done) { c.fillStyle = "#000"; c.fillRect(DAY.ROW_X, y + 8, textWidth(s, false), 1); }
+      if (!live) return;
+      focusables.push({ type: "item", item: it });
       // Fokus als Rahmen: Invertieren markiert schon den nächsten Termin
       if (view.focus === f) { c.strokeStyle = "#000"; roundRect(c, 2.5, y - 1.5, W - 5, DAY.ROW + 1, 3, false); }
       hits.push({ x: 2, y: y - 2, w: W - 4, h: DAY.ROW + 2, focus: f });
     });
+    return hidden;
   }
 
   // ---------- Aktionen (Spec 012) ----------
@@ -436,16 +474,22 @@ const Render = (() => {
 
   // Skalierung (Spec 012, FR-002): Gerätepixel je Kartenpixel für die freie Fläche w×h (CSS-Pixel).
   // Ganzzahlig, wenn das höchstens 15 % kostet; sonst stufenlos (nächster Nachbar).
-  function fitScale(w, h, dpr) {
-    const k = Math.min(w / W, h / H) * (dpr || 1);
+  function fitScale(w, h, dpr, profile) {
+    const p = profile ? profileOf(profile) : DEFAULT;
+    const k = Math.min(w / p.W, h / p.H) * (dpr || 1);
     if (!(k > 0)) return 0;
     const n = Math.floor(k);
     return n >= 1 && n >= k * 0.85 ? n : k;
   }
 
   // card: Karte; view: {scroll, focus, actions: null|{focus}, pending:{itemId:'check'|'uncheck'}};
-  // nav: {index,total,info}. Rückgabe: {hits:[{x,y,w,h,focus|action}], focusables, actions, contentHeight}
-  function draw(canvas, card, view, nav) {
+  // nav: {index,total,info}; profile: Name des Kartenprofils (Standard playdate-400x240).
+  // Rückgabe: {hits:[{x,y,w,h,focus|action}], focusables, actions, contentHeight}
+  function draw(canvas, card, view, nav, profile) {
+    prof = profileOf(profile);
+    H = prof.H;
+    view = prof.interactive ? view || {} : { scroll: 0, focus: -1, actions: null, pending: {} };
+    nav = nav || {};
     const c = canvas.getContext("2d");
     c.save();
     c.fillStyle = "#fff";
@@ -456,16 +500,19 @@ const Render = (() => {
 
     if (!assets) {
       drawStatus(c);
+    } else if (!card && !prof.interactive) {
+      centered(c, "Keine Karte", 142, true);
     } else if (!card) {
       centered(c, "Leertaste halten und sprechen", 96, true);
       centered(c, "oder Text eingeben", 116, false);
       centered(c, nav.info || "", 140, false);
     } else if (LAYOUTS.has(card.layout)) {
-      drawLayout(c, card, view, view.pending || {}, hits, focusables);
-      const more = Number.isInteger(card.day && card.day.more) && card.day.more > 0 ? `+${card.day.more} weitere` : "";
-      actions = finish(c, card, view, hits, focusables, [more, nav.info].filter(Boolean).join(" · "));
+      const hidden = drawLayout(c, card, view, view.pending || {}, hits, focusables);
+      const n = (Number.isInteger(card.day && card.day.more) && card.day.more > 0 ? card.day.more : 0) + hidden;
+      const more = n > 0 ? `+${n} weitere` : "";
+      actions = finish(c, card, view, hits, focusables, [more, prof.interactive ? nav.info : ""].filter(Boolean).join(" · "));
     } else {
-      const top = HEADER, bottom = H - FOOTER;
+      const top = HEADER, bottom = prof.interactive ? H - FOOTER : H;
       c.save();
       c.beginPath(); c.rect(0, top, W, bottom - top); c.clip();
       let y = top + 6 - (view.scroll || 0);
@@ -502,8 +549,8 @@ const Render = (() => {
         checklist(e) {
           (e.items || []).slice(0, 6).forEach((it) => {
             const f = focusables.length;
-            focusables.push({ type: "item", item: it });
-            const focused = view.focus === f;
+            if (prof.interactive) focusables.push({ type: "item", item: it });
+            const focused = prof.interactive && view.focus === f;
             const p = pending[it.id];
             const done = p ? p === "check" : !!it.done;
             if (focused) { c.fillStyle = "#000"; roundRect(c, PAD - 2, y, W - 2 * PAD + 4, 20, 4, true); }
@@ -511,7 +558,7 @@ const Render = (() => {
             checkbox(c, done && !p ? "done" : (p === "check" ? "pending" : "open"), PAD, y + 2, fg);
             if (p) icon(c, 4, W - PAD - 18, y + 2, fg); // vorgemerkt: Uhr rechts
             drawRich(c, it.s || "", PAD + 20, y + 2, W - 2 * PAD - 44, fg, { strike: done });
-            if (visible(y, 20)) hits.push({ x: PAD - 2, y, w: W - 2 * PAD + 4, h: 20, focus: f });
+            if (prof.interactive && visible(y, 20)) hits.push({ x: PAD - 2, y, w: W - 2 * PAD + 4, h: 20, focus: f });
             y += 22;
           });
         },
@@ -523,21 +570,22 @@ const Render = (() => {
       contentHeight = y + (view.scroll || 0) - top;
       c.restore();
 
-      // Kopfzeile
+      // Kopfzeile; ohne Bedienung ohne Seitenzahl und mit eckigem Icon-Hintergrund (pixelgenau nachbaubar)
       c.fillStyle = "#000";
       c.fillRect(0, 0, W, HEADER);
-      const pos = `${nav.index}/${nav.total}`;
-      const pw = textWidth(pos, false);
+      const pos = prof.interactive ? `${nav.index}/${nav.total}` : "";
+      const pw = pos ? textWidth(pos, false) + 6 : 0;
       c.save();
-      c.beginPath(); c.rect(28, 0, W - 28 - PAD - pw - 6, HEADER); c.clip();
+      c.beginPath(); c.rect(28, 0, W - 28 - PAD - pw, HEADER); c.clip();
       drawRich(c, `*${card.title || ""}*`, 28, 4, 1000, "#fff");
       c.restore();
-      plain(c, pos, W - PAD - pw, 4 + GLYPH_Y, "#fff", false);
+      if (pos) plain(c, pos, W - PAD - pw + 6, 4 + GLYPH_Y, "#fff", false);
       c.fillStyle = "#fff";
-      roundRect(c, 5, 3, 18, 18, 3, true);
+      if (prof.interactive) roundRect(c, 5, 3, 18, 18, 3, true);
+      else { c.fillRect(6, 3, 16, 18); c.fillRect(5, 4, 18, 16); }
       icon(c, KIND_TILE[card.kind] || 1, 6, 4, "#000");
 
-      actions = finish(c, card, view, hits, focusables, nav.info || "");
+      if (prof.interactive) actions = finish(c, card, view, hits, focusables, nav.info || "");
     }
     c.restore();
     threshold(c);
@@ -546,8 +594,8 @@ const Render = (() => {
 
   // Aktionen, Overlay und Fußzeile, gemeinsam für alle Karten; info = Text links in der Fußzeile
   function finish(c, card, view, hits, focusables, info) {
-    // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012)
-    const actions = actionsFor(card, focusables[view.focus], view.pending || {});
+    // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012); ohne Bedienung keine
+    const actions = prof.interactive ? actionsFor(card, focusables[view.focus], view.pending || {}) : [];
     const open = view.actions && actions.length;
     if (open) {
       hits.length = 0; // Overlay ist modal: nur seine Einträge sind anklickbar
@@ -578,8 +626,11 @@ const Render = (() => {
     c.putImageData(img, 0, 0);
   }
 
+  // Größe eines Profils, z. B. für den Framebuffer der Web-UI
+  function size(profile) { const p = profileOf(profile); return { name: p.name, W: p.W, H: p.H, interactive: p.interactive }; }
+
   return {
-    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, ready: () => !!assets,
-    TILE, W, H, HEADER, FOOTER, LINE, CONTENT: H - HEADER - FOOTER,
+    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, size, ready: () => !!assets,
+    TILE, W, H: DEFAULT.H, HEADER, FOOTER, LINE, CONTENT: DEFAULT.H - HEADER - FOOTER,
   };
 })();

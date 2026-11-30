@@ -43,7 +43,7 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
   EOF
   pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
   ```
-- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Je drei Einträge (die nächsten Termine, die wichtigsten To-dos), den Rest als `more`.
+- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Bis zu sechs Einträge je Liste, die wichtigsten zuerst (die nächsten Termine, die wichtigsten To-dos): Web und Playdate zeigen die ersten drei, der E-Ink-Bilderrahmen bis zu sechs. Den Rest als `more`.
   ```bash
   pocket-card --job <id> <<'EOF'
   {"v":1,"layout":"day","title":"Heute",

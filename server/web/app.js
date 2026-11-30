@@ -1,4 +1,5 @@
 // Web-UI von Pocket Concierge: dünner Client für das Kartenprofil 400×240.
+// Mit ?profile=picpak Vorschau im Profil picpak-400x300 (E-Ink-Bilderrahmen, Spec 014): ohne Aktionen.
 // Zeigt Karten, schickt Eingaben (Text, Sprache, Auswahl, Abhaken) und bekommt neue Karten per Push.
 "use strict";
 
@@ -12,8 +13,9 @@
   const canvas = $("screen");
   // Gezeichnet wird in einen 400×240-Framebuffer (1 Bit). present() vergrößert ihn
   // pixelgenau in ganzen Gerätepixeln auf das sichtbare Canvas, ohne Glättung.
+  const PROFILE = Render.size(new URLSearchParams(location.search).get("profile") || "");
   const fb = document.createElement("canvas");
-  fb.width = 400; fb.height = 240;
+  fb.width = PROFILE.W; fb.height = PROFILE.H;
   let devScale = 1;
 
   const store = {
@@ -58,7 +60,7 @@
   function draw() {
     const card = current();
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
-    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() });
+    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() }, PROFILE.name);
     if (state.view.actions && !state.layout.actions.length) state.view.actions = null;
     present();
     $("a").disabled = !state.layout.actions.length;
@@ -440,8 +442,8 @@
   // sonst Checklistenpunkt fokussieren und Aktionen öffnen (abgehakt wird erst im Overlay).
   canvas.addEventListener("click", (e) => {
     const r = canvas.getBoundingClientRect();
-    const x = (e.clientX - r.left - canvas.clientLeft) * (Render.W / canvas.clientWidth);
-    const y = (e.clientY - r.top - canvas.clientTop) * (Render.H / canvas.clientHeight);
+    const x = (e.clientX - r.left - canvas.clientLeft) * (PROFILE.W / canvas.clientWidth);
+    const y = (e.clientY - r.top - canvas.clientTop) * (PROFILE.H / canvas.clientHeight);
     const hit = state.layout.hits.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
     if (state.view.actions) {
       if (hit && hit.action !== undefined) confirm(hit.action); else back();
@@ -467,11 +469,11 @@
     const w = wrap.clientWidth - inset, h = wrap.clientHeight - inset;
     if (w <= 0 || h <= 0) return;
     const dpr = window.devicePixelRatio || 1;
-    const k = Render.fitScale(w, h, dpr);
+    const k = Render.fitScale(w, h, dpr, PROFILE.name);
     if (!k) return;
     devScale = k;
-    canvas.width = Math.max(1, Math.floor(Render.W * k));
-    canvas.height = Math.max(1, Math.floor(Render.H * k));
+    canvas.width = Math.max(1, Math.floor(PROFILE.W * k));
+    canvas.height = Math.max(1, Math.floor(PROFILE.H * k));
     canvas.style.width = canvas.width / dpr + "px";
     canvas.style.height = canvas.height / dpr + "px";
     present();
@@ -487,6 +489,10 @@
 
   // ---------- Start ----------
 
+  if (!PROFILE.interactive) {
+    $("profile").textContent = `Kartenprofil ${PROFILE.name} (Vorschau, ohne Aktionen)`;
+    canvas.setAttribute("aria-label", `Karte im Profil ${PROFILE.name}`);
+  }
   $("text").value = session.get("pdc.draft");
   $("text").addEventListener("input", () => session.set("pdc.draft", $("text").value));
   fitScreen();

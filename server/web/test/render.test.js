@@ -275,3 +275,188 @@ test("Layout-Karte ohne Daten oder Kalender zeichnet ohne Absturz", async () => 
     { scroll: 0, focus: 0, actions: null }, nav);
   assert.ok(out.contentHeight > 0);
 });
+
+// ---------- Profil picpak-400x300 und Parität mit dem Server-Renderer (Spec 014) ----------
+// Eine Canvas-Nachbildung mit echtem Pixelpuffer (nur, was das Profil braucht: ganzzahlige Rechtecke,
+// 1-px-Rahmen, Bildkopien mit Ausschnitt, Clip-Rechteck). Bögen zeichnet sie nicht; würde das Profil
+// sie nutzen, fehlten Pixel und der Vergleich mit den Referenzbildern schlüge fehl.
+
+const zlib = require("node:zlib");
+const FIXTURES = path.join(ROOT, "server", "tests", "fixtures", "picpak");
+
+// PNG lesen: Graustufen mit Bittiefe 1 (Assets mit tRNS, Referenzbilder ohne) → {width, height, data: RGBA}
+function decodePng(file) {
+  const b = fs.readFileSync(file);
+  let pos = 8, ihdr = null, trns = null;
+  const idat = [];
+  while (pos < b.length) {
+    const len = b.readUInt32BE(pos), type = b.toString("latin1", pos + 4, pos + 8);
+    const body = b.subarray(pos + 8, pos + 8 + len);
+    if (type === "IHDR") ihdr = { w: body.readUInt32BE(0), h: body.readUInt32BE(4), depth: body[8], color: body[9], il: body[12] };
+    else if (type === "tRNS") trns = body.readUInt16BE(0);
+    else if (type === "IDAT") idat.push(body);
+    pos += 12 + len;
+  }
+  assert.ok(ihdr && ihdr.depth === 1 && ihdr.color === 0 && ihdr.il === 0, `${file}: nur 1-Bit-Graustufen`);
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = Math.ceil(ihdr.w / 8);
+  const rows = [];
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < ihdr.h; y++) {
+    const f = raw[y * (stride + 1)], line = Buffer.from(raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i++) {
+      const a = i ? line[i - 1] : 0, up = prev[i], c = i ? prev[i - 1] : 0;
+      if (f === 1) line[i] = (line[i] + a) & 255;
+      else if (f === 2) line[i] = (line[i] + up) & 255;
+      else if (f === 3) line[i] = (line[i] + ((a + up) >> 1)) & 255;
+      else if (f === 4) {
+        const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c);
+        line[i] = (line[i] + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c)) & 255;
+      }
+    }
+    rows.push(line);
+    prev = line;
+  }
+  const data = new Uint8ClampedArray(ihdr.w * ihdr.h * 4);
+  for (let y = 0; y < ihdr.h; y++) {
+    for (let x = 0; x < ihdr.w; x++) {
+      const bit = (rows[y][x >> 3] >> (7 - (x & 7))) & 1, i = (y * ihdr.w + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = bit ? 255 : 0;
+      data[i + 3] = trns !== null && bit === trns ? 0 : 255;
+    }
+  }
+  return { width: ihdr.w, height: ihdr.h, data };
+}
+
+function rasterCanvas() {
+  const cv = { width: 300, height: 150, buf: null };
+  const pixels = () => {
+    if (!cv.buf || cv.buf.w !== cv.width || cv.buf.h !== cv.height) {
+      cv.buf = { w: cv.width, h: cv.height, data: new Uint8ClampedArray(cv.width * cv.height * 4) };
+    }
+    return cv.buf;
+  };
+  const rgb = (style) => (style === "#fff" ? 255 : 0);
+  const ctx = {
+    fillStyle: "#000", strokeStyle: "#000", lineWidth: 1, font: "", textAlign: "", textBaseline: "",
+    imageSmoothingEnabled: true, stack: [], clipBox: null, path: null,
+    save() { this.stack.push({ fillStyle: this.fillStyle, strokeStyle: this.strokeStyle, clipBox: this.clipBox }); },
+    restore() { Object.assign(this, this.stack.pop()); },
+    beginPath() { this.path = null; },
+    rect(x, y, w, h) { this.path = [x, y, x + w, y + h]; },
+    clip() {
+      const p = this.path, c = this.clipBox || [0, 0, cv.width, cv.height];
+      this.clipBox = [Math.max(c[0], p[0]), Math.max(c[1], p[1]), Math.min(c[2], p[2]), Math.min(c[3], p[3])];
+    },
+    closePath() {}, moveTo() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {},
+    put(x, y, v, a) {
+      const b = pixels(), c = this.clipBox || [0, 0, b.w, b.h];
+      if (x < Math.max(0, c[0]) || y < Math.max(0, c[1]) || x >= Math.min(b.w, c[2]) || y >= Math.min(b.h, c[3])) return;
+      const i = (y * b.w + x) * 4;
+      b.data[i] = b.data[i + 1] = b.data[i + 2] = v; b.data[i + 3] = a === undefined ? 255 : a;
+    },
+    fillRect(x, y, w, h) {
+      const v = rgb(this.fillStyle);
+      for (let yy = Math.round(y); yy < Math.round(y + h); yy++) for (let xx = Math.round(x); xx < Math.round(x + w); xx++) this.put(xx, yy, v);
+    },
+    strokeRect(x, y, w, h) {
+      const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.floor(x + w), y1 = Math.floor(y + h), v = rgb(this.strokeStyle);
+      for (let xx = x0; xx <= x1; xx++) { this.put(xx, y0, v); this.put(xx, y1, v); }
+      for (let yy = y0; yy <= y1; yy++) { this.put(x0, yy, v); this.put(x1, yy, v); }
+    },
+    drawImage(src, ...a) {
+      const s = src.buf ? { w: src.buf.w, data: src.buf.data } : { w: src.width, data: src.data };
+      const [sx, sy, sw, sh, dx, dy] = a.length === 2 ? [0, 0, src.width, src.height, a[0], a[1]] : a;
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const i = ((sy + y) * s.w + sx + x) * 4;
+          if (s.data[i + 3] > 0) this.put(dx + x, dy + y, s.data[i]);
+        }
+      }
+    },
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; },
+    getImageData(x, y, w, h) {
+      const b = pixels(), data = new Uint8ClampedArray(w * h * 4);
+      for (let yy = 0; yy < h; yy++) data.set(b.data.subarray(((y + yy) * b.w + x) * 4, ((y + yy) * b.w + x + w) * 4), yy * w * 4);
+      return { width: w, height: h, data };
+    },
+    putImageData(img, x, y) {
+      const b = pixels();
+      for (let yy = 0; yy < img.height; yy++) b.data.set(img.data.subarray(yy * img.width * 4, (yy + 1) * img.width * 4), ((y + yy) * b.w + x) * 4);
+    },
+  };
+  cv.getContext = () => ctx;
+  return cv;
+}
+
+async function loadRenderRaster() {
+  const sandbox = {
+    console,
+    document: { createElement: () => rasterCanvas() },
+    fetch: async (url) => {
+      const file = path.join(ROOT, "assets", String(url).replace(/^gfx\//, ""));
+      if (!fs.existsSync(file)) return { ok: false, status: 404 };
+      return { ok: true, status: 200, text: async () => fs.readFileSync(file, "utf8"), blob: async () => ({ file }) };
+    },
+    createImageBitmap: async (blob) => decodePng(blob.file),
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "server", "web", "render.js"), "utf8"), sandbox);
+  const Render = vm.runInContext("Render", sandbox);
+  await Render.load();
+  return Render;
+}
+
+function renderPicpak(Render, card) {
+  const cv = rasterCanvas();
+  const size = Render.size("picpak");
+  cv.width = size.W; cv.height = size.H;
+  const out = Render.draw(cv, card, { scroll: 0, focus: 0, actions: { focus: 0 } }, { index: 1, total: 3, info: "bereit" }, "picpak");
+  return { out, img: cv.getContext("2d").getImageData(0, 0, size.W, size.H) };
+}
+
+test("picpak: Profilgröße, keine Aktionen, kein Fokus, keine Treffer", async () => {
+  const { Render } = await loadRender();
+  assert.deepEqual(local(Render.size("picpak")), { name: "picpak-400x300", W: 400, H: 300, interactive: false });
+  assert.deepEqual(local(Render.size("unbekannt")), { name: "playdate-400x240", W: 400, H: 240, interactive: true });
+  assert.equal(Render.fitScale(800, 600, 1, "picpak"), 2);
+  for (const card of [day, todo, question]) {
+    const out = Render.draw(fakeCanvas([]), card, { scroll: 0, focus: 0, actions: { focus: 0 } }, nav, "picpak");
+    assert.equal(out.actions.length, 0);
+    assert.equal(out.hits.length, 0);
+    assert.equal(out.focusables.length, 0);
+  }
+  // danach zeichnet das Standardprofil wieder wie vorher
+  assert.equal(Render.draw(fakeCanvas([]), day, { scroll: 0, focus: 0, actions: null }, nav).focusables.length, 3);
+});
+
+test("picpak: Zeilenregel der Layout-Karten", async () => {
+  const { Render } = await loadRender();
+  const p = { rows: 9, max: 6, fixed: false }, q = { rows: 6, max: 3, fixed: true };
+  const rows = (a, b, pr) => local(Render.dayRows(a, b, pr));
+  assert.deepEqual(rows(5, 6, p), [5, 4]);
+  assert.deepEqual(rows(1, 8, p), [1, 6]);
+  assert.deepEqual(rows(6, 6, p), [6, 3]);
+  assert.deepEqual(rows(0, 6, p), [0, 6]);
+  assert.deepEqual(rows(2, 2, p), [2, 2]);
+  assert.deepEqual(rows(6, 6, q), [3, 3]);
+  assert.deepEqual(rows(1, 6, q), [1, 3]);
+});
+
+test("picpak: Web-Renderer trifft die Referenzbilder des Servers Pixel für Pixel", async () => {
+  const Render = await loadRenderRaster();
+  const names = fs.readdirSync(FIXTURES).filter((f) => f.endsWith(".json")).sort();
+  assert.ok(names.length >= 3, "Referenzkarten fehlen");
+  for (const name of names) {
+    const card = JSON.parse(fs.readFileSync(path.join(FIXTURES, name), "utf8"));
+    const want = decodePng(path.join(FIXTURES, name.replace(/\.json$/, ".png")));
+    const { img } = renderPicpak(Render, card);
+    assert.equal(want.width, 400);
+    assert.equal(want.height, 300);
+    const diff = [];
+    for (let i = 0; i < want.data.length; i += 4) {
+      if (img.data[i] !== want.data[i]) diff.push([(i / 4) % 400, Math.floor(i / 4 / 400)]);
+    }
+    assert.equal(diff.length, 0, `${name}: ${diff.length} Pixel weichen ab, erste ${JSON.stringify(diff.slice(0, 8))}`);
+  }
+});

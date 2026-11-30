@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Plan (2026-11-30)
+**Status**: Umgesetzt (2026-11-30); Upload zum Rahmen über den Broker offen (Spec 005), Test auf dem echten Rahmen offen
 
 **Input**: Auftrag der koordinierenden Bau-Rolle: „Profil ‚picpak-400x300‘ für einen E-Ink-Bilderrahmen (400×300 px, kann Schwarz, Weiß, Rot und Gelb). Gleiche Tilemap, Schrift und Kartenlogik wie das Profil 400×240. Die zusätzlichen 60 px sinnvoll nutzen, Regel festlegen und dokumentieren. Reine Darstellung: keine Aktionen, keine Fußzeile ‚A Aktionen‘, kein Overlay, kein Fokus. Nur Schwarz und Weiß; Rot und Gelb höchstens als spätere Option. Eigener Adapter, eng am Playdate-Profil. Erste Karte ist ‚Heute‘ (Spec 013), die anderen Kartentypen ordentlich, aber einfach. Auf dem Server ein PNG 400×300, 1 Bit, exakt (0,0,0) und (255,255,255), ohne Antialiasing und Dithering. Pillow ist als Abhängigkeit freigegeben; Alternative render.js headless über node, Entscheidung in research.md. Web-Vorschau und Server-PNG mit demselben Layout, ideal mit Paritätstest. Schnittstelle: lokaler interner Endpunkt mit Card-Token oder CLI. Upload zum Bilderrahmen-Dienst nicht Teil dieser Spec (kommt über den Rechte-Broker, Spec 005). Vorschau in der Web-UI, wenn billig.“
 
@@ -100,7 +100,7 @@ Auch eine Quota-Karte, eine Checkliste oder eine Textkarte lässt sich für den 
 - **FR-009**: Ein Paritätstest MUSS für Beispielkarten (mindestens Tageskarte, Ergebniskarte, eine Elementkarte) prüfen, dass Server-Renderer und Web-Renderer dasselbe Bild ergeben.
 - **FR-010**: Pillow MUSS in `server/requirements.txt` stehen.
 - **FR-011**: Doku MUSS nachgezogen werden: `docs/karten-dsl.md` (Profile, 1.4), arc42 (Bausteine, Laufzeit, Verteilung, Konzepte, ADR, Risiken, Meilensteine, offene Fragen inkl. Rot/Gelb und Upload über den Broker), Vorlage der Concierge-Rolle, Devlog.
-- **FR-012**: Der Upload zum Bilderrahmen-Dienst ist NICHT Teil dieser Spec; die Schnittstelle (PUT, Bearer-Token, PNG 400×300) steht als offener Punkt in arc42 und Spec 005.
+- **FR-012**: Der Upload zum Bilderrahmen-Dienst ist NICHT Teil dieser Spec; die Schnittstelle (PUT, Bearer-Token, PNG 400×300) steht als offener Punkt in arc42 Kapitel 13 und in `contracts/render.md` (Spec 005 wird parallel auf einem eigenen Branch bearbeitet und hier nicht geändert).
 
 ### Key Entities
 

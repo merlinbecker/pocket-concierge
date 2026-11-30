@@ -1,6 +1,6 @@
-# Karten-DSL (Version 1, Stand 1.3)
+# Karten-DSL (Version 1, Stand 1.4)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)).
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
 ## Aufbau einer Karte
 
@@ -116,7 +116,7 @@ Für Karten mit fester Gestalt liefert der Agent nur Daten, der Renderer gestalt
          "more": 4}}
 ```
 
-Aufbau (400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab).
+Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab).
 
 ### Ergebniskarte `day-summary`
 
@@ -140,13 +140,40 @@ Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten K
 | `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
 | `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
 | `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
-| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 3, Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
-| `todos` | `day`: `{"id", "s", "done"}` oder Text | höchstens 3, Rest in `more`; `id` wie bei `checklist` |
-| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 3, Rest in `more` |
-| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 3, Rest in `more`; `to` 8 Zeichen |
-| `more` | weitere Einträge, die der Agent nicht schickt | ganze Zahl ≥ 0, sonst 0; plus Überzähliges; Fußzeile „+n weitere“ |
+| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 6 (ab 1.4, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
+| `todos` | `day`: `{"id", "s", "done"}` oder Text, wichtigste zuerst | höchstens 6, Rest in `more`; `id` wie bei `checklist` |
+| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 6, Rest in `more` |
+| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 6, Rest in `more`; `to` 8 Zeichen |
+| `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 6 |
+
+Wie viele Einträge eine Karte zeigt, entscheidet das Profil: 400×240 (Web, Playdate, Rückfall-`elements`) zeigt je Liste die ersten 3, der Bilderrahmen bis zu 6 (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Einträge, die das Profil nicht zeigt.
 
 Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“ bzw. „Abend“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>` bzw. `abend-<date>`; die Ergebniskarte ersetzt die Tageskarte also nicht. Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
+
+## Kartenprofile (ab 1.4)
+
+Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. Die Karte selbst ist für alle Profile dieselbe; Prüfung und Kürzung durch den Server (`server/cards.py`) gelten für alle.
+
+| Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
+| --- | --- | --- | --- | --- |
+| `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle | Web-Renderer, Playdate |
+| `picpak-400x300` (kurz `picpak`) | 400×300, 1 Bit, nur Schwarz und Weiß | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 9 zusammen, je höchstens 6 | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
+
+**Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG (400×300, Bittiefe 1, nur (0,0,0) und (255,255,255), ohne Glättung und Dithering).
+
+- **Tageskarte und Ergebniskarte**: Kopf wie im Profil 400×240. Die 60 Pixel mehr gehen an die Listen: **9 statt 6 Zeilen**. Jede Liste zeigt zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 6. Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 5 + 4; 1 Termin und 8 To-dos → 1 + 6; 6 und 6 → 6 + 3. Fußzeile ab y 280: Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
+- **Andere Karten**: Kopf schwarz mit Kind-Icon und fettem Titel, ohne Seitenzahl; Elemente untereinander wie im Profil 400×240, Inhalt bis zum unteren Rand (276 px), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
+- **Ohne Karte**: „Keine Karte“ mittig.
+
+PNG erzeugen:
+
+```bash
+server/.venv/bin/python server/picpak.py --card karte.json -o karte.png          # Datei oder - für stdin
+curl -fsS -H "X-Card-Token: $PDC_CARD_TOKEN" \
+  "http://127.0.0.1:8000/internal/render/picpak?key=heute-2026-12-02" -o heute.png   # neueste Karte zum Schlüssel
+```
+
+Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute. Vorschau in der Web-UI: `/concierge/?profile=picpak`. Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder in `server/tests/fixtures/picpak/` (Spec 014). Den Upload zum Bilderrahmen-Dienst übernimmt später der Rechte-Broker (Spec 005).
 
 ## Interaktionen
 
@@ -167,7 +194,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
-- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Die drei wichtigsten Termine bzw. To-dos auswählen, den Rest als `more` zählen.
+- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Bis zu sechs Termine bzw. To-dos, die wichtigsten zuerst (kleine Displays zeigen nur die ersten drei), den Rest als `more` zählen.
 
 ## Erinnerungskarten (Spec 009)
 
@@ -247,3 +274,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.1 | 2026-11-29 | Ohne Formatänderung: Beispiel Quota-Karte mit `bar` und `kv`, Schlüssel `quota` (Spec 003) |
 | 1.2 | 2026-11-29 | Ohne Formatänderung: `choices` erscheinen als Aktionen (Overlay per A), nicht mehr im Inhalt; Abhaken über die Aktionen; Bedienung für Web und Playdate (Spec 012) |
 | 1.3 | 2026-11-30 | Abwärtskompatibel: Layout-Karten `layout: "day"` (Tageskarte) und `"day-summary"` (Ergebniskarte am Abend) mit Daten in `day`; Server kürzt, ergänzt `day.cal` und Rückfall-`elements`; Tileset `std` um Tagesphasen, Schraffur, Schrägkante und große Ziffern erweitert (Spec 013). Web zuerst, Playdate zeigt die Rückfall-Elemente |
+| 1.4 | 2026-11-30 | Abwärtskompatibel: Kartenprofil `picpak-400x300` (E-Ink-Bilderrahmen, PNG vom Server, Vorschau im Web); Layout-Karten behalten je Liste bis zu 6 Einträge, `more` zählt nur den Rest, jedes Profil zählt seine nicht gezeigten Einträge dazu (Spec 014) |

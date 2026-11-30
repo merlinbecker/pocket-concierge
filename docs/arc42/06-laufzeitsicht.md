@@ -346,7 +346,7 @@ sequenceDiagram
     participant W as Web-UI
     participant P as Playdate (später)
     C->>S: pocket-card: {"layout":"day","day":{date, phase, daytype, theme, week, events, todos, more}}
-    S->>S: kürzen (je 3, Rest in more), day.cal, key heute-<Datum>, Rückfall-elements
+    S->>S: kürzen (je 6, Rest in more), day.cal, key heute-<Datum>, Rückfall-elements (je 3)
     S-->>W: Karte (SSE bzw. /inbox)
     W->>W: festes Layout „Heute“
     S-->>P: dieselbe Karte, zeigt bis zur Umsetzung die elements
@@ -355,3 +355,24 @@ sequenceDiagram
     C->>S: aktualisierte Tageskarte (gleicher key)
     C->>S: abends {"layout":"day-summary","day":{theme, done, postponed}} → key abend-<Datum>
 ```
+
+## Szenario M: Tageskarte als Bild für den Bilderrahmen
+
+Seit [Spec 014](../../specs/014-profil-picpak/spec.md) zeichnet der Server eine Karte im Profil `picpak-400x300` als PNG. Den Upload übernimmt später der Rechte-Broker (Spec 005); bis dahin endet das Szenario beim PNG.
+
+```mermaid
+sequenceDiagram
+    participant C as Concierge
+    participant S as pocket-server
+    participant B as Rechte-Broker (Spec 005, später)
+    participant D as Bilderrahmen-Dienst
+    participant R as E-Ink-Rahmen 400×300
+    C->>S: pocket-card: Tageskarte (layout day, bis zu 6 Termine und To-dos)
+    B->>S: GET /internal/render/picpak?key=heute-<Datum> (localhost, Card-Token)
+    S->>S: neueste Karte zum Schlüssel, picpak.py: 9 Listenzeilen, PNG 1 Bit
+    S-->>B: image/png 400×300
+    B->>D: PUT Upload-Endpunkt, Bearer-Token des Dienstes (nur beim Broker)
+    D-->>R: Bild beim nächsten Abruf des Rahmens
+```
+
+Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
