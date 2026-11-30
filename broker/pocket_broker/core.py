@@ -102,6 +102,8 @@ class Broker:
             os.chmod(d, 0o700)
         from .priv import Priv     # spät, weil priv.py BrokerError aus diesem Modul nutzt
         self.priv = Priv(self)
+        from .webaccounts import WebAccounts
+        self.web_accounts = WebAccounts(self)
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================

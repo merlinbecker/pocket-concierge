@@ -1,7 +1,7 @@
 """SQLite des Brokers: alles außer den Geheimniswerten (die liegen nur in OpenBao).
 
 Tabellen: ``secrets`` (Metadaten, Ziel-Bindung, Attribute), ``requests`` (Anfragen der Rollen),
-``grants`` (Freigaben), ``state`` (Schlüssel/Wert), ``audit`` (verkettetes Protokoll) und mit
+``grants`` (Freigaben), ``web_accounts`` (GitHub-Konten der Webseite, Spec 017), ``state`` (Schlüssel/Wert), ``audit`` (verkettetes Protokoll) und mit
 Härtung H1 ``priv_requests``/``priv_grants`` (privilegierte Aktionen, Spec 016).
 
 Das Protokoll ist eine Hash-Kette: ``hash = SHA-256(prev_hash || kanonisches JSON des Eintrags)``.
@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS grants (
   created REAL, expires REAL, state TEXT NOT NULL, request_id INTEGER, ended REAL);
 CREATE INDEX IF NOT EXISTS grants_lookup ON grants (identity, secret, state);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS web_accounts (
+  id INTEGER PRIMARY KEY, login TEXT, owner INTEGER NOT NULL DEFAULT 0, sites TEXT NOT NULL DEFAULT '*',
+  created REAL, updated REAL);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL,
   secret TEXT, target TEXT, result TEXT, size INTEGER, detail TEXT, prev TEXT NOT NULL, hash TEXT NOT NULL);

@@ -82,6 +82,10 @@ mkdir -p "$W/cred"
 printf 'PDC_GITHUB_CLIENT_ID=Ov23liINTEGRATION\nPDC_GITHUB_CLIENT_SECRET=%s\nPDC_GITHUB_ALLOWED_ID=4242\n' "$GHSECRET" \
   > "$W/cred/github-oauth"
 chmod 600 "$W/cred/github-oauth"
+# Kontenliste wie vom Broker (Spec 017): Eigentümer 4242, Gast 5151 nur für die Testseite
+printf '{"version":1,"accounts":[{"id":4242,"owner":true,"sites":"*"},{"id":5151,"owner":false,"sites":["testseite"]}]}\n' \
+  > "$W/cred/github-accounts"
+chmod 600 "$W/cred/github-accounts"
 (cd "$REPO/server" && exec env PDC_DATA="$W/data" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo PDC_STT=none \
   PDC_ALLOWED_LOGINS="$LOGIN" PDC_GITHUB_CREDENTIAL_FILE="$W/cred/github-oauth" \
   PDC_WEB_ORIGIN=https://knoten.example.invalid PDC_SITES_FILE="$W/out/sites.json" \
@@ -111,13 +115,13 @@ tsn() { local p="$1"; shift; curl -s "${TS[@]}" "$@" "http://127.0.0.1:$FP$p"; }
 cookie_of() { sed -n 's/^set-cookie: \(__Host-pdc-[a-z]*=[^;]*\).*/\1/Ip' | tr -d '\r' | head -1; }
 # Öffentliche Sitzung wie nach einer GitHub-Anmeldung des Kontos 4242 (der OAuth-Ablauf steht in den pytest-Tests)
 gh_session() {
-  "$PYTHON" -I - "$W/data/pdc.db" <<'PY'
+  "$PYTHON" -I - "$W/data/pdc.db" "${1:-4242}" <<'PY'
 import hashlib, secrets, sqlite3, sys, time
 s, now = secrets.token_urlsafe(32), time.time()
 db = sqlite3.connect(sys.argv[1])
 db.execute("INSERT INTO web_sessions (id_hash, created, expires, last_used, entrance, pw_tag, origin) "
            "VALUES (?,?,?,?,?,?,?)", (hashlib.sha256(s.encode()).hexdigest(), now, now + 3600, now, "public",
-                                      hashlib.sha256(b"github:4242").hexdigest()[:16], "github"))
+                                      hashlib.sha256(f"github:{sys.argv[2]}".encode()).hexdigest()[:16], "github"))
 db.commit()
 print("__Host-pdc-pub=" + s)
 PY
@@ -190,6 +194,19 @@ hasnt "öffentlicher Dienst: kein Sitzungs-Cookie" "$echo_pub" "__Host-pdc"
 has "öffentlicher Dienst: eigene Cookies bleiben" "$echo_pub" "fremd=1"
 hasnt "öffentlicher Dienst: keine Tailscale-Identität" "$echo_pub" "tailscale-user-login"
 has "öffentlicher Dienst: Zone public" "$echo_pub" '"x-pdc-zone": "public"'
+
+# --- Seitenrechte je Konto (Spec 017): Gast nur Testseite; Seite aus $pdc_site (X-PDC-Site) und Pfad -------------
+GUEST="$(gh_session 5151)"
+expect "Gast: erlaubte Seite" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 200
+expect "Gast: andere Seite → 403" "$(pub /ohne/ -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: kodierter Pfad zur anderen Seite → 403" "$(pub /%6fhne/ --path-as-is -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: Dienst → 403" "$(pub /offen/x -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+expect "Gast: Web-UI → 403" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}' -H "Cookie: $GUEST")" 403
+page="$(pub / -H "Cookie: $GUEST")"
+has "Gast: Startseite mit erlaubter Seite" "$page" 'href="/testseite/"'
+hasnt "Gast: Startseite ohne Web-UI" "$page" 'href="/concierge/"'
+expect "Eigentümer: andere Seite" "$(pub /ohne/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 200
+expect "unbekanntes Konto: keine Sitzung" "$(pub /testseite/ -o /dev/null -w '%{http_code}' -H "Cookie: $(gh_session 6161)")" 401
 
 # --- Tailnet ------------------------------------------------------------------------------------
 # Tailnet: die Tailscale-Identität aus der Allowlist reicht, keine Web-Sitzung (Nachtrag Spec 015)

@@ -143,7 +143,19 @@ Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo
 
 ## Weitere Konten
 
-Weitere GitHub-Konten mit Zugang zur Webseite (aus dem Internet), auf Wunsch nur zu einzelnen Seiten, verwaltet der Rechte-Broker im Abschnitt **Webseite: GitHub-Konten** ([Spec 017](../specs/017-web-konten/spec.md)). `/broker/` und die Bestätigung im Broker bleiben immer nur für dein Konto (Eigentümer). Dieser Teil ist in Arbeit; bis dahin gilt nur `PDC_GITHUB_ALLOWED_ID`.
+Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker, nur im Tailnet:
+
+1. `https://<maschine>.<tailnet>.ts.net/broker/` öffnen, Abschnitt **Webseite: GitHub-Konten**. Beim ersten Öffnen übernimmt der Broker dein Konto aus `PDC_GITHUB_ALLOWED_ID` als **Eigentümer** (Tresor muss entsperrt sein).
+2. Bei **GitHub-Login oder ID** den Login der Person eintragen und **Auflösen** klicken. Die Seite zeigt „<login> → ID <zahl>“; entscheidend ist die Zahl.
+3. **alle Seiten** lassen oder abwählen und einzelne Seiten ankreuzen (z. B. nur `palast`).
+4. **Hinzufügen**. Der Broker liefert die Liste als Datei `github-accounts` an pocket-server; sie gilt sofort, ohne Neustart. Das Protokoll und der Concierge vermerken die Änderung.
+
+Danach meldet sich die Person über **Mit GitHub anmelden** an (mit Zwei-Faktor-Anmeldung, sonst wird sie abgelehnt). Sie sieht auf der Startseite nur ihre Seiten; andere Seiten antworten mit 403.
+
+- **Seiten ändern:** in der Zeile des Kontos „alle“ bzw. die Häkchen setzen, **Seiten speichern**.
+- **Entfernen:** **Entfernen**; laufende Sitzungen des Kontos enden sofort.
+- **Eigentümer:** genau ein Konto, immer alle Seiten, als Einziges auch `/broker/` (öffentlich gibt es die Seite ohnehin nicht). Übertragen mit **Zum Eigentümer machen**. Der Eigentümer und das letzte Konto lassen sich nicht entfernen, damit du dich nicht aussperrst.
+- Sobald die Liste existiert, wertet pocket-server `PDC_GITHUB_ALLOWED_ID` nicht mehr aus.
 
 ## Notzugang
 

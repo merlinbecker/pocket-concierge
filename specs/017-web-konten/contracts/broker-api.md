@@ -1,8 +1,8 @@
 # Vertrag: Broker-Seite `/broker/api/web-accounts`
 
-Alle POST mit `X-PKB-CSRF`; Änderungen zusätzlich mit Step-up (sonst 401 `stepup`).
+Alle POST mit `X-PKB-CSRF`; nur im Tailnet (Tailscale-Identität aus der Allowlist), Akteur `tailnet:<login>` im Protokoll.
 
-| Methode und Pfad | Body | Antwort | Step-up |
+| Methode und Pfad | Body | Antwort | Tailnet |
 | --- | --- | --- | --- |
 | `GET /broker/api/state` | – | zusätzlich `web_accounts: {accounts, sites, legacy}` | nein |
 | `POST /broker/api/web-accounts/resolve` | `{"query": "<login>|<id>"}` | `{"id", "login"}` | nein |

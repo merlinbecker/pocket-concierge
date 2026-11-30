@@ -86,6 +86,51 @@ function render() {
   const sv = $("svc-service"); if (!sv.options.length) state.services.forEach((s) => { const o = el("option", s); o.value = s; sv.appendChild(o); });
 
   renderPriv();
+  renderWebAccounts();
+}
+
+// ---------- GitHub-Konten der Webseite (Spec 017) ----------
+let waFound = null;
+
+function siteChecks(box, known, chosen) {
+  box.textContent = "";
+  known.forEach((n) => {
+    const l = el("label", undefined, "inline"); const c = el("input"); c.type = "checkbox"; c.value = n;
+    c.checked = Array.isArray(chosen) && chosen.includes(n); l.appendChild(c); l.appendChild(document.createTextNode(" " + n)); box.appendChild(l);
+  });
+}
+
+function chosenSites(box) { return Array.from(box.querySelectorAll("input:checked")).map((c) => c.value); }
+
+function renderWebAccounts() {
+  const wa = state.web_accounts || { accounts: [], sites: [], legacy: false };
+  $("wa-legacy").hidden = !(wa.legacy && wa.accounts.length);
+  const tb = $("wa-table").tBodies[0]; tb.textContent = "";
+  wa.accounts.forEach((a) => {
+    const tr = el("tr");
+    tr.appendChild(el("td", (a.login || "–") + (a.owner ? " (Eigentümer)" : "")));
+    tr.appendChild(el("td", String(a.id)));
+    const sites = el("td");
+    if (a.owner) sites.textContent = "alle, auch /broker/";
+    else {
+      const all = el("input"); all.type = "checkbox"; all.checked = a.sites === "*";
+      const l = el("label", undefined, "inline"); l.appendChild(all); l.appendChild(document.createTextNode(" alle"));
+      const box = el("div", undefined, "row"); siteChecks(box, wa.sites, a.sites === "*" ? [] : a.sites);
+      box.hidden = all.checked; all.onchange = () => { box.hidden = all.checked; };
+      sites.appendChild(l); sites.appendChild(box);
+      sites.appendChild(button("Seiten speichern", "small", action(() => call("web-accounts/" + a.id + "/sites", { sites: all.checked ? "*" : chosenSites(box) }), "Seiten gespeichert.")));
+    }
+    tr.appendChild(sites);
+    const td = el("td");
+    if (!a.owner) {
+      td.appendChild(button("Zum Eigentümer machen", "secondary", action(async () => { if (confirm("Eigentümer wird " + (a.login || a.id) + "? Nur der Eigentümer kommt öffentlich nach /broker/.")) await call("web-accounts/" + a.id + "/owner", {}); }, "Eigentümer übertragen.")));
+      td.appendChild(button("Entfernen", "danger", action(async () => { if (confirm("Zugang für " + (a.login || a.id) + " entfernen? Seine Sitzungen enden.")) await call("web-accounts/" + a.id + "/delete", {}); }, "Entfernt.")));
+    }
+    tr.appendChild(td); tb.appendChild(tr);
+  });
+  const box = $("wa-sites");
+  if (!box.dataset.ready) { siteChecks(box, wa.sites, []); box.dataset.ready = "1"; }
+  box.hidden = $("wa-all").checked;
 }
 
 // ---------- Privilegierte Aktionen (Härtung H1) ----------
@@ -233,6 +278,21 @@ $("form-service").onsubmit = async (ev) => {
 $("form-grant").onsubmit = async (ev) => {
   ev.preventDefault();
   try { await call("grants", { identity: $("grant-identity").value.trim(), secret: $("grant-secret").value, duration: $("grant-duration").value }); say("Freigegeben."); await load(); }
+  catch (e) { say(e.message, true); }
+};
+
+$("wa-all").onchange = () => { $("wa-sites").hidden = $("wa-all").checked; };
+$("wa-resolve").onclick = async () => {
+  try { waFound = await call("web-accounts/resolve", { query: $("wa-query").value.trim() }); $("wa-found").textContent = (waFound.login || "?") + " → ID " + waFound.id; }
+  catch (e) { waFound = null; $("wa-found").textContent = ""; say(e.message, true); }
+};
+$("form-wa").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const q = $("wa-query").value.trim();
+  const id = waFound ? waFound.id : (/^[0-9]+$/.test(q) ? Number(q) : null);
+  if (!id) { say("Erst „Auflösen“ oder eine Konto-ID eingeben.", true); return; }
+  const sites = $("wa-all").checked ? "*" : chosenSites($("wa-sites"));
+  try { await call("web-accounts", { id, login: waFound ? waFound.login : "", sites }); $("wa-query").value = ""; $("wa-found").textContent = ""; waFound = null; say("Konto hinzugefügt."); await load(); }
   catch (e) { say(e.message, true); }
 };
 

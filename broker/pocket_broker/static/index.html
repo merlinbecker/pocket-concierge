@@ -115,6 +115,25 @@
     </details>
   </section>
 
+  <section id="webaccounts">
+    <h2>Webseite: GitHub-Konten</h2>
+    <p class="hint">Wer sich aus dem Internet über GitHub an der Webseite anmelden darf. Entscheidend ist die
+      Konto-ID, der Login dient nur der Anzeige. Der Eigentümer hat immer alle Seiten und als Einziger
+      <code>/broker/</code>; das letzte Konto bleibt. Zwei-Faktor-Anmeldung bei GitHub ist für alle Pflicht.
+      Im Tailnet braucht es keine Anmeldung.</p>
+    <p id="wa-legacy" class="hint" hidden>Die Liste ersetzt <code>PDC_GITHUB_ALLOWED_ID</code> im Dienst-Zugang
+      <code>github-oauth</code>; das Feld wird nicht mehr ausgewertet, sobald hier Konten stehen.</p>
+    <table id="wa-table"><thead><tr><th>Konto</th><th>ID</th><th>Seiten</th><th></th></tr></thead><tbody></tbody></table>
+    <form id="form-wa" autocomplete="off">
+      <label>GitHub-Login oder ID <input id="wa-query" placeholder="login" spellcheck="false"></label>
+      <button id="wa-resolve" type="button" class="secondary">Auflösen</button>
+      <span id="wa-found" class="hint"></span>
+      <label class="inline"><input id="wa-all" type="checkbox" checked> alle Seiten</label>
+      <div id="wa-sites" class="row"></div>
+      <button type="submit">Hinzufügen</button>
+    </form>
+  </section>
+
   <section>
     <h2>Protokoll</h2>
     <p id="chain"></p>

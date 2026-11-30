@@ -333,3 +333,19 @@ def test_shared_nginx_accepts_config(tmp_path, home):
                        capture_output=True, text=True, env=env)
     shutil.rmtree(rt, ignore_errors=True)
     assert r.returncode == 0, r.stderr
+
+
+# ---------- Seitenname für die Seitenrechte (Spec 017) ----------
+
+def test_site_name_passed_to_auth_check(tmp_path, home):
+    dist = home / "rolle/app/dist"
+    site(tmp_path, "app", static("app", dist, "SPA=0\n"))
+    d = site(tmp_path, "dienst", "NAME=dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\n")
+    assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/pocket-broker/web.sock")) == 0
+    tailnet, public = blocks(conf_of(tmp_path))
+    for block in (tailnet, public):
+        assert 'set $pdc_site "";' in block
+        assert "proxy_set_header X-PDC-Site $pdc_site;" in block
+        assert block.count("set $pdc_site app;") == 2          # location = /app/ und location /app/
+        assert "set $pdc_site dienst;" in block and "set $pdc_site concierge;" in block
+    assert "set $pdc_site broker;" in tailnet and "set $pdc_site broker;" not in public

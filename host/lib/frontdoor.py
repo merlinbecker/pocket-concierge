@@ -201,7 +201,8 @@ def block(head: str, lines: list[str], indent: str = "    ") -> list[str]:
 def site_locations(s: Site, zone: str) -> list[str]:
     out = [f"    # Seite {s.name} ({s.type}, {s.zone})"]
     out += block(f"location = /{s.name}", [f"return 301 /{s.name}/;"] + security(zone, True))
-    common = ["auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"]
+    # $pdc_site: Seitenname für die Prüfung der Seitenrechte in /auth/check (Spec 017, X-PDC-Site)
+    common = [f"set $pdc_site {s.name};", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"]
     if s.type == "static":
         # Kein Präfix-Entfernen nötig: alias bildet /<name>/x auf <ziel>/x ab (Build mit base "/<name>/").
         # Jede Anfrage liest das Dateisystem neu (kein open_file_cache), ein Neu-Build gilt sofort.
@@ -213,11 +214,11 @@ def site_locations(s: Site, zone: str) -> list[str]:
             "add_header Cache-Control $pdc_static_cache always;",
         ] + security(zone, True)
         if s.spa:
-            lines = static[:4] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[4:]
+            lines = static[:5] + ["index index.html;", f"try_files $uri $uri/ /{s.name}/index.html;"] + static[5:]
         else:
             # ohne SPA-Rückfall: index.html nur für /<name>/ selbst, sonst nur vorhandene Dateien
-            out += block(f"location = /{s.name}/", static[:4] + ["index index.html;"] + static[4:])
-            lines = static[:4] + ["try_files $uri =404;"] + static[4:]
+            out += block(f"location = /{s.name}/", static[:5] + ["index index.html;"] + static[5:])
+            lines = static[:5] + ["try_files $uri =404;"] + static[5:]
     else:
         lines = common + [
             f"proxy_pass http://{s.target}{'/' if s.strip else ''};",
@@ -241,7 +242,7 @@ def broker_locations(socket_path: str) -> list[str]:
     out = ["    # Rechte-Broker (Spec 005): nur Tailnet; Eingaben (Token, Unseal-Schlüssel) bleiben im Speicher"]
     out += block("location = /broker", ["return 301 /broker/;"] + security("tailnet", True))
     out += block("location /broker/", [
-        "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
+        "set $pdc_site broker;", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
         "client_max_body_size 1m;", "client_body_buffer_size 1m;",
         f"proxy_pass http://unix:{socket_path};", "proxy_http_version 1.1;",
         'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
@@ -258,12 +259,13 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
     listen = listen or f"127.0.0.1:{port}"
     out = ["", f"  # Zone {zone}: Eingang {listen}, pocket-server {server}", "  server {",
-           f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};",
+           f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};", '    set $pdc_site "";',
            "    absolute_redirect off;", ""]
     out += block("location = /_pdc_auth", [
         "internal;", f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
         'proxy_set_header Content-Length "";', "proxy_set_header X-Original-Method $request_method;",
-        "proxy_set_header X-Original-URI $request_uri;"] + forward(zone))
+        "proxy_set_header X-Original-URI $request_uri;",
+        "proxy_set_header X-PDC-Site $pdc_site;"] + forward(zone))
     out += block("location @pdc_login", [
         "default_type text/plain;", 'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
         "if ($pdc_navigate) { return 302 /login?next=$request_uri; }", 'return 401 "Anmeldung noetig\\n";'])
@@ -282,7 +284,8 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
     elif broker_socket:
         out += broker_locations(broker_socket)
     out += ["    # Web-UI des Concierge"]
-    out += block("location /concierge/", ["auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"] + to_server)
+    out += block("location /concierge/", ["set $pdc_site concierge;", "auth_request /_pdc_auth;",
+                                          "error_page 401 = @pdc_login;"] + to_server)
     for s in sites:
         if zone == "tailnet" or s.zone == "public":
             out += site_locations(s, zone)

@@ -6,7 +6,7 @@
 
 ## Summary
 
-Der Broker bekommt eine Tabelle `web_accounts` und einen Baustein `webaccounts.py` (Liste, Auflösen über die GitHub-API, Hinzufügen, Entfernen, Seiten, Eigentümer, Übernahme von `PDC_GITHUB_ALLOWED_ID`). Jede Änderung braucht Step-up, steht im Protokoll und erzeugt über den vorhandenen Spool die Credential-Datei `github-accounts` für pocket-server. pocket-server liest sie über `ghauth.AccountsFile` bei Änderung neu und verknüpft sie mit der Konfiguration aus `github-oauth`. Sitzungen sind wie bisher über `pw_tag = SHA-256("github:<id>")[:16]` an ihr Konto gebunden, jetzt gegen die Menge der erlaubten Konten geprüft. Die Frontdoor setzt je `location` `$pdc_site` und reicht es beim `auth_request` als `X-PDC-Site` durch; `/auth/check` prüft diesen Namen und den aus `X-Original-URI` gegen das Konto der Sitzung, `broker` nur für den Eigentümer.
+Der Broker bekommt eine Tabelle `web_accounts` und einen Baustein `webaccounts.py` (Liste, Auflösen über die GitHub-API, Hinzufügen, Entfernen, Seiten, Eigentümer, Übernahme von `PDC_GITHUB_ALLOWED_ID`). Jede Änderung geht nur im Tailnet (Korrektur 2026-11-30: kein Step-up), steht im Protokoll und erzeugt über den vorhandenen Spool die Credential-Datei `github-accounts` für pocket-server. pocket-server liest sie über `ghauth.AccountsFile` bei Änderung neu und verknüpft sie mit der Konfiguration aus `github-oauth`. Sitzungen sind wie bisher über `pw_tag = SHA-256("github:<id>")[:16]` an ihr Konto gebunden, jetzt gegen die Menge der erlaubten Konten geprüft. Die Frontdoor setzt je `location` `$pdc_site` und reicht es beim `auth_request` als `X-PDC-Site` durch; `/auth/check` prüft diesen Namen und den aus `X-Original-URI` gegen das Konto der Sitzung, `broker` nur für den Eigentümer.
 
 ## Technical Context
 
@@ -29,7 +29,7 @@ Der Broker bekommt eine Tabelle `web_accounts` und einen Baustein `webaccounts.p
 | III. Robust | Kaputte Liste: fail closed nur für GitHub; Passwort und Notzugang bleiben. ✅ |
 | IV. Host idempotent | Nur Generator und Prüfung in `weblogin.sh`; kein neuer Dienst. ✅ |
 | V. Testbar | GitHub-API per `httpx.MockTransport`, nginx im Integrationstest. ✅ |
-| VI. Sicher | Step-up, Audit, `/broker/` nur Eigentümer, fail closed. ✅ |
+| VI. Sicher | nur Tailnet, Audit, `/broker/` nur Eigentümer, fail closed. ✅ |
 | VII. arc42 | Kapitel 5, 6, 8, 9, 11, 12 im selben Zug. ✅ |
 
 ## Entscheidungen

@@ -164,12 +164,41 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             priv={"enabled": broker.priv.enabled,
                   "requests": broker.priv.requests() if broker.priv.enabled else [],
                   "grants": broker.priv.grants() if broker.priv.enabled else []},
-            roles=cfg.roles, services=cfg.deliver_targets, now=int(now()))
+            roles=cfg.roles, services=cfg.deliver_targets, now=int(now()),
+            web_accounts={"accounts": broker.web_accounts.accounts(), "sites": broker.web_accounts.known_sites(),
+                          "legacy": broker.web_accounts.legacy_present()})
 
     @app.get(PREFIX + "/api/audit")
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
         ok_, msg = broker.store.verify_audit()
         return ok(entries=broker.store.audit_entries(limit, actor, secret, event), chain_ok=ok_, chain=msg)
+
+    # ---------- GitHub-Konten der Webseite (Spec 017) ----------
+
+    @app.post(PREFIX + "/api/web-accounts/resolve")
+    async def web_account_resolve(request: Request):
+        data = await body(request)
+        return ok(**broker.web_accounts.resolve(data.get("query")))
+
+    @app.post(PREFIX + "/api/web-accounts")
+    async def web_account_add(request: Request):
+        data = await body(request)
+        return ok(account=broker.web_accounts.add(who(request), data.get("id"), data.get("login") or "",
+                                                  data.get("sites", "*")))
+
+    @app.post(PREFIX + "/api/web-accounts/{aid}/sites")
+    async def web_account_sites(aid: int, request: Request):
+        data = await body(request)
+        return ok(account=broker.web_accounts.set_sites(who(request), aid, data.get("sites", "*")))
+
+    @app.post(PREFIX + "/api/web-accounts/{aid}/owner")
+    def web_account_owner(aid: int, request: Request):
+        return ok(account=broker.web_accounts.set_owner(who(request), aid))
+
+    @app.post(PREFIX + "/api/web-accounts/{aid}/delete")
+    def web_account_delete(aid: int, request: Request):
+        broker.web_accounts.remove(who(request), aid)
+        return ok()
 
     # ---------- Tresor ----------
 

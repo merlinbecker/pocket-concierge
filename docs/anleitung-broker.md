@@ -75,6 +75,10 @@ Der Wert ist ab jetzt **nicht mehr lesbar**, auch nicht für dich. Angezeigt wer
 
 Für Dienste des Servers, die Zugangsdaten selbst brauchen. Das ist der einzige Fall, in dem ein Wert den Broker verlässt: als Datei, die nur dieser Dienst lesen kann, nie an eine Rolle. Schritt für Schritt für GitHub: [anleitung-github-login.md](anleitung-github-login.md), Schritt 5.
 
+### GitHub-Konten der Webseite
+
+Wer sich aus dem Internet über GitHub anmelden darf und welche Seiten er sieht, stellst du im Abschnitt **Webseite: GitHub-Konten** ein: Login auflösen, Seiten wählen, hinzufügen; entfernen beendet die Sitzungen des Kontos sofort. Schritt für Schritt: [anleitung-github-login.md](anleitung-github-login.md), Abschnitt „Weitere Konten“.
+
 ## 5. Freigeben
 
 Eine Rolle fragt an, z. B.:
