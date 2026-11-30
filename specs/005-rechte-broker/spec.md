@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-28 · **Neufassung**: 2026-11-30
 
-**Status**: Neufassung, **Entscheidungen des Nutzers vom 2026-11-30 eingearbeitet** (Abschnitt „Entscheidungen“): OpenBao als Speicher, eigener Dienst `pocket-broker` (Option 2), Anmeldung über die Frontdoor mit GitHub ([Spec 015](../015-frontdoor-github-login/spec.md)), Härtung H1 als eigenes Vorhaben ([Spec 016](../016-haertung-h1/spec.md)). Noch nicht gebaut. Nächster Schritt: `/speckit-plan`.
+**Status**: **Plan 2026-11-30, Umsetzung läuft**, Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md). Entscheidungen des Nutzers vom 2026-11-30 eingearbeitet (Abschnitt „Entscheidungen“): OpenBao als Speicher, eigener Dienst `pocket-broker` (Option 2), Anmeldung über die Frontdoor ([Spec 015](../015-frontdoor-github-login/spec.md)), Härtung H1 als eigenes Vorhaben ([Spec 016](../016-haertung-h1/spec.md)). Vorgaben für die Umsetzung (Einrichtung in der UI, Einrichtungsmodus für den ersten Passkey, Systemdienst-Freigaben) im Abschnitt „Session 2026-11-30, Vorgaben für das MVP“.
 
 **Input**: `docs/vision.md` (3.7), ADR 9 und 22, Fassung dieser Spec vom 2026-11-28 und Wunsch des Nutzers vom 2026-11-30: „Der Broker wird der sichere Ort für Geheimnisse und Rechte. Anmeldung auf einer Frontdoor-Seite `/broker/` mit dem gemeinsamen Login. Dort hinterlege ich Tokens und Passwörter, später auch das GitHub-PAT und Zugangsdaten für MCP-Server Dritter. Rollen melden an, welche Geheimnisse oder Rechte sie brauchen, mit Zweck. Ich gebe frei oder lehne ab: welche Rolle, welches Geheimnis, lesen oder nur benutzen, wie lange. Jederzeit entziehbar. Geheimnisse erscheinen nie in Chats, Logs oder Inboxen; am besten nutzt die Rolle sie nur indirekt. Audit-Log für alles. Verschlüsselung im Ruhezustand, Verhalten nach Reboot durchdacht. Bedrohungsmodell ehrlich. Erster Anwendungsfall: Bilder an einen externen Bilderrahmen-Dienst hochladen, ohne das Token zu sehen.“
 
@@ -67,7 +67,20 @@ flowchart LR
 - Anmeldung (E2)? → Die **Frontdoor** meldet über GitHub an (Spec 015), für Tailnet und Internet, eine Adresse auf Port 443. Kein eigener GitHub-Login im Broker. Der **Passkey-Step-up** bleibt im Broker.
 - Privilegierte Aktionen nach H1? → Über den Broker mit Freigabe per Passkey, ausgeführt von einem eng begrenzten root-Helfer; kleine Allowlist per sudoers ohne Rückfrage (Spec 016, research.md Abschnitt 14). Nicht Teil des MVP.
 
-### Annahmen dieser Fassung (statt Rückfragen, begründet in research.md 10 bis 13)
+### Session 2026-11-30, Vorgaben für das MVP (verbindlich, ersetzen ältere Angaben dieser Spec)
+
+- **Einrichtung von OpenBao in der UI**, nicht am Terminal: ein Schritt, Shamir 1 von 1. Die Seite zeigt den Unseal-Schlüssel genau einmal; der Nutzer sichert ihn im Passwortmanager und auf Papier. Er wird nicht gespeichert und nicht protokolliert. Das Root-Token nutzt der Broker nur einmal (KV, Audit-Gerät, Policy, AppRole) und widerruft es sofort. *Ersetzt `sudo pocket-broker init` (FR-043 alt).*
+- **Erster Passkey im Einrichtungsmodus**: gilt nur im Tailnet und nur, solange kein Passkey existiert; weitere Passkeys nur mit Step-up durch einen vorhandenen. *Ersetzt den Einmal-Link vom Terminal (FR-007b alt).* Henne-Ei-Problem und Restrisiko: Abschnitt „Henne-Ei“ unten.
+- **Anmeldung an `/broker/`**: Tailscale-Login aus der Allowlist **und** Frontdoor-Sitzung (heute Passwort, später GitHub nach Spec 015 Teil B). Step-up per Passkey für Eintragen, Freigeben, Verlängern und Entsperren (und Aufheben der Sperre), danach 15 Minuten. Entziehen und „Alles sperren“ ohne Step-up.
+- **AppRole-Zugang des Brokers** liegt als verschlüsseltes systemd-Credential (`systemd-creds`, Rückfall root-only) und hilft ohne Unseal nichts.
+- **Versiegelt**: Anfragen von Agenten scheitern sofort mit Status „versiegelt“ (Exit-Code 75); Hinweis an den Concierge einmal je Reboot bzw. Versiegelungs-Episode über `pocket-inbox`; der Hinweistext bittet den Concierge, dem Nutzer eine Karte „Broker entsperren“ zu schicken.
+- **Geheimnistyp „HTTP-Zugang“** mit Header-Schablone (`Authorization: Bearer {secret}`), Werte nur schreibbar. Freigaben je Rolle, Geheimnis, Dauer; nur „benutzen“. Bereinigung der Antwort auch über das Token-Präfix als Muster.
+- **CLI**: `pocket-secret request <name> --zweck "…"`, `pocket-secret list`, `pocket-secret http <name> <METHODE> <url> [--data-file datei] [--header …] [-o ausgabe]`.
+- **Systemdienst-Freigaben** (neu, FR-044 bis FR-046): Geheimnisse dürfen als Credential-Datei an einen freigegebenen Systemdienst gehen, z. B. die GitHub-OAuth-Werte an pocket-server für Spec 015 Teil B. Das ist der einzige Weg, auf dem Klartext den Broker verlässt, und nur an Dienste, nie an Agenten. Die Verdrahtung von 015 Teil B ist nicht Teil dieser Spec.
+- **Installation** von OpenBao aus der offiziellen Release-Binärdatei (tar.gz) mit Prüfung von GPG-Signatur und festgelegter SHA-256, Version festgelegt und konfigurierbar; Start per systemd mit Härtung.
+- `pocket-update` muss ohne weitere Konfiguration sicher durchlaufen; der Broker ist standardmäßig an (`POCKET_CONCIERGE_BROKER=1`), OpenBao bleibt uninitialisiert, bis der Nutzer die Seite nutzt.
+
+### Annahmen dieser Fassung (statt Rückfragen, begründet in research.md 10 bis 13 und 17)
 
 - Shamir **1 von 1** mit Offline-Kopie des Unseal-Schlüssels; 2 von 3 auf Wunsch.
 - Speicher-Backend `pebbledb`, kein TCP-Listener, keine eingebaute UI.
@@ -105,13 +118,13 @@ Ausführlich in research.md, Abschnitte 10 bis 12.
 
 | Thema | Festlegung |
 | --- | --- |
-| Installation | `.deb` von den GitHub-Releases, Version und SHA-256 im Repo festgelegt (beim Anheben per GPG oder cosign geprüft); Lizenz MPL-2.0 |
-| Kennung | Systemnutzer `openbao` (aus dem Paket); Broker unter `pocket-broker` |
+| Installation | Binärdatei (`tar.gz`) von den GitHub-Releases; bei jeder Installation GPG-Signatur von `checksums.txt` (Schlüssel und Fingerabdruck im Repo) und festgelegte SHA-256 geprüft; Version konfigurierbar (`POCKET_OPENBAO_VERSION` mit `POCKET_OPENBAO_SHA256`); Lizenz MPL-2.0 |
+| Kennung | Systemnutzer `openbao` (von `setup-host.sh` angelegt); Broker unter `pocket-broker` |
 | Erreichbarkeit | nur Unix-Socket `/run/openbao/openbao.sock`, Gruppe `pocket-broker`, Modus 0660; kein TCP-Listener, `ui = false` |
-| Speicher | `pebbledb` (Einzelserver, kein Cluster-Port); `file` gibt es seit 2.7.0 nicht mehr |
+| Speicher | `pebbledb` (Einzelserver), `disable_clustering = true` (sonst scheitert das Entsperren mit „cluster addresses not found“); `file` gibt es seit 2.7.0 nicht mehr |
 | Härtung | mlock gibt es in OpenBao nicht mehr: kein Swap (`MemorySwapMax=0`), `LimitCORE=0`; systemd-Drop-in mit `ProtectSystem=strict`, `PrivateNetwork=yes`, `RestrictAddressFamilies=AF_UNIX` u. a.; Audit-Gerät `file` |
 | Siegel | Shamir 1 von 1, Unseal-Schlüssel nur beim Nutzer (Passwortmanager und Offline-Kopie) |
-| Root-Token | nur bei der Einrichtung (`sudo pocket-broker init`), danach widerrufen; bei Bedarf per `generate-root` neu |
+| Root-Token | nur bei der Einrichtung auf `/broker/` im Speicher des Brokers, danach widerrufen; bei Bedarf per `generate-root` neu |
 | Zugang des Brokers | AppRole mit Policy nur auf `pocket/` (KV v2), `role_id` und `secret_id` als verschlüsseltes systemd-Credential; Token nur im Speicher, nach dem Entsperren neu |
 | Was wo liegt | Geheimniswerte nur in OpenBao; Ziel-Bindung, Attribute, Anfragen, Freigaben, Passkeys und Protokoll in der SQLite-Datenbank des Brokers (lesbar auch bei versiegeltem Tresor, ohne Geheimnisse) |
 
@@ -119,7 +132,7 @@ Ausführlich in research.md, Abschnitte 10 bis 12.
 
 1. Nach einem Neustart ist OpenBao versiegelt; der Broker läuft und zeigt „Tresor versiegelt“.
 2. Der Broker meldet das einmal an den Concierge; der Concierge schickt dem Nutzer eine Karte „Broker entsperren“.
-3. Der Nutzer öffnet `/broker/unseal` (Frontdoor-Login), bestätigt per Passkey und fügt den Unseal-Schlüssel ein.
+3. Der Nutzer öffnet `/broker/` (Frontdoor-Login, Tailnet), bestätigt per Passkey und fügt den Unseal-Schlüssel in das Feld „Tresor entsperren“ ein.
 4. Der Broker reicht ihn sofort an `POST /sys/unseal` weiter und vergisst ihn; protokolliert wird nur Ergebnis und Fortschritt.
 5. Ist OpenBao entsperrt, meldet sich der Broker per AppRole an; wartende Aufrufe laufen weiter, der Concierge bekommt „Broker entsperrt“.
 
@@ -183,7 +196,7 @@ Eine Rolle braucht Zugang, etwa um Bilder hochzuladen. Sie stellt eine Anfrage: 
 
 **Acceptance Scenarios**:
 
-1. **Given** eine Rolle, **When** sie `pocket-secret request bilderrahmen-wohnzimmer --use --for 30d --purpose "Tagesbild hochladen"` aufruft, **Then** entsteht eine offene Anfrage mit der vom Broker erkannten Rolle, und der Concierge erhält einen Hinweis ohne Geheimnis.
+1. **Given** eine Rolle, **When** sie `pocket-secret request bilderrahmen-wohnzimmer --dauer 30d --zweck "Tagesbild hochladen"` aufruft, **Then** entsteht eine offene Anfrage mit der vom Broker erkannten Rolle, und der Concierge erhält einen Hinweis ohne Geheimnis.
 2. **Given** eine offene Anfrage, **When** der Nutzer sie mit Step-up freigibt und die Dauer auf 7 Tage kürzt, **Then** gilt die Freigabe genau für diese Rolle, dieses Geheimnis, diese Nutzungsart und 7 Tage.
 3. **Given** eine offene Anfrage, **When** der Nutzer ablehnt, **Then** bekommt die Rolle bei der nächsten Abfrage „abgelehnt“, mit optionaler Begründung.
 4. **Given** eine Freigabe, **When** der Nutzer sie entzieht oder sie abläuft, **Then** scheitert der nächste Aufruf mit „keine Freigabe“; Entziehen braucht keinen Step-up.
@@ -195,7 +208,7 @@ Eine Rolle braucht Zugang, etwa um Bilder hochzuladen. Sie stellt eine Anfrage: 
 
 ### User Story 3 - Bild hochladen, ohne das Token zu sehen (MVP, Priority: P1)
 
-Eine Rolle oder ein Dienst des Servers will ein Bild an den Bilderrahmen schicken. Der Dienst erwartet `PUT {basis}/api/push/v1/frames/{frame_id}/image` mit `Authorization: Bearer <token>` je Rahmen. Die Rolle ruft `pocket-secret http bilderrahmen-wohnzimmer PUT '/api/push/v1/frames/{frame_id}/image' --body @bild.png --type image/png` auf. Der Broker prüft die Freigabe, setzt Basis-URL, Rahmen-ID und Token ein, führt den Request aus und gibt Status und gekürzte Antwort zurück.
+Eine Rolle oder ein Dienst des Servers will ein Bild an den Bilderrahmen schicken. Der Dienst erwartet `PUT {basis}/api/push/v1/frames/{frame_id}/image` mit `Authorization: Bearer <token>` je Rahmen. Die Rolle ruft `pocket-secret http bilderrahmen-wohnzimmer PUT '/api/push/v1/frames/{frame_id}/image' --data-file bild.png --header 'Content-Type: image/png'` auf. Der Broker prüft die Freigabe, setzt Basis-URL, Rahmen-ID und Token ein, führt den Request aus und gibt Status und gekürzte Antwort zurück.
 
 **Why this priority**: Erster echter Anwendungsfall und Nachweis, dass „benutzen ohne sehen“ funktioniert.
 
@@ -231,7 +244,7 @@ Jedes Ereignis steht im Protokoll: Geheimnis angelegt, ersetzt, gelöscht; Anfra
 
 ### User Story 5 - Tresor nach Neustart entsperren (Priority: P1)
 
-Nach einem Neustart ist OpenBao versiegelt. Der Concierge schickt dem Nutzer eine Karte „Broker entsperren“. Der Nutzer öffnet `/broker/unseal`, bestätigt per Passkey und fügt den Unseal-Schlüssel aus seinem Passwortmanager ein. Danach geht alles weiter.
+Nach einem Neustart ist OpenBao versiegelt. Der Concierge schickt dem Nutzer eine Karte „Broker entsperren“. Der Nutzer öffnet `/broker/`, bestätigt per Passkey und fügt den Unseal-Schlüssel aus seinem Passwortmanager ein. Danach geht alles weiter.
 
 **Why this priority**: Ohne Entsperren keine Nutzung; mit OpenBao ist das nach jedem Reboot nötig.
 
@@ -240,7 +253,7 @@ Nach einem Neustart ist OpenBao versiegelt. Der Concierge schickt dem Nutzer ein
 **Acceptance Scenarios**:
 
 1. **Given** OpenBao ist versiegelt, **When** der Broker das bemerkt (Start oder Abfrage), **Then** bekommt der Concierge einmal je Episode einen Hinweis ohne Geheimnis, und `pocket-status` zeigt „versiegelt seit …“.
-2. **Given** Frontdoor-Sitzung ohne Step-up, **When** der Nutzer `/broker/unseal` öffnet, **Then** verlangt die Seite zuerst den Passkey.
+2. **Given** Frontdoor-Sitzung ohne Step-up, **When** der Nutzer entsperren will, **Then** verlangt die Seite zuerst den Passkey.
 3. **Given** gültiger Step-up, **When** der Nutzer den Schlüssel absendet, **Then** reicht der Broker ihn unverändert an `sys/unseal` weiter, speichert und protokolliert ihn nicht und meldet Erfolg oder „Schlüssel falsch“.
 4. **Given** 5 falsche Eingaben in 15 Minuten, **When** eine weitere kommt, **Then** lehnt der Broker 15 Minuten lang ab und meldet die Fehlversuche an den Concierge.
 5. **Given** OpenBao ist entsperrt, **When** der Broker sich per AppRole anmeldet, **Then** sind Geheimnisse und Freigaben unverändert nutzbar, abgelaufene Freigaben verfallen, und der Concierge bekommt „Broker entsperrt“.
@@ -250,7 +263,7 @@ Nach einem Neustart ist OpenBao versiegelt. Der Concierge schickt dem Nutzer ein
 
 ### User Story 6 - Anmeldung und Step-up per Passkey (Priority: P2)
 
-Der Nutzer erreicht `/broker/` über die Frontdoor, angemeldet über GitHub (Spec 015). Für alles, was Geheimnisse oder Rechte erweitert (Eingabe, Ersetzen, Freigabe, Verlängerung, Aufheben von „Alles sperren“) und für das Entsperren verlangt der Broker zusätzlich einen Passkey; danach gilt die Bestätigung 15 Minuten. Den ersten Passkey registriert der Nutzer über einen Einmal-Link, den er am Terminal mit `sudo` erzeugt.
+Der Nutzer erreicht `/broker/` über die Frontdoor im Tailnet (Tailscale-Login aus der Allowlist und Frontdoor-Sitzung; GitHub nach Spec 015 Teil B). Für alles, was Geheimnisse oder Rechte erweitert (Eingabe, Ersetzen, Freigabe, Verlängerung, Aufheben von „Alles sperren“) und für das Entsperren verlangt der Broker zusätzlich einen Passkey; danach gilt die Bestätigung 15 Minuten. Den ersten Passkey registriert der Nutzer im Einrichtungsmodus (nur Tailnet, nur solange keiner existiert).
 
 **Why this priority**: Der Passkey ist der Faktor, den der Broker selbst prüft; die Frontdoor-Sitzung kann eine lokale Rolle bis H1 fälschen.
 
@@ -260,7 +273,8 @@ Der Nutzer erreicht `/broker/` über die Frontdoor, angemeldet über GitHub (Spe
 
 1. **Given** keine Frontdoor-Sitzung, **When** jemand `/broker/` aufruft, **Then** leitet die Frontdoor zur Anmeldung.
 2. **Given** eine Sitzung ohne Step-up, **When** der Nutzer freigeben will, **Then** verlangt die Seite den Passkey.
-3. **Given** kein registrierter Passkey, **When** der Nutzer einen über die Webseite anlegen will, **Then** geht das nur mit einem gültigen Einmal-Link vom Terminal.
+3. **Given** kein registrierter Passkey, **When** der Nutzer im Tailnet einen anlegt, **Then** gelingt das ohne Step-up (Einrichtungsmodus), der Concierge bekommt einen Hinweis, und danach geht jeder weitere Passkey nur mit Step-up.
+5. **Given** der öffentliche Eingang (Funnel), **When** jemand `/broker/` aufruft, **Then** antwortet die Frontdoor 404.
 4. **Given** GitHub ist nicht erreichbar, **When** der Nutzer sich anmelden will, **Then** hilft der Notzugang der Frontdoor (Spec 015); Rollen nutzen freigegebene Geheimnisse weiter, und „Alles sperren“ geht am Terminal.
 
 ---
@@ -293,7 +307,7 @@ Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel 
 - **Text, der wie eine Anweisung aussieht,** in Zweck oder Antwort: Der Broker zeigt ihn als Daten an; seine Regeln lassen sich durch Inhalte nicht ändern.
 - **Token im Chat gesehen:** Gilt als kompromittiert; der Nutzer ersetzt es beim Dienst und im Broker.
 - **Uhrzeit springt** (nach Reboot): Ablaufzeiten beruhen auf der Systemzeit.
-- **Passkey verloren:** Ein weiterer Passkey oder ein neuer Einmal-Link vom Terminal.
+- **Passkey verloren:** Ein weiterer Passkey, sonst `sudo pocket-broker passkey-reset` am Terminal (öffnet den Einrichtungsmodus wieder).
 - **Unseal-Schlüssel verloren** (Passwortmanager und Offline-Kopie): Die Geheimnisse sind nicht wiederherstellbar; Freigaben und Protokoll im Broker bleiben, OpenBao wird neu eingerichtet und die Tokens bei den Diensten neu erzeugt. Gewollt: kein Hintertürschlüssel auf dem Server.
 - **OpenBao läuft nicht** (Absturz, Update): wie versiegelt, aber Meldung „Tresor nicht erreichbar“; `pocket-status` zeigt es.
 - **Neu-Versiegeln im Betrieb** (`sudo pocket-broker seal`, z. B. bei Verdacht): Der Broker verwirft sein Token sofort; danach wie nach einem Neustart.
@@ -316,7 +330,7 @@ Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel 
 - **FR-006**: Die Seite MUSS unter `/broker/` hinter der Frontdoor liegen und deren Anmeldung verlangen (Spec 011, künftig GitHub nach Spec 015).
 - **FR-007**: Anlegen und Ersetzen von Geheimnissen, Freigaben, Verlängerungen, das Entsperren von OpenBao und das Aufheben von „Alles sperren“ MÜSSEN zusätzlich einen vom Broker selbst geprüften Step-up per Passkey (WebAuthn mit Nutzerprüfung) verlangen; er gilt 15 Minuten. Ablehnen, Entziehen und „Alles sperren“ MÜSSEN ohne Step-up möglich sein.
 - **FR-007a**: *Entfällt nach Entscheidung E2:* Der Broker hat keinen eigenen GitHub-Login; die Anmeldung übernimmt die Frontdoor (Spec 015). Der Broker MUSS sich für Lesen auf die Frontdoor-Sitzung verlassen dürfen und für alles Verändernde (FR-007) seinen eigenen Passkey-Step-up prüfen.
-- **FR-007b**: Der erste Passkey DARF nur über einen am Terminal mit root-Rechten erzeugten Einmal-Link registriert werden; weitere nur mit Step-up.
+- **FR-007b**: Der erste Passkey DARF nur im Einrichtungsmodus registriert werden: Zone Tailnet, Login aus der Allowlist, kein Passkey vorhanden, Schalter `PKB_SETUP_MODE` an (Standard). Weitere nur mit Step-up. `sudo pocket-broker passkey-reset` löscht alle Passkeys und öffnet den Einrichtungsmodus wieder. Die erste Registrierung erzeugt einen Hinweis an den Concierge.
 - **FR-008**: Geheimniswerte MÜSSEN auf der Seite nur eingegeben, nie angezeigt werden; angezeigt werden Name, Typ, Ziel, Attribute, die letzten vier Zeichen und Zeitpunkte.
 - **FR-009**: Die Seite MUSS offene Anfragen, Geheimnisse, aktive Freigaben (mit Ablauf) und das Protokoll zeigen und „Alles sperren“ anbieten.
 - **FR-010**: Veränderende Aktionen MÜSSEN gegen CSRF geschützt sein wie in Spec 008.
@@ -355,15 +369,21 @@ Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel 
 
 **Ruhezustand und Neustart**
 
-- **FR-031**: *Ersetzt (Schutzklassen entfallen):* OpenBao MUSS mit Shamir-Siegel laufen und nach jedem Start versiegelt sein. Entsperren nur über `/broker/unseal` mit Passkey-Step-up oder am Terminal (`bao operator unseal` als root).
+- **FR-031**: *Ersetzt (Schutzklassen entfallen):* OpenBao MUSS mit Shamir-Siegel laufen und nach jedem Start versiegelt sein. Entsperren nur über `/broker/` mit Passkey-Step-up oder am Terminal (`bao operator unseal` als root).
 - **FR-032**: Nach einem Neustart und dem Entsperren MÜSSEN Geheimnisse, Freigaben und Protokoll unverändert sein; abgelaufene Freigaben verfallen.
 - **FR-037**: Der Broker MUSS den eingegebenen Unseal-Schlüssel unverändert an `POST /sys/unseal` weiterreichen und DARF ihn weder speichern noch protokollieren noch in Fehlermeldungen wiedergeben; protokolliert werden nur Zeit, Ergebnis und Fortschritt. Nach 5 Fehlversuchen in 15 Minuten MUSS er 15 Minuten pausieren.
 - **FR-038**: OpenBao MUSS nur über einen Unix-Socket erreichbar sein (Gruppe `pocket-broker`, Modus 0660), ohne TCP-Listener und ohne eingebaute UI.
-- **FR-039**: Das Root-Token MUSS nach der Einrichtung widerrufen werden. Der Broker MUSS sich per AppRole mit einer Policy anmelden, die nur Lesen, Schreiben und Löschen unter `pocket/` erlaubt; `role_id` und `secret_id` liegen als verschlüsseltes systemd-Credential, das Token nur im Speicher.
+- **FR-039**: Das Root-Token MUSS nach der Einrichtung widerrufen werden. Der Broker MUSS sich per AppRole mit einer Policy anmelden, die nur Lesen, Schreiben und Löschen unter `pocket/` erlaubt; `role_id` und `secret_id` liegen als verschlüsseltes systemd-Credential (`/etc/credstore.encrypted/`, per `ImportCredential=`; Rückfall root-only in `/etc/credstore/`), das Token nur im Speicher.
 - **FR-040**: Bei versiegeltem Tresor MUSS der Broker Nutzungen sofort mit `sealed` ablehnen (`pocket-secret`: Exit-Code 75) oder mit `--wait` bis höchstens 30 Minuten warten; er DARF schreibende Requests nie puffern und später selbst ausführen.
 - **FR-041**: Der Concierge MUSS je Versiegelungs-Episode einmal einen Hinweis ohne Geheimnis bekommen („versiegelt seit …“) und nach dem Entsperren einen weiteren („entsperrt“); er schickt dem Nutzer eine Karte „Broker entsperren“.
-- **FR-042**: OpenBao MUSS in einer im Repo festgelegten Version mit im Repo festgelegter SHA-256 installiert werden; Speicher `pebbledb`; kein Swap für den Dienst, keine Speicherabbilder; Audit-Gerät `file` aktiv.
-- **FR-043**: Die Einrichtung (`sudo pocket-broker init`) MUSS den Unseal-Schlüssel genau einmal am Terminal zeigen und nirgends speichern.
+- **FR-042**: OpenBao MUSS in einer im Repo festgelegten (per Umgebung änderbaren) Version installiert werden; vor der Installation MÜSSEN die GPG-Signatur von `checksums.txt` (Schlüssel mit festem Fingerabdruck im Repo) und die festgelegte SHA-256 stimmen. Speicher `pebbledb`; kein Swap für den Dienst, keine Speicherabbilder; Audit-Gerät `file` aktiv.
+- **FR-043**: Die Einrichtung auf `/broker/` MUSS den Unseal-Schlüssel genau einmal in der Antwort zeigen (`Cache-Control: no-store`) und DARF ihn nirgends speichern oder protokollieren. Existiert schon ein Passkey, verlangt sie Step-up.
+
+**Systemdienst-Freigaben**
+
+- **FR-044**: Ein Geheimnis vom Typ „Dienst-Zugang“ (Felder `NAME=wert`, Zieldienst, Credential-Name) MUSS an genau einen Systemdienst aus `PKB_DELIVER_TARGETS` ausgeliefert werden können, als Datei 0600 für dessen Dienstnutzer unter `/etc/pocket-concierge/credentials/<dienst>/<name>` im Format der `CredentialSource` aus Spec 015. Ausliefern, Ersetzen und Entziehen schreibt bzw. entfernt die Datei.
+- **FR-045**: Klartext DARF den Broker nur auf diesem Weg und nur an Systemdienste verlassen, nie an Rollen; Rollen sehen Dienst-Zugänge nicht einmal in `pocket-secret list`.
+- **FR-046**: Die Zustellung übernimmt ein root-Helfer (`pocket-broker spool`, ausgelöst von einer path-Unit), weil der Broker unter eigener Kennung keine Dateien für andere Nutzer anlegen darf; er nimmt nur Ziele aus `PKB_DELIVER_TARGETS` an.
 
 **Betrieb**
 
@@ -402,13 +422,28 @@ Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel 
 - Es gelten die Entscheidungen vom 2026-11-30: Option 2, OpenBao, Frontdoor-Login über GitHub (Spec 015), Passkey-Step-up im Broker, nur „benutzen“ im MVP.
 - Die Härtung H1 (Rollen ohne allgemeines sudo, privilegierte Aktionen über den Broker) ist nicht Teil dieser Spec, sondern folgt direkt danach ([Spec 016](../016-haertung-h1/spec.md)); bis dahin schützt der Broker nicht gegen eine kompromittierte Rolle (Bedrohungsmodell).
 - Ein Nutzer, eine Instanz. Mehrere menschliche Nutzer mit eigenen Rechten sind nicht vorgesehen.
-- Den ersten Passkey registriert der Nutzer über einen Einmal-Link vom Terminal (`sudo`), damit ein abgegriffenes Passwort oder GitHub-Konto keinen eigenen Faktor anlegen kann.
+- Den ersten Passkey registriert der Nutzer im Einrichtungsmodus (Vorgabe des Nutzers, siehe „Henne-Ei“).
 - Der Nutzer startet den Server selten neu (Wartung nur bei Bedarf, ADR 24); ein Entsperren nach jedem Neustart ist zumutbar. Auto-Unseal bleibt offener Punkt.
 - Ein externer Secret Manager wird nicht genutzt: Ohne KMS beim Anbieter läge sein Zugangsschlüssel wieder auf dem Server (research.md, Abschnitt 6). OpenBao läuft lokal.
 - Bildvorbereitung (Größe, Format) für den Bilderrahmen geschieht außerhalb des Brokers, z. B. mit Pillow; der Broker transportiert nur Bytes.
 - Die Eingabe auf der Webseite läuft über HTTPS bis Tailscale; der Weg von Tailscale über die Frontdoor zum Broker bleibt auf dem Host.
 - Die Bestätigung einzelner Aufrufe über Geräte (User Story 8) und der MCP-Endpunkt für Rollen kommen in späteren Ausbaustufen; die Fassung vom 2026-11-28 bleibt dafür die Vorlage (Git-Historie).
 - „Selbst bauen oder bestehendes MCP-Gateway“ entscheidet der Plan der MCP-Ausbaustufe.
+
+## Henne-Ei: der erste Passkey
+
+Der Passkey schützt alles, was Rechte erweitert. Für den ersten Passkey gibt es aber noch keinen Passkey, der ihn bestätigen könnte. Gelöst wird das mit einem **Einrichtungsmodus**:
+
+- Er gilt nur, solange **kein** Passkey existiert, nur über die Tailnet-Zone der Frontdoor (Tailscale-Login aus der Allowlist plus Frontdoor-Sitzung) und nur, wenn `PKB_SETUP_MODE=1` (Standard).
+- Mit dem ersten Passkey schließt er sich; der Broker hält Host und Origin dieses Passkeys fest (Relying Party). Jeder weitere Passkey braucht Step-up durch einen vorhandenen.
+- Die Einrichtung von OpenBao geht ohne Passkey nur, solange keiner existiert; die Seite schlägt die Reihenfolge Passkey → Initialisieren vor. Entsperren und Eintragen gehen nie ohne Passkey.
+- Sicherheitsnetz: Der erste Passkey erzeugt einen Hinweis an den Concierge und einen Protokolleintrag. Steht dort ein Passkey, den der Nutzer nicht angelegt hat: `sudo pocket-broker passkey-reset`, dann neu anlegen.
+
+**Restrisiko (ehrlich):** In der Zeit zwischen `pocket-update` und dem ersten Passkey kann jeder, der die Tailnet-Zone erreicht, den ersten Passkey anlegen. Das sind der Nutzer und, bis Härtung H1, auch ein lokaler Prozess unter der Kennung der Rollen, der die Kopfzeilen der Frontdoor fälschen kann. Deshalb: den ersten Passkey direkt nach dem Update anlegen und die Passkey-Liste prüfen; wer das Fenster ganz schließen will, setzt `POCKET_CONCIERGE_BROKER_SETUP_MODE=0` und öffnet es nur kurz.
+
+## Grenze bis Härtung H1
+
+Bis Spec 016 umgesetzt ist, hat die Kennung der Rollen **sudo ohne Passwort**. Damit kann eine kompromittierte Rolle den Speicher des Brokers (`/var/lib/pocket-broker`), das AppRole-Credential, ausgelieferte Credential-Dateien und den Speicher des laufenden, entsperrten OpenBao lesen. Der Broker schützt bis dahin vor Versehen, Prompt-Injection ohne Shell, Funnel und dem Abzug einer ruhenden Platte, **nicht** vor einer Rolle mit Shell und sudo. Dasselbe steht in arc42 Kapitel 8 und 11.
 
 ## Betroffene arc42-Kapitel
 

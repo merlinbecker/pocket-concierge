@@ -2,6 +2,8 @@
 
 Grundlage für die Entscheidung des Nutzers zur Neufassung von [spec.md](spec.md). Noch kein Plan: Diese Datei vergleicht Optionen, bewertet Schlüsselverwaltung und Bedrohungsmodell und empfiehlt einen MVP-Umfang. Technische Einzelheiten (Dateinamen, Pfade, Bibliotheken) sind Vorschläge für den späteren Plan.
 
+**Stand 2026-11-30, abends:** Plan-Entscheidungen und Erkenntnisse aus der Umsetzung in Abschnitt 17.
+
 **Stand 2026-11-30, nachmittags:** Der Nutzer hat entschieden (Abschnitt 9). Abschnitt 6 (eigene Verschlüsselung mit Schutzklassen) und der Broker-eigene GitHub-Login in Abschnitt 7 sind dadurch **abgelöst**: Geheimnisse liegen in OpenBao (Abschnitte 10 bis 13), die Anmeldung an allen Webseiten läuft über GitHub (Spec 015). Die Abschnitte bleiben als Begründung stehen.
 
 Quellen: Ist-Stand im Repo (`host/systemd/*.service`, `host/bin/pocket-run`, `host/bin/pocket-watch`, `host/bin/pocket-inbox`, `host/bin/pocket-update`, `infra/cloud_init.py`, `server/webauth.py`, `server/main.py`), Specs 004, 008 und 011 (research.md), arc42 Kapitel 7, 8, 9 und 11; Handbuchseiten `systemd-creds(1)`, `systemd.exec(5)` (`LoadCredentialEncrypted=`, `DynamicUser=`, `StateDirectory=`), `unix(7)` (`SO_PEERCRED`, `SO_PEERPIDFD`), `cgroups(7)`; RFC 6238 (TOTP); Web-Quellen zu GitHub-OAuth, WebAuthn und PRF siehe Abschnitt 10. Geprüft auf einem Ubuntu-24.04-Host: systemd 255, Kernel 6.8, Yama `ptrace_scope=1`, `python3-cryptography` 41 im Hauptarchiv, `age` als Paket verfügbar, kein TPM-Gerät auf der Test-VM.
@@ -388,3 +390,29 @@ systemd und sudo:
 - `sudoers(5)`, Abschnitt zu Platzhaltern: `*` passt auch auf Leerzeichen in Argumenten
 
 Die Angaben zu externen Secret Managern (Abschnitt 6, K4) sind eine grundsätzliche Bewertung des „Secret Zero“-Problems, keine Produktprüfung.
+
+## 17. Entscheidungen im Plan (2026-11-30, mit dem MVP gebaut)
+
+Format: Entscheidung, Begründung, verworfene Alternativen.
+
+**17.1 Einrichtung in der UI statt `sudo pocket-broker init`** (Vorgabe des Nutzers). Der Broker ruft `sys/init` (1 von 1), entsiegelt mit dem frischen Schlüssel, richtet mit dem Root-Token KV v2 `pocket/`, Audit-Gerät `file`, AppRole und Policy ein und widerruft das Token (`auth/token/revoke-self`). Die Antwort enthält den Schlüssel genau einmal (`no-store`); die Seite lässt ihn zur Kontrolle erneut einfügen und vergleicht nur im Browser. Scheitert ein Schritt nach dem Init, kommt der Schlüssel trotzdem zurück und der Concierge bekommt einen Hinweis („Einrichtung unvollständig“); Wiederherstellung mit `sudo pocket-broker reset-vault --yes`. *Verworfen:* Terminal-Einrichtung (gegen die Vorgabe), Schlüssel per Datei (läge auf dem Server).
+
+**17.2 `disable_clustering = true`.** Mit `pebbledb` und ohne Cluster-Adresse scheitert `sys/unseal` in OpenBao 2.7.3 mit „cluster addresses not found“ (HTTP 500); mit `disable_clustering` entsiegelt OpenBao normal. Geprüft mit der echten Binärdatei (CI-Test `broker/tests/test_openbao.py`). `api_addr` ist dann nicht nötig.
+
+**17.3 Binärdatei statt `.deb`.** Das Paket bringt eine Beispielkonfiguration mit TCP-Listener und erzeugt ein Zertifikat; wir brauchen nichts davon. Die `tar.gz`-Datei enthält nur `bao`. Prüfung bei **jeder** Installation: GPG-Signatur von `checksums.txt` (öffentlicher Schlüssel `openbao-gpg-pub-20240618.asc` im Repo, Fingerabdruck `66D1 5FDD 8728 7219 C8E1 5478 D200 CD70 2853 E6D0` fest im Skript), Eintrag in `checksums.txt` gleich der festgelegten SHA-256, Datei gleich der SHA-256. Eine andere Version braucht `POCKET_OPENBAO_VERSION` **und** `POCKET_OPENBAO_SHA256`. *Verworfen:* cosign (zusätzliche Binärdatei auf dem Host).
+
+**17.4 AppRole-Credential per Spool und `ImportCredential=`.** Der Broker legt `role_id`/`secret_id` nach dem Init in seinen Spool; `pocket-broker spool` (root) verschlüsselt es mit `systemd-creds encrypt --name=pocket-broker.openbao-approle` nach `/etc/credstore.encrypted/`. `pocket-broker.service` holt es mit `ImportCredential=` (systemd ≥ 254; fehlt die Datei, startet der Dienst trotzdem, anders als bei `LoadCredentialEncrypted=`). Ohne nutzbares `systemd-creds` Rückfall auf `/etc/credstore/` (root, 0600). Bis zum nächsten Neustart hält der Broker die Werte im Speicher.
+
+**17.5 Spool mit root-Helfer** für Hinweise und Credential-Dateien. Der Broker darf unter eigener Kennung weder in Inboxen der Rollen noch Dateien für andere Dienstnutzer schreiben. `pocket-broker-spool.path` (DirectoryNotEmpty auf `outbox/` und `notify/`) startet `pocket-broker spool`: Hinweise per `runuser … pocket-inbox --to concierge --from broker`, Credential-Dateien nur für Ziele aus `PKB_DELIVER_TARGETS`, Dateinamen nach festem Muster, höchstens 64 KB, danach `shred -u`. Unbekanntes wird verworfen, damit die path-Unit nicht in eine Schleife gerät. *Verworfen:* Broker in der Gruppe der Rollen-Kennung (bekäme Lesezugriff auf deren Home), Status-Datei mit Abfrage durch `pocket-watch` (mehr Teile, Verzögerung).
+
+**17.6 Systemdienst-Freigaben als Datei für die `CredentialSource`** (Spec 015). Ein Dienst-Zugang (Felder `NAME=wert`) wird an `/etc/pocket-concierge/credentials/<dienst>/<name>` geliefert, Verzeichnis 0700 und Datei 0600 des Dienstnutzers (`systemctl show -p User`). Das Format ist genau das von `server/ghauth.py` (`PDC_GITHUB_CLIENT_ID`, `PDC_GITHUB_CLIENT_SECRET`, `PDC_GITHUB_ALLOWED_ID`); `FileCredentialSource(strict=True)` liest die Datei bei Änderung neu. Spec 015 Teil B muss nur noch `PDC_GITHUB_CREDENTIAL_FILE=/etc/pocket-concierge/credentials/pocket-server/github-oauth` setzen. *Verworfen:* eigene AppRole-Policy je Dienst (pocket-server bräuchte Zugang zum OpenBao-Socket und eigenen Tresor-Code; mit H1 erneut bewerten).
+
+**17.7 Einrichtungsmodus für den ersten Passkey** (Vorgabe des Nutzers). Offen nur ohne Passkey, nur über die Tailnet-Zone mit Allowlist-Login, abschaltbar (`PKB_SETUP_MODE=0`). Die Relying Party (Hostname) und der Origin werden beim ersten Passkey festgehalten; danach lehnt der Broker andere Hosts ab. Nutzerprüfung (`userVerification=required`) bei Registrierung und Step-up. *Verworfen:* Einmal-Link vom Terminal (Fassung von heute Vormittag; gegen die Vorgabe), TOTP.
+
+**17.8 Rollen-Schnittstelle mit der Standardbibliothek.** uvicorn reicht den Socket nicht an die Anwendung durch; `SO_PEERCRED` braucht ihn je Verbindung. `socketserver.ThreadingMixIn` + `http.server`, eine Anfrage je Verbindung, kein Zugriffsprotokoll. `pocket-secret` ist ebenfalls nur Standardbibliothek (`http.client` über `AF_UNIX`).
+
+**17.9 Bereinigung.** Entfernt werden der Wert selbst, seine URL- und Base64-Kodierungen und Tokens mit demselben Präfix (`^[A-Za-z][A-Za-z0-9]{1,7}[_-]` des Werts, dazu ein optionales Präfix je Geheimnis) – in Body, Kopfzeilen und Fehlermeldungen. Nach dem Kürzen einer langen Antwort wird ein angeschnittener Wert am Ende entfernt. `Set-Cookie` geht nie an die Rolle.
+
+**17.10 OpenBao in der CI.** Leicht möglich: Die CI lädt die festgelegte Version, prüft sie mit derselben Funktion wie der Host und startet sie im Server-Modus (nicht Dev-Modus) mit der Konfiguration aus `host/lib/broker.sh`, aber mit Socket im Temp-Ordner. Der Test geht Init, AppRole, KV, Neustart (versiegelt), falscher Schlüssel, Entsperren durch und prüft, dass das Datenverzeichnis das Test-Token nicht im Klartext enthält. Alle anderen Tests nutzen die Attrappe, damit sie ohne Netz laufen.
+
+**17.11 Sitzungen und Step-up im Speicher.** Broker-Sitzungen (Cookie `__Host-pkb`, 12 h) und Step-up (15 min) leben nur im Speicher: Ein Neustart des Brokers verlangt einen neuen Step-up. Das ist gewollt einfach; nichts davon ist ein Geheimnis, das auf Platte müsste.
