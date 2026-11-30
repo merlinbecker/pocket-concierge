@@ -3,6 +3,8 @@
 # mit einer Attrappe für systemctl, Statuszeile für pocket-status. Kein root, kein Broker, kein Netz.
 #
 #   bash host/tests/test-frame-push.sh
+# Prüfungen stehen in einfachen Anführungszeichen (eval in check), log/warn und Variablen liest framepush.sh.
+# shellcheck disable=SC2016,SC2034,SC2329
 
 set -uo pipefail
 
