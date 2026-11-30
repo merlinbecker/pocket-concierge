@@ -4,7 +4,7 @@
 
 **Input**: [spec.md](spec.md), [research.md](research.md), Grundlagen [Spec 005](../005-rechte-broker/spec.md), [Spec 016](../016-haertung-h1/spec.md), [Spec 018](../018-broker-oeffentlich/spec.md), [Spec 019](../019-architektur-ui/spec.md) (Entscheidung 4: Phase 5 wartet auf dieses Konzept).
 
-**Status**: Entwurf zur Durchsicht. Keine Aufgaben (`tasks.md`) vor der Rückmeldung des Nutzers zu den offenen Fragen.
+**Status**: Freigegeben. Die offenen Fragen 1–4 hat der Nutzer am 2026-11-30 entschieden (unten und in spec.md, Clarifications). Aufgaben: [tasks.md](tasks.md), Umsetzung der Phasen 0–5.
 
 ## Summary
 
@@ -267,7 +267,7 @@ Reihenfolge: 0 → 1 → 2 und 3 (unabhängig voneinander) → 4 → 5; 6 nach 2
 - 12: Meilensteine Umstellung und Rotation.
 - 13: offene Fragen unten, bis sie entschieden sind.
 
-## Offene Fragen (mit Empfehlung)
+## Entschiedene Fragen (Nutzer, 2026-11-30: jeweils der Empfehlung gefolgt)
 
 1. **Push auf den Default-Branch von `pocket-concierge`**: Die Bau-Rolle pusht dort heute direkt. *Empfehlung*: Regel je Repo; für dieses Repo zunächst `frei` (Fast-Forward), weil mit H1 `pocket-update` außerhalb der Positivliste ohnehin eine Freigabe verlangt und das eigentliche Tor für Code auf dem Server ist; Force-Push und Löschen bleiben immer Freigabe. Ziel mittelfristig `frei-nach-ci`: Fast-Forward nur auf Commits mit grünen Checks (passt zur Arbeitsweise „von main branchen, nach grüner CI selbst mergen“). Für alle anderen Repos Standard `freigabe`, der Nutzer stellt je Repo um.
 2. **PAT im Broker jetzt oder gleich GitHub App?** *Empfehlung*: PAT jetzt (schneller, keine neue Kryptografie, Autorenschaft bleibt), Token-Quelle austauschbar; GitHub App als Phase 7, sobald Bot-Identität und Reviews des Nutzers gewünscht sind.
@@ -288,7 +288,7 @@ specs/022-github-ueber-broker/
 └── checklists/requirements.md
 ```
 
-`tasks.md` folgt erst nach der Rückmeldung des Nutzers.
+`tasks.md`: Phasen 0–5 (Phasen 6 und 7 später).
 
 ### Source Code (repository root)
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Entwurf: Spec, Recherche und Plan zur Durchsicht durch den Nutzer. Keine Aufgaben, kein Code. Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Vertrag: [contracts/github-broker.md](contracts/github-broker.md).
+**Status**: Freigegeben (Entscheidungen des Nutzers vom 2026-11-30 unten), Umsetzung Phasen 0–5 laut [tasks.md](tasks.md); Phasen 6 und 7 später. Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Vertrag: [contracts/github-broker.md](contracts/github-broker.md).
 
 **Input**: Konzept des Nutzers vom 2026-11-30 (bestätigt), „Fähigkeit statt Geheimnis“ für GitHub: Das GitHub-PAT zieht in den Broker und verschwindet aus den Agenten (kein Token mehr in `~/.config/gh/hosts.yml`, kein git-Credential beim Agenten-Nutzer). Agenten sprechen für alles mit GitHub nur noch mit dem Broker: API-Aufrufe (PRs, Workflows, Deploys, Issues, Merges, Releases) und `git push`, `fetch` und `clone`. Der Broker grenzt die Rechte des PAT nicht ein; er führt aus und setzt das Token ein. Der Agent kennt weder Token noch Rechteumfang. Kontrolle über den Kontext: Jede Aktion kommt mit Rolle (cgroup), Repo, Aktion und Zweck und wird gegen Regeln geprüft (Repo-Liste je Rolle, Lesen frei, Arbeiten auf Feature-Branches frei, Kritisches nur mit Freigabe). Alles ins Protokoll mit Hash-Kette. Ersetzt das geplante Lese-Token der Architektur-UI (Spec 019, Phase 5). Migration sicher, mit Rückweg; danach neues PAT, altes widerrufen.
 
@@ -34,6 +34,14 @@ Wer den Broker umgeht, erreicht GitHub nur ohne Token. Das Token verlässt den B
 - Architektur-UI? → Kein eigenes Lese-Token mehr; `dienst:pocket-architektur` bekommt eine Leseregel.
 - Migration? → Erst den Broker-Weg bauen und testen, dann das Token aus den Agenten entfernen, mit Rückweg. Der Nutzer trägt das PAT selbst ein. Danach neues PAT, altes widerrufen.
 - Grenze bis H1? → Ehrlich festhalten: Das Token ist im entsperrten Tresor bzw. im Speicher des Brokers für root lesbar, und Rollen haben bis H1 sudo.
+
+### Session 2026-11-30, zweite Runde (Entscheidungen des Nutzers zu den offenen Fragen 1–4 im Plan)
+
+- Push auf den Default-Branch? → Regel **je Repo** (`default_rule`). Für das Repo von Pocket Concierge vorerst `frei`, aber nur als Fast-Forward; alle anderen Repos `freigabe` (Standard). Force-Push und Löschen brauchen **immer** eine Freigabe.
+- PAT oder GitHub App? → **Jetzt das PAT im Broker**; die GitHub App kommt später (Token-Quelle austauschbar, A11, Phase 7).
+- Workflow-Dateien auf Feature-Branches? → Änderungen an `.github/workflows/` (und `.github/actions/`) brauchen **auch auf Feature-Branches** eine Freigabe (`workflow_rule`, Standard `freigabe`).
+- Workflow-Läufe? → Neustart und Abbruch **frei** (Klasse `arbeiten`); manueller Start (`workflow_dispatch`) und Deploy-Freigaben (`pending_deployments`, `approveDeployments`) nur **mit Freigabe**.
+- Alle Regeln lassen sich ohne Code im Broker ändern: je Repo (`default_rule`, `workflow_rule`, Profil) und je Operation (Klasse `arbeiten` oder `freigabe`, Seite `/broker/`, Bereich „GitHub“). Ausgenommen sind Force-Push und Löschen: Sie bleiben immer `freigabe`.
 
 ### Annahmen dieser Fassung (statt Rückfragen, begründet in research.md)
 
@@ -81,7 +89,7 @@ Die Rolle will einen PR mergen, auf den Default-Branch pushen, einen Branch lös
 3. **Given** der Kopf-Commit hat sich nach der Freigabe geändert, **Then** verfällt die Freigabe und es entsteht eine neue Anfrage.
 4. **Given** ein `git push origin main` (Default-Branch, Regel „Freigabe“), **Then** meldet `git` `! [remote rejected] main -> main (Freigabe nötig: #N)`; nach Freigabe gelingt derselbe Push mit demselben alten und neuen Commit.
 5. **Given** ein Push, der einen Branch löscht, einen Tag anlegt oder einen Nicht-Fast-Forward enthält, **Then** gilt dasselbe (Freigabe je Ref-Befehl).
-6. **Given** ein Push auf einen Feature-Branch, der Dateien unter `.github/workflows/` ändert, **Then** gilt dasselbe (Annahme, offene Frage 3 in plan.md).
+6. **Given** ein Push auf einen Feature-Branch, der Dateien unter `.github/workflows/` ändert, **Then** gilt dasselbe (Entscheidung des Nutzers, abschaltbar je Repo).
 
 ### User Story 3 – Repo-Liste je Rolle, Erweiterung auf Anfrage (Priority: P1)
 
@@ -160,7 +168,8 @@ Der Status-Sammler `dienst:pocket-architektur` (Spec 019, Phase 5) liest offene 
 - **FR-014**: Entscheidung: Identität ohne Liste oder Repo nicht bestätigt → abgelehnt (Repo-bezogen, A2). `lesen` → frei. `arbeiten` → frei bei Profil `arbeiten`, sonst abgelehnt. `freigabe` → Freigabe-Anfrage bei Profil `arbeiten`, sonst abgelehnt. Unbekannte schreibende Operationen → `freigabe` (A3).
 - **FR-015**: Default-Branch-Push je Repo nach Regel: `freigabe` (Standard), `frei` (Fast-Forward ohne Freigabe), `frei-nach-ci` (Fast-Forward auf einen Commit, dessen Checks auf GitHub alle erfolgreich sind). Force-Push und Löschen des Default-Branches immer `freigabe`.
 - **FR-016**: Force-Push (Nicht-Fast-Forward) auf jeden Branch, Löschen jeder Ref, Anlegen oder Ändern von Tags: `freigabe`.
-- **FR-017**: Push, der Dateien unter `.github/workflows/` oder `.github/actions/` ändert: `freigabe` (abschaltbar je Repo; offene Frage 3).
+- **FR-017**: Push, der Dateien unter `.github/workflows/` oder `.github/actions/` ändert: `freigabe` (Entscheidung des Nutzers, abschaltbar je Repo mit `workflow_rule=frei`).
+- **FR-018**: Die Klasse jeder Operation (Regeltabelle im Code) lässt sich im Broker ohne Code überschreiben (`arbeiten` oder `freigabe`); Force-Push und Löschen bleiben immer `freigabe`.
 
 **Freigaben**
 
@@ -239,4 +248,4 @@ Der Status-Sammler `dienst:pocket-architektur` (Spec 019, Phase 5) liest offene 
 | 09 Architekturentscheidungen | neue ADR (GitHub über den Broker), ADR 22 abgelöst, ADR 9 präzisiert, Lese-Token aus Spec 019 verworfen |
 | 11 Risiken | Token für root lesbar bis H1 und danach; Workflows auf Feature-Branches; Regeltabelle unvollständig |
 | 12 Meilensteine | Umstellung und Rotation |
-| 13 Offene Fragen | offene Fragen aus plan.md |
+| 13 Offene Fragen | entschieden (Session 2026-11-30, zweite Runde); offen bleibt A9 (privates Instanz-Repo) |

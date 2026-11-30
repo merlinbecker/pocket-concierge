@@ -18,7 +18,7 @@
 - [x] Edge Cases benannt (versiegelt, gesperrt, 401, Weiterleitungen, SSH-Remotes, Umgehung)
 - [x] Grenze bis H1 ehrlich beschrieben
 - [x] Betroffene arc42-Kapitel genannt
-- [ ] Offene Fragen 1–4 (plan.md) vom Nutzer entschieden
+- [x] Offene Fragen 1–4 (plan.md) vom Nutzer entschieden (2026-11-30)
 
 ## Feature Readiness
 

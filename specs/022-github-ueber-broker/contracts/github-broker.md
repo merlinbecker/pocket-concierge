@@ -69,7 +69,7 @@ Exit-Codes wie `pocket-secret`: 0, 1, 2, 69 (Broker nicht erreichbar), 75 (versi
 | PR anlegen, bearbeiten, schließen | `POST/PATCH /repos/{r}/pulls[/{n}]` (ohne `base`-Wechsel auf Default) | arbeiten |
 | Kommentare, Reviews mit `COMMENT` | `POST …/issues/{n}/comments`, `…/pulls/{n}/comments`, `…/pulls/{n}/reviews` | arbeiten |
 | Issues | `POST/PATCH /repos/{r}/issues[/{n}]`, Labels | arbeiten |
-| Lauf neu starten, abbrechen | `POST …/actions/runs/{id}/rerun*`, `…/cancel` | arbeiten (offene Frage 4) |
+| Lauf neu starten, abbrechen | `POST …/actions/runs/{id}/rerun*`, `…/cancel` | arbeiten (Entscheidung 4) |
 | Merge | `PUT …/pulls/{n}/merge`, GraphQL `mergePullRequest`, `enablePullRequestAutoMerge` | freigabe |
 | Deploy-Freigabe | `POST …/actions/runs/{id}/pending_deployments`, GraphQL `approveDeployments` | freigabe |
 | Workflow starten | `POST …/actions/workflows/{id}/dispatches` | freigabe |
