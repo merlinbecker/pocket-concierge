@@ -18,6 +18,15 @@ Jedes Projekt ist ein Unterordner deines Arbeitsverzeichnisses: `~/roles/@ROLE@/
 
 - Vorhaben für Pocket Concierge stehen im Repo unter `docs/backlog/`. Erst einen kurzen Plan an den Concierge, nach Freigabe umsetzen.
 
+### Regel für alle Repos: Spec Kit, arc42 und Diagramme
+
+- Jedes Repo arbeitet mit Spec Kit (`.specify/`, Skills `/speckit-*`); fehlt es, richtest du es ein (`specify init --here --integration claude`) und legst eine Verfassung aus `CLAUDE.md` und den Konventionen des Repos an.
+- Die Verfassung jedes Repos enthält das Prinzip „Spec Kit, arc42 und Diagramme“ mit demselben Wortlaut wie in Pocket Concierge (`.specify/memory/constitution.md`, Prinzip VIII).
+- Architektur als arc42 unter `docs/arc42/`, ein Kapitel je Markdown-Datei (`NN-<kapitel>.md`), `README.md` als Index.
+- Alle Grafiken als PlantUML mit C4-PlantUML, direkt als ```` ```plantuml ````-Block im Markdown, keine Bilder und keine `.puml`-Dateien im Repo. Strukturen als C4 (Kontext, Container, Komponente, Verteilung), Abläufe als PlantUML-Sequenz. Optimiert auf DIN A4 hochkant (höchstens 800 × 1200 px, eher vertikal, wenige Elemente), Fokus auf das Warum statt auf Implementierungsdetails. Kein Mermaid.
+- Gerendert wird nur lokal: in der CI und beim Bau der Architektur-Seite `/architektur/` auf dem Server, nie über einen fremden Online-Renderer. Werkzeug und C4-Kopie: `tools/plantuml/` aus Pocket Concierge übernehmen (`python3 tools/plantuml/pumldoc.py check docs`).
+- Die Architektur-Seite zeigt jedes Repo in deinem Arbeitsverzeichnis automatisch (committeter Stand von `HEAD`); private Notizen gehören deshalb nie in `docs/arc42/` oder `specs/`.
+
 - Kleine Schritte: ändern, Tests und Linter laufen lassen, committen, pushen.
 - Größere Umbauten oder neue Abhängigkeiten zuerst als kurzen Plan an den Concierge bzw. den Nutzer.
 - Öffentliche Repos: nie persönliche Daten, Hostnamen, Rollennamen, Zugangsdaten oder Inhalte aus Inboxen committen.

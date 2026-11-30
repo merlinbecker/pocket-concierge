@@ -18,6 +18,9 @@ Doku, Kommentare und Commit-Messages auf Deutsch. Bezeichner im Code auf Englisc
 - Externe Tools nie direkt an den Agenten hängen, sondern über den Rechte- und Tool-Broker.
 - Generisch bleiben: Keine persönlichen Daten, Hostnamen oder Tokens ins Repo. Konfiguration über Umgebungsvariablen.
 
+## Diagramme
+Alle Grafiken als PlantUML mit C4-PlantUML direkt im Markdown (```` ```plantuml ````-Blöcke), keine Bilder oder `.puml`-Dateien im Repo, kein Mermaid (Verfassung, Prinzip VIII). Includes nur über Namen der lokalen Kopie: `!include C4_Container.puml` (bzw. `C4_Context`, `C4_Component`, `C4_Deployment`, `C4_Dynamic`, `C4_Sequence`) und `!include stil.puml`. DIN A4 hochkant (höchstens 800 × 1200 px), eher vertikal, wenige Elemente, Fokus auf das Warum. Prüfen: `PLANTUML_JAR=<jar> python3 tools/plantuml/pumldoc.py check` (ohne Jar nur Syntax- und Mermaid-Prüfung); CI „Docs“ rendert alles. Gerendert wird nur lokal (CI und Architektur-Seite `/architektur/`, Spec 019).
+
 ## Devlog
 An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder ergänzen und in `docs/devlog/README.md` verlinken. Kurz und für interessierte Laien geschrieben: was besprochen, entschieden, gelernt wurde und was als Nächstes kommt. Regeln und Front Matter stehen in `docs/devlog/README.md`.
 

@@ -1,3 +1,9 @@
+<!--
+Sync Impact Report (1.1.0 → 1.2.0, 2026-11-30, Spec 019)
+- Neu: Prinzip VIII „Spec Kit, arc42 und Diagramme“ (Regel des Nutzers für alle Repos)
+- Angeglichen: CLAUDE.md (Abschnitt „Diagramme“), host/templates/bauen/CLAUDE.md
+- Vorlagen von Spec Kit: unverändert
+-->
 # Pocket Concierge Constitution
 
 Grundsätze für alle Specs, Pläne und Umsetzungen in diesem Repo. Sie fassen die Regeln aus `CLAUDE.md` zusammen; bei Widerspruch gilt diese Verfassung und `CLAUDE.md` wird angeglichen.
@@ -25,6 +31,9 @@ Alle Rollen teilen sich eine Quota: Abläufe respektieren die Quota-Pause und we
 ### VII. Architektur immer aktuell (nicht verhandelbar)
 `docs/arc42/` ist die verbindliche Beschreibung der Architektur, ein Dokument pro Kapitel. Jede Spec nennt die betroffenen Kapitel. Jeder Plan prüft sie gegen arc42, und jede Umsetzung aktualisiert sie im selben Commit: Bausteine (5), Laufzeitsicht (6), Verteilung (7), Konzepte (8), ADR (9), Risiken (11), Meilensteine (12) und Offene Fragen (13). Ein Feature gilt erst als fertig, wenn arc42 zum Code passt.
 
+### VIII. Spec Kit, arc42 und Diagramme (gilt für alle Repos der Bau-Rolle)
+Jedes Repo arbeitet mit Spec Kit und beschreibt seine Architektur als arc42 unter `docs/arc42/`, ein Kapitel je Markdown-Datei. Alle Grafiken entstehen als PlantUML mit C4-PlantUML aus einer lokalen Kopie, direkt als ```` ```plantuml ````-Block im Markdown; Bilder oder eigene Diagrammdateien werden nicht eingecheckt. Strukturen als C4 (Kontext, Container, Komponente, Verteilung), Abläufe als Sequenz. Jedes Diagramm passt auf DIN A4 hochkant (höchstens 800 × 1200 px), ist eher vertikal, hat wenige Elemente und zeigt das Warum statt Implementierungsdetails, die in den Text gehören. Gerendert wird nur lokal, in der CI und beim Bau der Architektur-Seite, nie über einen fremden Online-Renderer. Mermaid ist nicht erlaubt; die CI prüft Renderbarkeit, Format und dass kein Mermaid vorkommt.
+
 ## Sprache und Doku
 
 Doku, Kommentare, Specs und Commit-Messages auf Deutsch, Bezeichner im Code auf Englisch. Jede Funktion, die den Betrieb ändert, aktualisiert die betroffene Doku (`docs/rollen.md`, `docs/bootstrap.md`) und das Devlog des Tages.
@@ -41,4 +50,4 @@ Doku, Kommentare, Specs und Commit-Messages auf Deutsch, Bezeichner im Code auf 
 
 Diese Verfassung steht über einzelnen Specs und Plänen. Änderungen per Commit mit kurzer Begründung; Version nach SemVer (MAJOR: Prinzip entfällt oder ändert sich grundlegend, MINOR: neues Prinzip, PATCH: Klarstellung).
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.2.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-30
