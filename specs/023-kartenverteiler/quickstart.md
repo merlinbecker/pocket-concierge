@@ -15,11 +15,12 @@ bash host/tests/test-karten.sh          # Unit, pocket-card, Schalter (Attrappen
 ```bash
 export PKK_DATA=/tmp/pkk PKK_ROLE_SOCKET=/tmp/pkk/rolle.sock PKK_WEB_SOCKET=/tmp/pkk/web.sock
 export PKK_SERVER_IDENTITY="nutzer:$(id -u)"     # nur zum Ausprobieren: eigene Shell gilt als pocket-server
-(cd karten && python -m pocket_karten.serve) &
+cd karten
+python -m pocket_karten.serve &
 
 # Gerät anlegen (Schlüssel wird einmal gezeigt), Typ einschalten
-(cd karten && python -m pocket_karten.cli) geraet add --name Testgeraet --art playdate
-(cd karten && python -m pocket_karten.cli) matrix heute <geraet-id> an
+python -m pocket_karten.cli geraet add --name Testgeraet --art playdate
+python -m pocket_karten.cli matrix heute <geraet-id> an
 
 # Karte einliefern (Quelle = eigene Shell, also vertraulich)
 curl --unix-socket "$PKK_ROLE_SOCKET" -d '{"layout":"day","day":{"todos":[{"id":"t1","s":"Beispiel"}]}}' \
