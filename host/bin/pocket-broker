@@ -6,6 +6,7 @@
 #   sudo pocket-broker lock             „Alles sperren“ (aufheben nur auf /broker/ mit Passkey)
 #   sudo pocket-broker seal             Tresor sofort versiegeln (OpenBao neu starten)
 #   sudo pocket-broker passkey-reset    alle Passkeys löschen, Einrichtungsmodus wieder offen
+#   sudo pocket-broker setup-code       mit Härtung H1: Einmal-Code (15 min) für den ersten Passkey (nur Admin-Kennung)
 #   sudo pocket-broker reset-vault --yes   OpenBao neu aufsetzen (Daten werden beiseitegelegt, nicht gelöscht)
 #   sudo pocket-broker spool            Spool zustellen (läuft automatisch über pocket-broker-spool.path)
 
@@ -165,6 +166,14 @@ case $cmd in
     [[ $answer == ja ]] || { echo "Abgebrochen."; exit 1; }
     admin_call /v1/admin/passkey-reset >/dev/null && log "Passkeys gelöscht. Neuen Passkey auf /broker/ anlegen."
     ;;
+  setup-code)
+    need_root setup-code
+    out="$(admin_call /v1/admin/setup-code)" || exit 1
+    code="$(jq -r '.code // empty' <<<"$out")"
+    [[ -n $code ]] || { warn "Kein Code erhalten: $out"; exit 1; }
+    log "Einrichtungscode (15 Minuten, einmal): $code"
+    log "Auf /broker/ beim ersten Passkey eingeben. Den Code nicht weitergeben (nicht in Chat oder Inbox)."
+    ;;
   reset-vault)
     need_root reset-vault "$@"
     [[ ${1:-} == --yes ]] || { echo "OpenBao neu aufsetzen: sudo pocket-broker reset-vault --yes (alle Geheimniswerte sind danach weg)"; exit 2; }
@@ -176,7 +185,7 @@ case $cmd in
     log "OpenBao ist leer (alte Daten: /var/lib/openbao/data.bak-$stamp). Auf /broker/ neu initialisieren und Geheimnisse neu eintragen."
     ;;
   -h|--help|help)
-    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   *)
     echo "Unbekannter Befehl: $cmd (pocket-broker help)" >&2

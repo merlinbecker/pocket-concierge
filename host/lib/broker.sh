@@ -259,6 +259,7 @@ broker_status_line() {
     ({"ready":"entsperrt","sealed":"VERSIEGELT seit \(.sealed_since | t) (entsperren auf /broker/)","uninitialized":"nicht eingerichtet (auf /broker/ initialisieren)","unavailable":"nicht erreichbar","no_login":"entsperrt, Broker nicht angemeldet"}[.vault] // .vault) +
     (if .locked then ", ALLES GESPERRT" else "" end) +
     ", offene Anfragen \(.open_requests), Freigaben \(.active_grants), Passkeys \(.passkeys)" +
+    (if .hardening then ", privilegierte Anfragen offen \(.priv_open // 0)" else "" end) +
     (if .setup_open then " (Einrichtungsmodus offen)" else "" end) +
     ", Protokoll " + (if .audit_ok then "unverändert" else "GESTÖRT" end)' "$file" 2>/dev/null \
     || printf 'Broker:  läuft (Status nicht lesbar)\n'
