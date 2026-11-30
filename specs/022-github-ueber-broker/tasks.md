@@ -10,7 +10,7 @@
 
 - [x] T001 `sock_diag` aus Python: cgroup-ID des Client-Sockets für ein Loopback-4-Tupel, Pfad über die Inode unter `/sys/fs/cgroup` (research.md, Abschnitt 12)
 - [x] T002 `gh` 2.45 mit `http_unix_socket`: Kopfzeilen (`Host`, `Authorization: token <platzhalter>`, `Connection: close`, `Accept-Encoding: gzip`), `gh auth status` fragt `GET /`
-- [ ] T003 Smart HTTP gegen `git http-backend`: Ref-Befehle vor dem Pack, `report-status` mit `ng` über Sideband, Meldung bei 403 (`text/plain`), Quarantäne mit `index-pack --fix-thin` und Alternates (Tests in Phase 3)
+- [x] T003 Smart HTTP gegen `git http-backend`: Ref-Befehle vor dem Pack, `report-status` mit `ng` über Sideband, Meldung bei 403 (`text/plain`), Quarantäne mit `index-pack --fix-thin` und Alternates (Tests in Phase 3)
 
 ## Phase 1: Broker-Kern (US2, US3, US4)
 
@@ -32,11 +32,11 @@
 
 ## Phase 3: Git-Gateway (US1, US2)
 
-- [ ] T016 `broker/pocket_broker/github/peer_tcp.py`: Identität per `sock_diag` (nur `127.0.0.1`, nur bekannte cgroups)
-- [ ] T017 `broker/pocket_broker/github/mirror.py`: Spiegel je Repo, Quarantäne, Fast-Forward, Workflow-Pfade (gegen alten Stand und Default-Branch)
-- [ ] T018 `broker/pocket_broker/github/gateway.py`: Smart HTTP (`info/refs`, `git-upload-pack`, `git-receive-pack`), Streaming, Ref-Regeln, `report-status`, Basic-Auth mit Token nach oben, Bereinigung der Antwort mit gleicher Länge
-- [ ] T019 `broker/pocket_broker/serve.py`, `config.py`: beide Eingänge starten (`PKB_GITHUB`, `PKB_GIT_PORT`)
-- [ ] T020 [P] `broker/tests/test_github_gateway.py`: echtes `git` gegen `git http-backend` hinter der Attrappe: Klon, Branch, Fast-Forward, Force, Löschen, Tag, Workflow-Datei, Default-Branch nach Regel, Freigabe und Wiederholung, fremdes Repo, unbekannte Identität, Basic-Auth kommt oben an, Token nie bei der Rolle
+- [x] T016 `broker/pocket_broker/github/peer_tcp.py`: Identität per `sock_diag` (nur `127.0.0.1`, nur bekannte cgroups)
+- [x] T017 `broker/pocket_broker/github/mirror.py`: Spiegel je Repo, Quarantäne, Fast-Forward, Workflow-Pfade (gegen alten Stand und Default-Branch)
+- [x] T018 `broker/pocket_broker/github/gateway.py`: Smart HTTP (`info/refs`, `git-upload-pack`, `git-receive-pack`), Streaming, Ref-Regeln, `report-status`, Basic-Auth mit Token nach oben, Bereinigung der Antwort mit gleicher Länge
+- [x] T019 `broker/pocket_broker/serve.py`, `config.py`: beide Eingänge starten (`PKB_GITHUB`, `PKB_GIT_PORT`)
+- [x] T020 [P] `broker/tests/test_github_gateway.py`: echtes `git` gegen `git http-backend` hinter der Attrappe: Klon, Branch, Fast-Forward, Force, Löschen, Tag, Workflow-Datei, Default-Branch nach Regel, Freigabe und Wiederholung, fremdes Repo, unbekannte Identität, Basic-Auth kommt oben an, Token nie bei der Rolle
 
 ## Phase 4: Migration, Probe, Rückweg (US5)
 
