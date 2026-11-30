@@ -143,17 +143,17 @@ no_login_paths=(/ /concierge/ /concierge/app.js /concierge/style.css /concierge/
 while IFS= read -r n; do
   no_login_paths+=("/$n/" "/$n/index.html" "/$n/assets/app.js" "/$n/sub/file.txt" "/$n/x")
 done < <(sed -n 's/.*"name": "\([a-z0-9-]*\)".*/\1/p' "$W/out/sites.json")
-check_no_login() {   # $1 = Beschreibung, dann curl-Argumente für den Eingang
-  local label="$1" p c c2; shift
+check_no_login() {   # $1 = Beschreibung, $2 = Basis-URL des Eingangs, dann weitere curl-Argumente
+  local label="$1" base="$2" p c c2; shift 2
   for p in "${no_login_paths[@]}"; do
-    c="$(curl -s -o /dev/null -w '%{http_code}' "$@$p")"
-    c2="$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$@$p")"
+    c="$(curl -s -o /dev/null -w '%{http_code}' "$@" "$base$p")"
+    c2="$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$@" "$base$p")"
     if [[ $c =~ ^(302|401|404)$ && $c2 =~ ^(302|401|404)$ ]]; then ok "$label ohne Sitzung $p ($c/$c2)"
     else fail "$label ohne Sitzung $p erreichbar ($c/$c2)"; fi
   done
 }
 
-check_no_login "öffentlich" "${PUB[@]}" "http://127.0.0.1:$FPP"
+check_no_login "öffentlich" "http://127.0.0.1:$FPP" "${PUB[@]}"
 
 # --- öffentlich: nie intern ----------------------------------------------------------------
 for p in /internal/cards /health /auth/check /inbox /task-text /events /rec/x /assets/x.png /dienst/ /.env; do
@@ -315,7 +315,7 @@ for _ in $(seq 50); do curl -s -o /dev/null "http://127.0.0.1:$FE/login" && brea
 expect "gemeinsam: kein Port $FPP-Ersatz" "$(grep -c "listen 127.0.0.1" "$W/out2/nginx.conf")" 1
 gx() { local p="$1"; shift; curl -s "$@" "http://127.0.0.1:$FE$p"; }
 FUN=(-H "Tailscale-Funnel-Request: ?1" -H "X-Forwarded-For: 203.0.113.9" -H "X-Forwarded-Proto: https")
-check_no_login "gemeinsam Funnel" "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $TC" "http://127.0.0.1:$FE"
+check_no_login "gemeinsam Funnel" "http://127.0.0.1:$FE" "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $TC"
 check_no_login "gemeinsam ohne Kopfzeilen" "http://127.0.0.1:$FE"
 for p in /inbox /task-text /events /rec/x /internal/cards /health /auth/check /dienst/ "/auth/emergency?t=x"; do
   expect "gemeinsam Funnel+Login $p → 404" "$(gx "$p" -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H 'X-Token: geraet' -H "Cookie: $TC")" 404
