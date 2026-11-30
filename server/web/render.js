@@ -1,4 +1,5 @@
-// Referenz-Renderer der Karten-DSL v1 im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
+// Referenz-Renderer der Karten-DSL v1 (Stand 1.3) im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
+// Layout-Karten (`layout: "day"`, `"day-summary"`) zeichnet er in einem festen Layout (Spec 013).
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
 // Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
@@ -14,8 +15,15 @@ const Render = (() => {
   const OV = { X: 24, W: 352, ROW: 22, TOP: 24, GAP: 6 };
   const GLYPH_Y = 1, STRIKE_Y = 9, UNDERLINE_Y = 14; // Lage in der Zeile (Terminus: Grundlinie unter Zeile 11)
   const KIND_TILE = { status: 4, result: 2, question: 8, error: 3 };
+  const LAYOUTS = new Set(["day", "day-summary"]);   // feste Layouts (Spec 013, DSL 1.3)
   // Zellen im Tileset std (1-basiert wie Playdate imagetable, assets/tilemap/std.json)
-  const TILE = { FRAME: 9, BOX_OPEN: 10, BOX_DONE: 11, BOX_PENDING: 12, CHECKMARK: 13, DSL_MAX: 8 };
+  // Ab Zelle 14 Tiles der Tageskarte (Spec 013, tools/tilemap/day_tiles.py): Tagesphasen, Schraffur,
+  // Schrägkante (Meta-Tile 1×4) und große Ziffern (Meta-Tile 2×3, linke obere Zelle DIGIT(d))
+  const TILE = {
+    FRAME: 9, BOX_OPEN: 10, BOX_DONE: 11, BOX_PENDING: 12, CHECKMARK: 13, DSL_MAX: 8,
+    PHASE: { morgen: 14, mittag: 15, abend: 16, nacht: 17 }, HATCH: 18, SLANT: 19,
+    DIGIT: (d) => 25 + 24 * Math.floor(d / 4) + 2 * (d % 4),
+  };
   const FILES = {
     tiles: ["tilemap/std-table-16-16.png", 16, 16],
     regular: "fonts/pocket-8x16",
@@ -233,6 +241,153 @@ const Render = (() => {
     c.textAlign = "left";
   }
 
+  // ---------- Feste Layouts: Tageskarte und Ergebniskarte (Spec 013) ----------
+  // Maße wie specs/013-karte-heute/plan.md, Entscheidung 4. Invertiert wird durch Umfärben.
+
+  const DAY = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 116, WEEK_CW: 24, RIGHT_X: 290, RIGHT_W: 108, BAND_Y: 60,
+    SEC1: 66, SEC2: 142, ROW: 18, ROW_X: 28, FOOT: H - FOOTER };
+  const WEEK_LETTERS = "MDMDFSS";
+
+  // Text ohne *fett*/_kursiv_-Zeichen; das Layout setzt die Stile selbst
+  function bare(s) { return clean(s == null ? "" : s).replace(/[*_]/g, ""); }
+
+  function txt(c, s, x, y, color, bold) { return drawText(c, fontFor(bold), bare(s), x, y, color); }
+
+  // Auf Breite w kürzen, mit „…“
+  function fit(s, w, bold) {
+    const f = fontFor(bold);
+    let t = bare(s);
+    if (measure(f, t) <= w) return t;
+    while (t && measure(f, t + "…") > w) t = [...t].slice(0, -1).join("");
+    return t.trimEnd() + "…";
+  }
+
+  // Nach Wörtern auf höchstens n Zeilen der Breite w umbrechen; zu lange Wörter gekürzt
+  function wrap(s, w, bold, n) {
+    const f = fontFor(bold), lines = [];
+    for (const word of bare(s).split(/ +/).filter(Boolean)) {
+      const last = lines.length ? lines[lines.length - 1] : null;
+      if (last !== null && measure(f, `${last} ${word}`) <= w) lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(fit(word, w, bold));
+    }
+    if (lines.length > n) { lines.length = n; lines[n - 1] = fit(`${lines[n - 1]} …`, w, bold); }
+    return lines;
+  }
+
+  // Große Ziffern aus Meta-Tiles 2×3 (Glyph 24×48), Abstand 24 px
+  function bigNumber(c, s, x, y, color) {
+    for (const ch of s) {
+      if (ch >= "0" && ch <= "9") {
+        const base = TILE.DIGIT(Number(ch));
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 2; dx++) tile(c, base + dy * 8 + dx, x + dx * 16, y + dy * 16, color);
+      }
+      x += 24;
+    }
+  }
+
+  // Kopf: Datumsblock, Wochenleiste, Stempel, Tagesphase, Thema, Schraffur
+  function dayHead(c, day) {
+    const cal = day.cal || {};
+    c.fillStyle = "#000";
+    c.fillRect(0, 0, DAY.BLOCK_W, DAY.BLOCK_H);
+    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, DAY.BLOCK_W, k * 16, "#000");
+    const d = Number.isInteger(cal.d) ? String(cal.d) : "";
+    bigNumber(c, d, d.length === 1 ? 18 : 6, 6, "#fff");
+    c.fillStyle = "#fff"; c.fillRect(60, 8, 28, 20);
+    txt(c, cal.wd || "", 66, 10, "#000", true);
+    txt(c, cal.mon || "", 60, 34, "#fff", true);
+
+    const days = Array.isArray(cal.days) ? cal.days : [], week = Array.isArray(day.week) ? day.week : [];
+    for (let i = 0; i < 7; i++) {
+      const x = DAY.WEEK_X + i * DAY.WEEK_CW, on = i === cal.today, col = on ? "#fff" : "#000";
+      if (on) { c.fillStyle = "#000"; c.fillRect(x, 2, DAY.WEEK_CW - 2, 52); }
+      txt(c, WEEK_LETTERS[i], x + 7, 4, col, true);
+      const n = days[i] === undefined ? "" : String(days[i]).slice(0, 2);
+      txt(c, n, x + Math.round((DAY.WEEK_CW - 2 - n.length * 8) / 2), 22, col, false);
+      const k = Math.max(0, Math.min(3, Math.floor(Number(week[i]) || 0)));
+      const x0 = x + Math.round((DAY.WEEK_CW - 2 - (k * 6 - 2)) / 2);
+      c.fillStyle = col;
+      for (let j = 0; j < k; j++) c.fillRect(x0 + j * 6, 44, 4, 4);
+      if (i < 6 && !on && i + 1 !== cal.today) { c.fillStyle = "#000"; c.fillRect(x + DAY.WEEK_CW - 1, 6, 1, 44); }
+    }
+
+    if (day.daytype) {
+      const stamp = fit(String(day.daytype).toUpperCase(), DAY.RIGHT_W - 30, true);
+      c.fillStyle = "#000"; c.fillRect(DAY.RIGHT_X, 2, textWidth(stamp, true) + 6, 18);
+      txt(c, stamp, DAY.RIGHT_X + 3, 3, "#fff", true);
+    }
+    tile(c, TILE.PHASE[day.phase] || TILE.PHASE.mittag, W - 18, 3, "#000");
+    wrap(day.theme || "", DAY.RIGHT_W, true, 2).forEach((line, i) => txt(c, line, DAY.RIGHT_X, 22 + i * 16, "#000", true));
+
+    for (let x = 0; x < W; x += 16) tile(c, TILE.HATCH, x, DAY.BAND_Y, "#000");
+  }
+
+  function daySection(c, y, cell, title) {
+    tile(c, cell, 4, y, "#000");
+    const x = txt(c, title, 26, y, "#000", true) + 6;
+    c.fillStyle = "#000"; c.fillRect(x, y + 8, W - 4 - x, 1);
+  }
+
+  function rowY(sec, i) { return sec + DAY.ROW + i * DAY.ROW; }
+
+  function emptyRow(c, y, s) { txt(c, s, 10, y, "#000", false); }
+
+  // Inhalt einer Layout-Karte; Fokusziele und Treffer wie bei checklist
+  function drawLayout(c, card, view, pending, hits, focusables) {
+    const day = card.day && typeof card.day === "object" ? card.day : {};
+    const rows = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object").slice(0, 3) : []);
+    dayHead(c, day);
+    if (card.layout === "day-summary") {
+      daySection(c, DAY.SEC1, 2, "ERLEDIGT");
+      const done = rows(day.done);
+      if (!done.length) emptyRow(c, rowY(DAY.SEC1, 0), "Nichts erledigt");
+      done.forEach((r, i) => {
+        const y = rowY(DAY.SEC1, i);
+        checkbox(c, "done", 6, y, "#000");
+        txt(c, fit(r.s, W - 4 - DAY.ROW_X, false), DAY.ROW_X, y, "#000", false);
+      });
+      daySection(c, DAY.SEC2, 4, "VERSCHOBEN");
+      const later = rows(day.postponed);
+      if (!later.length) emptyRow(c, rowY(DAY.SEC2, 0), "Nichts verschoben");
+      later.forEach((r, i) => {
+        const y = rowY(DAY.SEC2, i);
+        checkbox(c, "open", 6, y, "#000");
+        const to = r.to ? fit(r.to, 64, true) : "";
+        const tw = to ? textWidth(to, true) : 0;
+        if (to) txt(c, to, W - 6 - tw, y, "#000", true);
+        txt(c, fit(r.s, W - 6 - DAY.ROW_X - (tw ? tw + 8 : 0), false), DAY.ROW_X, y, "#000", false);
+      });
+      return;
+    }
+    daySection(c, DAY.SEC1, 4, "TERMINE");
+    const events = rows(day.events);
+    if (!events.length) emptyRow(c, rowY(DAY.SEC1, 0), "Keine Termine mehr");
+    events.forEach((e, i) => {
+      const y = rowY(DAY.SEC1, i), next = i === 0, col = next ? "#fff" : "#000";
+      if (next) { c.fillStyle = "#000"; c.fillRect(4, y - 1, W - 8, DAY.ROW); }
+      const x = e.time ? txt(c, fit(e.time, 64, true), 10, y, col, true) : 10;
+      const tx = Math.max(x + 12, 74);
+      txt(c, fit(e.s, W - 8 - tx, false), tx, y, col, false);
+    });
+    daySection(c, DAY.SEC2, TILE.BOX_DONE, "TO-DO");
+    const todos = rows(day.todos);
+    if (!todos.length) emptyRow(c, rowY(DAY.SEC2, 0), "Nichts offen");
+    todos.forEach((it, i) => {
+      const y = rowY(DAY.SEC2, i), f = focusables.length;
+      focusables.push({ type: "item", item: it });
+      const p = pending[it.id];
+      const done = p ? p === "check" : !!it.done;
+      checkbox(c, done && !p ? "done" : p === "check" ? "pending" : "open", 6, y, "#000");
+      if (p) icon(c, 4, W - 24, y, "#000"); // vorgemerkt: Uhr rechts
+      const s = fit(it.s, W - 8 - DAY.ROW_X - (p ? 24 : 0), false);
+      txt(c, s, DAY.ROW_X, y, "#000", false);
+      if (done) { c.fillStyle = "#000"; c.fillRect(DAY.ROW_X, y + 8, textWidth(s, false), 1); }
+      // Fokus als Rahmen: Invertieren markiert schon den nächsten Termin
+      if (view.focus === f) { c.strokeStyle = "#000"; roundRect(c, 2.5, y - 1.5, W - 5, DAY.ROW + 1, 3, false); }
+      hits.push({ x: 2, y: y - 2, w: W - 4, h: DAY.ROW + 2, focus: f });
+    });
+  }
+
   // ---------- Aktionen (Spec 012) ----------
 
   // Aktionen einer Karte: zuerst Abhaken bzw. Wieder offen für den fokussierten Checklistenpunkt,
@@ -305,6 +460,10 @@ const Render = (() => {
       centered(c, "Leertaste halten und sprechen", 96, true);
       centered(c, "oder Text eingeben", 116, false);
       centered(c, nav.info || "", 140, false);
+    } else if (LAYOUTS.has(card.layout)) {
+      drawLayout(c, card, view, view.pending || {}, hits, focusables);
+      const more = Number.isInteger(card.day && card.day.more) && card.day.more > 0 ? `+${card.day.more} weitere` : "";
+      actions = finish(c, card, view, hits, focusables, [more, nav.info].filter(Boolean).join(" · "));
     } else {
       const top = HEADER, bottom = H - FOOTER;
       c.save();
@@ -378,28 +537,34 @@ const Render = (() => {
       roundRect(c, 5, 3, 18, 18, 3, true);
       icon(c, KIND_TILE[card.kind] || 1, 6, 4, "#000");
 
-      // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012)
-      actions = actionsFor(card, focusables[view.focus], pending);
-      const open = view.actions && actions.length;
-      if (open) {
-        hits.length = 0; // Overlay ist modal: nur seine Einträge sind anklickbar
-        overlay(c, actions, view.actions.focus || 0, hits);
-      }
-
-      // Fußzeile: links Status, rechts Hinweis auf die Aktionen
-      c.fillStyle = "#fff"; c.fillRect(0, H - FOOTER, W, FOOTER);
-      c.fillStyle = "#000"; c.fillRect(0, H - FOOTER, W, 1);
-      const hint = open ? HINT_OPEN : actions.length ? HINT : "";
-      const hw = open ? 0 : textWidth(hint, false);
-      c.save();
-      c.beginPath(); c.rect(0, H - FOOTER, W - (hw ? hw + 2 * PAD : 0), FOOTER); c.clip();
-      drawRich(c, open ? hint : nav.info || "", PAD, H - FOOTER + 2, 1000, "#000");
-      c.restore();
-      if (hw) plain(c, hint, W - PAD - hw, H - FOOTER + 2 + GLYPH_Y, "#000", false);
+      actions = finish(c, card, view, hits, focusables, nav.info || "");
     }
     c.restore();
     threshold(c);
     return { hits, focusables, actions, contentHeight };
+  }
+
+  // Aktionen, Overlay und Fußzeile, gemeinsam für alle Karten; info = Text links in der Fußzeile
+  function finish(c, card, view, hits, focusables, info) {
+    // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012)
+    const actions = actionsFor(card, focusables[view.focus], view.pending || {});
+    const open = view.actions && actions.length;
+    if (open) {
+      hits.length = 0; // Overlay ist modal: nur seine Einträge sind anklickbar
+      overlay(c, actions, view.actions.focus || 0, hits);
+    }
+
+    // Fußzeile: links Status, rechts Hinweis auf die Aktionen
+    c.fillStyle = "#fff"; c.fillRect(0, H - FOOTER, W, FOOTER);
+    c.fillStyle = "#000"; c.fillRect(0, H - FOOTER, W, 1);
+    const hint = open ? HINT_OPEN : actions.length ? HINT : "";
+    const hw = open ? 0 : textWidth(hint, false);
+    c.save();
+    c.beginPath(); c.rect(0, H - FOOTER, W - (hw ? hw + 2 * PAD : 0), FOOTER); c.clip();
+    drawRich(c, open ? hint : info, PAD, H - FOOTER + 2, 1000, "#000");
+    c.restore();
+    if (hw) plain(c, hint, W - PAD - hw, H - FOOTER + 2 + GLYPH_Y, "#000", false);
+    return actions;
   }
 
   function threshold(c) {
