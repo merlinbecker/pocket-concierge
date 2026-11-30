@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Freigegeben (Entscheidungen des Nutzers vom 2026-11-30 unten), Umsetzung Phasen 0–5 laut [tasks.md](tasks.md); Phasen 6 und 7 später. Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Vertrag: [contracts/github-broker.md](contracts/github-broker.md).
+**Status**: Phasen 0–5 umgesetzt 2026-11-30 ([tasks.md](tasks.md), ADR 58); Standard bleibt „direkt“, die Umstellung macht der Nutzer ([Anleitung](../../docs/anleitung-github-broker.md)). Phasen 6 und 7 später. Plan: [plan.md](plan.md), Recherche: [research.md](research.md), Datenmodell: [data-model.md](data-model.md), Vertrag: [contracts/github-broker.md](contracts/github-broker.md).
 
 **Input**: Konzept des Nutzers vom 2026-11-30 (bestätigt), „Fähigkeit statt Geheimnis“ für GitHub: Das GitHub-PAT zieht in den Broker und verschwindet aus den Agenten (kein Token mehr in `~/.config/gh/hosts.yml`, kein git-Credential beim Agenten-Nutzer). Agenten sprechen für alles mit GitHub nur noch mit dem Broker: API-Aufrufe (PRs, Workflows, Deploys, Issues, Merges, Releases) und `git push`, `fetch` und `clone`. Der Broker grenzt die Rechte des PAT nicht ein; er führt aus und setzt das Token ein. Der Agent kennt weder Token noch Rechteumfang. Kontrolle über den Kontext: Jede Aktion kommt mit Rolle (cgroup), Repo, Aktion und Zweck und wird gegen Regeln geprüft (Repo-Liste je Rolle, Lesen frei, Arbeiten auf Feature-Branches frei, Kritisches nur mit Freigabe). Alles ins Protokoll mit Hash-Kette. Ersetzt das geplante Lese-Token der Architektur-UI (Spec 019, Phase 5). Migration sicher, mit Rückweg; danach neues PAT, altes widerrufen.
 

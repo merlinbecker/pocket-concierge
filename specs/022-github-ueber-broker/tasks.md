@@ -47,9 +47,9 @@
 
 ## Phase 5: Rotation, Doku, arc42
 
-- [ ] T025 `docs/anleitung-github-broker.md` (nur Platzhalter): PAT eintragen, Listen, Probe, Umstellung, Rückweg, Rotation und Widerruf
-- [ ] T026 arc42 3, 5, 6, 7, 8, 9 (neue ADR, ADR 22 abgelöst, ADR 9 präzisiert), 11, 12, 13
-- [ ] T027 `docs/rollen.md`, `host/templates/bauen/CLAUDE.md`, `CLAUDE.md`, Devlog 2026-11-30, Backlog
+- [x] T025 `docs/anleitung-github-broker.md` (nur Platzhalter): PAT eintragen, Listen, Probe, Umstellung, Rückweg, Rotation und Widerruf
+- [x] T026 arc42 3, 5, 6, 7, 8, 9 (neue ADR, ADR 22 abgelöst, ADR 9 präzisiert), 11, 12, 13
+- [x] T027 `docs/rollen.md`, `host/templates/bauen/CLAUDE.md`, `CLAUDE.md`, Devlog 2026-11-30, Backlog
 
 ## Später
 

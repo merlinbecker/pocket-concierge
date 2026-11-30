@@ -543,6 +543,76 @@ end note
 
 Einzelheiten: `pocket-update` läuft als root über die sudo-Allowlist und arbeitet im root-eigenen Klon `/opt/pocket-concierge` (`git fetch`, Unterschied `HEAD..origin/main`). Liegen alle Änderungen in der Positivliste (`docs/`, `specs/`, `server/web/`, `README.md`), folgen `checkout --detach <neu>` und `setup-host.sh`. Sonst (z. B. `host/`, `server/*.py`) fragt es als Agent `pocket-priv request pocket-update <commit> --wait 15m`; `pocket-privd` prüft, dass der Commit auf `origin/main` liegt, und zeigt Commit-Liste, Diffstat, Pfade außerhalb der Positivliste und Hash. Nach der Freigabe (nur einmalig) startet es `systemd-run --no-block` mit `pocket-update --apply <commit>` als Unit `pocket-update-<commit>`, danach `setup-host.sh`. Abgelehnt, abgelaufen oder Broker nicht erreichbar: „NICHT eingespielt“. Die Admin-Kennung spielt ohne Freigabe ein.
 
+### Ablauf 11: GitHub über den Broker: Push mit Freigabe
+
+**Warum:** Das Token soll nicht mehr bei den Agenten liegen, und Unumkehrbares soll nur mit dem Nutzer geschehen. Ein HTTP-Aufruf von `git` kann aber nicht stundenlang warten. Deshalb hält der Broker an, legt eine Anfrage an, die an genau diese Ref-Änderung gebunden ist, und führt denselben Push nach der Freigabe aus ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Rolle\n(git)" as R
+participant "Git-Gateway\n(Broker)" as G
+participant "Concierge" as C
+actor "Nutzer" as N
+participant "github.com" as GH
+R -> G : git push origin main\n(insteadOf, ohne Token)
+G -> G : Rolle aus der cgroup,\nRepo in der Liste?
+G -> GH : Spiegel holen (mit Token)
+G -> G : Pack in Quarantäne:\nFast-Forward?\nWorkflow-Pfade?
+G -> G : Default-Branch, Regel\n„Freigabe“: Anfrage #N
+G --> R : [remote rejected]\n(Freigabe nötig: #N)
+G -> C : Hinweis mit Zweck
+C --> N : Karte
+N -> G : freigeben (/broker/)
+R -> G : derselbe Push
+G -> G : Bindung passt,\nFreigabe verbrauchen
+G -> GH : receive-pack mit Token
+GH --> G : ok
+G --> R : ok
+@enduml
+```
+
+Einzelheiten zum Bild:
+
+1. Ein Push auf einen Feature-Branch (neu oder Fast-Forward, ohne neue Workflow-Dateien) ist frei und geht sofort weiter; ebenso `gh pr create`, Kommentare, Issues, Neustart und Abbruch von Läufen. `gh` spricht dabei über `http_unix_socket` mit `gh.sock`; der Broker verwirft dessen Platzhalter-Token und setzt das echte ein.
+2. Merge (`gh pr merge`, REST oder GraphQL) bindet die Freigabe zusätzlich an den Kopf-Commit, den der Broker unmittelbar vorher abfragt; ein neuer Commit braucht eine neue Freigabe.
+3. Ein Push mit mehreren Refs wird als Ganzes entschieden; das Protokoll hat einen Eintrag je Ref (alt und neu, 12 Zeichen).
+4. Fremdes Repo, unbekannte Identität, Profil „nur lesen“ beim Schreiben: sofort abgelehnt, ohne Anfrage. Tresor versiegelt: sofort „versiegelt“, „Alles sperren“: 423.
+
+### Ablauf 12: GitHub umstellen und zurück
+
+**Warum:** Alle Rollen teilen ein Home und brauchen GitHub zum Arbeiten. Erst wenn der neue Weg mit eigener Konfiguration nachweislich geht, verschwindet das Token aus dem Home; bis zur Rotation bleibt ein Rückweg ohne neues Token.
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+actor "Nutzer" as N
+participant "Broker" as B
+participant "Rolle\n(pocket-github)" as R
+participant "pocket-github-mode\n(root)" as M
+participant "Home der\nAgenten-Kennung" as H
+N -> B : PAT eintragen,\nRepo-Listen bestätigen
+R -> B : probe (isolierte\nKonfiguration)
+B --> R : grün, vermerkt
+N -> M : broker
+M -> B : Probe grün, PAT da?
+M -> H : alte Anmeldung sichern\n(root, 0600)
+M -> H : Platzhalter, Socket,\ninsteadOf
+M -> H : Inventur: kein Token
+alt Problem
+  N -> M : direkt
+  M -> H : Sicherung zurück
+end
+N -> B : neues PAT,\naltes widerrufen
+N -> M : bestaetige-rotation
+M -> M : Sicherung löschen
+@enduml
+```
+
 ## Architektur-Seite neu bauen (Spec 019)
 
 Jede Minute startet `pocket-architektur.timer` den Bau-Dienst. Er liest nur `HEAD` und Zweig jedes Repos (billig) und vergleicht einen Fingerabdruck mit dem letzten Bau. Nur wenn sich ein Commit, die Repo-Liste, der Generator oder die Werkzeugkette geändert hat, liest er die Markdown-Dateien aus Git, rendert neue Diagramme in einem einzigen Java-Aufruf (bekannte kommen aus dem Cache) und gleicht die Ausgabe Datei für Datei ab. `status.json` schreibt er bei jedem Lauf. Warum so: Die Seite ist immer höchstens eine Minute alt, kostet ohne Commit fast nichts und braucht weder Netz noch Claude (keine Quota).

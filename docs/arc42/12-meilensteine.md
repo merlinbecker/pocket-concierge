@@ -46,7 +46,10 @@
    - [ ] GitHub-Werte im Broker, Probe-Anmeldung, Schalter für 443 auf dem Server (Nutzer)
    - [x] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), gebaut 2026-11-30, standardmäßig aus; Einschalten durch den Nutzer: [Anleitung](../anleitung-haertung.md), erst nach dem nächsten Punkt möglich)
    - [ ] Nicht fälschbare Tailnet-Zone: `tailscale serve` auf einen Unix-Socket der Frontdoor, Vorbedingung für H1 (ADR 48)
-   - [ ] Später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
+   - [x] GitHub über den Broker: `gh.sock`, Git-Gateway, Regeln, Freigaben, Probe, `pocket-github-mode` ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58, gebaut 2026-11-30)
+   - [ ] GitHub umstellen: PAT im Broker, Repo-Listen, Probe, `pocket-github-mode broker` (Nutzer, [Anleitung](../anleitung-github-broker.md))
+   - [ ] GitHub-Rotation: neues PAT im Broker, altes widerrufen, Sicherung löschen (Nutzer)
+   - [ ] Später: GitHub App als Token-Quelle (Spec 022, Phase 7), MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS. Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen ist umgesetzt ([Spec 014](../../specs/014-profil-picpak/spec.md)): PNG 1 Bit vom Server, Vorschau im Web; offen sind der Upload über den Broker und der Test auf dem echten Rahmen. Wiedervorlagen: Erinnerungen aus Spec 009 als erster Teil, später auch auf diesen Geräten.
 
 **Architektur-Seite und Diagramm-Regel (Spec 019):**
@@ -55,5 +58,5 @@
 - [x] Werkzeugkette `tools/plantuml/`, CI „Docs“; alle Mermaid-Diagramme umgestellt, Abläufe verdichtet
 - [x] Architektur-Seite `/architektur/` mit Generator, Timer, Paketen und Jar (ADR 55); wirksam nach `sudo pocket-update`
 - [ ] Diagramm-Regel in den anderen Repos der Bau-Rolle (je eigene kleine Spec)
-- [ ] Status aus GitHub über den Broker (nach Spec 022, ADR 57)
+- [ ] Status aus GitHub über den Broker: Profil „nur lesen“ für `dienst:pocket-architektur` (Spec 022 gebaut, Phase 6 offen, ADR 57 und 58)
 

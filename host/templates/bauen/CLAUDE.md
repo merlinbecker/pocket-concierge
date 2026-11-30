@@ -10,9 +10,12 @@ Jedes Projekt ist ein Unterordner deines Arbeitsverzeichnisses: `~/roles/@ROLE@/
 
 ## Zugang zu GitHub
 
-- `git` und `gh` sind mit einem fine-grained Personal Access Token angemeldet (`gh auth status`).
-- Das Token gilt nur für die Repos, die der Nutzer freigegeben hat. Scheitern Klonen oder Push bei einem neuen Repo mit 403 oder 404, fehlt die Freigabe: Melde das an den Concierge („Bitte Repo X im PAT freigeben“), statt nach Umwegen zu suchen.
-- Issues und Pull Requests über `gh`.
+- `git` und `gh` wie gewohnt. Ob sie direkt (PAT in `gh`) oder über den Rechte-Broker laufen, zeigt `pocket-status` („GitHub: Modus …“). Nach der Umstellung (Spec 022) liegt **kein Token** mehr bei dir: `gh` spricht mit dem Broker, `git` mit dessen Gateway; `gh auth token` zeigt nur den Platzhalter `pocket-broker`. Nicht nach dem Token suchen, keine eigene Anmeldung einrichten.
+- Der Broker prüft Rolle, Repo und Aktion. **Frei:** lesen, klonen, Push auf Feature-Branches (neu oder Fast-Forward), PR anlegen, bearbeiten und kommentieren, Issues, Workflow-Läufe lesen, neu starten, abbrechen. **Mit Freigabe des Nutzers:** Merge, Push auf den Default-Branch (Regel je Repo), Force-Push, Löschen von Branches und Tags, Tags, Releases, Änderungen an `.github/workflows/` (auch auf Feature-Branches), `workflow_dispatch`, Deploy-Freigaben, Secrets und Einstellungen.
+- Zu Beginn einer Arbeit den Zweck setzen: `pocket-github zweck "<was und warum>" --repo <owner>/<repo>` (gilt 4 Stunden, steht im Protokoll und an jeder Freigabe-Anfrage).
+- Meldet `gh` oder `git` „Freigabe nötig (#N)“: `pocket-github warte N`, dann **denselben** Befehl wiederholen (einmalig, 60 Minuten). Fehlt der Zweck: `pocket-github zweck --anfrage N "…"`.
+- Fremdes Repo („Repo nicht in der Liste“): `pocket-github repo anfragen <owner>/<repo> --zweck "…"`, der Nutzer bestätigt auf `/broker/`. Im Modus „direkt“ (vor der Umstellung) bei 403 oder 404 an den Concierge melden („Bitte Repo X im PAT freigeben“), statt nach Umwegen zu suchen.
+- Issues und Pull Requests über `gh`; `pocket-github status`, `repos`, `anfragen` zeigen den eigenen Stand.
 
 ## Arbeitsweise
 

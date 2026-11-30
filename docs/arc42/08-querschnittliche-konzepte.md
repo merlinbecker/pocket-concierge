@@ -51,7 +51,7 @@ Der Agent läuft als mehrere Rollen in getrennten Claude-Code-Sitzungen, jede mi
 | Rollentyp | Aufgabe | Zugänge |
 | --- | --- | --- |
 | Concierge | Annehmen, ordnen, verteilen, Lagebild, Ausgaben für Geräte | keine externen |
-| Bauen | Software-Projekte in Git-Repos, mehrere gleichzeitig; baut auch Pocket Concierge weiter | `git`/`gh` mit fine-grained PAT für freigegebene Repos |
+| Bauen | Software-Projekte in Git-Repos, mehrere gleichzeitig; baut auch Pocket Concierge weiter | `git`/`gh`; nach der Umstellung über den Broker ohne Token (Spec 022), vorher mit fine-grained PAT für freigegebene Repos |
 | Wissen | Notizen aufnehmen, verknüpfen, verdichten, wiederfinden | Git-Zugang zum Notiz-Repo |
 | Allgemein | frei beschreibbar | nach Bedarf |
 
@@ -264,6 +264,19 @@ Der Step-up hängt nicht an pocket-server: Mit H1 teilen die Rollen dessen Kennu
 | Spool | Der Broker schreibt nur in seinen eigenen Spool (`outbox/`, `notify/`); ein root-Helfer (`pocket-broker-spool.path`) stellt Hinweise per `pocket-inbox` zu, verschlüsselt das AppRole-Credential und schreibt Credential-Dateien |
 
 **Wer im Broker was darf (Korrektur 2026-11-30, ADR 47):** Im Tailnet darf ein Login aus der Allowlist **alles**, ohne zusätzliche Bestätigung: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen und löschen, freigeben, verlängern, ablehnen, entziehen, sperren und entsperren, privilegierte Aktionen freigeben, Konten verwalten. Im Protokoll steht `tailnet:<login>`. Der Tailscale-Login läuft selbst über GitHub. Von außen (Spec 018, ADR 52) sieht nur der Eigentümer `/broker/` und ändert nur nach einem frischen Step-up über GitHub, den der Broker selbst prüft; Akteur `github:<login>`. Eine eigene Broker-Sitzung (`__Host-pkb`, 12 h) trägt das CSRF-Token (`X-PKB-CSRF`) und den Step-up.
+
+### GitHub: Fähigkeit statt Geheimnis (Spec 022)
+
+**Ziel:** Die Rollen dürfen GitHub benutzen, aber das PAT nicht besitzen. Der Broker grenzt die Rechte des PAT nicht ein; er prüft den Kontext: wer (Rolle aus der cgroup), welches Repo (Liste je Identität), welche Aktion (Regeltabelle), wozu (Arbeitskontext). Ersetzt die Ausnahme „PAT der Bau-Rolle“ (ADR 22) nach der Umstellung und das geplante Lese-Token der Architektur-Seite.
+
+| Klasse | Beispiele | Entscheidung |
+| --- | --- | --- |
+| lesen | `git fetch`/`clone`, REST `GET`, GraphQL `query`, Logs und Artefakte | frei, wenn das Repo in der Liste steht |
+| arbeiten | Push auf Feature-Branch (neu oder Fast-Forward, keine neuen Workflow-Dateien), PR anlegen und bearbeiten, Kommentare, Issues, Lauf neu starten oder abbrechen | frei bei Profil `arbeiten` |
+| freigabe | Merge, Auto-Merge, Default-Branch (Regel je Repo), Force-Push, Löschen, Tags, Releases, Secrets, Environments, Deploy-Freigaben, `workflow_dispatch`, Einstellungen und Admin, Workflow-Dateien (Regel je Repo), unbekannte Schreibaufrufe | einmalige Freigabe auf `/broker/`, gebunden an die kanonische Aktion, 60 Minuten |
+| abgelehnt | Repo nicht in der Liste, unbekannte Identität, kein GitHub-Ziel, Profil „nur lesen“ beim Schreiben | sofort, mit Hinweis |
+
+Regeln des Nutzers (2026-11-30): Default-Branch je Repo (für Pocket Concierge vorerst frei, nur Fast-Forward), Workflow-Dateien auch auf Feature-Branches mit Freigabe, Neustart und Abbruch von Läufen frei, `workflow_dispatch` und Deploy-Freigaben mit Freigabe, PAT jetzt, GitHub App später. Alles außer Force-Push und Löschen lässt sich auf `/broker/` ohne Code ändern. Das Token verlässt den Broker nur Richtung `api.github.com`, `uploads.github.com` und `github.com`; Antworten werden bereinigt, auch von den Rechteangaben des Tokens. Umgehen bringt nichts: Ohne Broker erreicht eine Rolle GitHub nur anonym.
 
 ### Ersteinrichtung (Bootstrap)
 

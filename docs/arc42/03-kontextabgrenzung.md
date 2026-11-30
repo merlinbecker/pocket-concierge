@@ -34,6 +34,7 @@ Lay_D(stt, gh)
 | Anthropic | ↔ | Prompts und Antworten von Claude Code |
 | Transkription | ↔ | Audio hin, Text zurück; lokal oder Voxtral |
 | Kalender, Mail, To-do, GitHub | ↔ | Nur über den Rechte- und Tool-Broker |
+| GitHub (Repos, API, Git) | ↔ | Nach der Umstellung nur über den Broker ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58): `gh` über `gh.sock`, `git` über das Git-Gateway auf `127.0.0.1`; das PAT liegt nur im Broker, Kritisches braucht eine Freigabe. Bis der Nutzer mit `pocket-github-mode broker` umstellt, arbeiten die Rollen direkt mit dem PAT (ADR 22) |
 | Externe Dienste mit Geheimnis (zuerst der Bilderrahmen-Dienst) | → | Nur über den Rechte-Broker: Er setzt das Token ein und schickt den Request an das freigegebene Ziel; Rollen sehen kein Token ([Spec 005](../../specs/005-rechte-broker/spec.md), MVP gebaut) |
 | OpenBao (lokal) | ↔ | Tresor für Geheimniswerte auf demselben Server, nur Unix-Socket, nur für den Broker; Binärdatei von GitHub-Releases (Signatur und Prüfsumme geprüft) |
 | MentraOS | → | Miniapp auf dem Handy leitet Brillen-Eingaben weiter und zeigt Ansichten an |

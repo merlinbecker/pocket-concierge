@@ -24,4 +24,4 @@
 
 - [x] Migration mit Rückweg und Rotation beschrieben
 - [x] Alternativen bewertet (research.md 2, 5, 9, 10)
-- [ ] Spike (Phase 0) bestätigt die Annahmen zu Weiterleitungs-Hosts, GraphQL-Formen und Fehlertexten von `git`
+- [x] Spike (Phase 0) bestätigt die Annahmen zu GraphQL-Formen und Fehlertexten von `git` (research.md, Abschnitt 12); Weiterleitungs-Hosts gegen das echte GitHub prüft die Probe vor der Umstellung

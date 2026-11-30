@@ -236,6 +236,46 @@ Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [plan.md](../../spec
 | `host/lib/broker.sh` | Download und Prüfung von OpenBao (GPG-Signatur, Fingerabdruck, SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, Start, Statuszeile für `pocket-status` |
 | Frontdoor | `/broker/` im Tailnet-Block und (Spec 018, `POCKET_FRONTDOOR_BROKER_PUBLIC`, Standard an) im öffentlichen Block mit `X-PDC-Site-Zone owner-only` an den Web-Socket (Body nur im Speicher); öffentlich zusätzlich in `= /auth/github/callback` eine Weiche: `state=brk.…` intern (`/_pdc_broker_stepup`, nur GET, ohne `auth_request`) an `/broker/api/stepup/callback`, sonst an pocket-server; Eintrag „Rechte-Broker“ (Zone `owner-only`) auf der Startseite. Seitenzonen `public`, `owner-only`, `tailnet-only`, `pocket-site zone` |
 
+### GitHub über den Broker (Spec 022, gebaut; Umstellung durch den Nutzer)
+
+Quellen: [Spec 022](../../specs/022-github-ueber-broker/spec.md), [plan.md](../../specs/022-github-ueber-broker/plan.md), [Vertrag](../../specs/022-github-ueber-broker/contracts/github-broker.md). Anleitung: [anleitung-github-broker.md](../anleitung-github-broker.md).
+
+Das Bild zeigt, warum es zwei Eingänge, aber nur ein Regelwerk gibt: `gh` und `git` bleiben die Werkzeuge der Rollen, doch beide enden im Broker, der jeden Aufruf einer kanonischen Aktion zuordnet und erst nach der Prüfung das Token einsetzt.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Container(r, "Rolle", "gh, git, pocket-github", "kein Token")
+Container_Boundary(b, "pocket-broker") {
+  Component(api, "gh.sock", "api.py, graphql.py", "Klartext-HTTP von gh")
+  Component(gw, "Git-Gateway", "gateway.py, peer_tcp.py", "Smart HTTP, 127.0.0.1")
+  Component(m, "Spiegel und Quarantäne", "mirror.py", "Fast-Forward, Workflow-Pfade")
+  Component(s, "Regeln und Freigaben", "rules.py, service.py", "Repo-Liste, Klasse, Bindung")
+  Component(t, "Token-Quelle", "token.py", "PAT heute, App später")
+}
+System_Ext(gh, "GitHub", "api.github.com, github.com")
+Rel_D(r, api, "http_unix_socket")
+Rel_D(r, gw, "insteadOf")
+Rel_D(api, s, "Aktion")
+Rel_D(gw, s, "Ref-Befehle")
+Rel_R(gw, m, "Pack")
+Rel_D(s, t, "erst nach frei")
+Rel_D(t, gh, "mit Token")
+@enduml
+```
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `github/rules.py` | Kanonische Aktion (Repo, Operation, Klasse, Bindung als SHA-256), Regeltabelle REST, Push-Operationen (neu, Fast-Forward, Default-Branch, Force, Löschen, Tag, Workflow-Pfade); Klassen `lesen`, `arbeiten`, `freigabe`; Überschreibung je Operation ohne Code, Force-Push und Löschen fest |
+| `github/service.py` | Repo-Listen je Identität (Profil, `default_rule`, `workflow_rule`), Entscheidung, Freigabe-Anfragen (einmalig, 60 min, ≤ 10 offen), Arbeitskontext (Zweck, 4 h), Protokoll `github` mit Hash-Kette (Lesen je Minute zusammengefasst), Hinweise an den Concierge, Default-Branch und Knoten-IDs über die API, Probe-Ergebnis, Status |
+| `github/api.py`, `github/graphql.py` | `gh.sock`: Klartext-HTTP von `gh`; Token nur für `api.github.com` und `uploads.github.com`, Inhalts-Hosts nur lesend ohne Token, Weiterleitungen nicht folgen, Antworten bereinigt, Rechteangaben des Tokens entfernt; GraphQL mit `graphql-core` (Mutationen nach Name, Aliase und Fragmente aufgelöst, Repo aus `repository(owner:, name:)` und Knoten-IDs) |
+| `github/gateway.py`, `github/peer_tcp.py`, `github/mirror.py` | Git-Gateway: Identität per `sock_diag` aus der cgroup des Client-Sockets, nur `info/refs`, `git-upload-pack`, `git-receive-pack`; Push mit Quarantäne neben dem Spiegel, Entscheidung für den ganzen Push, eigener `report-status`; nach oben Basic-Auth mit Token |
+| `github/token.py`, `github/upstream.py`, `github/httpio.py` | Token-Quelle (PAT aus OpenBao, höchstens 60 s im Speicher), Ziel-Hosts, Body lesen (auch chunked), Kopfzeilen filtern, Bereinigung (bei Git mit gleicher Länge) |
+| Rollen-API `/v1/github/*`, Bereich „GitHub“ auf `/broker/` | Status, Repo-Anfragen, Arbeitskontext, Anfragen, Warten, Probe; Seite: Token, Repo-Listen mit Regeln, Vorschläge aus dem PAT, Freigaben, Regeln je Operation, Rotation |
+| `pocket-github` (`host/lib/pocket_github.py`) | Rollen: `status`, `repos`, `repo anfragen`, `zweck`, `anfragen`, `warte`, `probe` (isolierte Konfiguration), `inventur` (Fundorte, nie Werte) |
+| `pocket-github-mode` (`host/lib/githubmode.sh`, root) | `status`, `broker` (nur nach grüner Probe, Sicherung 0600), `direkt` (Rückweg), `bestaetige-rotation`; Statuszeile für `pocket-status` |
+
 ### Gebaut: Anmeldung über GitHub, Teil B (Spec 015)
 
 | Baustein | Aufgabe | Stand |
