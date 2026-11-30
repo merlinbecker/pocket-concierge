@@ -89,6 +89,18 @@ if [[ -r $here/../lib/frontdoor.sh ]] && [[ -n $(systemctl list-unit-files pocke
   frontdoor_status
 fi
 
+# Rechte-Broker (Spec 005): Tresor, Sperre, Anfragen, Protokoll (ohne Namen von Geheimnissen)
+if [[ -r $here/../lib/broker.sh ]] && [[ -n $(systemctl list-unit-files pocket-broker.service --no-legend 2>/dev/null) ]]; then
+  log() { :; }
+  warn() { :; }
+  # shellcheck disable=SC2034  # liest host/lib/broker.sh
+  CONF_DIR="$(dirname "$env_file")"
+  # shellcheck source=/dev/null  # host/lib/broker.sh
+  source "$here/../lib/broker.sh"
+  broker_settings
+  broker_status_line
+fi
+
 # Quota (Spec 003): Pause, Stufe, Wochen-Stand aus der Statuszeile, unterbrochene Rollen, Anteile (Schätzung)
 quota_lines=""
 if command -v pocket-quota >/dev/null 2>&1; then

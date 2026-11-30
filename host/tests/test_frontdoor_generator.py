@@ -249,8 +249,37 @@ def test_nginx_accepts_config(tmp_path, home):
     site(tmp_path, "ohne", static("ohne", home / "rolle/app/dist", "SPA=0\n"))
     d = site(tmp_path, "dienst", "NAME=dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nSTRIP=1\n")
     (tmp_path / "rt").mkdir()
-    assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime)) == 0
+    assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime,
+                               "--broker-socket", "/run/pocket-broker/web.sock")) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
     r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
                        capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
+
+
+# ---------- Rechte-Broker (Spec 005) ----------
+
+def test_broker_only_in_tailnet(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/pocket-broker/web.sock")) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "location /broker/ {" in tail and "proxy_pass http://unix:/run/pocket-broker/web.sock;" in tail
+    assert "client_body_buffer_size 1m;" in tail and "auth_request /_pdc_auth;" in tail
+    assert "unix:" not in pub and "location ~ ^/broker(/|$) {" in pub
+    sites = json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]
+    assert sites[0] == {"name": "broker", "title": "Rechte-Broker", "type": "broker", "zone": "tailnet-only"}
+
+
+def test_broker_off(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "/broker/" not in tail and "location ~ ^/broker(/|$) {" in pub
+    assert all(s["name"] != "broker" for s in json.loads((tmp_path / "out" / "sites.json").read_text())["sites"])
+
+
+def test_broker_name_reserved_and_socket_checked(tmp_path, home):
+    with pytest.raises(fd.SiteError):
+        fd.check_name("broker")
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/x;y")) == 1

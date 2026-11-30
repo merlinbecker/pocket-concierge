@@ -1,5 +1,5 @@
 # Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
-# pocket-web-password, Funnel, pocket-site) mit Attrappen; dazu mit pytest den Generator der Frontdoor
+# pocket-web-password, Funnel, pocket-site, Rechte-Broker) mit Attrappen; dazu mit pytest den Generator der Frontdoor
 # (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
 # Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
@@ -8,9 +8,9 @@ name: Host
 
 on:
   push:
-    paths: ["host/**", "server/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/**", "broker/**", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "server/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "server/**", "broker/**", ".github/workflows/host.yml"]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +42,8 @@ jobs:
           POCKET_WEB_PYTHON="$(command -v python)" bash host/tests/test-web-password.sh
       - name: Test pocket-site
         run: bash host/tests/test-pocket-site.sh
+      - name: Test Rechte-Broker (OpenBao-Prüfung, Spool, Units)
+        run: bash host/tests/test-broker.sh
       - name: nginx für die Frontdoor
         run: |
           sudo apt-get update -qq
@@ -49,7 +51,7 @@ jobs:
           nginx -V 2>&1 | grep -q http_auth_request_module
       - name: Generator der Frontdoor und Quota (pytest, mit nginx -t)
         run: |
-          python -m pip install --quiet pytest -r server/requirements.txt
+          python -m pip install --quiet pytest -r server/requirements.txt -r broker/requirements.txt
           FRONTDOOR_NGINX=/usr/sbin/nginx python -m pytest -q host/tests
       - name: Integrationstest Frontdoor
         run: FRONTDOOR_NGINX=/usr/sbin/nginx PYTHON="$(command -v python)" bash host/tests/frontdoor_integration.sh

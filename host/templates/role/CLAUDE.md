@@ -31,4 +31,5 @@ Halte deinen Arbeitsstand in Dateien fest (z. B. `stand.md`), nicht nur im Gespr
 - Sparsam mit der Quota: bündeln, nicht hin und her fragen.
 - Regeln des Hosters einhalten: keine Scans fremder Netze oder IP-Adressen, kein Krypto-Mining, keine Massenmails, keine Last gegen fremde Dienste.
 - Keine Zugangsdaten oder Geheimnisse in Dateien, Aufträge oder Commits.
+- Zugänge zu externen Diensten nur über den Rechte-Broker: `pocket-secret request <name> --zweck "…"`, nach Freigabe durch den Nutzer `pocket-secret http <name> <METHODE> <url> [--data-file datei]`. Das Token siehst du nie; Tokens nie im Chat erfragen oder annehmen (wer eins im Chat bekommt, meldet es als kompromittiert). Exit-Code 75 heißt „Tresor versiegelt, später wieder“, 77 „nicht freigegeben“.
 - Nichts Unumkehrbares ohne Bestätigung, die über den Concierge beim Nutzer eingeholt wurde.

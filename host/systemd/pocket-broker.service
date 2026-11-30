@@ -1,0 +1,55 @@
+# Rechte-Broker von Pocket Concierge (Spec 005): eigener Systemnutzer vor OpenBao.
+# Rollen-Socket /run/pocket-broker/role.sock (pocket-secret), Web-Socket /run/pocket-broker/web.sock
+# (Frontdoor, /broker/, nur Tailnet). Daten ohne Geheimniswerte in /var/lib/pocket-broker (0700).
+# Zugang zu OpenBao per AppRole als verschlüsseltes systemd-Credential (ImportCredential, fehlt es: kein Fehler).
+# Konfiguration: /etc/pocket-concierge/broker.env (von setup-host.sh, ohne Geheimnisse).
+# Grenze bis Härtung H1 (Spec 016): Rollen mit sudo können diesen Dienst und seine Daten lesen.
+
+[Unit]
+Description=Pocket Concierge Rechte-Broker
+After=network-online.target openbao.service
+Wants=network-online.target openbao.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pocket-broker
+Group=pocket-broker
+WorkingDirectory=@REPO_DIR@/broker
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/pocket-concierge/broker.env
+ImportCredential=pocket-broker.openbao-approle
+ExecStart=@REPO_DIR@/broker/.venv/bin/python -m pocket_broker.serve
+Restart=always
+RestartSec=5
+StateDirectory=pocket-broker
+StateDirectoryMode=0700
+RuntimeDirectory=pocket-broker
+RuntimeDirectoryMode=0755
+UMask=0077
+MemorySwapMax=0
+LimitCORE=0
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

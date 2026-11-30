@@ -1,0 +1,57 @@
+# OpenBao: Tresor des Rechte-Brokers (Spec 005). Eigener Systemnutzer, nur Unix-Socket
+# (/run/openbao/openbao.sock, Gruppe pocket-broker, 0660), kein Netz, keine UI, Speicher pebbledb.
+# Nach jedem Start versiegelt; entsperrt wird auf /broker/ (Passkey) oder am Terminal mit bao operator unseal.
+# Binärdatei: festgelegte Version, Signatur und SHA-256 geprüft (host/lib/broker.sh).
+
+[Unit]
+Description=OpenBao (Tresor des Rechte-Brokers)
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=openbao
+Group=openbao
+SupplementaryGroups=pocket-broker
+ExecStart=/usr/local/bin/bao server -config=/etc/openbao/openbao.hcl
+ExecReload=/bin/kill --signal HUP $MAINPID
+KillMode=process
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+# Kein mlock mehr in OpenBao: kein Swap für den Dienst und keine Speicherabbilder
+MemorySwapMax=0
+LimitCORE=0
+StateDirectory=openbao openbao/data
+StateDirectoryMode=0700
+RuntimeDirectory=openbao
+RuntimeDirectoryMode=0755
+LogsDirectory=openbao
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

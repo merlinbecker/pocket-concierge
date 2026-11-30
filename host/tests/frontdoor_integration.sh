@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Integrationstest der Frontdoor (Spec 011): echtes nginx, pocket-server (PDC_AGENT=echo) und ein
-# Test-Dienst, alles an 127.0.0.1 in einem Temp-Ordner. Braucht nginx (mit auth_request), curl und ein
-# Python mit den Paketen aus server/requirements.txt.
+# Integrationstest der Frontdoor (Spec 011): echtes nginx, pocket-server (PDC_AGENT=echo), Rechte-Broker
+# (Spec 005, ohne OpenBao) und ein Test-Dienst, alles an 127.0.0.1 bzw. Unix-Sockets in einem Temp-Ordner.
+# Braucht nginx (mit auth_request), curl und ein Python mit den Paketen aus server/requirements.txt und
+# broker/requirements.txt.
 #
 #   FRONTDOOR_NGINX=/usr/sbin/nginx PYTHON=server/.venv/bin/python bash host/tests/frontdoor_integration.sh
 #
@@ -81,10 +82,15 @@ HASH="$(printf '%s' "$PASSWORD" | "$PYTHON" -I "$REPO/server/webauth.py" hash)"
   PDC_ALLOWED_LOGINS="$LOGIN" PDC_WEB_PASSWORD_HASH="$HASH" PDC_SITES_FILE="$W/out/sites.json" \
   PDC_PORT=$SP PDC_PUBLIC_PORT=$SPP "$PYTHON" serve.py >"$W/server.log" 2>&1) & pids+=($!)
 
+# --- Rechte-Broker (Spec 005): Web-Socket hinter der Frontdoor, OpenBao fehlt absichtlich ---------
+mkdir -p "$W/brun"
+(cd "$REPO/broker" && exec env PKB_DATA="$W/bdata" PKB_RUN="$W/brun" PKB_VAULT_SOCKET="$W/kein-bao.sock" \
+  PKB_ALLOWED_LOGINS="$LOGIN" "$PYTHON" -m pocket_broker.serve >"$W/broker.log" 2>&1) & pids+=($!)
+
 # --- Frontdoor -----------------------------------------------------------------------
 python3 -I "$REPO/host/lib/frontdoor.py" render --sites-dir "$W/sites" --root "$W/home" --out-dir "$W/out" \
   --port $FP --public-port $FPP --server-port $SP --server-public-port $SPP --runtime-dir "$W/rt" \
-  --mime-types "$MIME" --access-log "$W/access.log"
+  --mime-types "$MIME" --access-log "$W/access.log" --broker-socket "$W/brun/web.sock"
 if "$NGX" -e stderr -t -q -c "$W/out/nginx.conf"; then ok "nginx -t"; else fail "nginx -t"; exit 1; fi
 "$NGX" -e "$W/error.log" -c "$W/out/nginx.conf" -g 'daemon off;' & pids+=($!)
 
@@ -187,6 +193,26 @@ expect "Tailnet: fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}
 expect "Tailnet: Geräte-API mit Token" "$(tsn /inbox -o /dev/null -w '%{http_code}' -H 'X-Token: geraet')" 200
 expect "alter Pfad /index.html → 308" "$(tsn /index.html -o /dev/null -w '%{http_code}')" 308
 
+# --- Rechte-Broker über die Frontdoor ---------------------------------------------------------------
+for _ in $(seq 50); do [[ -S $W/brun/web.sock ]] && break; sleep 0.2; done
+UNSEAL='UNSEAL-INTEGRATION-TESTSCHLUESSEL-0123456789'
+expect "Broker öffentlich mit Sitzung → 404" "$(pub /broker/ -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+expect "Broker öffentlich API → 404" "$(pub /broker/api/state -o /dev/null -w '%{http_code}' -H "Cookie: $PC")" 404
+expect "Broker Tailnet ohne Sitzung → 401" "$(tsn /broker/api/state -o /dev/null -w '%{http_code}')" 401
+expect "Broker fremder Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Tailscale-User-Login: fremd@example.org' -H "Cookie: $TC" "http://127.0.0.1:$FP/broker/")" 403
+resp="$(tsn /broker/api/state -i -H "Cookie: $TC")"
+has "Broker: Zustand über die Frontdoor" "$resp" '"vault":"unavailable"'
+BC="$(printf '%s\n' "$resp" | sed -n 's/^set-cookie: \(__Host-pkb=[^;]*\).*/\1/Ip' | tr -d '\r' | head -1)"
+has "Broker: eigenes Sitzungs-Cookie" "$BC" "__Host-pkb="
+bcsrf="$(printf '%s\n' "$resp" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
+has "Broker: Seite" "$(tsn /broker/ -H "Cookie: $TC; $BC")" "Rechte-Broker"
+expect "Broker: POST ohne CSRF → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 403
+expect "Broker: POST fremde Herkunft → 403" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H 'Origin: https://evil.example' --data '{}')" 403
+expect "Broker: Entsperren ohne Passkey → 401" "$(tsn /broker/api/unseal -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data "{\"key\":\"$UNSEAL\"}")" 401
+expect "Broker: Alles sperren ohne Passkey" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
+has "Startseite im Tailnet mit Broker" "$(tsn / -H "Cookie: $TC")" 'href="/broker/"'
+hasnt "Startseite öffentlich ohne Broker" "$(pub / -H "Cookie: $PC")" 'href="/broker/"'
+
 # --- Abmelden gilt für alle Seiten -------------------------------------------------------------
 csrf="$(pub /auth/session -H "Cookie: $PC" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
 expect "Abmelden" "$(pub /auth/logout -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $PC" -H "X-PDC-CSRF: $csrf")" 200
@@ -200,9 +226,12 @@ has "Zugriffsprotokoll geschrieben" "$log" "/testseite/"
 hasnt "Protokoll ohne Cookie" "$log" "${PC#*=}"
 hasnt "Protokoll ohne Passwort" "$log" "$PASSWORD"
 hasnt "Protokoll ohne Query-String" "$log" "a=1"
+blog="$log $(cat "$W/broker.log" 2>/dev/null) $(find "$W/rt" "$W/bdata" "$W/brun" -type f -exec cat {} + 2>/dev/null | tr -d '\0')"
+hasnt "Unseal-Schlüssel nirgends (Protokoll, Temp, Broker-Daten)" "$blog" "$UNSEAL"
 
 if ((fails)); then
   echo "--- server.log"; tail -20 "$W/server.log"; echo "--- error.log"; tail -20 "$W/error.log"
+  echo "--- broker.log"; tail -20 "$W/broker.log"
   printf '\n%d Fehler\n' "$fails"; exit 1
 fi
 printf '\nAlle Prüfungen bestanden.\n'

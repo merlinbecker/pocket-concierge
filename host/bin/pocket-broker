@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# Rechte-Broker am Terminal (Spec 005). Die Bedienung läuft über die Seite /broker/ (nur Tailnet);
+# hier stehen Status, Notfall und die Zustellung des Spools.
+#
+#   pocket-broker status [--short]      Dienste, Tresor, Sperre, Anfragen (ohne Namen von Geheimnissen)
+#   sudo pocket-broker lock             „Alles sperren“ (aufheben nur auf /broker/ mit Passkey)
+#   sudo pocket-broker seal             Tresor sofort versiegeln (OpenBao neu starten)
+#   sudo pocket-broker passkey-reset    alle Passkeys löschen, Einrichtungsmodus wieder offen
+#   sudo pocket-broker reset-vault --yes   OpenBao neu aufsetzen (Daten werden beiseitegelegt, nicht gelöscht)
+#   sudo pocket-broker spool            Spool zustellen (läuft automatisch über pocket-broker-spool.path)
+
+set -uo pipefail
+
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck disable=SC2034  # liest host/lib/broker.sh
+CONF_DIR="${POCKET_CONF_DIR:-$(dirname "$ENV_FILE")}"
+log() { printf '[pocket-broker] %s\n' "$*"; }
+warn() { printf '[pocket-broker] WARNUNG: %s\n' "$*" >&2; }
+# shellcheck source=/dev/null  # host/lib/broker.sh
+source "$here/../lib/broker.sh"
+broker_settings
+ROLE_SOCKET="${PKB_ROLE_SOCKET:-$BROKER_RUN/role.sock}"
+INBOX_CMD="${POCKET_BROKER_INBOX_CMD:-/usr/local/bin/pocket-inbox}"
+MAX_FILE=65536
+
+# POCKET_BROKER_ALLOW_USER=1 nur für Tests (Attrappen statt root; gewinnt keine Rechte)
+need_root() { [[ $EUID -eq 0 || ${POCKET_BROKER_ALLOW_USER:-0} == 1 ]] || exec sudo "$0" "$@"; }
+
+admin_call() {
+  local path="$1" out
+  out="$(curl -fsS --max-time 10 --unix-socket "$ROLE_SOCKET" -X POST -d '{}' "http://broker$path" 2>&1)" || {
+    warn "Broker nicht erreichbar oder Fehler: $out"; return 1; }
+  printf '%s\n' "$out"
+}
+
+# Wert aus broker.env (nie per source: die Datei schreibt setup-host.sh, gelesen wird nur ein Schlüssel)
+env_value() { sed -n "s/^$1=//p" "$BROKER_ENV" 2>/dev/null | tail -1; }
+
+# ---------- Spool ----------
+
+deliver_target_ok() {
+  local svc="$1" t
+  for t in $(env_value PKB_DELIVER_TARGETS | tr ',' ' '); do [[ $t == "$svc" ]] && return 0; done
+  return 1
+}
+
+remove_file() {
+  if command -v shred >/dev/null 2>&1; then shred -u -z "$1" 2>/dev/null || rm -f "$1"; else rm -f "$1"; fi
+}
+
+spool_outbox() {
+  local dir="$BROKER_DATA/outbox" f name svc cred del user group target
+  [[ -d $dir ]] || return 0
+  for f in "$dir"/* "$dir"/.[!.]*; do
+    [[ -e $f ]] || continue
+    name="$(basename "$f")"
+    if [[ $name == .* ]]; then
+      # angefangene Datei des Brokers; nach einer Minute gilt sie als liegengeblieben
+      [[ -n $(find "$f" -mmin +1 2>/dev/null) ]] && remove_file "$f"
+      continue
+    fi
+    if [[ ! -f $f || -L $f || $(stat -c %s "$f") -gt $MAX_FILE ]] \
+        || ! [[ $name =~ ^([a-z][a-z0-9-]{0,40})--([a-z0-9][a-z0-9-]{0,40})(\.delete)?$ ]]; then
+      warn "Spool: unerwartete Datei verworfen: ${name:0:60}"
+      remove_file "$f"
+      continue
+    fi
+    svc="${BASH_REMATCH[1]}" cred="${BASH_REMATCH[2]}" del="${BASH_REMATCH[3]}"
+    if [[ $svc == pocket-broker && $cred == openbao-approle ]]; then
+      target="$BROKER_CREDSTORE/pocket-broker.openbao-approle"
+      if [[ -n $del ]]; then
+        rm -f "$target" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
+      elif systemd-creds encrypt --name=pocket-broker.openbao-approle "$f" "$target.tmp" >/dev/null 2>&1; then
+        chmod 0600 "$target.tmp" && mv -f "$target.tmp" "$target"
+        rm -f "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
+        log "Spool: Zugang des Brokers zu OpenBao als verschlüsseltes systemd-Credential abgelegt"
+      else
+        rm -f "$target.tmp"
+        install -m 0600 "$f" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
+        warn "Spool: systemd-creds nicht nutzbar, Zugang des Brokers liegt nur root-lesbar in $BROKER_CREDSTORE_PLAIN"
+      fi
+    elif deliver_target_ok "$svc"; then
+      user="$(systemctl show -p User --value "$svc.service" 2>/dev/null || true)"
+      user="${user:-root}"
+      if ! id "$user" >/dev/null 2>&1; then warn "Spool: Nutzer von $svc unbekannt"; remove_file "$f"; continue; fi
+      group="$(id -gn "$user")"
+      install -d -m 0700 "$BROKER_CRED_ROOT/$svc"
+      chown "$user:$group" "$BROKER_CRED_ROOT/$svc"
+      target="$BROKER_CRED_ROOT/$svc/$cred"
+      if [[ -n $del ]]; then
+        rm -f "$target"
+        log "Spool: Credential $cred für $svc entfernt"
+      else
+        install -m 0600 "$f" "$target.tmp"
+        chown "$user:$group" "$target.tmp"
+        mv -f "$target.tmp" "$target"
+        log "Spool: Credential $cred für $svc ausgeliefert ($target, 0600, $user)"
+      fi
+    else
+      warn "Spool: Dienst $svc ist kein Auslieferungsziel (PKB_DELIVER_TARGETS), verworfen"
+    fi
+    remove_file "$f"
+  done
+}
+
+spool_notify() {
+  local dir="$BROKER_DATA/notify" f name concierge user
+  [[ -d $dir ]] || return 0
+  concierge="$(env_value PKB_CONCIERGE_ROLE)"
+  concierge="${concierge:-concierge}"
+  user="${POCKET_CONCIERGE_USER:-}"
+  for f in "$dir"/* "$dir"/.[!.]*; do
+    [[ -e $f ]] || continue
+    name="$(basename "$f")"
+    if [[ $name == .* ]]; then
+      [[ -n $(find "$f" -mmin +1 2>/dev/null) ]] && rm -f "$f"
+      continue
+    fi
+    if [[ ! -f $f || -L $f || $name != *.txt || $(stat -c %s "$f") -gt $MAX_FILE ]]; then
+      rm -f "$f"
+      continue
+    fi
+    if [[ -z $user ]]; then
+      warn "Spool: POCKET_CONCIERGE_USER fehlt, Hinweis verworfen"
+    elif ! runuser -u "$user" -- env HOME="$(getent passwd "$user" | cut -d: -f6)" \
+        "$INBOX_CMD" --to "$concierge" --from broker - < "$f" >/dev/null; then
+      warn "Spool: Hinweis an $concierge nicht zugestellt (Inbox fehlt?)"
+    fi
+    rm -f "$f"
+  done
+}
+
+# ---------- Befehle ----------
+
+cmd="${1:-status}"
+shift || true
+case $cmd in
+  status)
+    broker_status_line
+    if [[ ${1:-} != --short ]]; then
+      printf 'Dienste: openbao %s, pocket-broker %s, Spool %s\n' "$(systemctl is-active openbao.service 2>/dev/null)" \
+        "$(systemctl is-active pocket-broker.service 2>/dev/null)" "$(systemctl is-active pocket-broker-spool.path 2>/dev/null)"
+      [[ -x $OPENBAO_BIN_LINK ]] && printf 'OpenBao: %s\n' "$("$OPENBAO_BIN_LINK" version 2>/dev/null | head -1)"
+    fi
+    ;;
+  spool)
+    need_root spool
+    spool_outbox
+    spool_notify
+    ;;
+  lock)
+    need_root lock
+    admin_call /v1/admin/lock >/dev/null && log "Alles gesperrt. Aufheben nur auf /broker/ mit Passkey."
+    ;;
+  seal)
+    need_root seal
+    systemctl restart openbao.service && log "OpenBao neu gestartet: Tresor versiegelt. Entsperren auf /broker/."
+    ;;
+  passkey-reset)
+    need_root passkey-reset
+    read -r -p "Alle Passkeys des Brokers löschen und den Einrichtungsmodus öffnen? (ja/nein) " answer
+    [[ $answer == ja ]] || { echo "Abgebrochen."; exit 1; }
+    admin_call /v1/admin/passkey-reset >/dev/null && log "Passkeys gelöscht. Neuen Passkey auf /broker/ anlegen."
+    ;;
+  reset-vault)
+    need_root reset-vault "$@"
+    [[ ${1:-} == --yes ]] || { echo "OpenBao neu aufsetzen: sudo pocket-broker reset-vault --yes (alle Geheimniswerte sind danach weg)"; exit 2; }
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    systemctl stop pocket-broker.service openbao.service
+    [[ -d /var/lib/openbao/data ]] && mv /var/lib/openbao/data "/var/lib/openbao/data.bak-$stamp"
+    rm -f "$BROKER_CREDSTORE/pocket-broker.openbao-approle" "$BROKER_CREDSTORE_PLAIN/pocket-broker.openbao-approle"
+    systemctl start openbao.service pocket-broker.service
+    log "OpenBao ist leer (alte Daten: /var/lib/openbao/data.bak-$stamp). Auf /broker/ neu initialisieren und Geheimnisse neu eintragen."
+    ;;
+  -h|--help|help)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    echo "Unbekannter Befehl: $cmd (pocket-broker help)" >&2
+    exit 2
+    ;;
+esac

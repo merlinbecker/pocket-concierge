@@ -1,0 +1,13 @@
+# Spool des Rechte-Brokers (Spec 005): Der Broker legt Hinweise an den Concierge (ohne Geheimnisse) und
+# Credential-Dateien für freigegebene Systemdienste ab; pocket-broker spool (root) stellt sie zu.
+
+[Unit]
+Description=Pocket Concierge Rechte-Broker: Spool beobachten
+
+[Path]
+DirectoryNotEmpty=/var/lib/pocket-broker/outbox
+DirectoryNotEmpty=/var/lib/pocket-broker/notify
+Unit=pocket-broker-spool.service
+
+[Install]
+WantedBy=multi-user.target

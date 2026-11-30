@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Host-Tests für den Rechte-Broker (Spec 005), ohne root und ohne Netz:
+#   - Prüfung von OpenBao (GPG-Signatur, Fingerabdruck, checksums.txt, SHA-256) mit eigenem Testschlüssel
+#   - Installation mit Attrappe für curl (lokale Dateien), Idempotenz
+#   - Konfiguration von OpenBao, broker.env (Allowlist aus server.env), Units (Härtung)
+#   - pocket-broker spool: Credential-Dateien für Dienste und Broker, Hinweise an den Concierge, Müll verwerfen
+# Optional: PKB_TEST_OPENBAO_DIR mit echtem Release (checksums.txt, .gpgsig, tar.gz) prüft die echte Signatur.
+#
+#   bash host/tests/test-broker.sh
+
+# shellcheck disable=SC2016,SC2034  # Prüfungen als Text für eval; Variablen liest host/lib/broker.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="$(dirname "$(dirname "$HERE")")"
+W="$(mktemp -d)"
+trap 'rm -rf "$W"' EXIT
+
+fails=0
+ok() { printf 'ok   %s\n' "$1"; }
+fail() { printf 'FAIL %s\n' "$1"; fails=$((fails + 1)); }
+check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
+
+log() { :; }
+warn() { printf 'warn: %s\n' "$*" >>"$W/warn.log"; }
+CONF_DIR="$W/etc"
+REPO_DIR="$REPO"
+POCKET_CONCIERGE_ROLES="concierge bauen"
+mkdir -p "$CONF_DIR"
+# shellcheck source=/dev/null  # host/lib/broker.sh
+source "$REPO/host/lib/broker.sh"
+broker_settings
+
+# ---------- Testschlüssel und gefälschtes Release ----------
+export GNUPGHOME="$W/gnupg"
+mkdir -m 700 "$GNUPGHOME"
+gpg --batch --quiet --passphrase '' --quick-gen-key "Test <test@example.invalid>" rsa2048 sign never 2>/dev/null
+gpg --batch --armor --export > "$W/test-key.asc"
+TEST_FPR="$(gpg --batch --with-colons --list-keys 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')"
+REL="$W/release/v9.9.9"
+mkdir -p "$REL" "$W/src"
+printf '#!/bin/sh\necho "OpenBao v9.9.9 (Test)"\n' > "$W/src/bao"
+chmod 755 "$W/src/bao"
+ARCH="$(openbao_arch)"
+FILE="openbao_9.9.9_linux_${ARCH}.tar.gz"
+tar -czf "$REL/$FILE" -C "$W/src" bao
+SHA="$(sha256sum "$REL/$FILE" | cut -d' ' -f1)"
+printf '%s  %s\n%s  other.tar.gz\n' "$SHA" "$FILE" "$(printf 0%.0s {1..64})" > "$REL/checksums.txt"
+gpg --batch --quiet --detach-sign -o "$REL/checksums.txt.gpgsig" "$REL/checksums.txt"
+unset GNUPGHOME
+
+OPENBAO_GPG_KEY_FILE="$W/test-key.asc"
+OPENBAO_GPG_FPR="$TEST_FPR"
+
+check "Prüfung: Signatur, Liste und SHA-256 stimmen" 'openbao_verify "$REL" "$FILE" "$SHA"'
+check "Prüfung: falsche festgelegte SHA-256 → Fehler" '! openbao_verify "$REL" "$FILE" "$(printf 1%.0s {1..64})"'
+check "Prüfung: ungültige SHA-256 → Fehler" '! openbao_verify "$REL" "$FILE" "abc"'
+cp -r "$REL" "$W/bad1"
+echo "x" >> "$W/bad1/$FILE"
+check "Prüfung: veränderte Datei → Fehler" '! openbao_verify "$W/bad1" "$FILE" "$SHA"'
+cp -r "$REL" "$W/bad2"
+sed -i "s/^$SHA/$(printf 2%.0s {1..64})/" "$W/bad2/checksums.txt"
+check "Prüfung: veränderte checksums.txt (Signatur) → Fehler" '! openbao_verify "$W/bad2" "$FILE" "$SHA"'
+OPENBAO_GPG_FPR=0000000000000000000000000000000000000000
+check "Prüfung: falscher Fingerabdruck → Fehler" '! openbao_verify "$REL" "$FILE" "$SHA"'
+OPENBAO_GPG_FPR="$TEST_FPR"
+
+# ---------- Installation mit Attrappe für curl ----------
+mkdir -p "$W/bin"
+cat > "$W/bin/curl" <<EOF
+#!/usr/bin/env bash
+# Attrappe: holt https://…/download/v<ver>/<datei> aus $W/release
+out="" url=""
+while ((\$#)); do case \$1 in -o) out="\$2"; shift 2 ;; -*) shift ;; *) url="\$1"; shift ;; esac; done
+echo "\$url" >> "$W/curl.log"
+src="$W/release/\${url#*/download/}"
+[[ -f \$src ]] && cp "\$src" "\$out"
+EOF
+chmod 755 "$W/bin/curl"
+PATH="$W/bin:$PATH"
+OPENBAO_VERSION=9.9.9
+OPENBAO_PREFIX="$W/opt"
+OPENBAO_BIN_LINK="$W/bao-link"
+OPENBAO_URL="https://example.invalid/download"
+check "Installation: abweichende Version ohne SHA-256 abgelehnt" '! openbao_install'
+OPENBAO_SHA256="$SHA"
+check "Installation: geprüft und installiert" 'openbao_install'
+check "Installation: Link zeigt auf Binärdatei" '[[ $("$OPENBAO_BIN_LINK") == *9.9.9* ]]'
+calls=$(wc -l < "$W/curl.log")
+check "Installation: zweiter Lauf lädt nichts" 'openbao_install && [[ $(wc -l < "$W/curl.log") == "$calls" ]]'
+rm -rf "$OPENBAO_PREFIX"
+OPENBAO_SHA256="$(printf 3%.0s {1..64})"
+check "Installation: falsche SHA-256 installiert nichts" '! openbao_install && [[ ! -e $OPENBAO_PREFIX/9.9.9/bao ]]'
+OPENBAO_VERSION="$OPENBAO_DEFAULT_VERSION" OPENBAO_SHA256=""
+check "Standard: SHA-256 für amd64 und arm64 festgelegt" '[[ ${OPENBAO_DEFAULT_SHA256[amd64]} =~ ^[0-9a-f]{64}$ && ${OPENBAO_DEFAULT_SHA256[arm64]} =~ ^[0-9a-f]{64}$ ]]'
+check "Standard: Schlüssel im Repo hat den festgelegten Fingerabdruck" \
+  '[[ $(gpg --batch --homedir "$W" --with-colons --show-keys "$REPO/host/lib/openbao-gpg-pub-20240618.asc" 2>/dev/null | awk -F: '"'"'$1=="fpr"{print $10; exit}'"'"') == 66D15FDD87287219C8E15478D200CD702853E6D0 ]]'
+
+# Optional: echtes Release (CI lädt es ohnehin für den Integrationstest)
+if [[ -n ${PKB_TEST_OPENBAO_DIR:-} ]]; then
+  OPENBAO_GPG_KEY_FILE="$REPO/host/lib/openbao-gpg-pub-20240618.asc"
+  OPENBAO_GPG_FPR=66D15FDD87287219C8E15478D200CD702853E6D0
+  real="openbao_${OPENBAO_DEFAULT_VERSION}_linux_amd64.tar.gz"
+  check "Echtes Release: Signatur und festgelegte SHA-256" \
+    'openbao_verify "$PKB_TEST_OPENBAO_DIR" "$real" "${OPENBAO_DEFAULT_SHA256[amd64]}"'
+fi
+
+# ---------- Konfiguration ----------
+hcl="$(openbao_config /var/lib/openbao/data /run/openbao/openbao.sock openbao pocket-broker)"
+check "OpenBao: keine UI" '[[ $hcl == *"ui = false"* ]]'
+check "OpenBao: kein Cluster" '[[ $hcl == *"disable_clustering = true"* ]]'
+check "OpenBao: pebbledb" '[[ $hcl == *"storage \"pebbledb\""* ]]'
+check "OpenBao: nur Unix-Socket, Gruppe pocket-broker, 0660" \
+  '[[ $hcl == *"listener \"unix\""* && $hcl == *"socket_group = \"pocket-broker\""* && $hcl == *"0660"* && $hcl != *tcp* ]]'
+
+printf 'PDC_TOKEN=x\nPDC_ALLOWED_LOGINS=a@example.org,b@example.org\n' > "$CONF_DIR/server.env"
+envtext="$(broker_env)"
+check "broker.env: Logins aus server.env" '[[ $envtext == *"PKB_ALLOWED_LOGINS=a@example.org,b@example.org"* ]]'
+check "broker.env: Rollen und Ziele" '[[ $envtext == *"PKB_ROLES=concierge bauen"* && $envtext == *"PKB_DELIVER_TARGETS=pocket-server"* ]]'
+check "broker.env: kein PDC_TOKEN" '[[ $envtext != *PDC_TOKEN* ]]'
+
+# ---------- Units ----------
+u="$REPO/host/systemd"
+for d in "User=openbao" "MemorySwapMax=0" "LimitCORE=0" "ProtectSystem=strict" "PrivateNetwork=true" \
+         "RestrictAddressFamilies=AF_UNIX" "NoNewPrivileges=true" "CapabilityBoundingSet=" "ProtectHome=true"; do
+  check "openbao.service: $d" 'grep -qx "$d" "$u/openbao.service"'
+done
+for d in "User=pocket-broker" "MemorySwapMax=0" "LimitCORE=0" "ProtectSystem=strict" "NoNewPrivileges=true" \
+         "ImportCredential=pocket-broker.openbao-approle" "StateDirectoryMode=0700" "UMask=0077"; do
+  check "pocket-broker.service: $d" 'grep -qx "$d" "$u/pocket-broker.service"'
+done
+check "openbao.service: kein TCP" '! grep -q "AF_INET" "$u/openbao.service"'
+check "Spool: path-Unit beobachtet outbox und notify" \
+  'grep -q "DirectoryNotEmpty=/var/lib/pocket-broker/outbox" "$u/pocket-broker-spool.path" && grep -q "DirectoryNotEmpty=/var/lib/pocket-broker/notify" "$u/pocket-broker-spool.path"'
+if command -v systemd-analyze >/dev/null 2>&1; then
+  mkdir -p "$W/units"
+  for f in openbao.service pocket-broker.service pocket-broker-spool.service pocket-broker-spool.path; do
+    sed "s|@REPO_DIR@|$REPO|g" "$u/$f" > "$W/units/$f"
+  done
+  out="$(SYSTEMD_LOG_LEVEL=err systemd-analyze verify --man=no "$W/units/"*.service "$W/units/"*.path 2>&1 | grep -v 'is not executable' || true)"
+  if [[ -z $out ]]; then ok "systemd-analyze verify (ohne fehlende Programme)"; else fail "systemd-analyze verify: $out"; fi
+fi
+
+# ---------- pocket-broker spool ----------
+ME="$(id -un)"
+D="$W/spool"
+mkdir -p "$D/data/outbox" "$D/data/notify" "$D/credstore" "$D/credplain" "$D/cred" "$D/home/roles/concierge/inbox"
+printf 'PKB_DELIVER_TARGETS=pocket-server\nPKB_CONCIERGE_ROLE=concierge\n' > "$D/broker.env"
+cat > "$W/bin/systemctl" <<EOF
+#!/usr/bin/env bash
+[[ \$1 == show ]] && { echo "$ME"; exit 0; }
+exit 0
+EOF
+cat > "$W/bin/systemd-creds" <<'EOF'
+#!/usr/bin/env bash
+# Attrappe: "verschlüsselt" durch Voranstellen einer Kennung
+[[ $1 == encrypt ]] || exit 1
+{ echo "ENC:${2#--name=}"; cat "$3"; } > "$4"
+EOF
+cat > "$W/bin/runuser" <<'EOF'
+#!/usr/bin/env bash
+# Attrappe: runuser -u <nutzer> -- befehl … → befehl …
+shift 3
+exec "$@"
+EOF
+cat > "$W/inbox" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$D/inbox.args"
+cat >> "$D/inbox.body"
+EOF
+chmod 755 "$W/bin/"* "$W/inbox"
+printf '{"role_id":"r","secret_id":"s"}' > "$D/data/outbox/pocket-broker--openbao-approle"
+printf 'PDC_GITHUB_CLIENT_ID=id\nPDC_GITHUB_CLIENT_SECRET=geheim-test\n' > "$D/data/outbox/pocket-server--github-oauth"
+printf 'x' > "$D/data/outbox/ssh--keys"
+printf 'x' > "$D/data/outbox/../outbox/Böse Datei"
+printf 'Rechte-Broker: Tresor versiegelt (Test)\n' > "$D/data/notify/1.txt"
+printf 'kaputt' > "$D/data/notify/2.bin"
+run_spool() {
+  env PATH="$PATH" POCKET_CONCIERGE_ENV_FILE=/nonexistent POCKET_CONCIERGE_USER="$ME" POCKET_BROKER_ALLOW_USER=1 \
+    POCKET_BROKER_DATA="$D/data" POCKET_BROKER_ENV="$D/broker.env" POCKET_BROKER_CREDSTORE="$D/credstore" \
+    POCKET_BROKER_CREDSTORE_PLAIN="$D/credplain" POCKET_BROKER_CRED_ROOT="$D/cred" POCKET_BROKER_INBOX_CMD="$W/inbox" \
+    bash "$REPO/host/bin/pocket-broker" spool
+}
+run_spool >"$W/spool.out" 2>&1
+check "Spool: Broker-Zugang verschlüsselt abgelegt" '[[ $(head -1 "$D/credstore/pocket-broker.openbao-approle") == ENC:pocket-broker.openbao-approle ]]'
+check "Spool: Credential für pocket-server mit 0600" \
+  '[[ $(stat -c %a "$D/cred/pocket-server/github-oauth") == 600 && $(stat -c %a "$D/cred/pocket-server") == 700 ]] && grep -q "CLIENT_SECRET=geheim-test" "$D/cred/pocket-server/github-oauth"'
+check "Spool: fremder Dienst verworfen" '[[ ! -e $D/cred/ssh ]] && grep -q "kein Auslieferungsziel" "$W/spool.out"'
+check "Spool: outbox leer" '[[ -z $(ls -A "$D/data/outbox") ]]'
+check "Spool: Hinweis an den Concierge" 'grep -q -- "--to concierge --from broker" "$D/inbox.args" && grep -q "versiegelt" "$D/inbox.body"'
+check "Spool: notify leer, Fremdes verworfen" '[[ -z $(ls -A "$D/data/notify") ]] && ! grep -q kaputt "$D/inbox.body"'
+check "Spool: Geheimnis nicht in der Ausgabe" '! grep -q geheim-test "$W/spool.out"'
+: > "$D/data/outbox/pocket-server--github-oauth.delete"
+run_spool >/dev/null 2>&1
+check "Spool: Entfernen-Marke löscht Credential" '[[ ! -e $D/cred/pocket-server/github-oauth ]]'
+printf '{}' > "$D/data/outbox/pocket-broker--openbao-approle"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/systemd-creds"
+run_spool >"$W/spool.out" 2>&1
+check "Spool: ohne systemd-creds nur root-lesbar als Rückfall" \
+  '[[ $(stat -c %a "$D/credplain/pocket-broker.openbao-approle") == 600 ]] && grep -q "systemd-creds nicht nutzbar" "$W/spool.out"'
+
+# ---------- Ergebnis ----------
+if ((fails)); then
+  [[ -r $W/warn.log ]] && { echo "--- Warnungen"; cat "$W/warn.log"; }
+  printf '\n%d Fehler\n' "$fails"
+  exit 1
+fi
+printf '\nAlle Prüfungen bestanden.\n'

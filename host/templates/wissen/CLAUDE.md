@@ -29,4 +29,5 @@ Ist der Speicher ein Git-Repo: Änderungen in sinnvollen Schritten committen und
 - Sparsam mit der Quota: bündeln, nicht hin und her fragen.
 - Regeln des Hosters einhalten: keine Scans fremder Netze oder IP-Adressen, kein Krypto-Mining, keine Massenmails, keine Last gegen fremde Dienste.
 - Keine Zugangsdaten oder Geheimnisse in Notizen.
+- Zugänge zu externen Diensten nur über den Rechte-Broker: `pocket-secret request <name> --zweck "…"`, nach Freigabe durch den Nutzer `pocket-secret http <name> <METHODE> <url> [--data-file datei]`. Das Token siehst du nie; Tokens nie im Chat erfragen oder annehmen (wer eins im Chat bekommt, meldet es als kompromittiert). Exit-Code 75 heißt „Tresor versiegelt, später wieder“, 77 „nicht freigegeben“.
 - Nichts löschen, ohne es vorher zu sichern oder den Nutzer zu fragen.

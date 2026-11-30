@@ -17,6 +17,9 @@
 #      auf Wunsch (POCKET_CONCIERGE_SERVER_FUNNEL=1) tailscale funnel nur für die Web-UI (Spec 008)
 #   6b. Frontdoor (Spec 011): eigene nginx-Instanz vor pocket-server und den Webseiten der Rollen
 #      (sites.d, pocket-site); tailscale serve und Funnel zeigen auf sie, im Rückfall auf pocket-server
+#   7. Rechte-Broker (Spec 005, POCKET_CONCIERGE_BROKER=1 Standard): Systemnutzer pocket-broker und openbao,
+#      OpenBao (festgelegte Version, Signatur und SHA-256 geprüft, nur Unix-Socket), pocket-broker, Spool;
+#      Seite /broker/ nur im Tailnet. OpenBao bleibt uninitialisiert, bis der Nutzer es auf /broker/ einrichtet.
 
 set -euo pipefail
 
@@ -28,6 +31,8 @@ HOST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HOST_DIR/lib/funnel.sh"
 # shellcheck source=/dev/null  # host/lib/frontdoor.sh (Frontdoor, Spec 011)
 source "$HOST_DIR/lib/frontdoor.sh"
+# shellcheck source=/dev/null  # host/lib/broker.sh (Rechte-Broker, Spec 005)
+source "$HOST_DIR/lib/broker.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -514,6 +519,10 @@ else
   setup_funnel
 fi
 
+# --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
+broker_settings
+setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
+
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
 log "Erinnerungen: Takt ${REMIND_TICK}s, Zeitzone $REMIND_TZ"
@@ -532,5 +541,7 @@ Nächste Schritte (einmalig):
      Öffentlich ohne Tailscale (nur mit Passwort): docs/poc-setup.md, Abschnitt „Zugang von außen“
   4. Webseiten von Rollen hinter der Frontdoor: sudo pocket-site add <name> --static <ordner>
      (docs/rollen.md, Abschnitt „Webseiten von Rollen“)
+  5. Rechte-Broker: im Tailnet /broker/ öffnen, ersten Passkey anlegen, OpenBao initialisieren und den
+     Unseal-Schlüssel sichern (docs/anleitung-broker.md). Status: pocket-broker status
   Status:  pocket-status
 EOF

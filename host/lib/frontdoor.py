@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import dataclass
 
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
-RESERVED = {"concierge", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
+RESERVED = {"concierge", "broker", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
             "interaction", "inbox", "events", "assets", "gfx", "static", "index"}
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._/@+-]*")
 UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
@@ -230,7 +230,22 @@ def site_locations(s: Site, zone: str) -> list[str]:
     return out
 
 
-def server_block(zone: str, port: int, backend: int, sites: list[Site]) -> list[str]:
+def broker_locations(socket_path: str) -> list[str]:
+    """Rechte-Broker (Spec 005) unter /broker/: nur Tailnet, Unix-Socket, Body nur im Speicher."""
+    out = ["    # Rechte-Broker (Spec 005): nur Tailnet; Eingaben (Token, Unseal-Schlüssel) bleiben im Speicher"]
+    out += block("location = /broker", ["return 301 /broker/;"] + security("tailnet", True))
+    out += block("location /broker/", [
+        "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
+        "client_max_body_size 1m;", "client_body_buffer_size 1m;",
+        f"proxy_pass http://unix:{socket_path};", "proxy_http_version 1.1;",
+        'proxy_set_header Connection "";', "proxy_set_header Cookie $pdc_cookie;",
+        "proxy_set_header X-Forwarded-Prefix /broker;"] + forward("tailnet") + [
+        "proxy_buffering off;", "proxy_read_timeout 120s;"] + HIDE + ["proxy_hide_header Referrer-Policy;"]
+        + security("tailnet", True))
+    return out
+
+
+def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "") -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
@@ -251,8 +266,11 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site]) -> list[
     out += block("location = /health", ["return 404;"])
     out += block("location = /auth/check", ["return 404;"])
     if zone == "public":
-        out += ["    # Geräte-API nur im Tailnet"]
+        out += ["    # Geräte-API und Rechte-Broker nur im Tailnet"]
         out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
+        out += block("location ~ ^/broker(/|$)", ["return 404;"])
+    elif broker_socket:
+        out += broker_locations(broker_socket)
     out += ["    # Web-UI des Concierge"]
     out += block("location /concierge/", ["auth_request /_pdc_auth;", "error_page 401 = @pdc_login;"] + to_server)
     for s in sites:
@@ -304,15 +322,17 @@ def render(sites: list[Site], a) -> str:
                   f'    "~^(?<pdc_a{i}>.*?)(?:^|;\\s*)__Host-pdc-[a-z]+=[^;]*(?<pdc_b{i}>.*)$" "$pdc_a{i}$pdc_b{i}";',
                   "  }"]
         prev = var
-    lines += server_block("tailnet", a.port, a.server_port, sites)
-    lines += server_block("public", a.public_port, a.server_public_port, sites)
+    lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket)
+    lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket)
     lines += ["}", ""]
     return "\n".join(lines)
 
 
-def sites_json(sites: list[Site]) -> str:
-    return json.dumps({"sites": [{"name": s.name, "title": s.title, "type": s.type, "zone": s.zone}
-                                 for s in sites]}, ensure_ascii=False, indent=1) + "\n"
+def sites_json(sites: list[Site], broker: bool = False) -> str:
+    items = [{"name": s.name, "title": s.title, "type": s.type, "zone": s.zone} for s in sites]
+    if broker:
+        items.insert(0, {"name": "broker", "title": "Rechte-Broker", "type": "broker", "zone": "tailnet-only"})
+    return json.dumps({"sites": items}, ensure_ascii=False, indent=1) + "\n"
 
 
 def site_file(s: dict) -> str:
@@ -356,6 +376,7 @@ def main(argv=None) -> int:
     p.add_argument("--runtime-dir", default="/run/pocket-frontdoor")
     p.add_argument("--mime-types", default="/etc/nginx/mime.types")
     p.add_argument("--access-log", default="syslog", help="syslog, off oder ein Dateipfad")
+    p.add_argument("--broker-socket", default="", help="Web-Socket des Rechte-Brokers (leer = aus)")
     p.add_argument("--name", default="")
     p.add_argument("--type", default="")
     p.add_argument("--target", default="")
@@ -365,6 +386,9 @@ def main(argv=None) -> int:
     p.add_argument("--strip", default="0")
     p.add_argument("--replace", action="store_true")
     a = p.parse_args(argv)
+    if a.broker_socket and not SAFE_PATH.fullmatch(a.broker_socket):
+        print("--broker-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
+        return 1
 
     if a.command == "write":
         fields = {"NAME": a.name, "TITLE": clean_title(a.title, a.name), "TYPE": a.type, "TARGET": a.target,
@@ -405,7 +429,7 @@ def main(argv=None) -> int:
         print(f"Frontdoor: Seite übersprungen: {fn}: {err}", file=sys.stderr)
     os.makedirs(a.out_dir, exist_ok=True)
     atomic_write(os.path.join(a.out_dir, "nginx.conf"), render(sites, a))
-    atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites))
+    atomic_write(os.path.join(a.out_dir, "sites.json"), sites_json(sites, bool(a.broker_socket)))
     return 0
 
 

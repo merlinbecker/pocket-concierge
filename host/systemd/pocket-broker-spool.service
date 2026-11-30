@@ -1,0 +1,13 @@
+# Stellt zu, was der Rechte-Broker in seinen Spool legt (Spec 005), und läuft dafür als root:
+#   notify/*.txt               → pocket-inbox an den Concierge (Hinweise ohne Geheimnisse)
+#   outbox/<dienst>--<name>    → Credential-Datei 0600 für genau diesen Dienstnutzer
+#                                (/etc/pocket-concierge/credentials/<dienst>/<name>) bzw. für den Broker selbst
+#                                als verschlüsseltes systemd-Credential (/etc/credstore.encrypted/)
+# Ausgelöst von pocket-broker-spool.path.
+
+[Unit]
+Description=Pocket Concierge Rechte-Broker: Spool zustellen
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pocket-broker spool

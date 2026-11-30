@@ -62,11 +62,11 @@ description: "Aufgaben für den Rechte-Broker (MVP)"
 
 ## Phase 10: Host
 
-- [ ] T024 `host/lib/broker.sh`: Einstellungen, Download und Prüfung von OpenBao (GPG + SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, `setup_broker`, Statuszeile; öffentlicher Schlüssel im Repo
-- [ ] T025 [P] Units `openbao.service`, `pocket-broker.service`, `pocket-broker-spool.path`, `pocket-broker-spool.service` mit Härtung
-- [ ] T026 [P] `host/bin/pocket-broker` (status, spool, lock, seal, passkey-reset, reset-vault)
-- [ ] T027 Frontdoor: `--broker-socket`, `/broker/` nur im Tailnet, 404 öffentlich, Eintrag in `sites.json`; Generator- und nginx-Integrationstest
-- [ ] T028 `setup-host.sh` Abschnitt 7, `pocket-status`; `host/tests/test-broker.sh` (Prüfung, Installation, Konfiguration, Units, Spool)
+- [X] T024 `host/lib/broker.sh`: Einstellungen, Download und Prüfung von OpenBao (GPG + SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, `setup_broker`, Statuszeile; öffentlicher Schlüssel im Repo
+- [X] T025 [P] Units `openbao.service`, `pocket-broker.service`, `pocket-broker-spool.path`, `pocket-broker-spool.service` mit Härtung
+- [X] T026 [P] `host/bin/pocket-broker` (status, spool, lock, seal, passkey-reset, reset-vault)
+- [X] T027 Frontdoor: `--broker-socket`, `/broker/` nur im Tailnet, 404 öffentlich, Eintrag in `sites.json`; Generator- und nginx-Integrationstest
+- [X] T028 `setup-host.sh` Abschnitt 7, `pocket-status`; `host/tests/test-broker.sh` (Prüfung, Installation, Konfiguration, Units, Spool)
 
 ## Phase 11: Doku und Abschluss
 

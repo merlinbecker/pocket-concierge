@@ -31,6 +31,9 @@ frontdoor_settings() {
   FRONTDOOR_PYTHON="${POCKET_FRONTDOOR_PYTHON:-python3}"
   FRONTDOOR_MIME="${POCKET_FRONTDOOR_MIME:-/etc/nginx/mime.types}"
   FRONTDOOR_ACCESS_LOG="${POCKET_FRONTDOOR_ACCESS_LOG:-syslog}"
+  # Rechte-Broker (Spec 005): /broker/ nur im Tailnet, solange POCKET_CONCIERGE_BROKER nicht 0 ist
+  FRONTDOOR_BROKER_SOCKET="${POCKET_FRONTDOOR_BROKER_SOCKET-/run/pocket-broker/web.sock}"
+  if [[ ${POCKET_CONCIERGE_BROKER:-1} == 0 ]]; then FRONTDOOR_BROKER_SOCKET=""; fi
 }
 
 # Generator mit den Einstellungen aufrufen: frontdoor_py <befehl> [optionen]
@@ -39,7 +42,8 @@ frontdoor_py() {
   shift
   "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
     --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
-    --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" "$@"
+    --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" \
+    --broker-socket "$FRONTDOOR_BROKER_SOCKET" "$@"
 }
 
 # nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).
