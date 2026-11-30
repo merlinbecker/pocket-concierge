@@ -15,7 +15,7 @@
 | Lagebild | Was läuft gerade, was ist heute passiert, was steht morgen an |
 | Kleine Code-Projekte | Private GitHub-Repos: Issues, kleine Änderungen, Pull Requests |
 
-Nicht vorgesehen: dienstliche Daten, Mehrbenutzerbetrieb, Sprachausgabe.
+Nicht vorgesehen: dienstliche Daten, Mehrbenutzerbetrieb, Sprachausgabe. Weitere Personen gibt es höchstens als Gäste mit eigenem GitHub-Konto für einzelne Webseiten ([Spec 017](../../specs/017-web-konten/spec.md)).
 
 ## Qualitätsziele
 

@@ -150,7 +150,7 @@ sequenceDiagram
 
 ## Szenario H: Web-POC – Sprache → Voxtral → Concierge → Karte
 
-Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI eigene Pfade mit Sitzungs-Cookie statt `X-Token` (seit [Spec 011](../../specs/011-frontdoor/spec.md) unter `/concierge/api/…`); die Geräte-API bleibt wie gezeigt.
+Umsetzung von Szenario F im POC ([Spec 007](../../specs/007-web-poc/spec.md)). Seit [Spec 008](../../specs/008-zugang-von-aussen/spec.md) nutzt die Web-UI eigene Pfade statt `X-Token` (seit [Spec 011](../../specs/011-frontdoor/spec.md) unter `/concierge/api/…`): im Tailnet allein mit der Tailscale-Identität, öffentlich mit GitHub-Sitzung (Szenario T und N); die Geräte-API bleibt wie gezeigt.
 
 ```mermaid
 sequenceDiagram
@@ -187,67 +187,9 @@ sequenceDiagram
     S-->>W: aktualisierte Karte ersetzt die alte
 ```
 
-## Szenario I: Öffentlicher Eingang nur mit GitHub
-
-[Spec 008](../../specs/008-zugang-von-aussen/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md) mit Nachtrag vom 2026-11-30: Der Rechner hat kein Tailscale. Öffentlich gibt es nur die Anmeldung über GitHub (Ablauf Szenario N), kein Web-Passwort mehr (`POST /auth/login` antwortet 410). Seit [Spec 011](../../specs/011-frontdoor/spec.md) steht davor die Frontdoor (Szenario K).
-
-```mermaid
-sequenceDiagram
-    actor N as Nutzer (Browser ohne Tailscale)
-    actor A as Angreifer
-    participant T as tailscaled (Funnel :8443)
-    participant S as pocket-server (öffentlicher Socket :8001)
-    N->>T: GET https://<knoten>:8443/
-    T->>S: + X-Forwarded-For, Tailscale-Funnel-Request, ohne Identität
-    S->>S: Socket-Port = öffentlich → nur Web-UI-Zone, Identitäts-Kopfzeilen entfernt
-    alt keine gültigen GitHub-Werte
-        S-->>N: 404 für alles außer /login („nicht eingerichtet“), /auth/methods, Login-Skript und Style; /auth/check 401
-    else GitHub eingerichtet
-        S-->>N: Anmeldeseite „Mit GitHub anmelden“ (Szenario N)
-        N->>S: nach dem Rückruf: Cookie __Host-pdc-pub (HttpOnly, Secure, SameSite=Strict, 7 Tage)
-    end
-    A->>S: POST /auth/login (Passwort raten)
-    S-->>A: 410
-    A->>S: GET /inbox, /health, /internal/cards (mit gefälschten Kopfzeilen)
-    S-->>A: 404
-    Note over N,S: Im Tailnet gibt es keine Anmeldung: die Tailscale-Identität aus PDC_ALLOWED_LOGINS reicht
-```
-
-## Szenario K: Seite über die Frontdoor
-
-[Spec 011](../../specs/011-frontdoor/spec.md): Eine Rolle hat ihre Web-App mit `base: "/app/"` gebaut und per `pocket-site add app --static …/dist` angemeldet. Der Nutzer öffnet sie aus dem Internet.
-
-```mermaid
-sequenceDiagram
-    actor N as Nutzer (Browser)
-    participant T as tailscaled (Funnel :8443)
-    participant F as Frontdoor (nginx, öffentlich :8081)
-    participant S as pocket-server (öffentlich :8001)
-    participant D as Build-Ordner der Rolle
-    N->>T: GET /app/
-    T->>F: + X-Forwarded-For, ohne Identität
-    F->>S: Unterauftrag GET /auth/check (Cookie, X-Original-Method, X-PDC-Zone: public)
-    S-->>F: 401 (keine Sitzung)
-    F-->>N: 302 /login?next=/app/
-    N->>F: Anmeldung über GitHub (Szenario N)
-    F->>S: weiter an :8001
-    S-->>N: Set-Cookie __Host-pdc-pub (Path=/, gilt für alle Seiten)
-    N->>F: GET /app/ (Cookie)
-    F->>S: GET /auth/check
-    S-->>F: 204
-    F->>D: index.html lesen (alias, keine Symlinks, keine Dotfiles)
-    F-->>N: 200, Cache-Control: no-store, HSTS, nosniff, frame-ancestors 'none'
-    N->>F: GET /app/assets/x.js (Cookie)
-    F->>S: GET /auth/check → 204
-    F-->>N: 200, Cache-Control: private, no-cache
-    N->>F: GET /internal/cards, /health, /inbox, /<tailnet-only>/
-    F-->>N: 404
-    Note over N,S: Abmelden (POST /auth/logout) löscht die Sitzung: jede weitere Prüfung ergibt 401, für alle Seiten
-```
-
-Im Tailnet entfällt die Anmeldung: `/auth/check` antwortet 204, sobald die Tailscale-Identität in `PDC_ALLOWED_LOGINS` steht. Lokale Dienste (`--upstream http://127.0.0.1:PORT`) laufen gleich, nur leitet die Frontdoor nach der Prüfung an den Dienst weiter, ohne die Sitzungs-Cookies, ungepuffert (SSE) und mit WebSocket-Upgrade; verändernde Anfragen nur aus derselben Herkunft.
-
 ## Szenario E: Tool-Aufruf mit Bestätigung
+
+**Zielbild, nicht gebaut:** Der Broker ist heute kein MCP-Server; gebaut sind Anfragen, Freigaben und stellvertretende HTTP-Requests (Szenario O). Bestätigung je Aufruf über Geräte-Karten ist ein späterer Schritt (Kapitel 12).
 
 ```mermaid
 sequenceDiagram
@@ -377,192 +319,316 @@ sequenceDiagram
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 
-## Szenario N: Anmeldung über GitHub, eine Adresse auf 443 (Spec 015, gebaut)
+## Zugang und Rechte
 
-[Spec 015](../../specs/015-frontdoor-github-login/spec.md). **Stand:** Der Ablauf ab `/auth/github/start` ist gebaut und seit dem Nachtrag vom 2026-11-30 der einzige Weg öffentlich (ohne gültige Zugangsdaten ist der öffentliche Eingang zu; Modi gibt es nicht mehr); nach dem Rückruf leitet eine kleine Seite der eigenen Herkunft weiter, damit das Cookie mit `SameSite=Strict` mitkommt. Eingang auf 443 und Zone aus Kopfzeilen sind gebaut (Teil B), aber nur mit dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` aktiv, und nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung; sonst gelten die Listener aus Spec 011. Dann teilen sich Funnel und Serve Port 443; der Verteiler der Frontdoor erkennt die Zone an Kopfzeilen, die nur `tailscaled` setzt. Notzugang: Einmal-Link von `pocket-web-login emergency`, nur lokal über einen SSH-Tunnel. Angemeldet wird über eine OAuth App bei GitHub, zugelassen ist die Konto-ID des Eigentümers mit 2FA (weitere Konten: Spec 017). Im Tailnet antwortet `/auth/check` mit erlaubter Identität gleich 204; das Diagramm zeigt den öffentlichen Fall.
+Die folgenden Szenarien zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über GitHub gibt es nicht mehr (ADR 47, 49, 50).
+
+| Szenario | Inhalt | Stand |
+| --- | --- | --- |
+| T | Anmeldung im Tailnet | gebaut |
+| I | Öffentlicher Eingang, zu oder offen | gebaut |
+| N | Anmeldung öffentlich über GitHub-OAuth | gebaut |
+| K | Seite über die Frontdoor, mit Seitenrechten | gebaut |
+| U | Weiteres GitHub-Konto zulassen | gebaut |
+| R | Ersteinrichtung des Brokers | gebaut |
+| S | Dienst-Zugang für pocket-server | gebaut |
+| O | Anfrage, Freigabe und Nutzung eines Geheimnisses | gebaut |
+| P | Tresor nach Neustart entsperren | gebaut |
+| Q | Privilegierte Aktion (H1) | gebaut, H1 standardmäßig aus |
+| Q2 | `pocket-update` mit Freigabe (H1) | gebaut, H1 standardmäßig aus |
+
+### Szenario T: Anmeldung im Tailnet
+
+Es gibt keine Web-Anmeldung. Die Tailscale-Identität aus der Allowlist reicht für alle Seiten und für `/broker/` mit vollen Rechten (ADR 45, 47). Gezeigt mit getrennten Eingängen; beim gemeinsamen Eingang bestimmt der Verteiler die Zone aus denselben Kopfzeilen (Kapitel 8).
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Gerät im Tailnet)
+    participant T as tailscaled (serve :443)
+    participant F as Frontdoor (Tailnet-Block :8080)
+    participant S as pocket-server (:8000)
+    participant B as pocket-broker (web.sock)
+    N->>T: GET https://<maschine>.<tailnet>.ts.net/concierge/ (WireGuard)
+    T->>T: Tailscale-* von außen löschen
+    T->>F: + Tailscale-User-Login: <login>
+    F->>S: auth_request /auth/check (X-PDC-Zone: tailnet, X-PDC-Site, X-Original-URI, X-Original-Method)
+    S->>S: Zone tailnet? Login in PDC_ALLOWED_LOGINS?
+    alt Login erlaubt
+        S-->>F: 204 (ohne Web-Sitzung)
+        F->>S: /concierge/ ausliefern
+        S-->>N: Web-UI, CSRF-Token = HMAC(Schlüssel, Identität)
+    else fremder Login
+        S-->>F: 403
+        F-->>N: 403
+    end
+    N->>F: GET /broker/
+    F->>S: /auth/check (X-PDC-Site: broker) → 204
+    F->>B: web.sock (X-PDC-Zone: tailnet, Tailscale-User-Login)
+    B->>B: Zone tailnet? Login in PKB_ALLOWED_LOGINS? Broker-Sitzung nur für CSRF
+    B-->>N: Broker-Seite, alle Aktionen erlaubt, Akteur tailnet:<login>
+    Note over F,S: Grenze: Ein lokaler Prozess kann dieselben Kopfzeilen über 127.0.0.1:8080 setzen (Kapitel 8, ADR 48)
+```
+
+### Szenario I: Öffentlicher Eingang, zu oder offen
+
+[Spec 008](../../specs/008-zugang-von-aussen/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md) mit Nachtrag: Der Rechner hat kein Tailscale. Öffentlich gibt es nur die Anmeldung über GitHub; ohne gültige GitHub-Werte ist der Eingang zu.
+
+```mermaid
+sequenceDiagram
+    actor N as Nutzer (Browser ohne Tailscale)
+    actor A as Angreifer
+    participant T as tailscaled (Funnel :8443)
+    participant F as Frontdoor (öffentlicher Block :8081)
+    participant S as pocket-server (öffentlicher Socket :8001)
+    N->>T: GET https://<maschine>.<tailnet>.ts.net:8443/
+    T->>F: + X-Forwarded-For, Tailscale-Funnel-Request, ohne Identität
+    F->>S: X-PDC-Zone: public, Tailscale-User-* entfernt
+    S->>S: Socket-Port öffentlich → Zone public, nur Web-UI-Pfade
+    alt keine gültigen GitHub-Werte
+        S-->>N: 404 für alles außer /login („nicht eingerichtet“), /auth/methods, Skript, Stil, /auth/check 401
+    else GitHub eingerichtet
+        S-->>N: Anmeldeseite „Mit GitHub anmelden“ (Szenario N)
+    end
+    A->>F: POST /auth/login (Passwort raten)
+    F->>S: weiter
+    S-->>A: 410 (kein Passwort mehr)
+    A->>F: GET /inbox, /health, /internal/cards, /broker/, /auth/emergency (mit gefälschten Tailscale-Kopfzeilen)
+    F-->>A: 404 (Kopfzeilen gelöscht, Pfade gibt es öffentlich nicht)
+```
+
+### Szenario N: Anmeldung öffentlich über GitHub-OAuth
+
+[Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 017](../../specs/017-web-konten/spec.md). Gezeigt mit gemeinsamem Eingang auf 443 (Schalter, nur nach Probe-Anmeldung); mit getrennten Eingängen läuft es gleich über `:8443` und den öffentlichen Block.
 
 ```mermaid
 sequenceDiagram
     actor N as Nutzer (Browser)
     participant T as tailscaled :443 (Serve + Funnel)
-    participant F as Frontdoor (nginx)
+    participant F as Frontdoor (Verteiler, Zonen-Blöcke)
     participant S as pocket-server
     participant G as GitHub
     N->>T: GET https://<maschine>.<tailnet>.ts.net/concierge/
-    T->>F: löscht Tailscale-Kopfzeilen, setzt Funnel-Kennung oder Identität
-    F->>F: Zone: Funnel-Kennung → öffentlich, sonst Login → Tailnet, sonst öffentlich
-    F->>S: auth_request /auth/check (Socket der Zone)
+    T->>F: löscht Tailscale-*, setzt Tailscale-Funnel-Request
+    F->>F: Funnel-Kennung → Zone public → public.sock
+    F->>S: auth_request /auth/check
     S-->>F: 401
     F-->>N: 302 /login?next=/concierge/
     N->>S: GET /auth/github/start
-    S->>S: state, PKCE-Verifier, next speichern (10 min, Cookie)
-    S-->>N: 302 github.com/login/oauth/authorize (client_id, redirect_uri, read:user, state, S256)
-    N->>G: bestätigen (beim ersten Mal „Authorize“)
+    S->>S: state, PKCE-Verifier, next speichern (Cookie __Host-pdc-oauth, 10 min, einmal, an die Zone)
+    S-->>N: 302 github.com/login/oauth/authorize (client_id, redirect_uri aus PDC_WEB_ORIGIN, read:user, state, S256)
+    N->>G: anmelden, beim ersten Mal „Authorize“
     G-->>N: 302 /auth/github/callback?code&state
     N->>S: GET /auth/github/callback
-    S->>G: POST access_token (code, Secret, Verifier)
+    S->>S: state und Zone prüfen
+    S->>G: POST access_token (code, Client-Secret, Verifier)
     S->>G: GET /user
-    S->>G: DELETE /applications/{client_id}/token
-    S->>S: id = erlaubte ID? two_factor_authentication = true?
-    S-->>N: Sitzung der Zone (7 Tage), 302 next
+    S->>G: DELETE /applications/{client_id}/token (Token sofort widerrufen)
+    S->>S: Konto-ID in der Kontenliste? two_factor_authentication = true?
+    alt erlaubt
+        S->>S: Sitzung (SHA-256 in SQLite, Kennzeichen github:<id>, 7 Tage), Probe-Anmeldung vermerken
+        S-->>N: Seite der eigenen Herkunft → 302 next (Cookie __Host-pdc-pub kommt mit SameSite=Strict mit)
+    else fremdes Konto oder ohne 2FA
+        S-->>N: Hinweis, keine Sitzung, Bremse je Quelle
+    end
 ```
 
-Notzugang: `sudo pocket-web-login emergency` erzeugt einen Einmal-Link (10 Minuten, nur lokal über einen SSH-Tunnel, `http://localhost:8000/auth/emergency?t=…`).
+Notzugang ohne GitHub: `sudo pocket-web-login emergency` erzeugt einen Einmal-Link (10 Minuten, einmal), nur lokal über einen SSH-Tunnel auf pocket-server; die Sitzung gilt 12 Stunden. Über die Frontdoor ist `/auth/emergency` immer 404.
 
-## Szenario O: Anfrage und Freigabe eines Geheimnisses (Spec 005, gebaut)
+### Szenario K: Seite über die Frontdoor
+
+[Spec 011](../../specs/011-frontdoor/spec.md), [Spec 017](../../specs/017-web-konten/spec.md): Eine Rolle hat ihre Web-App mit `base: "/app/"` gebaut und per `pocket-site add app --static …/dist` angemeldet. Ein Gast mit eigenem GitHub-Konto darf nur diese Seite öffnen.
 
 ```mermaid
 sequenceDiagram
-    participant R as Rolle (pocket-secret)
-    participant B as pocket-broker
-    participant C as Concierge
-    actor N as Nutzer (Browser)
-    participant O as OpenBao
-    participant X as Externer Dienst
-    R->>B: request <geheimnis> --zweck "…" --dauer 30d (role.sock)
-    B->>B: Rolle aus SO_PEERCRED + cgroup, Anfrage speichern, Protokoll
-    B-->>R: Anfrage #n offen
-    B->>C: Spool → pocket-inbox: Hinweis ohne Geheimnis
-    C-->>N: „Freigabe wartet auf /broker/“
-    N->>B: /broker/ (Tailnet, Tailscale-Identität)
-    N->>B: freigeben (Rolle, Geheimnis, benutzen, 7 Tage), Step-up über GitHub (Szenario T)
-    B->>B: Freigabe speichern, Protokoll
-    R->>B: http <geheimnis> PUT <pfad> --data-file datei
-    B->>B: Freigabe, Ziel-Bindung, Limits prüfen
-    B->>O: Wert lesen (AppRole-Token)
-    B->>X: Request mit eingesetztem Token
-    X-->>B: Status
-    B-->>R: Status, Antwort ohne Token
-```
-
-## Szenario P: Tresor nach Neustart entsperren (Spec 005, gebaut)
-
-```mermaid
-sequenceDiagram
-    participant O as OpenBao (versiegelt)
-    participant B as pocket-broker
-    participant W as Spool (pocket-broker spool, root)
-    participant C as Concierge
-    actor N as Nutzer (Browser)
-    B->>O: GET sys/seal-status
-    O-->>B: sealed
-    B->>B: „versiegelt seit …“ (einmal je Boot bzw. Episode), Hinweis in den Spool
-    W->>C: pocket-inbox --from broker: „Tresor versiegelt … Karte Broker entsperren“
-    C-->>N: Karte „Broker entsperren“
-    N->>B: /broker/ (Tailnet), Step-up über GitHub (Szenario T; geht auch versiegelt, die GitHub-Werte liegen bei pocket-server)
-    N->>B: Unseal-Schlüssel (POST, CSRF)
-    B->>O: POST sys/unseal {key} (durchgereicht, nicht gespeichert)
-    O-->>B: sealed=false
-    B->>O: AppRole-Login (role_id, secret_id aus systemd-Credential)
-    O-->>B: Token (1 h, nur im Speicher)
-    W->>C: „Broker entsperrt“ (über den Spool)
-```
-
-Rollen bekommen bis dahin sofort `sealed` (Exit-Code 75); mit `--wait` warten sie höchstens 30 Minuten.
-
-## Szenario T: Step-up über GitHub (Nachtrag Spec 015, Erratum Spec 005 und 016, gebaut)
-
-Ändernde Aktionen im Broker (Initialisieren, Entsperren, Geheimnis eintragen oder löschen, Freigeben, Verlängern, Sperre aufheben, privilegierte Aktionen) brauchen eine frische Anmeldung über GitHub statt eines Passkeys. Ansehen, Ablehnen, Entziehen und „Alles sperren“ gehen ohne.
-
-```mermaid
-sequenceDiagram
-    actor N as Nutzer (Browser im Tailnet)
-    participant B as pocket-broker (/broker/)
+    actor N as Gast (Browser, GitHub-Sitzung)
+    participant F as Frontdoor (öffentlich)
     participant S as pocket-server
-    participant G as GitHub
-    N->>B: POST /broker/api/stepup/github
-    B-->>N: Kennung (an die Broker-Sitzung gebunden), URL /auth/github/start?stepup=<kennung>&next=/broker/
-    N->>S: GET /auth/github/start?stepup=…
-    S-->>N: 302 GitHub (state, PKCE)
-    N->>G: anmelden bzw. bestätigen
-    G-->>N: 302 /auth/github/callback (dieselbe Rückruf-Adresse)
-    N->>S: GET /auth/github/callback
-    S->>G: Token, /user, Token widerrufen
-    S->>S: Eigentümerkonto? two_factor_authentication = true? → Anmeldung zur Kennung vermerken
-    S-->>N: Seite mit Rücksprung nach https://<host von PDC_WEB_ORIGIN>/broker/?bestaetigt=github
-    N->>B: POST /broker/api/stepup/github/check
-    B->>S: GET /internal/github-stepup?nonce=<kennung> (lokal, PKB_SERVER_URL)
-    S-->>B: confirmed {Konto, Zeit} (höchstens 5 Minuten alt)
-    B->>B: Bestätigung bis 5 Minuten nach der GitHub-Anmeldung, Protokoll „step-up GitHub“
-    N->>B: z. B. Freigeben, Entsperren (mehrere Aktionen in diesem Fenster)
+    participant D as Build-Ordner der Rolle
+    N->>F: GET /app/ (Cookie)
+    F->>S: /auth/check (X-PDC-Site: app, X-Original-URI: /app/, X-PDC-Zone: public)
+    S->>S: Sitzung gültig? Konto noch in der Liste? „app“ für das Konto erlaubt (aus beiden Quellen)?
+    S-->>F: 204
+    F->>D: index.html lesen (alias, keine Symlinks, keine Dotfiles)
+    F-->>N: 200, Cache-Control: no-store, HSTS, nosniff, frame-ancestors 'none'
+    N->>F: GET /concierge/
+    F->>S: /auth/check (X-PDC-Site: concierge)
+    S-->>F: 403 (Seite für dieses Konto nicht freigegeben)
+    F-->>N: 403
+    N->>F: GET /internal/cards, /health, /inbox, /<nur-tailnet>/
+    F-->>N: 404
+    Note over N,S: Abmelden (POST /auth/logout) löscht die Sitzung: jede weitere Prüfung ergibt 401, für alle Seiten
 ```
 
-## Szenario R: Ersteinrichtung des Brokers mit einfacher Bestätigung (Spec 005, mit Erratum, gebaut)
+Lokale Dienste (`--upstream http://127.0.0.1:PORT`) laufen gleich, nur leitet die Frontdoor nach der Prüfung an den Dienst weiter, ohne die Sitzungs-Cookies, ungepuffert (SSE) und mit WebSocket-Upgrade; verändernde Anfragen nur aus derselben Herkunft.
 
-Henne-Ei: Der zweite Faktor ist GitHub, die GitHub-Werte trägt man aber erst im Broker ein. Solange pocket-server ausdrücklich „GitHub nicht eingerichtet“ meldet (`ready=false`; keine Antwort gilt als zu), gibt es im Tailnet eine einfache Bestätigung ohne zweiten Faktor, mit Härtung H1 nur mit Einmal-Code vom Terminal. Sobald GitHub gilt, ist sie automatisch zu.
+### Szenario U: Weiteres GitHub-Konto zulassen (Spec 017)
+
+**Stand:** gebaut (pocket-server liest die Kontenliste und prüft Seitenrechte; Abschnitt „Webseite: GitHub-Konten“ im Broker; `$pdc_site` in der Frontdoor).
+
+```mermaid
+sequenceDiagram
+    actor N as Eigentümer (Browser im Tailnet)
+    participant B as pocket-broker (/broker/)
+    participant GA as api.github.com
+    participant SP as Spool (root)
+    participant S as pocket-server
+    actor X as Gast
+    N->>B: Login <gast> auflösen
+    B->>GA: GET /users/<gast> (ohne Token, 10 s)
+    GA-->>B: id, login
+    N->>B: hinzufügen, Seiten: palast (Tailnet reicht, kein Step-up)
+    B->>B: web_accounts speichern, Protokoll webkonto-hinzugefügt (tailnet:<login>), Hinweis an den Concierge
+    B->>SP: outbox: github-accounts (JSON)
+    SP->>S: /etc/pocket-concierge/credentials/pocket-server/github-accounts (0600)
+    S->>S: Datei geändert → neu einlesen, ohne Neustart
+    X->>S: Anmeldung über GitHub (Szenario N), Konto-ID jetzt erlaubt, 2FA Pflicht
+    N->>B: später: Konto entfernen
+    B->>SP: neue Liste
+    S->>S: Sitzungen mit Kennzeichen github:<id des Gasts> sofort ungültig
+```
+
+Eigentümer und letztes Konto lassen sich nicht entfernen; der Eigentümer lässt sich auf ein anderes Konto übertragen.
+
+### Szenario R: Ersteinrichtung des Brokers
+
+Kein Henne-Ei mehr: Das Tailnet reicht (ADR 47). GitHub-Werte sind nur für den öffentlichen Eingang nötig.
 
 ```mermaid
 sequenceDiagram
     actor N as Nutzer (Browser im Tailnet)
     participant F as Frontdoor
     participant B as pocket-broker
-    participant S as pocket-server
     participant O as OpenBao (uninitialisiert)
     participant SP as Spool (root)
-    N->>F: /broker/ (Tailscale-Login aus Allowlist, keine Web-Sitzung)
-    F->>B: web.sock, X-PDC-Zone tailnet
-    B->>S: GET /internal/github-stepup
-    S-->>B: ready=false
-    B-->>N: Status setup_open, Knopf „Einfach bestätigen“
-    opt Härtung H1
-        N->>N: sudo pocket-broker setup-code (Admin-Kennung, 15 min)
-    end
-    N->>B: POST /broker/api/stepup/simple (mit H1: Einmal-Code)
-    B->>B: Bestätigung 5 min, Protokoll „einfache Bestätigung ohne zweiten Faktor“
-    N->>B: OpenBao initialisieren
-    B->>O: sys/init (1 von 1), sys/unseal, KV v2, Audit, AppRole, Policy
+    N->>N: sudo pocket-update (installiert OpenBao mit Signatur- und Prüfsummenprüfung, Broker, Spool)
+    N->>F: /broker/ (Tailscale-Login aus der Allowlist)
+    F->>B: web.sock, X-PDC-Zone: tailnet
+    B-->>N: „Tresor nicht eingerichtet“
+    N->>B: OpenBao initialisieren (POST, CSRF)
+    B->>O: sys/init (1 von 1), sys/unseal
+    B->>O: KV v2 pocket/, Audit-Gerät, AppRole, Policy nur auf pocket/ (mit Root-Token)
     B->>O: auth/token/revoke-self (Root-Token weg)
     B->>SP: AppRole → systemd-creds encrypt → /etc/credstore.encrypted/
     B-->>N: Unseal-Schlüssel genau einmal (no-store)
-    N->>N: Passwortmanager und Papier; zur Kontrolle erneut einfügen
-    N->>B: Dienst-Zugang github-oauth eintragen (Szenario S)
-    S->>S: Credential-Datei da → ready=true
-    Note over B,S: ab jetzt nur noch Step-up über GitHub (Szenario T); die einfache Bestätigung ist zu
+    N->>N: Passwortmanager und Papier, zur Kontrolle erneut einfügen (Vergleich nur im Browser)
+    opt öffentlicher Zugang gewünscht
+        N->>B: Dienst-Zugang github-oauth eintragen (Szenario S)
+        N->>N: Probe-Anmeldung über :8443, auf Wunsch Schalter für 443
+    end
 ```
 
-## Szenario S: Systemdienst-Freigabe (GitHub-Anmeldung für pocket-server, Spec 005 und Spec 015 Teil B gebaut)
+### Szenario S: Dienst-Zugang für pocket-server (GitHub-Anmeldung)
 
 ```mermaid
 sequenceDiagram
-    actor N as Nutzer (Browser)
+    actor N as Nutzer (Browser im Tailnet)
     participant B as pocket-broker
     participant O as OpenBao
     participant SP as Spool (root)
     participant S as pocket-server
-    N->>B: Dienst-Zugang github-oauth (Client-ID, Secret, Konto-ID), in der Ersteinrichtung mit einfacher Bestätigung (Szenario R), später Step-up über GitHub
-    B->>O: Felder schreiben
+    N->>B: Dienst-Zugang github-oauth (Client-ID, Client-Secret, Konto-ID des Eigentümers)
+    B->>O: Felder schreiben (KV v2)
     B->>B: Freigabe „ausliefern“ an dienst:pocket-server (bis Widerruf), Protokoll
     B->>SP: outbox/pocket-server--github-oauth (0600)
-    SP->>S: /etc/pocket-concierge/credentials/pocket-server/github-oauth (0600, Dienstnutzer)
-    S->>S: FileCredentialSource liest bei Änderung neu (PDC_GITHUB_CREDENTIAL_FILE)
+    SP->>S: /etc/pocket-concierge/credentials/pocket-server/github-oauth (0600, Dienstnutzer, nur Ziele aus PKB_DELIVER_TARGETS)
+    S->>S: FileCredentialSource liest bei Änderung neu (PDC_GITHUB_CREDENTIAL_FILE), öffentlicher Eingang öffnet sich
 ```
 
-Entziehen oder Löschen schreibt eine Entfernen-Marke; der Spool löscht die Datei.
+Entziehen oder Löschen schreibt eine Entfernen-Marke; der Spool löscht die Datei, und der öffentliche Eingang ist wieder zu. Die Datei bleibt bei versiegeltem Tresor erhalten.
 
-## Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016, gebaut, standardmäßig aus)
+### Szenario O: Anfrage, Freigabe und Nutzung eines Geheimnisses
+
+```mermaid
+sequenceDiagram
+    participant R as Rolle (pocket-secret)
+    participant B as pocket-broker
+    participant SP as Spool (root)
+    participant C as Concierge
+    actor N as Nutzer (Browser im Tailnet)
+    participant O as OpenBao
+    participant X as Externer Dienst
+    R->>B: request bilderrahmen --zweck "Tagesbild hochladen" --dauer 30d (role.sock)
+    B->>B: Identität rolle:<rolle> aus SO_PEERCRED + cgroup, höchstens 10 offen, Protokoll
+    B-->>R: Anfrage #n offen (Exit-Code 0)
+    B->>SP: notify: Hinweis ohne Geheimnis, Zweck als Angabe der Rolle
+    SP->>C: pocket-inbox --from broker
+    C-->>N: „Freigabe wartet auf /broker/“
+    N->>B: /broker/: Freigeben (Rolle, Geheimnis, benutzen, 7 Tage) – Tailnet reicht
+    B->>B: Freigabe speichern, Protokoll (tailnet:<login>)
+    R->>B: http bilderrahmen PUT /api/push/v1/frames/{frame_id}/image --data-file bild.png
+    B->>B: Freigabe gültig? keine Sperre? Methode und Pfad im Muster? Größe, Rate?
+    B->>O: Wert lesen (AppRole-Token, nur im Speicher)
+    B->>X: PUT https://<dienst>/… mit Authorization: Bearer <wert>, keine Weiterleitungen
+    X-->>B: Status, Antwort
+    B->>B: Wert, Kodierungen und Token-Präfix aus der Antwort entfernen, Protokoll mit Ziel und Ergebnis, ohne Wert
+    B-->>R: Status, bereinigte Antwort
+    N->>B: später: Entziehen oder „Alles sperren“
+    R->>B: http …
+    B-->>R: abgelehnt (Exit-Code 77), nichts gesendet
+```
+
+### Szenario P: Tresor nach Neustart entsperren
+
+```mermaid
+sequenceDiagram
+    participant O as OpenBao (versiegelt)
+    participant B as pocket-broker
+    participant SP as Spool (root)
+    participant C as Concierge
+    participant R as Rolle
+    actor N as Nutzer (Browser im Tailnet)
+    B->>O: GET sys/seal-status
+    O-->>B: sealed
+    B->>SP: Hinweis „versiegelt seit …“ (einmal je Boot bzw. Episode)
+    SP->>C: pocket-inbox --from broker
+    C-->>N: Karte „Broker entsperren“
+    R->>B: pocket-secret http …
+    B-->>R: sealed (Exit-Code 75), mit --wait bis zu 30 min warten
+    N->>B: /broker/ (Tailnet reicht), Unseal-Schlüssel aus dem Passwortmanager (POST, CSRF)
+    B->>O: POST sys/unseal {key} (durchgereicht, nicht gespeichert, nicht protokolliert)
+    alt richtiger Schlüssel
+        O-->>B: sealed=false
+        B->>O: AppRole-Login (role_id, secret_id aus dem systemd-Credential)
+        O-->>B: Token (1 h, nur im Speicher)
+        B->>SP: „Broker entsperrt“ → Concierge
+    else 5 Fehlversuche in 15 min
+        B->>B: Entsperren 15 min pausiert, Hinweis an den Concierge
+    end
+```
+
+Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock bao operator unseal`.
+
+### Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016)
 
 ```mermaid
 sequenceDiagram
     participant R as Rolle (ohne sudo)
     participant B as pocket-broker
-    participant C as Concierge (Inbox)
-    actor N as Nutzer (Browser, /broker/)
     participant H as pocket-privd (root, Socket-Aktivierung)
+    participant SP as Spool (root)
+    participant C as Concierge
+    actor N as Nutzer (Browser im Tailnet)
     R->>B: pocket-priv request apt-install ripgrep --zweck "…" --wait 10m (role.sock, cgroup)
     B->>H: render(Aktion, Parameter)
-    H->>H: Katalog, Parameter typisiert prüfen (keine Leerzeichen, keine Shell-Zeichen), argv, kanonische Form, SHA-256
-    H-->>B: argv, Hash, Anzeige
-    B->>C: Hinweis über den Spool (Befehl, Rolle, Zweck als Daten)
-    N->>B: sieht argv wörtlich, Klasse, Hash, Zweck; Step-up über GitHub (Szenario T), Freigabe an Anfrage, Hash, Art, Dauer gebunden
-    B->>H: execute(Aktion, Parameter, Hash)
-    H->>H: neu rendern, Hash vergleichen, Laufzeitprüfung, systemd-run (execve, feste Umgebung, cwd=/, Zeitlimit)
+    H->>H: Katalog, Parameter typisiert prüfen, argv bauen, kanonische Form, SHA-256
+    H-->>B: argv, Klasse, Hash, Anzeige
+    alt Zeitspanne für dieselbe Rolle und denselben Hash (nur dienst, lesen)
+        B->>H: execute ohne neue Freigabe
+    else
+        B->>SP: Hinweis (Befehl, Rolle, Zweck als Daten) → Concierge
+        C-->>N: „Privilegierte Aktion wartet“
+        N->>B: sieht argv wörtlich, Klasse, Hash, Zweck, Freigabe einmalig oder Zeitspanne (Tailnet reicht)
+        B->>H: execute(Aktion, Parameter, Hash)
+    end
+    H->>H: neu rendern, Hash vergleichen, Programme und Units root-eigen?
+    H->>H: systemd-run (execve ohne Shell, feste Umgebung, cwd=/, Zeitlimit), Unit pocket-priv-*
     H-->>B: Exit-Code, Ausgabe (≤ 64 KB, bereinigt)
-    B-->>R: Ergebnis bei --wait bzw. pocket-priv status; Protokoll ohne Ausgabe
+    B-->>R: Ergebnis bei --wait bzw. pocket-priv status, Protokoll ohne Ausgabe
 ```
 
-Zeitspanne (nur Klassen Dienst und Lesen): Eine weitere Anfrage derselben Rolle mit demselben Hash läuft ohne neue Freigabe; jede Abweichung in Aktion oder Parametern ergibt einen anderen Hash und eine neue Anfrage.
+Jede Abweichung in Aktion oder Parametern ergibt einen anderen Hash und damit eine neue Anfrage. Pakete, Netz, Firewall, System, Update und `raw` gibt es nur einmalig.
 
-## Szenario Q2: `pocket-update` mit Freigabe (Spec 016, gebaut, standardmäßig aus)
+### Szenario Q2: `pocket-update` mit Freigabe (Spec 016)
 
 ```mermaid
 sequenceDiagram
@@ -570,18 +636,20 @@ sequenceDiagram
     participant U as pocket-update (root, per sudo-Allowlist)
     participant G as /opt/pocket-concierge (root-eigener Klon)
     participant B as pocket-broker
-    actor N as Nutzer
+    actor N as Nutzer (Browser im Tailnet)
     participant H as pocket-privd
     R->>U: sudo pocket-update
-    U->>G: git fetch; Unterschied HEAD..origin/main
+    U->>G: git fetch, Unterschied HEAD..origin/main
     alt nur docs/, specs/, server/web/, README.md
-        U->>G: checkout --detach <neu>; setup-host.sh
-    else sonst (z. B. host/)
+        U->>G: checkout --detach <neu>, setup-host.sh
+    else sonst (z. B. host/, server/*.py)
         U->>B: als Agent: pocket-priv request pocket-update <commit> --wait 15m
-        B->>H: render: Commit auf origin/main? Commit-Liste, Diffstat, Pfade außerhalb der Positivliste
-        N->>B: Freigabe mit Step-up über GitHub (nur einmalig)
+        B->>H: render: Commit auf origin/main? Commit-Liste, Diffstat, Pfade außerhalb der Positivliste, Hash
+        N->>B: Commit-Liste und Diffstat lesen, Freigabe (nur einmalig)
         B->>H: execute(pocket-update, <commit>, Hash)
-        H->>G: systemd-run --no-block pocket-update --apply <commit>: genau dieser Commit, dann setup-host.sh
-        U-->>R: „freigegeben, läuft als Unit“ bzw. „NICHT eingespielt“ (Zeit abgelaufen, abgelehnt, Broker nicht erreichbar)
+        H->>G: systemd-run --no-block: pocket-update --apply <commit> als Unit pocket-update-<commit>, dann setup-host.sh
+        U-->>R: „freigegeben, läuft als Unit“ bzw. „NICHT eingespielt“ (abgelehnt, abgelaufen, Broker nicht erreichbar)
     end
 ```
+
+Die Admin-Kennung spielt ohne Freigabe ein.

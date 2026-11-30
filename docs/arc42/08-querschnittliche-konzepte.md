@@ -91,41 +91,183 @@ Der Server läuft in UTC, der Nutzer denkt in Ortszeit. Alle Zeitangaben des Nut
 
 Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGENT_PROMPT` zeigt. Eine Beispielanweisung liegt in `server/agent_prompt.example.md`.
 
-## Sicherheit
+## Zugang und Rechte
 
-- Gerätetoken im Header `X-Token`, pro Gerät widerrufbar (im POC ein Token für alle Geräte).
-- POC-Zugang: Server nur an 127.0.0.1. Ins Tailnet per `tailscale serve` (privater Socket); Login aus `Tailscale-User-Login` muss in `PDC_ALLOWED_LOGINS` stehen, leere Liste sperrt alles. Die Kopfzeile ist vertrauenswürdig, weil `tailscale serve` sie selbst setzt und gefälschte Werte entfernt und niemand außer Prozessen auf dem Host den Server direkt erreicht.
-- **Drei Zonen** ([Spec 008](../../specs/008-zugang-von-aussen/spec.md)): Web-UI (Startseite, `/login`, `/auth/*`, `/concierge/*`; bis Spec 011 `/web/*`), Geräte-API (Gerätetoken, nur Tailnet), Intern (`/health`, `/internal/*`, nur localhost). Der öffentliche Eingang (Funnel) erreicht nur die Web-UI; alles andere antwortet 404. Welcher Eingang es war, entscheidet der **lokale Socket-Port**, den kein Client setzen kann, nicht eine Kopfzeile; `Tailscale-Funnel-Request` zählt zusätzlich als „öffentlich“. Im öffentlichen Eingang werden `Tailscale-User-*` entfernt; dort gilt nur die Anmeldung über GitHub.
-- **Zugang je Zone** (Nachtrag zu [Spec 015](../../specs/015-frontdoor-github-login/spec.md) vom 2026-11-30, ADR 45): **Tailnet** ohne Anmeldung, die Tailscale-Identität aus `PDC_ALLOWED_LOGINS` reicht für alle Seiten der Frontdoor einschließlich `/broker/` (`/auth/check` 204 ohne Web-Sitzung). **Öffentlich** nur GitHub-OAuth; ohne gültige GitHub-Werte ist der Eingang zu (404 außer `/login` mit „nicht eingerichtet“, `/auth/methods`, Login-Skript und Style; `/auth/check` 401). Ein Web-Passwort gibt es nicht mehr: `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert, alte Passwort-Sitzungen gelöscht, `POST /auth/login` antwortet 410 (früher Passwort-Login mit argon2id, ADR 29, abgelöst). Zugang bzw. Sitzung ersetzen in der Web-UI das Gerätetoken.
-- **Sitzung** (öffentlich, lokal): Cookie `__Host-pdc-pub` bzw. `__Host-pdc-local` (HttpOnly, Secure, SameSite=Strict), serverseitig in SQLite nur als SHA-256, nach GitHub-Anmeldung 7 Tage fest, an die Konto-ID gebunden; Abmelden und `pocket-web-login logout-all` widerrufen. **CSRF**: `Sec-Fetch-Site`/`Origin` müssen passen, dazu die Kopfzeile `X-PDC-CSRF` mit einem Token, das aus der Sitzung abgeleitet bzw. im Tailnet per HMAC (Schlüssel in SQLite) an die Tailscale-Identität gebunden ist. Die Web-UI sendet `no-store`, `X-Frame-Options: DENY` und eine strenge CSP.
-- **Bremse**: je Quelle (öffentlich die von Tailscale gemeldete Absenderadresse aus `X-Forwarded-For`, IPv6 je /64) für Fehlversuche bei Rückruf und Notzugang, Sperre verdoppelt bis 24 h. Seit es kein Passwort mehr gibt, ist sie nur noch zweite Linie; das Raten übernimmt GitHub. Protokoll ohne Code, Token oder Cookie.
-- **Frontdoor mit gemeinsamem Zugang** ([Spec 011](../../specs/011-frontdoor/spec.md)): Alle Webseiten liegen unter Unterpfaden einer Adresse hinter nginx. Vor jeder Seite fragt nginx per `auth_request` `/auth/check`; ohne 2xx wird nichts ausgeliefert (fail-closed, auch wenn pocket-server nicht läuft). Ein Cookie mit `Path=/` gilt für alle Seiten der Zone, Abmelden für alle. Die **Zone hängt am Listener**: Der öffentliche Eingang der Frontdoor spricht nur mit dem öffentlichen Socket von pocket-server, der Tailnet-Eingang nur mit dem privaten; die Kopfzeile `X-PDC-Zone` setzt die Frontdoor selbst (überschreibt Werte von außen) und kann höchstens herabstufen. Öffentlich entfernt sie `Tailscale-User-*`. Lokale Dienste bekommen die Sitzungs-Cookies nicht; verändernde Anfragen an sie nur aus derselben Herkunft. Statische Seiten: nur GET/HEAD, ohne Verzeichnisliste, ohne Dotfiles, ohne Symlinks unterhalb des Ordners, Ziel nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; `Cache-Control: private, no-cache`, `index.html` `no-store`. Kopfzeilen: `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`/`frame-ancestors 'none'`, öffentlich HSTS. Protokoll ohne Query-String, Cookies und Adressen. Alle Seiten teilen sich eine Herkunft (siehe Risiken).
+> **Stand 2026-11-30 (spät).** Gebaut ist alles außer dem, was ausdrücklich als „nicht gebaut“ oder „in Arbeit“ markiert ist. Quellen: [Spec 008](../../specs/008-zugang-von-aussen/spec.md), [Spec 011](../../specs/011-frontdoor/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md) mit Nachtrag, [Spec 005](../../specs/005-rechte-broker/spec.md) mit Korrektur und Erratum, [Spec 016](../../specs/016-haertung-h1/spec.md) mit Korrektur, [Spec 017](../../specs/017-web-konten/spec.md). Anleitungen: [Broker](../anleitung-broker.md), [GitHub-Login](../anleitung-github-login.md), [Härtung](../anleitung-haertung.md). Entscheidungen: ADR 37–51 (Kapitel 9). Restrisiken: Kapitel 11.
+
+### Überblick: drei Fragen, drei Stellen
+
+| Frage | Wer entscheidet | Grundlage |
+| --- | --- | --- |
+| Woher kommt die Anfrage (Zone)? | `tailscaled`, Frontdoor, pocket-server, jeweils nur herabstufend | Eingang (Port bzw. Socket) und Kopfzeilen, die nur `tailscaled` setzt |
+| Wer ist es? | Tailnet: pocket-server (Tailscale-Login aus `PDC_ALLOWED_LOGINS`); öffentlich: pocket-server nach GitHub-OAuth (Konto-ID aus der Kontenliste) | Tailscale-Identität bzw. numerische GitHub-Konto-ID mit 2FA |
+| Was darf er? | Seiten: `/auth/check` (Seitenrechte je Konto). Geheimnisse: Broker (Freigaben). root: Broker plus `pocket-privd` (nur mit H1) | Allowlist, Kontenliste, Freigaben, Katalog |
+
+```mermaid
+flowchart LR
+    subgraph Außen
+        BT[Browser im Tailnet]
+        BI[Browser im Internet]
+    end
+    subgraph Server
+        TD[tailscaled<br/>löscht Tailscale-Kopfzeilen,<br/>setzt Identität bzw. Funnel-Kennung]
+        FD[Frontdoor nginx<br/>Zone je Eingang,<br/>auth_request vor jeder Seite]
+        PS[pocket-server<br/>Zone, Identität, GitHub-Sitzung,<br/>Seitenrechte: /auth/check]
+        BR[pocket-broker<br/>/broker/ nur Tailnet]
+        OB[(OpenBao<br/>versiegelt nach Neustart)]
+        PV[pocket-privd<br/>root, nur mit H1]
+        R[Rollen]
+    end
+    GH[GitHub OAuth]
+    BT -->|WireGuard, serve| TD
+    BI -->|Funnel| TD
+    TD --> FD
+    FD -->|/auth/check| PS
+    FD -->|/broker/, Zone tailnet| BR
+    PS <-->|OAuth, nur öffentlich| GH
+    R -->|role.sock: pocket-secret, pocket-priv| BR
+    BR -->|AppRole, Unix-Socket| OB
+    BR -->|render, execute| PV
+    BR -.->|Spool: github-oauth, github-accounts| PS
+```
+
+### Zonen und ihre Erkennung
+
+| Zone | Weg | Erreichbar |
+| --- | --- | --- |
+| **tailnet** | `tailscale serve` 443 → Frontdoor `127.0.0.1:8080` → pocket-server `127.0.0.1:8000` | Web-UI, alle Seiten (auch „nur Tailnet“), `/broker/`, Geräte-API (Gerätetoken) |
+| **public** | `tailscale funnel` 8443 → Frontdoor `127.0.0.1:8081` → pocket-server `127.0.0.1:8001` (gemeinsamer Eingang: Funnel 443, siehe unten) | Startseite, `/login`, `/auth/*`, `/concierge/` und Seiten mit Zone „öffentlich“; sonst 404. Kein `/broker/`, keine Geräte-API |
+| **lokal** | direkt an pocket-server über `127.0.0.1` (SSH-Tunnel) | `/internal/*`, `/health`, Notzugang `/auth/emergency`; die Frontdoor gibt diese Pfade nie weiter (404) |
+
+Jede Stufe darf eine Anfrage nur **herabstufen**, nie hochstufen. Im Zweifel gilt „öffentlich“.
+
+1. **`tailscaled`** löscht eingehende Kopfzeilen `Tailscale-*` (auch Schreibweisen mit `_`) und setzt selbst `Tailscale-User-Login` (Serve, Tailnet) bzw. `Tailscale-Funnel-Request` (Funnel). Von außen lässt sich keine dieser Kopfzeilen setzen.
+2. **Frontdoor, getrennte Eingänge (Standard):** Die Zone hängt am Listener. Der Block an 8080 spricht nur mit dem Tailnet-Socket von pocket-server, der an 8081 nur mit dem öffentlichen. nginx setzt `X-PDC-Zone` selbst (überschreibt Werte von außen) und entfernt öffentlich `Tailscale-User-*`.
+3. **Frontdoor, gemeinsamer Eingang (Schalter, siehe unten):** Ein Verteiler an 8080 bestimmt die Zone aus den Kopfzeilen von `tailscaled`: Funnel-Kennung gesetzt → öffentlich; sonst Tailscale-Login nicht leer → Tailnet; sonst öffentlich. Er leitet an die unveränderten Zonen-Blöcke an Unix-Sockets (`tailnet.sock`, `public.sock`) und gibt die Identitäts-Kopfzeilen nur in der Zone Tailnet weiter; `underscores_in_headers off`.
+4. **pocket-server** (`entrance_of`): Öffentlicher Socket-Port, `Tailscale-Funnel-Request` oder `X-PDC-Zone: public` machen eine Anfrage **immer** öffentlich; dort werden `Tailscale-User-*` entfernt. Tailnet gilt nur mit `Tailscale-User-Login` aus `PDC_ALLOWED_LOGINS`; leere Liste sperrt alles (fail-closed), ein fremder Login bekommt 403.
+5. **Broker:** `/broker/` antwortet nur mit `X-PDC-Zone: tailnet` und einem Login aus `PKB_ALLOWED_LOGINS` (von `setup-host.sh` aus `PDC_ALLOWED_LOGINS` übernommen); sonst 404 bzw. 403. Die öffentliche Konfiguration der Frontdoor kennt `/broker/` gar nicht.
+
+**Grenze: lokal fälschbar.** Frontdoor-Listener und pocket-server lauschen auf TCP an `127.0.0.1`. Jeder Prozess auf dem Server, also jede Rolle, kann dort selbst `Tailscale-User-Login` setzen und gilt dann als Nutzer im Tailnet, mit allen Rechten bis hin zu `/broker/` (ADR 47). Von außen ist das nicht möglich. Ohne H1 ändert es nichts, weil Rollen ohnehin root werden können. Mit H1 ist es die wichtigste Lücke; deshalb ist eine **nicht fälschbare Tailnet-Zone** Vorbedingung für H1 (ADR 48, **nicht gebaut**): `tailscale serve` zeigt auf einen Unix-Socket der Frontdoor (`unix:/pfad`), den nur `tailscaled` und nginx öffnen dürfen. `hardening_zone_problems` prüft das; solange ein Tailnet-Handler auf einen TCP-Port zeigt, lässt sich H1 nicht einschalten.
+
+### Übergang 8443 → 443
+
+Funnel kann nur die Ports 443, 8443 und 10000, und ein Port hat nur einen Handler. Standard sind deshalb **getrennte Eingänge**: Serve auf 443 (Tailnet), Funnel auf 8443 (öffentlich, Adresse `https://<maschine>.<tailnet>.ts.net:8443/`).
+
+| Schritt | Was passiert |
+| --- | --- |
+| Voraussetzungen | Funnel an (`POCKET_CONCIERGE_SERVER_FUNNEL=1`, HTTPS-Zertifikate, Knotenattribut `funnel`), Frontdoor aktiv, gültige GitHub-Werte vom Broker, **Probe-Anmeldung vermerkt** (erste erfolgreiche GitHub-Anmeldung über 8443, dauerhaft in SQLite, `/health` → `web.github.probed`). `sudo pocket-web-login check` zeigt den Stand |
+| Schalter | `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443` in `pocket-concierge.env`, dann `sudo pocket-update` |
+| `setup-host.sh` | prüft die Voraussetzungen; fehlt etwas: Warnung „auf 443 verweigert“, alles bleibt bei 8443. Sonst Frontdoor mit `frontdoor.py --entrance shared` (Kennzeichen `# pdc-entry: shared`), `nginx -t`, Reload; erst danach Funnel 443 → Verteiler 8080; alter Funnel auf 8443 wird abgebaut. Rückruf-Basis `PDC_WEB_ORIGIN` (Datei `web-origin.env`) wird die Adresse ohne Port |
+| Schutz | `funnel_risky` hält an, wenn Funnel auf einen Port von pocket-server zeigt oder auf 8080 ohne Kennzeichen in der aktiven Konfiguration. pocket-server prüft den Eingang weiter selbst (zweite Linie) |
+| Nutzer | Rückruf-URL der OAuth App auf die Adresse ohne Port ändern |
+| Rückweg | Schalter entfernen (oder 8443), `sudo pocket-update`: getrennte Eingänge, Funnel wieder auf 8443, Rückruf-URL zurück |
+
+Ohne gültige GitHub-Werte bleibt Funnel auf 8443 stehen, der öffentliche Eingang ist aber zu (siehe unten). So bleibt die Rückruf-Adresse stabil.
+
+### Anmeldung je Zone
+
+| Zone | Anmeldung | Sitzung | CSRF |
+| --- | --- | --- | --- |
+| tailnet | **keine**: Tailscale-Login aus `PDC_ALLOWED_LOGINS` reicht für alle Seiten und `/broker/`; `/auth/check` antwortet 204 ohne Web-Sitzung. Der Tailscale-Login läuft selbst über GitHub | keine Web-Sitzung (alte Tailnet-Cookies werden ignoriert, Abmelden wirkt nicht) | Token per HMAC an die Identität gebunden (Schlüssel in SQLite) |
+| public | **nur GitHub-OAuth** (siehe unten). Ohne gültige GitHub-Werte ist der Eingang zu: 404 für alles außer `/login` („nicht eingerichtet“), `/auth/methods`, Skript und Stil der Anmeldeseite; `/auth/check` 401 | Cookie `__Host-pdc-pub`, 7 Tage fest, gebunden an das Konto | Token aus der Sitzung |
+| lokal | Notzugang: `sudo pocket-web-login emergency` erzeugt einen Einmal-Link (nur SHA-256 gespeichert, 10 Minuten, einmal), nutzbar nur über einen SSH-Tunnel direkt auf pocket-server | Cookie `__Host-pdc-local`, 12 Stunden, gilt als Eigentümer | Token aus der Sitzung |
+
+**GitHub-OAuth (öffentlich):** OAuth App mit Scope `read:user`; `state` und PKCE (`S256`) serverseitig an ein Cookie `__Host-pdc-oauth` gebunden (10 Minuten, einmal, an die Zone); `redirect_uri` aus `PDC_WEB_ORIGIN`, nie aus `Host`; nach dem Rückruf `GET /user`, dann wird das Token sofort widerrufen, nie gespeichert oder protokolliert. Zugelassen ist nur eine **numerische Konto-ID** aus der Kontenliste, und `two_factor_authentication` muss `true` sein (fehlt das Feld: immer abgelehnt; nur `PDC_GITHUB_REQUIRE_2FA=0` im Dienst-Zugang ließe ein ausdrückliches `false` zu, Standard ist 1). Rücksprungziele nur eigene Pfade. Nach dem Rückruf leitet eine kleine Seite der eigenen Herkunft weiter, damit das Cookie mit `SameSite=Strict` mitkommt.
+
+**Sitzungen:** Cookies `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/` (gilt für alle Seiten der Zone, Abmelden für alle). Serverseitig in SQLite nur der SHA-256 des Geheimnisses. Jede GitHub-Sitzung trägt das Kennzeichen `SHA-256("github:<id>")`; fehlt das Konto in der aktuellen Liste, ist sie ungültig. Widerruf: Abmelden, `sudo pocket-web-login logout-all`, `PDC_WEB_SESSIONS_NOT_BEFORE`.
+
+**CSRF:** `Sec-Fetch-Site` bzw. `Origin` müssen passen, dazu die Kopfzeile `X-PDC-CSRF`. Für Seiten hinter der Frontdoor prüft `/auth/check` verändernde Anfragen anhand von `X-Original-Method` und der Herkunft.
+
+**Bremse:** je Quelle (öffentlich die von Tailscale gemeldete Absenderadresse aus `X-Forwarded-For`, IPv6 je /64) und gesamt, für Fehlversuche bei Rückruf und Notzugang; Sperre verdoppelt sich bis 24 h. Seit es kein Passwort mehr gibt, ist sie zweite Linie; das Raten verhindert GitHub. Protokoll ohne Code, Token oder Cookie.
+
+**Nicht mehr vorhanden:** Web-Passwort (`POST /auth/login` 410, `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` ignoriert, alte Passwort-Sitzungen gelöscht, `pocket-web-password` abgekündigt; ADR 50), Passkeys (ADR 49), Step-up über GitHub (ADR 46, ersetzt durch ADR 47).
+
+### Konten-Allowlist und Seitenrechte (Spec 017)
+
+> **Stand:** gebaut (Kontenliste lesen, Bindung je Konto, Seitenrechte in `/auth/check`, gefilterte Startseite, Broker-Seite „Webseite: GitHub-Konten“, `$pdc_site` in der Frontdoor). Ohne Kontenliste gilt `PDC_GITHUB_ALLOWED_ID` als einziges Konto (Eigentümer).
+
+- **Liste im Broker:** Abschnitt „Webseite: GitHub-Konten“ auf `/broker/`. Schlüssel ist die **numerische Konto-ID**; der Login dient nur der Anzeige und wird beim Hinzufügen über `https://api.github.com/users/<login>` aufgelöst (ohne Token, nur `id` und `login`). Höchstens 50 Konten.
+- **Eigentümer:** genau ein Konto, immer alle Seiten, nicht entfernbar, übertragbar. Damit ist auch das letzte Konto geschützt. `/broker/` gehört nur dem Eigentümer (öffentlich gibt es `/broker/` ohnehin nicht). Notzugang zählt als Eigentümer.
+- **Seiten je Konto:** „alle“ oder eine Auswahl von Seitennamen (`concierge` und Namen aus `sites.d`, nie `broker`).
+- **Änderungen** gehen im Tailnet direkt (ADR 47), jede steht im Protokoll (`webkonto-hinzugefügt`, `-entfernt`, `-seiten`, `-eigentümer`, `-übernommen`) und als Hinweis an den Concierge.
+- **Auslieferung:** als Credential-Datei `github-accounts` (JSON, 0600) neben `github-oauth` unter `/etc/pocket-concierge/credentials/pocket-server/`, über denselben Spool. Die Liste ist kein Geheimnis und braucht keinen entsperrten Tresor. pocket-server liest sie bei Änderung neu; entfernte Konten verlieren sofort ihre Sitzungen. Fehlt die Datei: Rückfall auf `PDC_GITHUB_ALLOWED_ID`. Ist sie kaputt, leer oder für Gruppe bzw. Andere lesbar: GitHub-Anmeldung aus (fail-closed).
+- **Prüfung je Anfrage:** nginx setzt je `location` den Seitennamen (`$pdc_site`) und reicht ihn als `X-PDC-Site` an `/auth/check`. pocket-server nimmt zusätzlich den Namen aus `X-Original-URI` (dekodiert, normalisiert). **Beide** müssen für das Konto erlaubt sein, sonst 403; eine falsche Kopfzeile kann so nur verbieten, nie erlauben. Die Startseite zeigt nur erlaubte Seiten.
+- **2FA-Pflicht** gilt für alle Konten (gleiche Prüfung wie oben).
+
+### Frontdoor
+
+Alle Webseiten liegen unter Unterpfaden einer Adresse hinter einer eigenen nginx-Instanz ([Spec 011](../../specs/011-frontdoor/spec.md)). Vor jeder Seite fragt nginx per `auth_request` `/auth/check`; ohne 2xx wird nichts ausgeliefert (fail-closed, auch wenn pocket-server nicht läuft). Lokale Dienste bekommen die Sitzungs-Cookies nicht; verändernde Anfragen an sie nur aus derselben Herkunft. Statische Seiten: nur GET/HEAD, ohne Verzeichnisliste, ohne Dotfiles, ohne Symlinks unterhalb des Ordners, Ziel nur unterhalb des Homes des Pocket-Benutzers und nicht in versteckten Ordnern; `Cache-Control: private, no-cache`, `index.html` `no-store`. Kopfzeilen: `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`/`frame-ancestors 'none'`, öffentlich HSTS. Protokoll ohne Query-String, Cookies und Adressen. `/broker/` geht nur im Tailnet-Block an den Web-Socket des Brokers (Body nur im Speicher). Alle Seiten teilen sich eine Herkunft (Kapitel 11).
+
+### Rechte-Broker
+
+**Ziel:** Geheimnisse nur benutzen, nicht sehen. Rollen bitten mit Zweck um Zugang, der Nutzer gibt frei, der Broker führt aus. Klartext erreicht nie eine Rolle, einen Chat, eine Inbox oder ein Protokoll.
+
+| Teil | Umsetzung |
+| --- | --- |
+| Dienste und Kennungen | `pocket-broker` (Systemnutzer `pocket-broker`, Daten in `/var/lib/pocket-broker`, 0700) vor **OpenBao** (Kennung `openbao`, nur `/run/openbao/openbao.sock`, Gruppe `pocket-broker`, 0660, kein TCP, keine UI, `PrivateNetwork`, Speicher `pebbledb`). Installation nur mit gültiger GPG-Signatur und festgelegter SHA-256 |
+| Sockets des Brokers | `web.sock` für die Frontdoor (`/broker/`; mit H1 nur aus der cgroup `pocket-frontdoor.service`), `role.sock` (0666) für Rollen und Dienste: Identität `rolle:<name>` bzw. `dienst:<unit>` aus `SO_PEERCRED` und cgroup, nie aus einer Angabe des Aufrufers |
+| Tresor | Shamir **1 von 1**; nach jedem Start von OpenBao versiegelt. Der Unseal-Schlüssel liegt nur beim Nutzer (Passwortmanager und Papier), wird bei der Einrichtung genau einmal angezeigt (`no-store`) und nie gespeichert. Werte in KV v2 unter `pocket/` |
+| Anmeldung des Brokers | AppRole mit Policy nur auf `pocket/`. `role_id` und `secret_id` liegen als verschlüsseltes systemd-Credential in `/etc/credstore.encrypted/` (vom root-Spool mit `systemd-creds` verschlüsselt, per `ImportCredential=` geladen). Token 1 h, nur im Speicher. Das Root-Token wird nur bei der Einrichtung benutzt und dann widerrufen |
+| Entsperren nach Neustart | Broker erkennt „versiegelt“, Hinweis über den Spool an den Concierge (einmal je Boot bzw. Episode), Karte „Broker entsperren“. Der Nutzer fügt auf `/broker/` im Tailnet den Schlüssel ein; der Broker reicht ihn an `sys/unseal` durch und meldet sich danach per AppRole an. Bremse: 5 Fehlversuche in 15 Minuten, dann 15 Minuten Pause. Bis dahin scheitert jede Nutzung sofort mit `sealed` (Exit-Code 75), mit `--wait` höchstens 30 Minuten Warten |
+| HTTP-Zugang („benutzen“) | Geheimnis mit gebundener Basis-URL (nur `https://`), Methoden und Pfadmustern, Kopfzeilen-Schablone (`Authorization: Bearer {secret}`) und nicht geheimen Attributen. Die Rolle ruft `pocket-secret http <name> <methode> <pfad>`; der Broker prüft Freigabe, Ziel, Grenzen und Rate, setzt den Wert ein, folgt keinen Weiterleitungen und entfernt Wert, Kodierungen davon und Token-Präfixe aus der Antwort |
+| Dienst-Zugang („ausliefern“) | Für Systemdienste, die Zugangsdaten selbst brauchen, z. B. `github-oauth` für pocket-server. Einziger Weg, auf dem Klartext den Broker verlässt: als Credential-Datei 0600 für genau einen Dienstnutzer aus `PKB_DELIVER_TARGETS`, geschrieben vom root-Spool; Entziehen oder Löschen entfernt die Datei. Nie an Rollen. Die Datei bleibt auch bei versiegeltem Tresor erhalten |
+| Anfrage | `pocket-secret request <geheimnis> --zweck "…" --dauer 30d` über `role.sock`; höchstens 10 offene Anfragen, verfallen nach 7 Tagen; Hinweis an den Concierge ohne Geheimnis, Zweck als Angabe der Rolle gekennzeichnet |
+| Freigabe | auf `/broker/` je Identität, Geheimnis, Nutzungsart und Dauer (1 h, 1 Tag, 7 Tage, 30 Tage, bis Widerruf); auch direkt ohne Anfrage. Verlängern, Ablehnen ebenso |
+| Widerruf | Entziehen je Freigabe; „Alles sperren“ (Seite oder `sudo pocket-broker lock`) stoppt sofort jede Nutzung; `sudo pocket-broker seal` versiegelt den Tresor |
+| Protokoll | jedes Ereignis mit Akteur (`tailnet:<login>`, `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`), nie Werte. **Hash-Kette:** `hash = SHA-256(prev_hash ‖ kanonisches JSON)`; nach 90 Tagen werden alte Einträge entfernt, der Hash des letzten entfernten bleibt als Anker, die Prüfung beginnt dort. Die Seite zeigt „Verkettung: unverändert“ |
+| Spool | Der Broker schreibt nur in seinen eigenen Spool (`outbox/`, `notify/`); ein root-Helfer (`pocket-broker-spool.path`) stellt Hinweise per `pocket-inbox` zu, verschlüsselt das AppRole-Credential und schreibt Credential-Dateien |
+
+**Wer im Broker was darf (Korrektur 2026-11-30, ADR 47):** Im Tailnet darf ein Login aus der Allowlist **alles**, ohne zusätzliche Bestätigung: ansehen, OpenBao einrichten, entsperren, Geheimnisse eintragen und löschen, freigeben, verlängern, ablehnen, entziehen, sperren und entsperren, privilegierte Aktionen freigeben, Konten verwalten. Im Protokoll steht `tailnet:<login>`. Der Tailscale-Login läuft selbst über GitHub. Öffentlich gibt es `/broker/` nicht, also keine Rechteänderung aus dem Internet. Eine eigene Broker-Sitzung (`__Host-pkb`, 12 h) trägt nur das CSRF-Token (`X-PKB-CSRF`).
+
+### Ersteinrichtung (Bootstrap)
+
+Kein Henne-Ei mehr, weil das Tailnet reicht:
+
+1. `sudo pocket-update` installiert Broker und OpenBao (Signatur, Prüfsumme), legt Kennungen, Sockets und Spool an; `pocket-broker status` meldet „Tresor nicht eingerichtet“.
+2. Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen; keine Anmeldung nötig.
+3. „OpenBao initialisieren“: `sys/init` (1 von 1), Entsperren, KV v2, Audit-Gerät, AppRole und Policy mit dem Root-Token, das danach widerrufen wird; AppRole über den Spool verschlüsselt ablegen.
+4. Unseal-Schlüssel genau einmal anzeigen; der Nutzer sichert ihn (Passwortmanager, Papier) und fügt ihn zur Kontrolle erneut ein (Vergleich nur im Browser).
+5. Optional: Dienst-Zugang `github-oauth` eintragen und an `dienst:pocket-server` ausliefern. Erst damit öffnet sich der öffentliche Eingang; danach Probe-Anmeldung und auf Wunsch 443.
+
+Die früheren Wege (einfache Bestätigung ohne zweiten Faktor, Einmal-Code `pocket-broker setup-code`, erster Passkey im Einrichtungsmodus) sind entfallen (ADR 47, 49).
+
+### Bedrohungsmodell und Härtungsstufen
+
+| Stufe | Rollen | Was der Broker schützt |
+| --- | --- | --- |
+| **H0** (Standard) | laufen unter der Agenten-Kennung mit `sudo NOPASSWD:ALL` | gegen Versehen, Prompt-Injection, Angreifer aus dem Internet und Abzug von Platte oder Snapshot (ohne Unseal-Schlüssel nutzlos). **Nicht** gegen eine kompromittierte Rolle mit Shell: Sie kann Broker-Daten, AppRole-Credential, ausgelieferte Dateien und den Speicher des entsperrten Tresors lesen |
+| **H1** (gebaut, standardmäßig aus, `POCKET_CONCIERGE_HARDENING=1`) | ohne allgemeines sudo, nur Allowlist; Mensch mit eigener Admin-Kennung | zusätzlich gegen eine kompromittierte Rolle, soweit die Restrisiken in Kapitel 11 reichen. **Lässt sich erst einschalten, wenn die Tailnet-Zone nicht fälschbar ist** (ADR 48, nicht gebaut) |
+| H2 | eigener Unix-Nutzer je Rolle | nicht geplant |
+
+root auf dem laufenden Host und der Anbieter bleiben außerhalb jedes Schutzes.
+
+**Vorbedingungen für H1** (`pocket-hardening check`, nie automatisch zurückgenommen): bestätigter Login der Admin-Kennung (`confirm-admin` nur am Terminal dieser Kennung), root-eigener Klon `/opt/pocket-concierge` ohne für andere schreibbare Pfade, und nicht fälschbare Tailnet-Zone (`hardening_zone_problems`: alle Tailnet-Handler von `tailscale serve` zeigen auf `unix:`). Rückweg: `sudo pocket-hardening off`.
+
+**Mit H1** zusätzlich: Frontdoor unter eigener Kennung `pocket-frontdoor` (Rollen können nginx weder beenden noch seinen Port übernehmen); Web-Socket des Brokers nur aus deren cgroup; Admin-Endpunkte des Rollen-Sockets (außer „Alles sperren“) nur für root außerhalb einer Rolle.
+
+### Privilegierte Aktionen (H1)
+
+- **Allowlist** `/etc/sudoers.d/60-pocket-agent` mit festen Argumenten (`""` für „keine Argumente“, keine `*`): `pocket-update`, `pocket-status`, `pocket-restart role <rolle>|server|watch|frontdoor`, `pocket-web-login status|check`, `pocket-web-password --status`, `pocket-broker status [--short]|lock`; einzige Ausnahme der selbst prüfende Wrapper `pocket-site`. `env_reset`, fester `secure_path`; alle Befehle zeigen in den root-eigenen Klon.
+- **Alles andere** fragt die Rolle an: `pocket-priv request <aktion> [param …] --zweck "…" [--wait]` über `role.sock`.
+- **Katalog nur im root-Helfer** `pocket-privd` (Socket-Aktivierung, Socket 0600 für die Broker-Kennung, zusätzlich `SO_PEERCRED`). Parameter typisiert, nur `[A-Za-z0-9@%+=:,./_-]`, keine Leerzeichen. Der Helfer baut argv selbst, bildet die **kanonische Form** und deren **SHA-256**. Der Broker zeigt argv, Klasse, Hash und Zweck wörtlich an.
+- **Freigabe** auf `/broker/` im Tailnet (ADR 47, kein Step-up): einmalig oder als Zeitspanne. Zeitspanne nur für die Klassen `dienst` und `lesen`, nur für dieselbe Rolle und denselben Hash; Pakete, Netz, Firewall, System, Update und freie Befehle (`raw`, rot markiert) nur einmalig. Offene Anfragen verfallen nach 24 h.
+- **Ausführung:** Der Helfer rendert neu, vergleicht den Hash (anderer Hash → keine Ausführung), prüft zur Laufzeit, dass Programme und Units root gehören, und startet per `systemd-run` ohne Shell (`execve`, feste Umgebung, `cwd=/`, Zeitlimit) als kurzlebige Unit `pocket-priv-*`. Ausgabe höchstens 64 KB, ohne Steuerzeichen und bekannte Token-Muster; das Protokoll enthält keine Ausgabe.
+
+### `pocket-update` mit H1
+
+- **Positivliste** ohne Rückfrage: Änderungen nur unter `docs/`, `specs/`, `server/web/` und `README.md` (nichts davon führt root aus oder installiert es).
+- **Sonst** fragt `pocket-update` als Agent `pocket-priv request pocket-update <commit> --wait` an. Der Helfer prüft, dass der Commit auf `origin/main` liegt, und zeigt Commit-Liste, Diffstat und die Pfade außerhalb der Positivliste. Freigabe nur einmalig; dann startet er `pocket-update --apply <commit>` als Unit `pocket-update-<commit>`: genau dieser Commit aus dem root-eigenen Klon, danach `setup-host.sh`.
+- Abgelehnt, abgelaufen oder Broker nicht erreichbar: „NICHT eingespielt“. Die Admin-Kennung spielt ohne Freigabe ein.
+
+### Weitere Regeln
+
+- Gerätetoken im Header `X-Token`, pro Gerät widerrufbar (im POC ein Token für alle Geräte); Geräte-API nur im Tailnet.
 - Karten des Concierge kommen über `pocket-card` mit eigenem Karten-Token, nur von localhost.
 - Erinnerungstexte stehen nur in den Zustandsdateien, im Auftrag an den Concierge und auf Karten, nie im Systemjournal (dort nur Kennung und Zeitpunkte) und nie im Repo. Werte `remind:…` aus Interaktionen prüft der Server per regulärem Ausdruck und übergibt sie ohne Shell an `pocket-remind`.
 - Keys von Drittanbietern (Mistral) nur in `/etc/pocket-concierge/server.env` (root), nie in Logs, Karten oder Fehlermeldungen. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.
-- V2 nur über HTTPS, Port 443, Rate-Limit am Reverse Proxy. Für die öffentliche Web-UI gilt nur die Anmeldung über GitHub (ADR 45; früher Passwort-Login nach ADR 29, abgelöst).
-- Externe Tokens nur im Broker; die Werte liegen in OpenBao hinter dem Broker (gebaut, siehe unten). Der Agent bzw. Agent-Container enthält keine Zugangsdaten.
+- Externe Tokens nur im Broker, Werte in OpenBao. Der Agent enthält keine Zugangsdaten. Ausnahme bis zum „übergeben“: das fine-grained PAT der Bau-Rolle in der Anmeldung von `gh` (ADR 22).
 - Eingebaute Werkzeuge von Claude Code (Shell, Dateien) laufen nicht über den Broker; sie werden über `settings.json` und Netzwerkregeln eingeschränkt.
 - Instanzen strikt trennen. Keine dienstlichen Daten in einer privaten Instanz.
-
-### Rechte-Broker und OpenBao (MVP gebaut), GitHub-Login und Härtung H1 (gebaut, standardmäßig aus)
-
-Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md) mit [research.md](../../specs/005-rechte-broker/research.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
-
-- **Bedrohungsmodell ehrlich:** Standard (H0) laufen alle Rollen unter dem Admin-Nutzer mit `sudo NOPASSWD:ALL`. Der Broker schützt dann gegen Versehen, Prompt-Injection, Angreifer aus dem Internet und Abzug von Platte oder Snapshot, **nicht** gegen eine kompromittierte Rolle mit Shell. Erst mit H1 (Rollen ohne allgemeines sudo, eigene Admin-Kennung; gebaut, Schalter `POCKET_CONCIERGE_HARDENING=1`) wird die eigene Kennung des Brokers zur Grenze. H2 (eigener Unix-Nutzer je Rolle) ist nicht geplant. root auf dem laufenden Host bleibt außerhalb des Schutzes.
-- **Geheimnisse nur benutzen, nicht sehen:** Rollen fragen mit Zweck an, der Nutzer gibt je Rolle, Geheimnis, Nutzungsart und Dauer frei; der Broker führt HTTP-Requests selbst aus (Ziel-Bindung an Host, Methode, Pfad; keine Weiterleitungen; Token aus Antworten entfernt). Protokoll verkettet, ohne Werte.
-- **Tresor (gebaut):** OpenBao unter eigener Kennung, nur Unix-Socket für den Broker, nach jedem Neustart versiegelt (Shamir 1 von 1, Schlüssel nur beim Nutzer). Einrichtung auf `/broker/`: Schlüssel genau einmal angezeigt, Root-Token nur einmal benutzt und widerrufen, Broker per AppRole mit minimaler Policy (Credential verschlüsselt per `systemd-creds`). Entsperren auf `/broker/` nach Step-up über GitHub (geht auch versiegelt, weil die GitHub-Werte als Credential-Datei bei pocket-server liegen); der Wert wird nur durchgereicht, Bremse 5 Versuche je 15 Minuten. Versiegelt heißt: Nutzung scheitert sofort mit `sealed` (Exit-Code 75), Hinweis an den Concierge einmal je Boot bzw. Episode, Karte „Broker entsperren“. Installation nur mit gültiger GPG-Signatur und festgelegter SHA-256.
-- **Step-up über GitHub (gebaut, ADR 46):** Ändernde Aktionen (OpenBao initialisieren, Entsperren, Geheimnis eintragen oder löschen, Freigeben, Verlängern, Sperre aufheben, privilegierte Aktionen) brauchen eine frische GitHub-Anmeldung über pocket-server: Kennung vom Broker, `/auth/github/start?stepup=…`, Rückfrage des Brokers über `GET /internal/github-stepup` (lokal). Nur das Eigentümerkonto, `two_factor_authentication` muss `true` sein (auch bei `PDC_GITHUB_REQUIRE_2FA=0`), höchstens 5 Minuten alt; die Bestätigung gilt bis 5 Minuten nach der Anmeldung für mehrere Aktionen. Ansehen, Ablehnen, Entziehen und „Alles sperren“ schränken nur ein und brauchen keinen Step-up. Passkeys (WebAuthn) entfallen; die Tabelle wird beim Start gelöscht (Protokoll „passkeys-entfallen“).
-- **Ersteinrichtung (Henne-Ei, gebaut):** Solange pocket-server ausdrücklich keine gültigen GitHub-Werte meldet (`ready=false`; keine Antwort gilt als zu), gibt es im Tailnet eine einfache Bestätigung ohne zweiten Faktor, im Protokoll vermerkt; mit H1 nur zusätzlich mit Einmal-Code `sudo pocket-broker setup-code` (Admin-Kennung, 15 min). Sobald GitHub gilt, ist sie automatisch zu. Status: `github_ready`, `setup_open`.
-- **Systemdienst-Freigaben (gebaut):** Einziger Weg, auf dem Klartext den Broker verlässt: als Credential-Datei 0600 für genau einen Dienstnutzer aus `PKB_DELIVER_TARGETS`, zugestellt vom root-Spool. Nie an Rollen.
-- **Grenze ohne H1:** Rollen-Kennung mit sudo kann Broker-Daten, AppRole, ausgelieferte Dateien und den Speicher des entsperrten Tresors lesen; die Sockets sind 0666 und die Frontdoor-Kopfzeilen lokal fälschbar. Mit dem Wegfall der Passkeys gibt es keinen Faktor mehr, den eine Rolle mit Shell sicher nicht fälschen kann: pocket-server, der die GitHub-Bestätigung vermerkt, läuft unter der Kennung der Rollen (Kapitel 11).
-- **Mit H1:** Die Frontdoor läuft unter eigener Kennung (Rollen können nginx weder beenden noch seinen Port übernehmen und so keine Broker-Seite vortäuschen); der Web-Socket des Brokers nimmt nur Verbindungen aus der cgroup der Frontdoor an; die einfache Bestätigung der Ersteinrichtung braucht einen Einmal-Code vom Terminal der Admin-Kennung; Admin-Endpunkte des Rollen-Sockets (außer „Alles sperren“) nur für root außerhalb einer Rolle. Gefälschte Frontdoor-Kopfzeilen über `127.0.0.1:8080` erlauben einer Rolle weiter das **Lesen** von `/broker/`. Eine Freigabe bräuchte zusätzlich eine gefälschte GitHub-Bestätigung; da pocket-server auch mit H1 unter der Agenten-Kennung läuft, ist das nicht ausgeschlossen (Kapitel 11, Kapitel 13).
-- **Faktoren und ihre Aufgaben** (ADR 45, 46): Tailscale-Identität mit Allowlist im Tailnet (einziger Zugang dort, `/broker/` gibt es nur dort), GitHub-Anmeldung öffentlich (hält das Internet fern) und frische GitHub-Anmeldung als Step-up im Broker (Eigentümerkonto mit 2FA, höchstens 5 Minuten). GitHub ist damit der einzige zweite Faktor; ein übernommenes GitHub-Konto samt Tailnet-Gerät reicht für Freigaben. Ablehnen, Entziehen und „Alles sperren“ brauchen keinen Step-up. (Früher: Frontdoor-Login mit Passwort oder GitHub plus Passkey-Step-up, abgelöst.)
-- **Zonen auf einem Port:** Mit Funnel auf 443 bedient ein Handler Tailnet und Internet. Die Zone kommt aus `Tailscale-Funnel-Request` bzw. `Tailscale-User-Login`, die `tailscaled` eingehend immer löscht (auch mit `_`) und selbst setzt; ohne eindeutige Tailnet-Identität gilt „öffentlich“. Die Frontdoor proxyt je Zone an den passenden Socket von pocket-server, dessen Port-Prüfung als zweite Linie bleibt.
-- **GitHub-Login (gebaut):** OAuth App, `read:user`, `state` und PKCE (`S256`), Vergleich der numerischen Konto-ID, `two_factor_authentication` muss `true` sein (fehlt das Feld: immer abgelehnt), Token sofort widerrufen, nie gespeichert oder protokolliert; `redirect_uri` aus `PDC_WEB_ORIGIN`, nie aus `Host`; Rücksprungziele nur eigene Pfade; Sitzung 7 Tage, gebunden an die Konto-ID. Einziger Weg öffentlich; ohne gültige Zugangsdaten ist der öffentliche Eingang zu, Funnel bleibt trotzdem auf 8443 (stabile Rückruf-Adresse). Zugangsdaten über eine austauschbare Quelle (Credential-Datei vom Broker, daneben die Kontenliste `github-accounts` aus Spec 017), nie per SSH oder in der Umgebung. Notzugang: Einmal-Link vom Terminal (nur als SHA-256 gespeichert, 10 min, einmal), nur lokal über einen SSH-Tunnel. Öffentlicher Eingang auf 443 nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung (dauerhaft in pocket-server, `/health` `web.github.probed`); Funnel auf die Frontdoor nur, wenn deren aktive Konfiguration den Verteiler mit Zonenerkennung hat (`funnel_risky`).
-- **Härtungsstufen:** H0 (Standard), H1 (gebaut, standardmäßig aus: Rollen ohne allgemeines sudo, Admin-Kennung für den Menschen, Aktivierung nur nach bestätigtem Login der Admin-Kennung, Rückweg `pocket-hardening off`), H2 (eigener Unix-Nutzer je Rolle, nicht geplant).
-- **Privilegierte Aktionen mit H1 (gebaut):** Allowlist weniger Befehle per sudoers mit festen Argumenten (keine `*`, `""` für „keine Argumente“, einzige Ausnahme der prüfende Wrapper `pocket-site`); alles andere als Anfrage an den Broker. Der Katalog liegt nur im root-Helfer, der argv selbst baut und die kanonische Form hasht; der Broker zeigt sie wörtlich. Freigabe mit **Step-up über GitHub** (Freigabe an Anfrage, Hash, Art und Dauer gebunden), Zeitspanne nur für exakt dieselbe Aktion derselben Rolle und nur für Dienste und Lesen; Pakete, Netz, Firewall, System, Update und freie Befehle nur einmalig. Ausführung per `systemd-run` ohne Shell, feste Umgebung, `cwd=/`, Zeitlimit, Ausgabe ≤ 64 KB ohne Steuerzeichen und bekannte Token-Muster; Parameter nur aus `[A-Za-z0-9@%+=:,./_-]`.
-- **`pocket-update` mit H1:** Positivliste ohne Rückfrage (`docs/`, `specs/`, `server/web/`, `README.md`: nichts davon führt root aus oder installiert es); sonst Freigabe gebunden an den Commit-Hash, eingespielt aus dem root-eigenen Klon als eigene Unit. Die Admin-Kennung spielt ohne Freigabe ein.
 
 ## Quota
 

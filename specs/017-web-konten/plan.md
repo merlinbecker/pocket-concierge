@@ -46,7 +46,7 @@ Der Broker bekommt eine Tabelle `web_accounts` und einen Baustein `webaccounts.p
 - 5: Broker-Baustein `webaccounts.py`, Tabelle `web_accounts`; Server `ghauth.AccountsFile`, Seitenprüfung in `/auth/check`.
 - 6: Szenario „Webkonto hinzufügen/entfernen“, Seitenprüfung beim `auth_request`.
 - 8: Zugang und Sitzungen: Konten, Seitenrechte, Eigentümer.
-- 9: ADR 43 (Kontenliste als eigene Credential-Datei, Bindung je Konto, Seitenname aus der Frontdoor).
+- 9: ADR 51 (Kontenliste als eigene Credential-Datei, Bindung je Konto, Seitenname aus der Frontdoor).
 - 11: Risiken (Ratenlimit der GitHub-API, Liste löschen fällt auf Einzel-ID zurück, alte Frontdoor-Konfiguration).
 - 12: Meilenstein.
 

@@ -12,7 +12,7 @@
 
 Regeln: höchstens 50 Konten; Seitennamen `[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?`, nicht `broker`; Eigentümer immer `*`; erstes Konto wird Eigentümer; Eigentümer und letztes Konto nicht entfernbar.
 
-Protokoll-Ereignisse (Akteur `nutzer` bzw. `broker`): `webkonto-hinzugefügt`, `webkonto-entfernt`, `webkonto-seiten`, `webkonto-eigentümer`, `webkonto-übernommen`; Ziel `github:<id>`, Detail Login und Seiten.
+Protokoll-Ereignisse (Akteur `tailnet:<login>` bzw. `broker`): `webkonto-hinzugefügt`, `webkonto-entfernt`, `webkonto-seiten`, `webkonto-eigentümer`, `webkonto-übernommen`; Ziel `github:<id>`, Detail Login und Seiten.
 
 ## Server: Sitzungen
 

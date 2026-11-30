@@ -4,6 +4,8 @@
 
 Ein Dokument pro Kapitel. Wird etwas gebaut oder entschieden, kommt es ins passende Kapitel: Bausteine nach 5, Abläufe nach 6, Entscheidungen als ADR nach 9.
 
+Das Zugangs- und Rechtekonzept (Zonen, Anmeldung, Konten, Rechte-Broker, Härtung H1) steht zusammenhängend in [Kapitel 8, „Zugang und Rechte“](08-querschnittliche-konzepte.md#zugang-und-rechte), die Abläufe dazu in [Kapitel 6](06-laufzeitsicht.md#zugang-und-rechte), die Entscheidungen in Kapitel 9 (ADR 37–51) und die Restrisiken in Kapitel 11. Letzter Gesamtdurchgang: 2026-11-30.
+
 | Kapitel | Inhalt |
 | --- | --- |
 | 1 | [Einführung und Ziele](01-einfuehrung-und-ziele.md) |

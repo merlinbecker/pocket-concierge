@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Bootstrap | Hetzner-Server (CX23/CAX11), Claude-Code-Rollen mit Remote Control | Nur ausgehend; SSH für Admin | Agent sofort nutzbar, baut den Rest |
 | POC | Lokaler Rechner (localhost) oder der Bootstrap-Server: `pocket-server` an 127.0.0.1, davor `tailscale serve`, auf Wunsch `tailscale funnel` nur für die Web-UI | Tailnet mit Login-Allowlist (reicht auch für die Web-UI); öffentlich nur GitHub-Anmeldung; Geräte-API mit Geräte-Token; HTTPS sobald im Tailnet aktiviert | Web-UI, Ablauf und Latenz testen |
-| V2 | Derselbe Server mit Gateway, Queue und Broker in Docker | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
+| V2 (Zielbild, nicht gebaut) | Derselbe Server mit Gateway, Queue und Agent in Containern; Broker und OpenBao laufen schon heute als eigene Dienste (siehe unten) | HTTPS über Reverse Proxy oder Tunnel | Dauerbetrieb |
 
 ```mermaid
 flowchart TB
@@ -17,8 +17,8 @@ flowchart TB
         EI[E-Ink-Display]
     end
 
-    subgraph Azure[Hetzner Cloud, per Pulumi provisioniert]
-        subgraph VM[Linux-VM, z. B. B2s]
+    subgraph Cloud[Hetzner Cloud, per Pulumi provisioniert]
+        subgraph VM[Linux-Server, z. B. CX23]
             RP[Reverse Proxy<br/>HTTPS, Port 443]
             subgraph Docker[Docker, je Instanz ein Satz]
                 GW[Device-Gateway]
@@ -28,8 +28,8 @@ flowchart TB
                 DB[(SQLite-Volume)]
             end
             SCH[Scheduler]
+            KV[(OpenBao<br/>nur Unix-Socket)]
         end
-        KV[Secret-Speicher<br/>Broker-Secrets]
     end
 
     ANT[Anthropic]
@@ -103,7 +103,7 @@ Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbs
 
 ## Broker und OpenBao (gebaut), ein Eingang auf 443 und Härtung H1 (gebaut, hinter Schaltern)
 
-> **Stand 2026-11-30:** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der heutigen Frontdoor (8080). **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
+> **Stand 2026-11-30 (spät):** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der Frontdoor (8080); im Tailnet volle Rechte ohne Step-up (ADR 47). Die Kontenliste `github-accounts` (Spec 017) pflegt der Broker, pocket-server liest sie bei Änderung neu. **Nicht gebaut** ist `tailscale serve` auf einen Unix-Socket der Frontdoor (ADR 48), Vorbedingung für H1. **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur mit gültigen GitHub-Werten und vermerkter Probe-Anmeldung; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung und nicht fälschbarer Tailnet-Zone; derzeit also nicht einschaltbar). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
 
 ```mermaid
 flowchart LR
@@ -129,8 +129,9 @@ flowchart LR
     FD -->|Zone öffentlich| PS
     FD -->|Zone Tailnet| PS
     FD -->|/broker/| BR
-    PS <-->|Anmeldung, Step-up| GH
-    BR -->|/internal/github-stepup<br/>lokal| PS
+    PS <-->|Anmeldung, nur öffentlich| GH
+    SP[Spool root] -->|github-oauth, github-accounts<br/>Credential-Dateien 0600| PS
+    BR -->|outbox, notify| SP
     R -->|role.sock| BR
     BR -->|AppRole| OBS
     BR -->|HTTPS mit Token| X
@@ -142,7 +143,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `tailscaled` | root | Port 443 (Serve und Funnel; Funnel kann nur 443, 8443, 10000) | – |
 | Frontdoor (nginx) | Pocket-Benutzer; mit H1 eigene Kennung `pocket-frontdoor` (Mitglied der Gruppe des Pocket-Benutzers für statische Seiten) | `127.0.0.1:8080` (ein Listener statt 8080/8081) | erzeugte Konfiguration |
-| pocket-server | Pocket-Benutzer (auch mit H1; eigene Kennung offen, Kapitel 13) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`; GitHub-Zugang als Credential-Datei `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (vom Broker geliefert, `PDC_GITHUB_CREDENTIAL_FILE`), Rückruf-Adresse in `web-origin.env` (von `setup-host.sh`) |
+| pocket-server | Pocket-Benutzer (auch mit H1; eigene Kennung offen, Kapitel 13) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`; GitHub-Zugang als Credential-Datei `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (vom Broker geliefert, `PDC_GITHUB_CREDENTIAL_FILE`), daneben die Kontenliste `github-accounts` (Spec 017), Rückruf-Adresse in `web-origin.env` (von `setup-host.sh`) |
 | `pocket-broker` (gebaut) | `pocket-broker` (Systemnutzer, kein Login) | `/run/pocket-broker/web.sock` (Frontdoor, `/broker/`, nur Tailnet), `/run/pocket-broker/role.sock` (0666; Identität per `SO_PEERCRED` und cgroup, Rollen nur unter `system.slice`); mit H1 nimmt `web.sock` nur Verbindungen aus der cgroup `pocket-frontdoor.service` an | SQLite in `/var/lib/pocket-broker` (0700), Spool `outbox/`, `notify/`; AppRole per `ImportCredential=` aus `/etc/credstore.encrypted/`; `broker.env` (root:pocket-broker, 0640); Code und Venv unter `/opt/pocket-concierge/broker` (root) |
 | OpenBao (gebaut) | `openbao` (von `setup-host.sh`, Mitglied von `pocket-broker`) | nur `/run/openbao/openbao.sock` (Gruppe `pocket-broker`, 0660), kein TCP, keine UI, `PrivateNetwork` | `/var/lib/openbao/data` (`pebbledb`), Audit-Log `/var/log/openbao/`; Binärdatei `/usr/local/lib/openbao/<version>/bao`; versiegelt nach jedem Start |
 | Spool (gebaut) | root (`pocket-broker-spool.path` → `.service`) | – | stellt Hinweise per `pocket-inbox` zu, schreibt Credential-Dateien und das verschlüsselte AppRole-Credential |
@@ -159,5 +160,7 @@ flowchart LR
 | `/etc/sudoers.d/60-pocket-agent` | Allowlist der Agenten-Kennung: `pocket-update ""`, `pocket-status ""`, `pocket-restart role <rolle>` je Rolle, `server`, `watch`, `frontdoor`, `pocket-web-password --status` (abgekündigt, leitet weiter), `pocket-web-login status\|check`, `pocket-broker status [--short]\|lock`, `pocket-site` (Wrapper); `env_reset`, fester `secure_path` |
 
 Alle Befehle der Allowlist zeigen über `/usr/local/bin` in den root-eigenen Klon `/opt/pocket-concierge`; Vorbedingung von H1 ist, dass darin nichts für die Agenten-Kennung schreibbar ist.
+
+Mit H1 (ADR 48, nicht gebaut) soll `tailscale serve` statt auf `127.0.0.1:8080` auf einen Unix-Socket der Frontdoor zeigen, den nur `tailscaled` und nginx öffnen dürfen; dann können lokale Prozesse die Tailnet-Zone nicht mehr nachahmen.
 
 Ports: Von außen weiterhin keiner; der Broker bringt keinen TCP-Port mit, nur Unix-Sockets. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen, sobald der Schalter für 443 gesetzt ist (Spec 015 Teil B, gebaut; erst mit gültigen GitHub-Werten und nach einer vermerkten Probe-Anmeldung).
