@@ -124,7 +124,7 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 | Verdacht, dass etwas missbraucht wird | `/broker/` → **Alles sperren**, oder am Terminal `sudo pocket-broker lock`. Zusätzlich den Tresor versiegeln: `sudo pocket-broker seal`. Danach Protokoll ansehen, betroffene Tokens beim Dienst neu erzeugen und im Broker ersetzen. |
 | Token irgendwo im Klartext gesehen (Chat, Datei) | Gilt als kompromittiert: beim Dienst ein neues erzeugen, im Broker ersetzen, das alte beim Dienst widerrufen. |
 | Ein Passkey verloren, ein zweiter vorhanden | Mit dem zweiten bestätigen und den verlorenen unter **Passkeys** entfernen. |
-| Alle Passkeys verloren | Am Terminal `sudo pocket-broker passkey-reset`. Danach ist der Einrichtungsmodus offen: sofort einen neuen Passkey anlegen (Schritt 2). Geheimnisse und Freigaben bleiben. |
+| Alle Passkeys verloren | Am Terminal `sudo pocket-broker passkey-reset`. Danach ist der Einrichtungsmodus offen: sofort einen neuen Passkey anlegen (Schritt 2). Geheimnisse und Freigaben bleiben. Mit Härtung H1 (als Admin-Kennung): danach `sudo pocket-broker setup-code` und den Code beim ersten Passkey eingeben ([Anleitung Härtung](anleitung-haertung.md)). |
 | Unseal-Schlüssel nur noch auf Papier | Damit entsperren und neu in den Passwortmanager übertragen. |
 | Unseal-Schlüssel ganz verloren | Die Geheimniswerte sind nicht wiederherstellbar (gewollt). `sudo pocket-broker reset-vault --yes` legt die alten Tresordaten beiseite und startet OpenBao leer. Dann Schritt 3 (neu initialisieren) und alle Tokens bei den Diensten neu erzeugen und eintragen. Freigaben und Protokoll im Broker bleiben. |
 | Einrichtung meldet „unvollständig“ | Wie „Unseal-Schlüssel verloren“: `sudo pocket-broker reset-vault --yes`, dann neu initialisieren. |
@@ -135,7 +135,7 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 
 - **Was der Broker schützt:** Geheimnisse liegen nicht mehr in Dateien oder Chats der Rollen, erscheinen nicht in Verläufen und gehen nur an das freigegebene Ziel. Eine Kopie der Platte oder ein Snapshot verrät ohne den Unseal-Schlüssel nichts.
 - **Was er (noch) nicht schützt:** Bis zur Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo` ohne Passwort. Eine Rolle mit Shell könnte damit den Speicher des laufenden, entsperrten Brokers lesen. Der Passkey verhindert aber, dass sie Freigaben erteilt oder Geheimnisse einträgt, ohne dass du es merkst.
-- **Einrichtungsmodus:** Bis zum ersten Passkey kann jeder, der die Seite im Tailnet erreicht, den ersten Passkey anlegen; bis H1 theoretisch auch ein lokaler Prozess. Deshalb den ersten Passkey sofort anlegen und unter **Passkeys** prüfen, dass nur deine da sind. Wer das Fenster schließen will: `POCKET_CONCIERGE_BROKER_SETUP_MODE=0` und nur kurz zum Anlegen auf `1`.
+- **Einrichtungsmodus:** Bis zum ersten Passkey kann jeder, der die Seite im Tailnet erreicht, den ersten Passkey anlegen; ohne H1 theoretisch auch ein lokaler Prozess (mit H1 nur mit Einmal-Code vom Terminal). Deshalb den ersten Passkey sofort anlegen und unter **Passkeys** prüfen, dass nur deine da sind. Wer das Fenster schließen will: `POCKET_CONCIERGE_BROKER_SETUP_MODE=0` und nur kurz zum Anlegen auf `1`.
 
 ## Für Neugierige
 

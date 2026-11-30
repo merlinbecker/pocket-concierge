@@ -192,7 +192,7 @@ Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [plan.md](../../spec
 | Seite `/broker/` (`broker/pocket_broker/static/`, ohne Bibliotheken) | Einrichtung (erster Passkey im Einrichtungsmodus, OpenBao initialisieren, Schlüssel einmal zeigen), Entsperren, Geheimnisse (nur schreibend; HTTP-Zugang, Dienst-Zugang mit Vorlage GitHub-Anmeldung), Anfragen, Freigaben, Sperre, Passkeys, Protokoll mit Prüfung der Kette |
 | OpenBao (Kennung `openbao`) | Tresor für Werte (KV v2 `pocket/`), nur `/run/openbao/openbao.sock`, `pebbledb`, `disable_clustering`, keine UI, Shamir 1 von 1, Audit-Gerät `file`; Broker per AppRole mit Policy nur auf `pocket/` |
 | `pocket-secret` (`host/bin`, `host/lib/pocket_secret.py`) | Rollen und Dienste: `request`, `list`, `status`, `http` (`--data-file`, `--header`, `-o`, `--wait`); Exit-Codes 0, 1, 2, 69, 75, 77 |
-| `pocket-broker` (`host/bin`) | `status`, root: `lock`, `seal`, `passkey-reset`, `reset-vault --yes`, `spool` |
+| `pocket-broker` (`host/bin`) | `status`, root: `lock`, `seal`, `passkey-reset`, `reset-vault --yes`, `spool`, mit H1 `setup-code` |
 | Spool (`pocket-broker-spool.path` → `pocket-broker spool`, root) | Hinweise an den Concierge per `pocket-inbox`; AppRole des Brokers als `systemd-creds`; Credential-Dateien für Dienste aus `PKB_DELIVER_TARGETS` (0600, Dienstnutzer) |
 | `host/lib/broker.sh` | Download und Prüfung von OpenBao (GPG-Signatur, Fingerabdruck, SHA-256), Konfiguration, `broker.env`, Nutzer, Venv, Start, Statuszeile für `pocket-status` |
 | Frontdoor | `/broker/` nur im Tailnet-Block an den Web-Socket (Body nur im Speicher), öffentlich 404; Eintrag „Rechte-Broker“ auf der Startseite |
@@ -206,13 +206,25 @@ Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [plan.md](../../spec
 | Frontdoor mit gemeinsamem Eingang (`frontdoor.py --entrance shared`) | Verteiler an 8080: Zone aus Tailscale-Kopfzeilen (fail-safe öffentlich), Weitergabe an die unveränderten Zonen-Blöcke an Unix-Sockets; Kennzeichen `# pdc-entry: shared`; hinter dem Schalter `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur im Modus `github` | gebaut 2026-11-30, Standard aus |
 | `host/lib/funnel.sh` | `funnel_risky` (Stopp bei Funnel auf pocket-server oder auf 8080 ohne Kennzeichen), Abbau alter Funnel-Einträge, `serve_tailnet` ohne Flattern | gebaut 2026-11-30 |
 
-### Geplant: Upload-Dienst, Härtung H1
+### Härtung H1 (Spec 016, gebaut, standardmäßig aus)
 
-Quellen: [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze), [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
+Quellen: [Spec 016](../../specs/016-haertung-h1/spec.md), [plan.md](../../specs/016-haertung-h1/plan.md), [research.md](../../specs/016-haertung-h1/research.md), Verträge unter [contracts/](../../specs/016-haertung-h1/contracts/). Anleitung: [anleitung-haertung.md](../anleitung-haertung.md). Alles hinter `POCKET_CONCIERGE_HARDENING=1`.
+
+| Baustein | Aufgabe |
+| --- | --- |
+| `host/lib/hardening.sh` | Vorbedingungen (bestätigte Admin-Kennung, root-eigener Klon, Passkey im Broker), Allowlist erzeugen und mit `visudo -c` installieren, allgemeines sudo der Agenten-Kennung auskommentieren (Sicherung), Gruppen entfernen, Rückweg; Positivliste von `pocket-update`; Statuszeile |
+| `pocket-hardening` (`host/bin`, root) | `status`, `check`, `prepare [--admin]` (Kennung, sudoers, SSH-Schlüssel einmalig), `confirm-admin` (nur als Admin-Kennung am Terminal), `on`, `off` |
+| `pocket-restart` (`host/bin`) | Wrapper statt `systemctl restart pocket-*`: `role <name>` (nur konfigurierte Rollen), `server`, `watch`, `frontdoor` (nur `reload`) |
+| `pocket-update` (`host/bin`) | Mit H1: Positivliste (`docs/`, `specs/`, `server/web/`, `README.md`) ohne Rückfrage, sonst Anfrage `pocket-update <commit>` über `pocket-priv` und Warten; `--apply <commit>` nur für den root-Helfer; Admin-Kennung ohne Freigabe |
+| `pocket-priv` (`host/bin`, `host/lib/pocket_priv.py`) | Rollen: `request <aktion> [param …] --zweck … [--wait]`, `status`, `list`, `katalog`; Exit-Codes 0, 1, 2, 69, 75, 77 |
+| `pocket-privd` (`host/lib/pocket_privd.py`, root, `pocket-privd.socket` + `pocket-privd@.service`) | Katalog mit typisierten Parametern, kanonische Form und SHA-256, Laufzeitprüfung (Programme und Units root-eigen), Ausführung per `systemd-run` ohne Shell mit fester Umgebung und Zeitlimit, Ausgabe ≤ 64 KB bereinigt; nur Standardbibliothek |
+| Broker `priv` (`broker/pocket_broker/priv.py`) | Anfragen (gerendert vom Helfer), Freigaben einmalig oder Zeitspanne (nur gleicher Hash und gleiche Rolle), Ausführung im Hintergrund, Ablauf nach 24 h, Protokoll, Hinweise an den Concierge; Web: Passkey je Freigabe; Rollen-Socket `/v1/priv/*`; Einrichtungscode; Wächter am Web-Socket (`serve.guarded_http`) |
+
+### Geplant: Upload-Dienst
+
+Quellen: [Spec 005](../../specs/005-rechte-broker/research.md) Abschnitt 13.
 
 | Baustein | Aufgabe | Stand |
 | --- | --- | --- |
 | Upload-Dienst Bilderrahmen | Holt das PNG (Spec 014), lädt es bei geänderter Prüfsumme über `pocket-secret http` hoch, merkt sich bei versiegeltem Tresor nur das neueste Bild | Spec 005, Weg gebaut, Dienst offen |
-| `pocket-privd` (root) | Führt freigegebene privilegierte Aktionen aus: Katalog mit typisierten Parametern, `execve` ohne Shell, Hash-Bindung, Limits | Spec 016, Skizze |
-| `pocket-restart`, sudoers-Allowlist | Eng gefasste Befehle ohne Rückfrage nach H1 | Spec 016, Skizze |
 

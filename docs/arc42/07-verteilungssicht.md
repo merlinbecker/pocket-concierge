@@ -101,9 +101,9 @@ Quota (Spec 003): `pocket-quota.timer` und `pocket-quota.service` laufen als Poc
 
 Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbst mit Pillow aus `server/requirements.txt` im venv des Servers; `setup-host.sh` installiert es bei geänderter Prüfsumme der Anforderungen (`sudo pocket-update`). Kein node und kein Browser auf dem Server. Fehlt Pillow, antwortet nur der Bild-Endpunkt mit 503.
 
-## Broker und OpenBao (gebaut), ein Eingang auf 443 und Härtung H1 (geplant)
+## Broker und OpenBao (gebaut), ein Eingang auf 443 und Härtung H1 (gebaut, hinter Schaltern)
 
-> **Stand 2026-11-30:** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der heutigen Frontdoor (8080). **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur im Anmeldemodus `github`; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Geplant** ist `pocket-privd` mit H1. Das Bild zeigt den Zielzustand. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md) (Skizze).
+> **Stand 2026-11-30:** **Gebaut** sind `pocket-broker` und OpenBao (Spec 005, MVP; standardmäßig an, `POCKET_CONCIERGE_BROKER=0` schaltet ab) samt Spool und `/broker/` im Tailnet-Block der heutigen Frontdoor (8080). **Gebaut, aber hinter einem Schalter** ist der gemeinsame Eingang auf 443 (Spec 015 Teil B, `POCKET_CONCIERGE_SERVER_FUNNEL_PORT=443`, nur im Anmeldemodus `github`; Standard weiter Funnel auf 8443 und Listener 8080/8081; mit Schalter: Verteiler an 8080, Zonen-Blöcke an Unix-Sockets, kein 8081). **Gebaut, standardmäßig aus** ist die Härtung H1 mit `pocket-privd` (Spec 016, `POCKET_CONCIERGE_HARDENING=1`, nur mit bestätigter Admin-Kennung). Das Bild zeigt den Zielzustand mit beiden Schaltern. Quellen: [Spec 005](../../specs/005-rechte-broker/spec.md), [Spec 015](../../specs/015-frontdoor-github-login/spec.md), [Spec 016](../../specs/016-haertung-h1/spec.md).
 
 ```mermaid
 flowchart LR
@@ -120,7 +120,7 @@ flowchart LR
         subgraph OB[Kennung openbao]
             OBS[OpenBao<br/>/run/openbao/openbao.sock<br/>pebbledb, kein TCP]
         end
-        PV[pocket-privd<br/>root, Socket-Aktivierung<br/>nach H1]
+        PV[pocket-privd<br/>root, Socket-Aktivierung<br/>/run/pocket-privd/privd.sock 0600 pocket-broker<br/>mit H1]
         R[Rollen<br/>pocket-secret]
     end
     GH[GitHub OAuth]
@@ -133,20 +133,30 @@ flowchart LR
     R -->|role.sock| BR
     BR -->|AppRole| OBS
     BR -->|HTTPS mit Token| X
-    BR -.->|nach H1| PV
+    BR -.->|mit H1: render, execute| PV
     BR --- BD
 ```
 
 | Bestandteil | Kennung | Erreichbar über | Daten |
 | --- | --- | --- | --- |
 | `tailscaled` | root | Port 443 (Serve und Funnel; Funnel kann nur 443, 8443, 10000) | – |
-| Frontdoor (nginx) | Pocket-Benutzer (nach H1: Dienst-Kennung) | `127.0.0.1:8080` (ein Listener statt 8080/8081) | erzeugte Konfiguration |
-| pocket-server | Pocket-Benutzer (nach H1 ggf. eigene Kennung) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`; GitHub-Zugang als Credential-Datei `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (vom Broker geliefert, `PDC_GITHUB_CREDENTIAL_FILE`), Rückruf-Adresse in `web-origin.env` (von `setup-host.sh`) |
-| `pocket-broker` (gebaut) | `pocket-broker` (Systemnutzer, kein Login) | `/run/pocket-broker/web.sock` (Frontdoor, `/broker/`, nur Tailnet), `/run/pocket-broker/role.sock` (0666; Identität per `SO_PEERCRED` und cgroup) | SQLite in `/var/lib/pocket-broker` (0700), Spool `outbox/`, `notify/`; AppRole per `ImportCredential=` aus `/etc/credstore.encrypted/`; `broker.env` (root:pocket-broker, 0640); Code und Venv unter `/opt/pocket-concierge/broker` (root) |
+| Frontdoor (nginx) | Pocket-Benutzer; mit H1 eigene Kennung `pocket-frontdoor` (Mitglied der Gruppe des Pocket-Benutzers für statische Seiten) | `127.0.0.1:8080` (ein Listener statt 8080/8081) | erzeugte Konfiguration |
+| pocket-server | Pocket-Benutzer (auch mit H1; eigene Kennung offen, Kapitel 13) | `127.0.0.1:8000` (Tailnet), `127.0.0.1:8001` (öffentlich), nur von der Frontdoor | SQLite, `server.env`; GitHub-Zugang als Credential-Datei `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (vom Broker geliefert, `PDC_GITHUB_CREDENTIAL_FILE`), Rückruf-Adresse in `web-origin.env` (von `setup-host.sh`) |
+| `pocket-broker` (gebaut) | `pocket-broker` (Systemnutzer, kein Login) | `/run/pocket-broker/web.sock` (Frontdoor, `/broker/`, nur Tailnet), `/run/pocket-broker/role.sock` (0666; Identität per `SO_PEERCRED` und cgroup, Rollen nur unter `system.slice`); mit H1 nimmt `web.sock` nur Verbindungen aus der cgroup `pocket-frontdoor.service` an | SQLite in `/var/lib/pocket-broker` (0700), Spool `outbox/`, `notify/`; AppRole per `ImportCredential=` aus `/etc/credstore.encrypted/`; `broker.env` (root:pocket-broker, 0640); Code und Venv unter `/opt/pocket-concierge/broker` (root) |
 | OpenBao (gebaut) | `openbao` (von `setup-host.sh`, Mitglied von `pocket-broker`) | nur `/run/openbao/openbao.sock` (Gruppe `pocket-broker`, 0660), kein TCP, keine UI, `PrivateNetwork` | `/var/lib/openbao/data` (`pebbledb`), Audit-Log `/var/log/openbao/`; Binärdatei `/usr/local/lib/openbao/<version>/bao`; versiegelt nach jedem Start |
 | Spool (gebaut) | root (`pocket-broker-spool.path` → `.service`) | – | stellt Hinweise per `pocket-inbox` zu, schreibt Credential-Dateien und das verschlüsselte AppRole-Credential |
-| `pocket-privd` (nach H1) | root | Socket nur für `pocket-broker` | Katalog der Aktionen (root-eigen) |
-| Rollen | Pocket-Benutzer, nach H1 ohne allgemeines sudo | – | Arbeitsverzeichnisse, Inboxen |
-| Admin-Kennung (nach H1) | Mensch, mit sudo | Tailscale SSH, Konsole | – |
+| `pocket-privd` (mit H1) | root, je Verbindung eine Instanz `pocket-privd@.service` | `/run/pocket-privd/privd.sock` (0600, Eigentümer `pocket-broker`, zusätzlich `SO_PEERCRED`) | Katalog im root-eigenen Klon; Aktionen als kurzlebige Units `pocket-priv-*`, Updates als `pocket-update-<commit>` |
+| Rollen | Pocket-Benutzer; mit H1 ohne allgemeines sudo, nur Allowlist | – | Arbeitsverzeichnisse, Inboxen |
+| Admin-Kennung (mit H1) | Mensch, `sudo` ohne Passwort | Tailscale SSH (ACL), Schlüssel, Konsole | – |
+
+**sudoers mit H1** (Spec 016, [contracts/sudoers.md](../../specs/016-haertung-h1/contracts/sudoers.md)):
+
+| Datei | Inhalt |
+| --- | --- |
+| `/etc/sudoers.d/90-cloud-init-users` | von Cloud-Init; Zeile der Agenten-Kennung mit H1 auskommentiert (Original in `/etc/pocket-concierge/hardening/backup/`) |
+| `/etc/sudoers.d/50-pocket-admin` | `<admin> ALL=(ALL:ALL) NOPASSWD: ALL` (von `pocket-hardening prepare`) |
+| `/etc/sudoers.d/60-pocket-agent` | Allowlist der Agenten-Kennung: `pocket-update ""`, `pocket-status ""`, `pocket-restart role <rolle>` je Rolle, `server`, `watch`, `frontdoor`, `pocket-web-password --status`, `pocket-web-login status\|check`, `pocket-broker status [--short]\|lock`, `pocket-site` (Wrapper); `env_reset`, fester `secure_path` |
+
+Alle Befehle der Allowlist zeigen über `/usr/local/bin` in den root-eigenen Klon `/opt/pocket-concierge`; Vorbedingung von H1 ist, dass darin nichts für die Agenten-Kennung schreibbar ist.
 
 Ports: Von außen weiterhin keiner; der Broker bringt keinen TCP-Port mit, nur Unix-Sockets. Der bisherige Funnel-Port 8443 und der öffentliche Frontdoor-Listener 8081 entfallen, sobald der Schalter für 443 gesetzt ist (Spec 015 Teil B, gebaut; erst nach einer erfolgreichen Probe-Anmeldung und im Modus `github`).

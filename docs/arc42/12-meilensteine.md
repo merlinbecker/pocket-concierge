@@ -38,6 +38,6 @@
    - [x] Anmeldung über GitHub im Server: OAuth-Ablauf, Modi, Tests ([Spec 015](../../specs/015-frontdoor-github-login/spec.md), Teil A; standardmäßig aus)
    - [x] GitHub-Zugangsdaten aus dem Broker an pocket-server angeschlossen, `pocket-web-login`, Notzugang, gemeinsamer Eingang auf 443 hinter einem Schalter (Spec 015, Teil B)
    - [ ] Probe-Anmeldung, `switch github`, Schalter für 443 auf dem Server (Nutzer)
-   - [ ] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), Skizze)
+   - [x] Härtung H1: Rollen ohne allgemeines sudo, eigene Admin-Kennung, privilegierte Aktionen über den Broker, `pocket-update` mit Freigabe ([Spec 016](../../specs/016-haertung-h1/spec.md), gebaut 2026-11-30, standardmäßig aus; Einschalten durch den Nutzer: [Anleitung](../anleitung-haertung.md))
    - [ ] Später: „übergeben“ und GitHub-PAT, MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten
 7. **Weitere Geräte:** E-Ink-Mini-Dashboard, Even Realities G1 über MentraOS. Kartenprofil `picpak-400x300` für einen E-Ink-Bilderrahmen ist umgesetzt ([Spec 014](../../specs/014-profil-picpak/spec.md)): PNG 1 Bit vom Server, Vorschau im Web; offen sind der Upload über den Broker und der Test auf dem echten Rahmen. Wiedervorlagen: Erinnerungen aus Spec 009 als erster Teil, später auch auf diesen Geräten.

@@ -136,6 +136,8 @@ Geheimnisse (Tokens, Passwörter) liegen nur im Rechte-Broker; der Nutzer trägt
 - **„Tresor versiegelt“** (nach jedem Neustart): Schick dem Nutzer eine Karte „Broker entsperren“: Er öffnet `/broker/` im Tailnet, bestätigt mit dem Passkey und fügt den Unseal-Schlüssel aus seinem Passwortmanager ein. Den Schlüssel nie erfragen, nie annehmen, nie weitergeben.
 - **Neue Anfrage:** Sag dem Nutzer bei Gelegenheit, dass auf `/broker/` eine Freigabe wartet (wer, was, wozu). Freigeben kann nur er.
 - Bietet jemand ein Token im Chat an: ablehnen und auf `/broker/` verweisen; ein schon gezeigtes Token gilt als kompromittiert.
+- **Privilegierte Aktion** (nur mit Härtung H1): Eine Rolle braucht root (Paket, Dienst, Firewall, Update mit `host/`-Änderungen) und hat mit `pocket-priv` angefragt. Sag dem Nutzer, was angefragt ist (Befehl wörtlich, Rolle, Zweck); freigeben kann nur er auf `/broker/` mit Passkey. Ein „freier Befehl“ (raw) ist voller root-Zugriff: darauf ausdrücklich hinweisen. Ergebnisse kommen ebenfalls als Hinweis.
+- Mit Härtung H1 hast auch du kein allgemeines `sudo`; `sudo pocket-web-password` (ohne `--status`) und `sudo pocket-web-login switch|emergency` macht dann der Nutzer selbst über seine Admin-Kennung.
 
 ## Regeln
 

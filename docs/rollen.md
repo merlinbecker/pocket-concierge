@@ -229,6 +229,7 @@ Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erla
 | `tailscale serve status` | Adresse der Web-UI im Tailnet |
 | `sudo pocket-web-password` | Passwort der Web-UI erzeugen (einmal angezeigt); `--own`, `--logout-all`, `--unlock`, `--status` |
 | `sudo pocket-web-login` | Anmeldung über GitHub: `status`, `check`, `switch password\|both\|github`, `emergency` (Einmal-Link), `logout-all` |
+| `sudo pocket-restart server` | pocket-server neu starten (mit Härtung H1 statt `systemctl restart`) |
 | `sudo grep PDC_TOKEN /etc/pocket-concierge/server.env` | Geräte-Token für Geräte wie den Playdate |
 | `pocket-card --job <id> < karte.json` / `--text "…"` | Antwort des Concierge an das Gerät |
 | `pocket-card --check` | Server erreichbar? |
@@ -271,7 +272,26 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 - Eine Anfrage erzeugt einen Hinweis an den Concierge (ohne Geheimnis); freigeben kann nur der Nutzer, mit Dauer und jederzeit entziehbar.
 - Nach jedem Neustart ist der Tresor versiegelt. Der Broker meldet das einmal an den Concierge; der Concierge schickt dem Nutzer eine Karte „Broker entsperren“.
 - Dienste des Servers (z. B. pocket-server für die GitHub-Anmeldung) können Zugangsdaten als Datei bekommen, die nur der Dienst lesen kann; an Rollen geht nie Klartext.
-- Bis zur Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
+- Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
+
+## Härtung H1: Rollen ohne allgemeines sudo
+
+Gebaut, **standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`). Einschalten ist ein bewusster Schritt des Nutzers: [anleitung-haertung.md](anleitung-haertung.md). Mit H1 gilt für alle Rollen:
+
+- `sudo` nur noch für die Allowlist: `sudo pocket-update`, `sudo pocket-status`, `sudo pocket-restart role <rolle>|server|watch|frontdoor` (statt `systemctl restart …`), `sudo pocket-web-password --status`, `sudo pocket-web-login status|check`, `sudo pocket-broker status|lock`, `sudo pocket-site …`.
+- Alles andere, was root braucht, über den Broker:
+
+  ```bash
+  pocket-priv katalog                                                    # Aktionen und Parameter
+  pocket-priv request apt-install ripgrep --zweck "wozu" --wait 10m      # anfragen und warten
+  pocket-priv request journal pocket-server.service 200 2h --zweck "…"
+  pocket-priv request raw --zweck "…" -- /usr/bin/programm -x arg        # freier Befehl, nur einmalig
+  pocket-priv status <nummer> --wait 10m | pocket-priv list
+  ```
+
+  Parameter nur aus Buchstaben, Ziffern und `@ % + = : , . / _ -` (keine Leerzeichen, keine Shell-Zeichen; es gibt keine Shell). Der Concierge bekommt einen Hinweis, der Nutzer gibt auf `/broker/` mit Passkey frei. Exit-Codes: `0` ausgeführt (Exit 0), `1` anderer Exit-Code, `2` Aufruf falsch, `75` wartet noch, `77` abgelehnt bzw. gesperrt, `69` Broker läuft nicht.
+- `sudo pocket-update`: Ändern sich nur `docs/`, `specs/`, `server/web/` oder `README.md`, wird ohne Rückfrage eingespielt. Sonst fragt `pocket-update` selbst die Freigabe an (gebunden an den Commit) und wartet bis zu 15 Minuten; ohne Freigabe meldet es „Update NICHT eingespielt“. Die Bau-Rolle meldet das dem Concierge, der Nutzer gibt frei.
+- Admin-Arbeit macht der Mensch über seine Admin-Kennung.
 
 ## tmux oder Herdr?
 

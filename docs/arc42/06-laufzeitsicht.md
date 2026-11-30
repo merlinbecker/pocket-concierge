@@ -504,19 +504,49 @@ sequenceDiagram
 
 Entziehen oder Löschen schreibt eine Entfernen-Marke; der Spool löscht die Datei.
 
-## Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016, Skizze)
+## Szenario Q: Privilegierte Aktion nach Härtung H1 (Spec 016, gebaut, standardmäßig aus)
 
 ```mermaid
 sequenceDiagram
     participant R as Rolle (ohne sudo)
     participant B as pocket-broker
-    actor N as Nutzer (Browser)
+    participant C as Concierge (Inbox)
+    actor N as Nutzer (Browser, /broker/)
     participant H as pocket-privd (root, Socket-Aktivierung)
-    R->>B: priv apt-install <paket> --purpose "…"
-    B->>B: Aktion aus Katalog, Parameter typisiert prüfen, kanonische Form und SHA-256
-    N->>B: sieht argv wörtlich und Hash, gibt per Passkey einmalig frei
-    B->>H: Aktion, Parameter, Hash der Freigabe
-    H->>H: argv selbst bauen, Hash vergleichen, execve ohne Shell, leere Umgebung, Zeitlimit
-    H-->>B: Exit-Code, Ausgabe (gekürzt, bereinigt)
-    B-->>R: Ergebnis; Protokoll
+    R->>B: pocket-priv request apt-install ripgrep --zweck "…" --wait 10m (role.sock, cgroup)
+    B->>H: render(Aktion, Parameter)
+    H->>H: Katalog, Parameter typisiert prüfen (keine Leerzeichen, keine Shell-Zeichen), argv, kanonische Form, SHA-256
+    H-->>B: argv, Hash, Anzeige
+    B->>C: Hinweis über den Spool (Befehl, Rolle, Zweck als Daten)
+    N->>B: sieht argv wörtlich, Klasse, Hash, Zweck; Passkey-Bestätigung (Challenge an Anfrage, Hash, Art, Dauer gebunden)
+    B->>H: execute(Aktion, Parameter, Hash)
+    H->>H: neu rendern, Hash vergleichen, Laufzeitprüfung, systemd-run (execve, feste Umgebung, cwd=/, Zeitlimit)
+    H-->>B: Exit-Code, Ausgabe (≤ 64 KB, bereinigt)
+    B-->>R: Ergebnis bei --wait bzw. pocket-priv status; Protokoll ohne Ausgabe
+```
+
+Zeitspanne (nur Klassen Dienst und Lesen): Eine weitere Anfrage derselben Rolle mit demselben Hash läuft ohne neue Freigabe; jede Abweichung in Aktion oder Parametern ergibt einen anderen Hash und eine neue Anfrage.
+
+## Szenario Q2: `pocket-update` mit Freigabe (Spec 016, gebaut, standardmäßig aus)
+
+```mermaid
+sequenceDiagram
+    participant R as Bau-Rolle
+    participant U as pocket-update (root, per sudo-Allowlist)
+    participant G as /opt/pocket-concierge (root-eigener Klon)
+    participant B as pocket-broker
+    actor N as Nutzer
+    participant H as pocket-privd
+    R->>U: sudo pocket-update
+    U->>G: git fetch; Unterschied HEAD..origin/main
+    alt nur docs/, specs/, server/web/, README.md
+        U->>G: checkout --detach <neu>; setup-host.sh
+    else sonst (z. B. host/)
+        U->>B: als Agent: pocket-priv request pocket-update <commit> --wait 15m
+        B->>H: render: Commit auf origin/main? Commit-Liste, Diffstat, Pfade außerhalb der Positivliste
+        N->>B: Freigabe mit Passkey (nur einmalig)
+        B->>H: execute(pocket-update, <commit>, Hash)
+        H->>G: systemd-run --no-block pocket-update --apply <commit>: genau dieser Commit, dann setup-host.sh
+        U-->>R: „freigegeben, läuft als Unit“ bzw. „NICHT eingespielt“ (Zeit abgelaufen, abgelehnt, Broker nicht erreichbar)
+    end
 ```

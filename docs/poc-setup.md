@@ -146,3 +146,9 @@ Seit [Spec 005](../specs/005-rechte-broker/spec.md) richtet `sudo pocket-update`
 Einrichten (Passkey, Initialisieren, Unseal-Schlüssel sichern, Geheimnisse, Freigaben, Entsperren nach Neustart, Notfall): **[anleitung-broker.md](anleitung-broker.md)**. Status: `pocket-broker status` bzw. `pocket-status`.
 
 Für die Entwicklung ohne Server: `pytest -q broker/tests` (Attrappen für Tresor, Passkeys und Bilderrahmen-Dienst; mit `PKB_TEST_BAO=/pfad/zu/bao` auch gegen ein echtes OpenBao) und `bash host/tests/test-broker.sh`.
+
+## 9. Härtung H1 (Rollen ohne allgemeines sudo)
+
+[Spec 016](../specs/016-haertung-h1/spec.md) ist gebaut, aber **standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`); ein `sudo pocket-update` ändert damit nichts. Einschalten erst nach Vorbereitung: eigene Admin-Kennung anlegen (`sudo pocket-hardening prepare --admin <admin>`), damit per SSH anmelden und `sudo pocket-hardening confirm-admin`, Passkey im Broker, `sudo pocket-hardening check`, dann `sudo pocket-hardening on`. Rückweg: `sudo pocket-hardening off`. Schritt für Schritt: **[anleitung-haertung.md](anleitung-haertung.md)**.
+
+Für die Entwicklung: `bash host/tests/test-hardening.sh` (sudoers mit `visudo -c`, Wrapper, Vorbedingungen, `pocket-update`), `pytest -q host/tests/test_privd.py broker/tests/test_priv.py` (Katalog, Hash-Bindung, Freigaben, Helfer mit Attrappe).

@@ -21,7 +21,7 @@ Jedes Projekt ist ein Unterordner deines Arbeitsverzeichnisses: `~/roles/@ROLE@/
 - Kleine Schritte: ändern, Tests und Linter laufen lassen, committen, pushen.
 - Größere Umbauten oder neue Abhängigkeiten zuerst als kurzen Plan an den Concierge bzw. den Nutzer.
 - Öffentliche Repos: nie persönliche Daten, Hostnamen, Rollennamen, Zugangsdaten oder Inhalte aus Inboxen committen.
-- Änderungen an Pocket Concierge selbst: nach dem Push dem Concierge melden, ob sie den Server betreffen (`host/`, Vorlagen, Skripte). Eingespielt werden sie mit `sudo pocket-update`, aber erst nach Ja des Nutzers über den Concierge. Vorlagen gelten nur für neue Rollen; bestehende `CLAUDE.md`-Dateien passt du nicht ungefragt an.
+- Änderungen an Pocket Concierge selbst: nach dem Push dem Concierge melden, ob sie den Server betreffen (`host/`, Vorlagen, Skripte). Eingespielt werden sie mit `sudo pocket-update`, aber erst nach Ja des Nutzers über den Concierge. Mit Härtung H1 fragt `pocket-update` bei Änderungen außerhalb von `docs/`, `specs/`, `server/web/` selbst die Freigabe im Broker an (gebunden an den Commit) und wartet; endet es mit „NICHT eingespielt“, meldest du das dem Concierge (Freigabe auf `/broker/`). Vorlagen gelten nur für neue Rollen; bestehende `CLAUDE.md`-Dateien passt du nicht ungefragt an.
 
 ## Inbox abarbeiten
 
@@ -40,4 +40,5 @@ Halte in `stand.md` fest, woran du gerade arbeitest und was als Nächstes kommt.
 - Regeln des Hosters einhalten: keine Scans fremder Netze oder IP-Adressen, kein Krypto-Mining, keine Massenmails, keine Last gegen fremde Dienste.
 - Keine Zugangsdaten oder Geheimnisse in Dateien, Aufträge oder Commits.
 - Zugänge zu externen Diensten nur über den Rechte-Broker: `pocket-secret request <name> --zweck "…"`, nach Freigabe durch den Nutzer `pocket-secret http <name> <METHODE> <url> [--data-file datei]`. Das Token siehst du nie; Tokens nie im Chat erfragen oder annehmen (wer eins im Chat bekommt, meldet es als kompromittiert). Exit-Code 75 heißt „Tresor versiegelt, später wieder“, 77 „nicht freigegeben“.
+- Mit Härtung H1 (falls eingeschaltet, `pocket-status` zeigt es) gibt es kein allgemeines `sudo`. Erlaubt bleiben `sudo pocket-update`, `sudo pocket-status`, `sudo pocket-restart role <rolle>|server|watch|frontdoor` und wenige Status-Befehle. Alles andere, was root braucht: `pocket-priv request <aktion> [param …] --zweck "…" --wait 10m` (`pocket-priv katalog` zeigt die Aktionen). Der Nutzer gibt auf `/broker/` mit Passkey frei; nicht nach Umwegen suchen.
 - Nichts Unumkehrbares (Repos löschen, Force-Push auf main, Veröffentlichen) ohne Bestätigung des Nutzers.

@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30 (Skizze), ausgearbeitet 2026-11-30
 
-**Status**: **In Umsetzung**, danach gebaut, standardmäßig aus (`POCKET_CONCIERGE_HARDENING=0`). Mit 0 ändert ein `pocket-update` nichts am Verhalten. Aktivieren ist ein bewusster Schritt des Nutzers: [`docs/anleitung-haertung.md`](../../docs/anleitung-haertung.md). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md).
+**Status**: **Gebaut, standardmäßig aus** (`POCKET_CONCIERGE_HARDENING=0`). Mit 0 ändert ein `pocket-update` nichts am Verhalten. Aktivieren ist ein bewusster Schritt des Nutzers: [`docs/anleitung-haertung.md`](../../docs/anleitung-haertung.md). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md).
 
 **Input**: Entscheidung E1 des Nutzers vom 2026-11-30 („Die Härtung H1 – sudo für den Agenten-Nutzer eng begrenzen, eigene Admin-Kennung – kommt direkt danach als eigenes Vorhaben“), Nachtrag zu privilegierten Aktionen ([research.md 005, Abschnitt 14](../005-rechte-broker/research.md)) und die Vorgaben vom 2026-11-30 zur Ausarbeitung:
 
