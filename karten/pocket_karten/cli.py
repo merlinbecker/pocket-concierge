@@ -38,7 +38,12 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("wert", choices=["an", "aus"])
     sub.add_parser("pruefen")
     a = p.parse_args(argv)
-    v = Verteiler(Config.from_env())
+    cfg = Config.from_env()
+    if not (cfg.data / "karten.db").exists():
+        # Nie hier anlegen: die Bestandsübernahme braucht die Umgebung des Dienstes (PDC_TOKEN, Rahmen)
+        print("Kartenverteiler: noch keine Daten (Dienst pocket-karten noch nicht gestartet)")
+        return 0 if a.cmd == "status" else 1
+    v = Verteiler(cfg)
     try:
         if a.cmd == "status":
             o = v.overview()

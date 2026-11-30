@@ -26,6 +26,7 @@
 #      plantuml.jar (MIT, Version und SHA-256 aus tools/plantuml/plantuml.lock), Seite /architektur/ (Zone public),
 #      pocket-architektur.timer baut jede Minute bei neuem Commit
 #   6c. Bilderrahmen-Upload (Spec 020, POCKET_CONCIERGE_FRAME_PUSH, Standard aus): pocket-frame-push.service,
+#       dazu Kartenverteiler (Spec 023, POCKET_CONCIERGE_KARTEN, Standard an; PicPak im Schatten),
 #      Identität dienst:pocket-frame-push beim Broker
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
@@ -49,6 +50,8 @@ source "$HOST_DIR/lib/weblogin.sh"
 source "$HOST_DIR/lib/hardening.sh"
 # shellcheck source=/dev/null  # host/lib/framepush.sh (Bilderrahmen-Upload, Spec 020)
 source "$HOST_DIR/lib/framepush.sh"
+# shellcheck source=/dev/null  # host/lib/karten.sh (Kartenverteiler, Spec 023)
+source "$HOST_DIR/lib/karten.sh"
 # shellcheck source=/dev/null  # host/lib/architektur.sh (Architektur-Seite, Spec 019)
 source "$HOST_DIR/lib/architektur.sh"
 
@@ -583,8 +586,10 @@ else
   update_web_origin
 fi
 
-# --- 6c. Bilderrahmen-Upload (Spec 020, Standard aus) ------------------------------------
-frame_push_apply || true
+# --- 6c. Bilderrahmen-Upload (Spec 020, Standard aus) und Kartenverteiler (Spec 023) --------
+# pocket-frame-push bleibt zuständig, bis POCKET_CONCIERGE_KARTEN_PICPAK=upload gesetzt ist (nur der Nutzer).
+if karten_frame_push_wanted; then frame_push_apply || true; fi
+karten_apply || true
 
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings

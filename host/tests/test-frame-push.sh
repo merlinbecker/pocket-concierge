@@ -35,8 +35,8 @@ check "Unit: Datenbank des Servers, PATH mit pocket-secret und pocket-inbox" \
 check "Unit: Neustart nur bei Fehler, NoNewPrivileges, kein Token" \
   'grep -qx "Restart=on-failure" "$unit" && grep -qx "NoNewPrivileges=true" "$unit" &&
    ! grep -qiE "token=|bearer|secret=" "$unit"'
-check "setup-host.sh schaltet nur über frame_push_apply (Standard aus)" \
-  '! grep -q "enable.*pocket-frame-push" "$REPO/host/setup-host.sh" && grep -q "^frame_push_apply" "$REPO/host/setup-host.sh"'
+check "setup-host.sh schaltet nur über frame_push_apply (Standard aus, Spec 023: außer PicPak-Upload im Kartenverteiler)" \
+  '! grep -q "enable.*pocket-frame-push" "$REPO/host/setup-host.sh" && grep -qE "^(if karten_frame_push_wanted; then )?frame_push_apply" "$REPO/host/setup-host.sh"'
 
 if command -v systemd-analyze >/dev/null 2>&1; then
   mkdir -p "$W/units"

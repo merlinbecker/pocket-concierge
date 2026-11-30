@@ -250,11 +250,37 @@ def test_nginx_accepts_config(tmp_path, home):
     d = site(tmp_path, "dienst", "NAME=dienst\nTYPE=upstream\nTARGET=http://127.0.0.1:5173\nSTRIP=1\n")
     (tmp_path / "rt").mkdir()
     assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime,
-                               "--broker-socket", "/run/pocket-broker/web.sock")) == 0
+                               "--broker-socket", "/run/pocket-broker/web.sock",
+                               "--karten-socket", "/run/pocket-karten/web.sock")) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
     r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
                        capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stderr
+
+
+# ---------- Kartenverteiler (Spec 023) ----------
+
+def test_karten_owner_only_und_geraete_zone(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--karten-socket", "/run/pocket-karten/web.sock")) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    for blk, zone in ((tail, "tailnet"), (pub, "public")):
+        k = blk[blk.index("location /karten/ {"):]
+        k = k[:k.index("}")]
+        assert "set $pdc_site_zone owner-only;" in k and "auth_request /_pdc_auth;" in k
+        assert "proxy_pass http://unix:/run/pocket-karten/web.sock;" in k
+        assert f"proxy_set_header X-PDC-Zone {zone};" in k
+    assert "geraet" in pub[pub.index("location ~ ^/(rec"):].split("\n")[0]
+    sites = json.loads((tmp_path / "out" / "sites.json").read_text())["sites"]
+    assert {"name": "karten", "title": "Kartenverteiler", "type": "karten", "zone": "owner-only"} in sites
+
+
+def test_karten_aus_ist_404(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    tail, pub = blocks(conf_of(tmp_path))
+    assert "location ~ ^/karten(/|$) {" in tail and "location ~ ^/karten(/|$) {" in pub
+    assert fd.main(render_args(tmp_path, home, d, "--karten-socket", "/run/x;y")) == 1
 
 
 # ---------- Rechte-Broker (Spec 005) ----------

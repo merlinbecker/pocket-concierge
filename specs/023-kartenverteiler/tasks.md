@@ -20,15 +20,15 @@ Format: `[ID] [P?] [Story] Beschreibung`; [P] = parallel möglich.
 - [x] T010 [US6] Aufbewahrung 30 Tage, Protokoll 90 Tage mit Anker
 - [x] T011 [US1] `app.py`/`serve.py`: Rollen-Socket mit Identität je Verbindung (uvicorn-Protokoll), Web-Socket, Hintergrund-Takt; `cli.py` (`status`, `geraet`, `matrix`, `pruefen`)
 - [x] T012 [P] [US1] Tests `karten/tests/`: Einliefern, Vertraulichkeit, Matrix, neue Typen, Geheimnisse, Schlüssel, Sperre, Abruf/SSE, Interaktion, Vormerkung, Kopplung, Bestand, Aufräumen, Kette
-- [ ] T013 [US2] pocket-server: Weiche `PDC_KARTEN_MODE` (`parallel` Standard, `karten`), Weiterleitung `/inbox`, `/events`, `/interaction` (Gerät und Web-UI), `/geraet/v1/kopplung*`, Schlüsselprüfung für Ingest (5 s), `POST /internal/karten/interaktion`; Tests `server/tests/test_karten_weiche.py`
-- [ ] T014 [US2] `pocket-card`: zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`), Fehler dort im Modus `parallel` nur Hinweis
-- [ ] T015 [US2] Host: Unit `pocket-karten.service`, `host/lib/karten.sh` (an/aus `POCKET_CONCIERGE_KARTEN`, Status), `setup-host.sh`, `pocket-status`, Test `host/tests/test-karten.sh`; CI `karten.yml`
+- [x] T013 [US2] pocket-server: Weiche `PDC_KARTEN_MODE` (`parallel` Standard, `karten`), Weiterleitung `/inbox`, `/events`, `/interaction` (Gerät und Web-UI), `/geraet/v1/kopplung*`, Schlüsselprüfung für Ingest (5 s), `POST /internal/karten/interaktion`; Tests `server/tests/test_karten_weiche.py`
+- [x] T014 [US2] `pocket-card`: zusätzlich an `rolle.sock` (`--typ`, `--vertraulich`, `--thema`), Fehler dort im Modus `parallel` nur Hinweis
+- [x] T015 [US2] Host: Unit `pocket-karten.service`, `host/lib/karten.sh` (an/aus `POCKET_CONCIERGE_KARTEN`, Status), `setup-host.sh`, `pocket-status`, Test `host/tests/test-karten.sh`; CI `karten.yml`
 
 ## Phase 2: UI `/karten/` (MVP, US3, US4, US6, US8)
 
 - [ ] T016 [US4] UI-API nach contracts/ui-api.md: Zonenregel (tailnet alles, außen nur rechte-mindernd), CSRF `__Host-pkk`, Akteur ins Protokoll
 - [ ] T017 [US3] Seite `/karten/` ohne Bibliotheken: Geräte (online/offline, zuletzt, nächstes Aufwachen, letzte Zustellung, Bestandswarnung), Anmelden (Code, Browser, PicPak-Zugang, Schlüssel einmal), Matrix mit Freigaben und Vorgaben, Verlauf mit Vorschau, Testkarte, Protokoll
-- [ ] T018 [US4] Frontdoor: `frontdoor.py --karten-socket` (Ort `/karten/` owner-only), `geraet` in der Geräte-Zone, `karten` reserviert; `sites.json`-Eintrag; Tests im Generator
+- [x] T018 [US4] Frontdoor: `frontdoor.py --karten-socket` (Ort `/karten/` owner-only), `geraet` in der Geräte-Zone, `karten` reserviert; `sites.json`-Eintrag; Tests im Generator
 
 ## Phase 3: PicPak, Abgleich, Präsenz (MVP, US5, US8)
 

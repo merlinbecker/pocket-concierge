@@ -134,6 +134,16 @@ if [[ -r $here/../lib/framepush.sh ]]; then
     POCKET_CONCIERGE_TZ="$fp_tz" HOME="$home" "$py"
 fi
 
+# Kartenverteiler (Spec 023): Dienst, PicPak-Modus, Geräte mit online/offline und nächstem Aufwachen
+if [[ -r $here/../lib/karten.sh ]]; then
+  repo="$(dirname "$(dirname "$here")")"
+  py="$repo/server/.venv/bin/python"
+  [[ -x $py ]] || py=python3
+  # shellcheck source=/dev/null  # host/lib/karten.sh
+  source "$here/../lib/karten.sh"
+  karten_status "$repo" as_agent env HOME="$home" "$py"
+fi
+
 # Architektur-Seite (Spec 019): letzter Bau, PlantUML, Timer
 if [[ -r $here/../lib/architektur.sh ]]; then
   # shellcheck source=/dev/null  # host/lib/architektur.sh

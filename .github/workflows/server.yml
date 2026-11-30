@@ -7,9 +7,9 @@ name: Server
 
 on:
   push:
-    paths: ["server/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "karten/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
   pull_request:
-    paths: ["server/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "karten/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
   workflow_dispatch:
 
 permissions:

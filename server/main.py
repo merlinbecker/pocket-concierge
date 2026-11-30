@@ -58,6 +58,11 @@ DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
 PUBLIC_PORT = int(os.environ.get("PDC_PUBLIC_PORT") or 0)
 WEB_DIR = Path(__file__).with_name("web")
+# Kartenverteiler (Spec 023): Weiche für Geräte. parallel (Standard) = PDC_TOKEN und ungekoppelte Browser wie bisher,
+# nur Geräteschlüssel pkd_… und gekoppelte Browser gehen an den Kartenverteiler; karten = alles dorthin.
+KARTEN_MODE = os.environ.get("PDC_KARTEN_MODE", "parallel").strip() or "parallel"
+KARTEN_SOCKET = os.environ.get("PDC_KARTEN_SOCKET") or "/run/pocket-karten/rolle.sock"
+DEVICE_COOKIE = "__Host-pdc-geraet"
 # Liste der Seiten der Frontdoor für die Startseite (Spec 011), erzeugt von host/lib/frontdoor.py
 SITES_FILE = Path(os.environ.get("PDC_SITES_FILE") or "/etc/pocket-concierge/frontdoor/sites.json")
 # Tiles und Schriften (Spec 010): Standard <repo>/assets, einstellbar
@@ -155,7 +160,8 @@ def tailnet_session(login: str) -> tuple[str, dict]:
 # ---------- Zugang (Spec 007, Spec 008) ----------
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
-LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300"}
+LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300",
+               "/internal/karten/interaktion"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
@@ -196,7 +202,7 @@ def zone_of(path: str) -> str:
     if (path == "/" or path in WEB_FILES or path in LEGACY
             or path.startswith(("/auth/", UI, "/web/"))):
         return "web"
-    if path in DEVICE_PATHS or path.startswith(("/rec/", "/assets/")):
+    if path in DEVICE_PATHS or path.startswith(("/rec/", "/assets/", "/geraet/")):
         return "device"
     return "other"
 
@@ -343,9 +349,77 @@ def auth(token: str | None):
         raise HTTPException(401, "bad token")
 
 
+def legacy_token(token: str | None) -> bool:
+    return hmac.compare_digest((token or "").encode(), TOKEN.encode())
+
+
 def require_token(x_token: str | None = Header(None)):
-    """Geräte-API: Geräte-Token wie in Spec 007."""
-    auth(x_token)
+    """Geräte-API: gemeinsames Token (Spec 007) bzw. eigener Geräteschlüssel (Spec 023, beim Kartenverteiler geprüft).
+
+    Im Modus karten zählt auch das gemeinsame Token nur noch als Gerät „Playdate (Bestand)“ (sperrbar)."""
+    if legacy_token(x_token) and KARTEN_MODE != "karten":
+        return
+    if x_token and (x_token.startswith("pkd_") or KARTEN_MODE == "karten") and karten_key_ok(x_token):
+        return
+    raise HTTPException(401, "bad token")
+
+
+# ---------- Kartenverteiler (Spec 023) ----------
+
+_KEY_CACHE: dict[str, tuple[float, bool]] = {}
+
+
+def karten_request(method: str, path: str, headers: dict | None = None, content: bytes | None = None,
+                   timeout: float = 10.0):
+    """Anfrage an den Rollen-Socket des Kartenverteilers; pocket-server gilt dort als dienst:pocket-server."""
+    import httpx  # noqa: PLC0415
+    transport = httpx.HTTPTransport(uds=KARTEN_SOCKET)
+    with httpx.Client(transport=transport, base_url="http://karten", timeout=timeout) as c:
+        return c.request(method, path, headers=headers or {}, content=content)
+
+
+def karten_key_ok(key: str) -> bool:
+    """Geräteschlüssel gültig? Ergebnis höchstens 5 s im Speicher (Sperre wirkt binnen 5 s)."""
+    digest = hashlib.sha256(key.encode()).hexdigest()
+    hit = _KEY_CACHE.get(digest)
+    now = time.time()
+    if hit and now - hit[0] < 5:
+        return hit[1]
+    try:
+        ok = karten_request("POST", "/v1/intern/pruefen", {"Content-Type": "application/json"},
+                            json.dumps({"schluessel": key}).encode(), timeout=5).status_code == 200
+    except Exception:  # noqa: BLE001  Kartenverteiler nicht da: nur das gemeinsame Token gilt
+        ok = False
+    if len(_KEY_CACHE) > 256:
+        _KEY_CACHE.clear()
+    _KEY_CACHE[digest] = (now, ok)
+    return ok
+
+
+def karten_target(request: Request) -> dict | None:
+    """Kopfzeilen für den Kartenverteiler, wenn diese Anfrage dorthin gehört, sonst None (bisheriger Weg)."""
+    sess = request.scope.get("pdc_session")
+    if sess:
+        cookie = request.cookies.get(DEVICE_COOKIE, "")
+        if not cookie and KARTEN_MODE != "karten":
+            return None
+        owner = sess[1]["origin"] != "github" or may_open(sess[1], "broker", OWNER_ONLY_ZONE)
+        out = {"X-PKK-Web-Rolle": "eigentuemer" if owner else "gast"}
+        if cookie:
+            out["X-PKK-Web"] = cookie
+        return out
+    token = request.headers.get("x-token", "")
+    if token.startswith("pkd_") or KARTEN_MODE == "karten":
+        return {"X-PKK-Schluessel": token}
+    return None
+
+
+def karten_json(method: str, path: str, headers: dict, content: bytes | None = None) -> Response:
+    try:
+        r = karten_request(method, path, {**headers, "Content-Type": "application/json"}, content)
+    except Exception:  # noqa: BLE001
+        raise HTTPException(503, "Kartenverteiler nicht erreichbar") from None
+    return Response(r.content, status_code=r.status_code, media_type="application/json")
 
 
 def same_origin(request: Request) -> bool:
@@ -782,19 +856,47 @@ def interaction_text(data: dict, card: dict | None) -> str:
 
 @api.post("/interaction")
 async def interaction(req: Request):
+    target = karten_target(req)
+    if target is not None:
+        return await run_in_threadpool(karten_json, "POST", "/v1/geraet/interaktion", target, await req.body())
     try:
         data = json.loads(await req.body())
         assert isinstance(data, dict)
     except (ValueError, AssertionError):
         raise HTTPException(400, "bad json") from None
+    card = get_card(data.get("card")) if data.get("card") is not None else None
+    return await handle_interaction(data, card)
+
+
+@app.post("/internal/karten/interaktion")
+async def internal_karten_interaction(req: Request, x_card_token: str | None = Header(None)):
+    """Antwort von Geräten des Kartenverteilers (Spec 023) an den Concierge: wie /interaction, Karte mitgeliefert.
+
+    Nur localhost, Karten-Token. Erinnerungswerte führt der Server wie bisher sofort aus."""
+    if not CARD_TOKEN or not hmac.compare_digest((x_card_token or "").encode(), CARD_TOKEN.encode()):
+        raise HTTPException(403, "card token")
+    client = req.client.host if req.client else ""
+    if client not in LOCAL_HOSTS or any(h.decode() in req.headers for h in TS_HEADERS + FORWARD_HEADERS):
+        raise HTTPException(403, "local only")
+    try:
+        data = json.loads(await req.body())
+        assert isinstance(data, dict) and isinstance(data.get("card"), dict)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "bad json") from None
+    card = data["card"]
+    card.setdefault("title", "")
+    return await handle_interaction(data, card)
+
+
+async def handle_interaction(data: dict, card: dict | None):
     job = safe_id(str(data.get("id") or uuid.uuid4().hex[:12]))
     if q("SELECT 1 FROM jobs WHERE id=?", (job,)):
         return {"job": job, "already": True}
     action = data.get("action", "choose")
     if action not in ("choose", "check", "uncheck"):
         raise HTTPException(400, "bad action")
-    card = get_card(data.get("card")) if data.get("card") is not None else None
-    meta = {"card": data.get("card"), "action": action, "item": data.get("item"), "value": data.get("value")}
+    ref = card.get("id") if isinstance(data.get("card"), dict) and card else data.get("card")
+    meta = {"card": ref, "action": action, "item": data.get("item"), "value": data.get("value")}
     value = data.get("value")
     if action == "choose" and isinstance(value, str) and REMIND_VALUE.fullmatch(value):
         result = await run_in_threadpool(answer_reminder, job, value)
@@ -813,7 +915,10 @@ async def interaction(req: Request):
 
 
 @api.get("/inbox")
-def inbox(since: int = 0, limit: int = 10):
+def inbox(request: Request, since: int = 0, limit: int = 10):
+    target = karten_target(request)
+    if target is not None:
+        return karten_json("GET", f"/v1/geraet/inbox?since={int(since)}&limit={int(limit)}", target)
     rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT ?", (since, max(1, min(limit, 20))))
     return {"cards": [card_out(r) for r in rows], "next": rows[-1]["seq"] if rows else since}
 
@@ -824,6 +929,9 @@ async def events(request: Request, since: int = 0, once: int = 0,
     """Server-Sent Events: je Karte ein Ereignis mit id = seq; fortsetzbar über since bzw. Last-Event-ID."""
     if last_event_id and last_event_id.isdigit():
         since = max(since, int(last_event_id))
+    target = karten_target(request)
+    if target is not None:
+        return await karten_events(target, since, once)
 
     sess = request.scope.get("pdc_session")
     entrance = request.scope.get("pdc_entrance", "")
@@ -848,6 +956,46 @@ async def events(request: Request, since: int = 0, once: int = 0,
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+async def karten_events(target: dict, since: int, once: int):
+    """SSE vom Kartenverteiler durchreichen (Spec 023); endet, wenn er die Verbindung schließt (z. B. Sperre)."""
+    import httpx  # noqa: PLC0415
+    client = httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=KARTEN_SOCKET), base_url="http://karten",
+                               timeout=httpx.Timeout(10.0, read=None))
+    try:
+        req = client.build_request("GET", f"/v1/geraet/events?since={int(since)}&once={int(once)}", headers=target)
+        upstream = await client.send(req, stream=True)
+    except Exception:  # noqa: BLE001
+        await client.aclose()
+        raise HTTPException(503, "Kartenverteiler nicht erreichbar") from None
+    if upstream.status_code != 200:
+        body = await upstream.aread()
+        await upstream.aclose()
+        await client.aclose()
+        return Response(body, status_code=upstream.status_code, media_type="application/json")
+
+    async def relay():
+        try:
+            async for chunk in upstream.aiter_raw():
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    return StreamingResponse(relay(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.post("/geraet/v1/kopplung")
+async def geraet_kopplung(req: Request):
+    """Gerätecode-Kopplung (Spec 023): ohne Nachweis, nur Tailnet (Geräte-Zone), weiter an den Kartenverteiler."""
+    return await run_in_threadpool(karten_json, "POST", "/v1/geraet/kopplung", {}, (await req.body())[:4096])
+
+
+@app.post("/geraet/v1/kopplung/abholen")
+async def geraet_kopplung_abholen(req: Request):
+    return await run_in_threadpool(karten_json, "POST", "/v1/geraet/kopplung/abholen", {}, (await req.body())[:4096])
 
 
 @app.post("/internal/cards")

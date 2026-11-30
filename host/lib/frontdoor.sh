@@ -34,6 +34,9 @@ frontdoor_settings() {
   # Rechte-Broker (Spec 005): /broker/, solange POCKET_CONCIERGE_BROKER nicht 0 ist
   FRONTDOOR_BROKER_SOCKET="${POCKET_FRONTDOOR_BROKER_SOCKET-/run/pocket-broker/web.sock}"
   if [[ ${POCKET_CONCIERGE_BROKER:-1} == 0 ]]; then FRONTDOOR_BROKER_SOCKET=""; fi
+  # Kartenverteiler (Spec 023): /karten/ (owner-only), solange POCKET_CONCIERGE_KARTEN nicht 0 ist
+  FRONTDOOR_KARTEN_SOCKET="${POCKET_FRONTDOOR_KARTEN_SOCKET-/run/pocket-karten/web.sock}"
+  if [[ ${POCKET_CONCIERGE_KARTEN:-1} == 0 ]]; then FRONTDOOR_KARTEN_SOCKET=""; fi
   # Spec 018: /broker/ auch öffentlich, nur für den Eigentümer, Ändern mit GitHub-Step-up; 0 = nur Tailnet
   FRONTDOOR_BROKER_PUBLIC="${POCKET_FRONTDOOR_BROKER_PUBLIC:-1}"
   [[ $FRONTDOOR_BROKER_PUBLIC == 0 ]] || FRONTDOOR_BROKER_PUBLIC=1
@@ -54,7 +57,7 @@ frontdoor_py() {
   "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
     --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
     --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" \
-    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
+    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --karten-socket "${FRONTDOOR_KARTEN_SOCKET:-}" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
 }
 
 # nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).

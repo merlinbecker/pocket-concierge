@@ -46,6 +46,8 @@ jobs:
         run: bash host/tests/test-broker.sh
       - name: Test Bilderrahmen-Upload (Unit, Ein/Aus, Statuszeile)
         run: bash host/tests/test-frame-push.sh
+      - name: Kartenverteiler (Spec 023)
+        run: bash host/tests/test-karten.sh
       - name: Test Architektur-Seite (Units, Jar mit Prüfsumme, Ein/Aus, Zone bleibt)
         run: bash host/tests/test-architektur.sh
       - name: Test GitHub über den Broker (pocket-github-mode, Inventur)

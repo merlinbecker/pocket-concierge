@@ -1,0 +1,38 @@
+# Pocket Concierge: Kartenverteiler (Spec 023). Rollen liefern Karten über /run/pocket-karten/rolle.sock
+# (Identität aus SO_PEERCRED und cgroup), die Frontdoor zeigt /karten/ über web.sock (nur Eigentümer).
+# Eigene Unit, damit der Rechte-Broker den PicPak-Upload als dienst:pocket-karten erkennt (eigene Freigabe).
+# Schalter (pocket-concierge.env): POCKET_CONCIERGE_KARTEN (1 = an, Standard), POCKET_CONCIERGE_KARTEN_PICPAK
+# (schatten = rendern ohne Upload, Standard; upload = hochladen, pocket-frame-push wird abgeschaltet).
+# Im Journal stehen Geräte-IDs, Schlüssel der Karten und Ergebnisse, nie Geräteschlüssel oder Karteninhalte.
+
+[Unit]
+Description=Pocket Concierge: Kartenverteiler
+After=network-online.target pocket-broker.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO_DIR@/karten
+RuntimeDirectory=pocket-karten
+RuntimeDirectoryMode=0755
+EnvironmentFile=-/etc/pocket-concierge/pocket-concierge.env
+EnvironmentFile=-/etc/pocket-concierge/remind.env
+# PDC_TOKEN (Bestandsgerät, nur als Hash übernommen) und Karten-Token (Antworten an pocket-server)
+EnvironmentFile=-/etc/pocket-concierge/server.env
+EnvironmentFile=-/etc/pocket-concierge/card.env
+Environment=PDC_DATA=@USER_HOME@/.local/share/pocket-concierge/server
+Environment=PKK_DATA=@USER_HOME@/.local/share/pocket-concierge/karten
+Environment=PDC_PORT=@SERVER_PORT@
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=@REPO_DIR@/server/.venv/bin/python -m pocket_karten.serve
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
