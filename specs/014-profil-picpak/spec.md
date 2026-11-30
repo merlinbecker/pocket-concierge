@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-30
 
-**Status**: Umgesetzt (2026-11-30); Upload zum Rahmen über den Broker offen (Spec 005), Test auf dem echten Rahmen offen
+**Status**: Umgesetzt (2026-11-30); Layout, Rand, Farben und Zeilenregel abgelöst durch [Spec 021](../021-picpak-farbe/spec.md) nach dem Test auf dem echten Rahmen; Upload: Spec 020
 
 **Input**: Auftrag der koordinierenden Bau-Rolle: „Profil ‚picpak-400x300‘ für einen E-Ink-Bilderrahmen (400×300 px, kann Schwarz, Weiß, Rot und Gelb). Gleiche Tilemap, Schrift und Kartenlogik wie das Profil 400×240. Die zusätzlichen 60 px sinnvoll nutzen, Regel festlegen und dokumentieren. Reine Darstellung: keine Aktionen, keine Fußzeile ‚A Aktionen‘, kein Overlay, kein Fokus. Nur Schwarz und Weiß; Rot und Gelb höchstens als spätere Option. Eigener Adapter, eng am Playdate-Profil. Erste Karte ist ‚Heute‘ (Spec 013), die anderen Kartentypen ordentlich, aber einfach. Auf dem Server ein PNG 400×300, 1 Bit, exakt (0,0,0) und (255,255,255), ohne Antialiasing und Dithering. Pillow ist als Abhängigkeit freigegeben; Alternative render.js headless über node, Entscheidung in research.md. Web-Vorschau und Server-PNG mit demselben Layout, ideal mit Paritätstest. Schnittstelle: lokaler interner Endpunkt mit Card-Token oder CLI. Upload zum Bilderrahmen-Dienst nicht Teil dieser Spec (kommt über den Rechte-Broker, Spec 005). Vorschau in der Web-UI, wenn billig.“
 

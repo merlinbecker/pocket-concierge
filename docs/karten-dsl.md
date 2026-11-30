@@ -157,23 +157,26 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
 | `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle | Web-Renderer, Playdate |
-| `picpak-400x300` (kurz `picpak`) | 400×300, 1 Bit, nur Schwarz und Weiß | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 9 zusammen, je höchstens 6 | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
+| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 7 zusammen, je höchstens 6 | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
-**Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG (400×300, Bittiefe 1, nur (0,0,0) und (255,255,255), ohne Glättung und Dithering).
+**Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
 
-- **Tageskarte und Ergebniskarte**: Kopf wie im Profil 400×240. Die 60 Pixel mehr gehen an die Listen: **9 statt 6 Zeilen**. Jede Liste zeigt zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 6. Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 5 + 4; 1 Termin und 8 To-dos → 1 + 6; 6 und 6 → 6 + 3. Fußzeile ab y 280: Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
-- **Andere Karten**: Kopf schwarz mit Kind-Icon und fettem Titel, ohne Seitenzahl; Elemente untereinander wie im Profil 400×240, Inhalt bis zum unteren Rand (276 px), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
+- **Rand**: Rundum 16 px (1 Tile) weiß, weil die Blende des Rahmens den Bildrand verdeckt. Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16).
+- **Farben**: Genau die vier Ankerfarben des Rahmens, (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering (der Bilderrahmen-Dienst rendert mit `dither=none`). PNG mit Palette aus genau diesen vier Einträgen, 2 Bit je Pixel. Schrift nur **schwarz auf Weiß oder Gelb** und **weiß auf Rot oder Schwarz**; nie gelbe oder rote Schrift (ein Test prüft jede Textstelle).
+- **Themes** (Farbvarianten): `rot` („kräftig“, Standard): Datumsblock, heutiger Tag der Wochenleiste, Stempel, Schraffur, Abschnitts-Icons, Tagesphase und Kopf der Elementkarten rot mit weißer Schrift, nächster Termin gelb hinterlegt, Spiegelstriche und Balken rot. `gelb` („dezent“): Grundton schwarz-weiß wie bisher, gelb hinterlegt nur der heutige Tag und der nächste Termin (schwarze Schrift), rot nur der Stempel. Standard über `PDC_PICPAK_THEME` (Umgebung des Servers bzw. des Upload-Dienstes), sonst `rot`.
+- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen haben zusammen **7 Zeilen**: Jede Liste zeigt zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 6. Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 4 + 3; 1 Termin und 8 To-dos → 1 + 6; 6 und 6 → 4 + 3. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
+- **Andere Karten**: Kopf in der Theme-Farbe mit Kind-Icon und fettem weißem Titel, ohne Seitenzahl; Elemente untereinander, Inhalt bis zum unteren Rand der Nutzfläche (y 284), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
 - **Ohne Karte**: „Keine Karte“ mittig.
 
 PNG erzeugen:
 
 ```bash
-server/.venv/bin/python server/picpak.py --card karte.json -o karte.png          # Datei oder - für stdin
+server/.venv/bin/python server/picpak.py --card karte.json --theme gelb -o karte.png   # Datei oder - für stdin
 curl -fsS -H "X-Card-Token: $PDC_CARD_TOKEN" \
-  "http://127.0.0.1:8000/internal/render/picpak?key=heute-2026-12-02" -o heute.png   # neueste Karte zum Schlüssel
+  "http://127.0.0.1:8000/internal/render/picpak?key=heute-2026-12-02&theme=rot" -o heute.png   # neueste Karte zum Schlüssel
 ```
 
-Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute. Vorschau in der Web-UI: `/concierge/?profile=picpak`. Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder in `server/tests/fixtures/picpak/` (Spec 014). Den Upload zum Bilderrahmen-Dienst übernimmt der Dienst `pocket-frame-push` über den Rechte-Broker (Spec 020, standardmäßig aus; Einrichtung: [anleitung-broker.md](anleitung-broker.md), Abschnitt 7).
+Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute, ohne `theme` das Standard-Theme (Kopfzeile `X-PDC-Theme`), ein unbekanntes Theme ergibt 400. Vorschau in der Web-UI: `/concierge/?profile=picpak&theme=gelb` (ohne `theme` `rot`). Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder je Theme in `server/tests/fixtures/picpak/` (`<karte>-<theme>.png`, Spec 014 und 021). Den Upload zum Bilderrahmen-Dienst übernimmt der Dienst `pocket-frame-push` über den Rechte-Broker (Spec 020, standardmäßig aus; Einrichtung: [anleitung-broker.md](anleitung-broker.md), Abschnitt 7).
 
 ## Interaktionen
 
@@ -275,3 +278,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.2 | 2026-11-29 | Ohne Formatänderung: `choices` erscheinen als Aktionen (Overlay per A), nicht mehr im Inhalt; Abhaken über die Aktionen; Bedienung für Web und Playdate (Spec 012) |
 | 1.3 | 2026-11-30 | Abwärtskompatibel: Layout-Karten `layout: "day"` (Tageskarte) und `"day-summary"` (Ergebniskarte am Abend) mit Daten in `day`; Server kürzt, ergänzt `day.cal` und Rückfall-`elements`; Tileset `std` um Tagesphasen, Schraffur, Schrägkante und große Ziffern erweitert (Spec 013). Web zuerst, Playdate zeigt die Rückfall-Elemente |
 | 1.4 | 2026-11-30 | Abwärtskompatibel: Kartenprofil `picpak-400x300` (E-Ink-Bilderrahmen, PNG vom Server, Vorschau im Web); Layout-Karten behalten je Liste bis zu 6 Einträge, `more` zählt nur den Rest, jedes Profil zählt seine nicht gezeigten Einträge dazu (Spec 014) |
+| 1.4 | 2026-11-30 | Ohne Formatänderung: Profil `picpak-400x300` mit eigenem Layout, 16 px Rand, vier Farben und Themes `rot`/`gelb`, 7 Listenzeilen (Spec 021) |

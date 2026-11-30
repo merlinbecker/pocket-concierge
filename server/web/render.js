@@ -1,13 +1,15 @@
 // Referenz-Renderer der Karten-DSL v1 (Stand 1.4) im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
 // Layout-Karten (`layout: "day"`, `"day-summary"`) zeichnet er in einem festen Layout (Spec 013).
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
-// Zweites Profil picpak-400x300 (Spec 014): E-Ink-Bilderrahmen, reine Darstellung ohne Aktionen, Fokus
-// und Overlay, 9 Listenzeilen in Layout-Karten. server/picpak.py zeichnet es pixelgleich nach
+// Zweites Profil picpak-400x300 (Spec 014, eigenes Layout seit Spec 021): E-Ink-Bilderrahmen, reine
+// Darstellung ohne Aktionen, Fokus und Overlay, 16 px weißer Rand, vier Farben (Themes rot und gelb),
+// 7 Listenzeilen in Layout-Karten. Eigener Zeichenweg drawPicpak; server/picpak.py zeichnet es pixelgleich
 // (Paritätstest mit server/tests/fixtures/picpak/); Änderungen am Profil immer an beiden Stellen.
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
 // Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
 // pocket-8x16 (normal und fett, .fnt + Bildtabelle). Nach dem Zeichnen wird jedes Pixel per
-// Schwellwert auf Schwarz oder Weiß gesetzt (Sicherung für Linien und Rahmen).
+// Schwellwert auf Schwarz oder Weiß gesetzt (Sicherung für Linien und Rahmen), im Profil picpak auf die
+// nächste der vier Ankerfarben.
 "use strict";
 
 const Render = (() => {
@@ -16,7 +18,7 @@ const Render = (() => {
   // fixed: untere Liste an fester Stelle (3 + 3) statt direkt unter der oberen
   const PROFILES = {
     "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, rows: 6, max: 3, fixed: true },
-    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 9, max: 6, fixed: false },
+    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 7, max: 6, fixed: false },
   };
   const ALIASES = { picpak: "picpak-400x300", playdate: "playdate-400x240" };
   const DEFAULT = PROFILES["playdate-400x240"];
@@ -120,9 +122,9 @@ const Render = (() => {
     cv.width = s.w; cv.height = s.h;
     const c = cv.getContext("2d");
     const img = c.createImageData(s.w, s.h);
-    const v = color === "#fff" ? 255 : 0;
+    const [r, g, b] = PALETTE[color] || PALETTE[BLACK];
     for (let p = 0; p < s.mask.length; p++) {
-      if (s.mask[p]) { const i = p * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+      if (s.mask[p]) { const i = p * 4; img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255; }
     }
     c.putImageData(img, 0, 0);
     return (s.atlas[color] = cv);
@@ -426,6 +428,210 @@ const Render = (() => {
     return hidden;
   }
 
+  // ---------- Profil picpak-400x300: eigenes Layout mit Rand und vier Farben (Spec 021) ----------
+  // Spiegel von server/picpak.py (gleiche Maße, gleiche Themes, gleiche Reihenfolge der Zeichenschritte).
+  // Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16); der Rand bleibt weiß.
+
+  const BLACK = "#000", WHITE = "#fff", RED = "#f00", YELLOW = "#ff0";
+  const PALETTE = { [BLACK]: [0, 0, 0], [WHITE]: [255, 255, 255], [RED]: [255, 0, 0], [YELLOW]: [255, 255, 0] };
+  const PP_THEMES = {
+    rot: { block: RED, today: RED, today_fg: WHITE, stamp: RED, hatch: RED, icon: RED,
+      rule: BLACK, next: YELLOW, next_fg: BLACK, head: RED, accent: RED },
+    gelb: { block: BLACK, today: YELLOW, today_fg: BLACK, stamp: RED, hatch: BLACK, icon: BLACK,
+      rule: BLACK, next: YELLOW, next_fg: BLACK, head: BLACK, accent: BLACK },
+  };
+  const PP_DEFAULT_THEME = "rot";
+  const PP_X0 = 16, PP_Y0 = 16, PP_X1 = 384, PP_Y1 = 284, PP_HEAD = 24;
+  const PP = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 132, WEEK_CW: 22, RIGHT_X: 292, RIGHT_W: 92,
+    BAND_Y: 76, SEC1: 82, ROW: 18, ROW_X: 44, GAP: 4, FOOT_Y: 264, FOOT_H: 20 };
+
+  function themeOf(name) { return PP_THEMES[name] || PP_THEMES[PP_DEFAULT_THEME]; }
+  function fill(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
+  function clipTo(c, x, y, w, h) { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); }
+
+  function ppHead(c, day, th) {
+    const cal = day.cal && typeof day.cal === "object" ? day.cal : {};
+    fill(c, PP_X0, PP_Y0, PP.BLOCK_W, PP.BLOCK_H, th.block);
+    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, PP_X0 + PP.BLOCK_W, PP_Y0 + k * 16, th.block);
+    const d = Number.isInteger(cal.d) ? String(cal.d) : "";
+    bigNumber(c, d, PP_X0 + (d.length === 1 ? 18 : 6), PP_Y0 + 6, WHITE);
+    fill(c, PP_X0 + 60, PP_Y0 + 8, 28, 20, WHITE);
+    txt(c, cal.wd || "", PP_X0 + 66, PP_Y0 + 10, BLACK, true);
+    txt(c, cal.mon || "", PP_X0 + 60, PP_Y0 + 34, WHITE, true);
+
+    const days = Array.isArray(cal.days) ? cal.days : [], week = Array.isArray(day.week) ? day.week : [];
+    const cw = PP.WEEK_CW, today = Number.isInteger(cal.today) ? cal.today : null;
+    for (let i = 0; i < 7; i++) {
+      const x = PP.WEEK_X + i * cw, on = today === i, col = on ? th.today_fg : BLACK;
+      if (on) fill(c, x, PP_Y0 + 2, cw - 2, 52, th.today);
+      txt(c, WEEK_LETTERS[i], x + Math.floor((cw - 2 - 8) / 2), PP_Y0 + 4, col, true);
+      const n = i < days.length ? String(days[i]).slice(0, 2) : "";
+      txt(c, n, x + Math.round((cw - 2 - n.length * 8) / 2), PP_Y0 + 22, col, false);
+      const k = Math.max(0, Math.min(3, Math.floor(Number(week[i]) || 0)));
+      const x0 = x + Math.round((cw - 2 - (k * 6 - 2)) / 2);
+      for (let j = 0; j < k; j++) fill(c, x0 + j * 6, PP_Y0 + 44, 4, 4, col);
+      if (i < 6 && !on && (today === null || i + 1 !== today)) fill(c, x + cw - 1, PP_Y0 + 6, 1, 44, BLACK);
+    }
+
+    const rx = PP.RIGHT_X, rw = PP.RIGHT_W;
+    if (day.daytype) {
+      const stamp = fit(String(day.daytype).toUpperCase(), rw - 26, true);
+      fill(c, rx, PP_Y0 + 2, textWidth(stamp, true) + 6, 18, th.stamp);
+      txt(c, stamp, rx + 3, PP_Y0 + 3, WHITE, true);
+    }
+    tile(c, (typeof day.phase === "string" && TILE.PHASE[day.phase]) || TILE.PHASE.mittag, PP_X1 - 16, PP_Y0 + 3, th.icon);
+    wrap(day.theme || "", rw, true, 2).forEach((line, i) => txt(c, line, rx, PP_Y0 + 22 + i * 16, BLACK, true));
+
+    for (let x = PP_X0; x < PP_X1; x += 16) tile(c, TILE.HATCH, x, PP.BAND_Y, th.hatch);
+  }
+
+  function ppSection(c, y, cell, title, th) {
+    tile(c, cell, PP_X0 + 4, y, th.icon);
+    const x = txt(c, title, PP_X0 + 26, y, BLACK, true) + 6;
+    fill(c, x, y + 8, PP_X1 - 4 - x, 1, th.rule);
+  }
+
+  function ppRowY(sec, i) { return sec + PP.ROW + i * PP.ROW; }
+
+  function ppLayout(c, card, th) {
+    const day = card.day && typeof card.day === "object" && !Array.isArray(card.day) ? card.day : {};
+    const list = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
+    ppHead(c, day, th);
+    const summary = card.layout === "day-summary";
+    const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
+    const [nx, ny] = dayRows(top.length, bottom.length, prof);
+    const sec1 = PP.SEC1, sec2 = sec1 + PP.ROW + Math.max(nx, 1) * PP.ROW + PP.GAP;
+    const hidden = top.length - nx + bottom.length - ny;
+    const rx = PP.ROW_X, hintX = PP_X0 + 10, boxX = PP_X0 + 6;
+    if (summary) {
+      ppSection(c, sec1, 2, "ERLEDIGT", th);
+      if (!nx) txt(c, "Nichts erledigt", hintX, ppRowY(sec1, 0), BLACK, false);
+      top.slice(0, nx).forEach((r, i) => {
+        const y = ppRowY(sec1, i);
+        checkbox(c, "done", boxX, y, BLACK);
+        txt(c, fit(r.s, PP_X1 - 4 - rx, false), rx, y, BLACK, false);
+      });
+      ppSection(c, sec2, 4, "VERSCHOBEN", th);
+      if (!ny) txt(c, "Nichts verschoben", hintX, ppRowY(sec2, 0), BLACK, false);
+      bottom.slice(0, ny).forEach((r, i) => {
+        const y = ppRowY(sec2, i);
+        checkbox(c, "open", boxX, y, BLACK);
+        const to = r.to ? fit(r.to, 64, true) : "";
+        const tw = to ? textWidth(to, true) : 0;
+        if (to) txt(c, to, PP_X1 - 6 - tw, y, BLACK, true);
+        txt(c, fit(r.s, PP_X1 - 6 - rx - (tw ? tw + 8 : 0), false), rx, y, BLACK, false);
+      });
+      return hidden;
+    }
+    ppSection(c, sec1, 4, "TERMINE", th);
+    if (!nx) txt(c, "Keine Termine mehr", hintX, ppRowY(sec1, 0), BLACK, false);
+    top.slice(0, nx).forEach((e, i) => {
+      const y = ppRowY(sec1, i), col = i === 0 ? th.next_fg : BLACK;
+      if (i === 0) fill(c, PP_X0 + 4, y - 1, PP_X1 - PP_X0 - 8, PP.ROW, th.next);
+      const x = e.time ? txt(c, fit(e.time, 64, true), hintX, y, col, true) : hintX;
+      const tx = Math.max(x + 12, PP_X0 + 74);
+      txt(c, fit(e.s, PP_X1 - 8 - tx, false), tx, y, col, false);
+    });
+    ppSection(c, sec2, TILE.BOX_DONE, "TO-DO", th);
+    if (!ny) txt(c, "Nichts offen", hintX, ppRowY(sec2, 0), BLACK, false);
+    bottom.slice(0, ny).forEach((it, i) => {
+      const y = ppRowY(sec2, i), done = !!it.done;
+      checkbox(c, done ? "done" : "open", boxX, y, BLACK);
+      const s = fit(it.s, PP_X1 - 8 - rx, false);
+      txt(c, s, rx, y, BLACK, false);
+      if (done) fill(c, rx, y + 8, textWidth(s, false), 1, BLACK);
+    });
+    return hidden;
+  }
+
+  function ppFooter(c, info, th) {
+    fill(c, PP_X0, PP.FOOT_Y, PP_X1 - PP_X0, PP.FOOT_H, WHITE);
+    fill(c, PP_X0, PP.FOOT_Y, PP_X1 - PP_X0, 1, th.rule);
+    clipTo(c, PP_X0, PP.FOOT_Y, PP_X1 - PP_X0, PP.FOOT_H);
+    drawRich(c, info, PP_X0 + PAD, PP.FOOT_Y + 2, 1000, BLACK);
+    c.restore();
+  }
+
+  function ppElements(c, card, th) {
+    const top = PP_Y0 + PP_HEAD, left = PP_X0 + PAD, width = PP_X1 - PP_X0 - 2 * PAD;
+    clipTo(c, PP_X0, top, PP_X1 - PP_X0, PP_Y1 - top);
+    let y = top + 6;
+    for (const e of card.elements || []) {
+      if (!e || typeof e !== "object") continue;
+      if (e.t === "text") {
+        const n = drawRich(c, e.s || "", left, y, width, BLACK);
+        y += Math.max(n * LINE, LINE) + 2;
+      } else if (e.t === "list") {
+        (e.items || []).slice(0, 6).forEach((it) => {
+          fill(c, left + 2, y + 8, 4, 2, th.accent); fill(c, left + 3, y + 7, 2, 4, th.accent);
+          drawRich(c, String(it), left + 12, y, width - 12, BLACK);
+          y += 20;
+        });
+      } else if (e.t === "icon") {
+        icon(c, e.tile, left, y, BLACK); y += 20;
+      } else if (e.t === "bar") {
+        const v = Math.max(0, Math.min(1, Number(e.value) || 0));
+        if (e.label) { drawRich(c, e.label, left, y, width, BLACK); y += LINE; }
+        c.strokeStyle = BLACK; c.strokeRect(left + 0.5, y + 0.5, width - 1, 9);
+        fill(c, left + 2, y + 2, Math.floor((width - 4) * v), 6, th.accent);
+        y += 16;
+      } else if (e.t === "kv") {
+        drawRich(c, String(e.k || ""), left, y, width / 2, BLACK);
+        const val = String(e.val || "");
+        plain(c, val, PP_X1 - PAD - textWidth(val, true), y + GLYPH_Y, BLACK, true);
+        y += 20;
+      } else if (e.t === "sep") {
+        fill(c, left, y + 4, width, 1, th.rule); y += 10;
+      } else if (e.t === "checklist") {
+        (e.items || []).slice(0, 6).forEach((it) => {
+          it = it && typeof it === "object" ? it : {};
+          const done = !!it.done;
+          checkbox(c, done ? "done" : "open", left, y + 2, BLACK);
+          drawRich(c, it.s || "", left + 20, y + 2, width - 20, BLACK, { strike: done });
+          y += 22;
+        });
+      }
+    }
+    c.restore();
+
+    // Kopf: Fläche in Theme-Farbe, Icon auf weißem Rechteck mit abgeschnittenen Ecken, Titel fett weiß
+    fill(c, PP_X0, PP_Y0, PP_X1 - PP_X0, PP_HEAD, th.head);
+    clipTo(c, PP_X0 + 28, PP_Y0, PP_X1 - PAD - PP_X0 - 28, PP_HEAD);
+    drawRich(c, `*${card.title || ""}*`, PP_X0 + 28, PP_Y0 + 4, 1000, WHITE);
+    c.restore();
+    fill(c, PP_X0 + 6, PP_Y0 + 3, 16, 18, WHITE);
+    fill(c, PP_X0 + 5, PP_Y0 + 4, 18, 16, WHITE);
+    icon(c, (typeof card.kind === "string" && KIND_TILE[card.kind]) || 1, PP_X0 + 6, PP_Y0 + 4, BLACK);
+  }
+
+  function drawPicpak(c, card, theme) {
+    const th = themeOf(theme);
+    if (!card || typeof card !== "object") {
+      centered(c, "Keine Karte", 142, true);
+    } else if (LAYOUTS.has(card.layout)) {
+      const hidden = ppLayout(c, card, th);
+      const day = card.day && typeof card.day === "object" ? card.day : {};
+      const n = (Number.isInteger(day.more) && day.more > 0 ? day.more : 0) + hidden;
+      ppFooter(c, n > 0 ? `+${n} weitere` : "", th);
+    } else {
+      ppElements(c, card, th);
+    }
+  }
+
+  // Jedes Pixel auf die nächste der vier Ankerfarben (Sicherung gegen Glättung)
+  function quantize(c) {
+    const img = c.getImageData(0, 0, W, H), d = img.data, pal = Object.values(PALETTE);
+    for (let i = 0; i < d.length; i += 4) {
+      let best = pal[0], bd = Infinity;
+      for (const p of pal) {
+        const dd = (d[i] - p[0]) ** 2 + (d[i + 1] - p[1]) ** 2 + (d[i + 2] - p[2]) ** 2;
+        if (dd < bd) { bd = dd; best = p; }
+      }
+      d[i] = best[0]; d[i + 1] = best[1]; d[i + 2] = best[2]; d[i + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+  }
+
   // ---------- Aktionen (Spec 012) ----------
 
   // Aktionen einer Karte: zuerst Abhaken bzw. Wieder offen für den fokussierten Checklistenpunkt,
@@ -483,9 +689,10 @@ const Render = (() => {
   }
 
   // card: Karte; view: {scroll, focus, actions: null|{focus}, pending:{itemId:'check'|'uncheck'}};
-  // nav: {index,total,info}; profile: Name des Kartenprofils (Standard playdate-400x240).
+  // nav: {index,total,info}; profile: Name des Kartenprofils (Standard playdate-400x240);
+  // theme: Farbvariante im Profil picpak (rot, gelb; sonst rot).
   // Rückgabe: {hits:[{x,y,w,h,focus|action}], focusables, actions, contentHeight}
-  function draw(canvas, card, view, nav, profile) {
+  function draw(canvas, card, view, nav, profile, theme) {
     prof = profileOf(profile);
     H = prof.H;
     view = prof.interactive ? view || {} : { scroll: 0, focus: -1, actions: null, pending: {} };
@@ -500,8 +707,11 @@ const Render = (() => {
 
     if (!assets) {
       drawStatus(c);
-    } else if (!card && !prof.interactive) {
-      centered(c, "Keine Karte", 142, true);
+    } else if (prof.name === "picpak-400x300") {
+      drawPicpak(c, card, theme);
+      c.restore();
+      quantize(c);
+      return { hits, focusables, actions, contentHeight };
     } else if (!card) {
       centered(c, "Leertaste halten und sprechen", 96, true);
       centered(c, "oder Text eingeben", 116, false);
@@ -629,8 +839,12 @@ const Render = (() => {
   // Größe eines Profils, z. B. für den Framebuffer der Web-UI
   function size(profile) { const p = profileOf(profile); return { name: p.name, W: p.W, H: p.H, interactive: p.interactive }; }
 
+  // Farbvarianten des Profils picpak (Spec 021): Name gültig oder Standard
+  function themeName(name) { return PP_THEMES[name] ? name : PP_DEFAULT_THEME; }
+
   return {
-    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, size, ready: () => !!assets,
+    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, size, themeName, ready: () => !!assets,
+    THEMES: Object.keys(PP_THEMES),
     TILE, W, H: DEFAULT.H, HEADER, FOOTER, LINE, CONTENT: DEFAULT.H - HEADER - FOOTER,
   };
 })();

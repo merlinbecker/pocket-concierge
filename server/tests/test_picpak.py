@@ -1,4 +1,4 @@
-"""Kartenprofil picpak-400x300 (Spec 014): Server-Renderer, Referenzbilder, CLI und Endpunkt."""
+"""Kartenprofil picpak-400x300 (Spec 014, eigenes Layout und vier Farben Spec 021): Renderer, Referenzbilder, CLI, Endpunkt."""
 import io
 import json
 from pathlib import Path
@@ -13,6 +13,10 @@ from test_concierge import send_cards
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "picpak"
 NAMES = sorted(p.stem for p in FIXTURES.glob("*.json"))
+THEMES = list(picpak.THEMES)
+CASES = [(n, t) for n in NAMES for t in THEMES]
+ANCHORS = {(0, 0, 0), (255, 255, 255), (255, 0, 0), (255, 255, 0)}
+RGB = {picpak.BLACK: (0, 0, 0), picpak.WHITE: (255, 255, 255), picpak.RED: (255, 0, 0), picpak.YELLOW: (255, 255, 0)}
 
 
 def load(name: str) -> dict:
@@ -33,75 +37,163 @@ def colors(img: Image.Image) -> set:
         else set(img.convert("RGB").getdata())
 
 
-def black_rows(img: Image.Image, x0: int, x1: int) -> list[int]:
+def rgb(img: Image.Image) -> Image.Image:
+    return img.convert("RGB")
+
+
+def dark_rows(img: Image.Image, x0: int, x1: int) -> list[int]:
     """Zeilen, in denen zwischen x0 und x1 mindestens ein schwarzes Pixel liegt."""
-    px = img.load()
-    return [y for y in range(img.height) if any(px[x, y] == 0 for x in range(x0, x1))]
+    px = rgb(img).load()
+    return [y for y in range(img.height) if any(px[x, y] == (0, 0, 0) for x in range(x0, x1))]
+
+
+def white(img: Image.Image, box) -> bool:
+    return colors(img.crop(box)) == {(255, 255, 255)}
+
+
+def cards_under_test() -> list[tuple[str, dict]]:
+    """Fixtures plus Grenzfälle: viele Einträge, lange Texte, leere Karte."""
+    long = "Sehr langer Eintrag " * 6
+    many = day_card(6, 6, more=3)
+    many["day"]["events"][0]["s"] = long
+    many["day"]["todos"][1]["done"] = True
+    summary = cards.validate_card({"v": 1, "layout": "day-summary",
+                                   "day": {"date": "2026-12-02", "phase": "abend", "theme": long,
+                                           "done": [f"Erledigt {i}" for i in range(6)],
+                                           "postponed": [{"s": long, "to": "übermorgen"} for _ in range(6)]}})
+    return [(n, load(n)) for n in NAMES] + [("viele", many), ("abend-viele", summary), ("leer", None)]
 
 
 def test_fixtures_exist():
     assert {"heute", "abend", "elemente"} <= set(NAMES)
-    for n in NAMES:
-        assert (FIXTURES / f"{n}.png").is_file(), n
+    assert THEMES == ["rot", "gelb"]
+    for n, t in CASES:
+        assert (FIXTURES / f"{n}-{t}.png").is_file(), (n, t)
+    assert all(p.stem.rsplit("-", 1)[-1] in THEMES for p in FIXTURES.glob("*.png")), "alte Referenzbilder"
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_png_format_size_and_colors(name):
-    data = picpak.render_png(load(name))
+@pytest.mark.parametrize("name,theme", CASES)
+def test_png_format_size_and_palette(name, theme):
+    """PNG mit Palette aus genau den vier Ankerfarben, 2 Bit je Pixel."""
+    data = picpak.render_png(load(name), theme)
     img = Image.open(io.BytesIO(data))
-    assert img.format == "PNG" and img.size == (400, 300) and img.mode == "1"
-    assert colors(img) <= {(0, 0, 0), (255, 255, 255)}
-    assert data[24] == 1 and data[25] == 0, "PNG-Kopf: Bittiefe 1, Graustufen"
+    assert img.format == "PNG" and img.size == (400, 300) and img.mode == "P"
+    pal = img.getpalette()
+    assert [tuple(pal[i:i + 3]) for i in range(0, len(pal), 3)] == [(0, 0, 0), (255, 255, 255), (255, 0, 0),
+                                                                     (255, 255, 0)]
+    assert colors(img) <= ANCHORS
+    assert data[24] == 2 and data[25] == 3, "PNG-Kopf: Bittiefe 2, Palette"
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_matches_reference_image(name):
+@pytest.mark.parametrize("name,theme", CASES)
+def test_matches_reference_image(name, theme):
     """Parität: der node-Test vergleicht render.js mit denselben Referenzbildern."""
-    got = picpak.render(load(name))
-    want = Image.open(FIXTURES / f"{name}.png").convert("1")
-    assert got.tobytes() == want.tobytes(), f"{name}: Referenzbild neu? python3 server/picpak.py --update-fixtures"
+    got = rgb(picpak.render(load(name), theme))
+    want = rgb(Image.open(FIXTURES / f"{name}-{theme}.png"))
+    assert got.tobytes() == want.tobytes(), f"{name}-{theme}: Referenzbild neu? python3 server/picpak.py --update-fixtures"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_margin_is_white_and_layout_fits(theme):
+    """Rand 16 px rundum weiß, alles Gezeichnete in 368×268; jede Textstelle liegt in der Nutzfläche."""
+    for name, card in cards_under_test():
+        c = picpak.render_canvas(card, theme)
+        img = c.img
+        for box in [(0, 0, 400, 16), (0, 284, 400, 300), (0, 0, 16, 300), (384, 0, 400, 300)]:
+            assert white(img, box), (name, theme, box)
+        for _, (x0, y0, x1, y1) in c.texts:
+            if card is not None:
+                assert 16 <= x0 and x1 <= 384 and 16 <= y0 and y1 <= 284, (name, theme, (x0, y0, x1, y1))
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_text_color_combinations(theme):
+    """Nur schwarz auf weiß/gelb und weiß auf rot/schwarz; nie gelber oder roter Text."""
+    allowed = {RGB[fg]: {RGB[bg] for bg in bgs} for fg, bgs in picpak.TEXT_ON.items()}
+    for name, card in cards_under_test():
+        c = picpak.render_canvas(card, theme)
+        assert c.texts, name
+        img = rgb(c.img)
+        for fg, box in c.texts:
+            assert fg in picpak.TEXT_ON, (name, fg)
+            seen = colors(img.crop(box)) - {RGB[fg]}
+            assert seen <= allowed[RGB[fg]], (name, theme, fg, box, seen)
+
+
+def test_theme_table_text_pairs():
+    for name, th in picpak.THEMES.items():
+        assert set(th.values()) <= set(picpak.PALETTE), name
+        assert th["today"] in picpak.TEXT_ON[th["today_fg"]], name
+        assert th["next"] in picpak.TEXT_ON[th["next_fg"]], name
+        for role in ("block", "stamp", "head"):     # weiße Schrift auf diesen Flächen
+            assert th[role] in picpak.TEXT_ON[picpak.WHITE], (name, role)
+    assert picpak.YELLOW not in picpak.TEXT_ON and picpak.RED not in picpak.TEXT_ON
+    assert picpak.RED not in picpak.TEXT_ON[picpak.BLACK]
+    assert picpak.YELLOW not in picpak.TEXT_ON[picpak.WHITE]
+
+
+def test_themes_differ_and_default(monkeypatch):
+    card = load("heute")
+    assert picpak.render_png(card, "rot") != picpak.render_png(card, "gelb")
+    monkeypatch.delenv("PDC_PICPAK_THEME", raising=False)
+    assert picpak.theme_name() == "rot" and picpak.theme_name("lila") == "rot"
+    assert picpak.render_png(card) == picpak.render_png(card, "rot")
+    monkeypatch.setenv("PDC_PICPAK_THEME", "gelb")
+    assert picpak.theme_name() == "gelb" and picpak.theme_name("rot") == "rot"
+    assert picpak.render_png(card) == picpak.render_png(card, "gelb")
+    monkeypatch.setenv("PDC_PICPAK_THEME", "lila")
+    assert picpak.theme_name() == "rot"
 
 
 def test_day_card_has_no_action_hint_and_shows_more():
-    """Fußzeile nur „+n weitere“, kein „A Aktionen“: rechts in der Fußzeile bleibt alles weiß."""
-    img = picpak.render(day_card(5, 6))
-    footer = img.crop((200, 281, 400, 300))
-    assert footer.getextrema() == (255, 255), "rechts in der Fußzeile steht nichts"
-    assert img.crop((0, 280, 400, 281)).getextrema() == (0, 0), "Trennlinie der Fußzeile"
-    assert img.crop((8, 282, 100, 298)).getextrema()[0] == 0, "links „+n weitere“"
+    """Fußzeile in der Nutzfläche nur „+n weitere“, kein „A Aktionen“: rechts bleibt alles weiß."""
+    img = rgb(picpak.render(day_card(5, 6), "gelb"))
+    assert white(img, (200, 265, 384, 284)), "rechts in der Fußzeile steht nichts"
+    assert colors(img.crop((16, 264, 384, 265))) == {(0, 0, 0)}, "Trennlinie der Fußzeile"
+    assert (0, 0, 0) in colors(img.crop((24, 266, 120, 283))), "links „+n weitere“"
 
 
 def test_day_rows_rule():
-    assert picpak.day_rows(5, 6) == (5, 4)
+    assert picpak.ROWS == 7
+    assert picpak.day_rows(5, 6) == (4, 3)
     assert picpak.day_rows(1, 8) == (1, 6)
-    assert picpak.day_rows(6, 6) == (6, 3)
+    assert picpak.day_rows(6, 6) == (4, 3)
     assert picpak.day_rows(0, 6) == (0, 6)
+    assert picpak.day_rows(6, 0) == (6, 0)
     assert picpak.day_rows(3, 3) == (3, 3)
     assert picpak.day_rows(0, 0) == (0, 0)
+    for a in range(8):
+        for b in range(8):
+            x, y = picpak.day_rows(a, b)
+            assert max(x, 1) + max(y, 1) <= 7 and x <= 6 and y <= 6
 
 
-def test_day_card_with_more_entries_uses_nine_rows():
-    """5 Termine und 6 To-dos: 5 + 4 Zeilen, die letzte To-do-Zeile endet vor der Fußzeile."""
-    img = picpak.render(day_card(5, 6))
-    # Kästchen der To-dos bei x 6–21: vier Kästchen unter dem Abschnittskopf
-    sec2 = 66 + 18 + 5 * 18 + 4
-    boxes = img.crop((6, sec2 + 18, 22, 280))
-    rows = black_rows(boxes, 0, 16)
+def test_rows_fit_above_footer():
+    """Größter Fall: 7 Zeilen zusammen; die letzte endet über der Fußzeile (y 264)."""
+    d = picpak.DAY
+    assert d["SEC1"] + 2 * d["ROW"] + d["GAP"] + 7 * d["ROW"] <= d["FOOT_Y"]
+    assert d["FOOT_Y"] + d["FOOT_H"] == 284
+
+
+def test_day_card_with_more_entries_uses_seven_rows():
+    """5 Termine und 6 To-dos: 4 + 3 Zeilen, die letzte To-do-Zeile endet vor der Fußzeile."""
+    img = picpak.render(day_card(5, 6), "gelb")
+    sec2 = 82 + 18 + 4 * 18 + 4
+    rows = dark_rows(img.crop((22, sec2 + 18, 38, 264)), 0, 16)
     starts = [y for i, y in enumerate(rows) if i == 0 or rows[i - 1] != y - 1]
-    assert len(starts) == 4
-    # Weniger Einträge: 3 + 3 wie im Web
-    img3 = picpak.render(day_card(3, 3))
-    assert img3.crop((0, 66 + 18 + 3 * 18 + 4 + 18 + 3 * 18, 400, 280)).getextrema() == (255, 255)
+    assert len(starts) == 3
+    img3 = picpak.render(day_card(3, 3), "gelb")
+    assert white(img3, (16, 82 + 18 + 3 * 18 + 4 + 18 + 3 * 18, 384, 264))
 
 
 def test_more_counts_hidden_entries():
     c = day_card(6, 6, more=2)
     assert len(c["day"]["events"]) == 6 and len(c["day"]["todos"]) == 6 and c["day"]["more"] == 2
-    # 6 + 3 gezeigt, 3 versteckt, plus 2 → „+5 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
-    a = picpak.render(c).crop((0, 281, 400, 300))
+    # 4 + 3 gezeigt, 5 versteckt, plus 2 → „+7 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
+    a = picpak.render(c).crop((0, 265, 400, 300))
     probe = picpak.Canvas()
-    picpak.footer(probe, "+5 weitere")
-    assert a.tobytes() == probe.img.crop((0, 281, 400, 300)).tobytes()
+    picpak.footer(probe, "+7 weitere")
+    assert a.tobytes() == probe.img.crop((0, 265, 400, 300)).tobytes()
 
 
 def test_without_card_and_broken_cards():
@@ -111,8 +203,9 @@ def test_without_card_and_broken_cards():
                                                     "cal": {"d": "x", "days": [1.0, None]}}},
                  {"v": 1, "title": None, "elements": [None, {"t": "bar", "value": "x"}, {"t": "icon", "tile": "9"},
                                                       {"t": "list", "items": [3, "a"]}]}]:
-        img = picpak.render(card)
-        assert img.size == (400, 300) and img.mode == "1"
+        for theme in THEMES:
+            img = picpak.render(card, theme)
+            assert img.size == (400, 300) and img.mode == "P" and colors(img) <= ANCHORS
 
 
 def test_text_helpers_like_render_js():
@@ -130,7 +223,11 @@ def test_cli_writes_png(tmp_path, capsys):
     out = tmp_path / "karte.png"
     assert picpak.main(["--card", str(src), "-o", str(out)]) == 0
     img = Image.open(out)
-    assert img.size == (400, 300) and img.mode == "1"
+    assert img.size == (400, 300) and img.mode == "P"
+    rot = out.read_bytes()
+    assert picpak.main(["--card", str(src), "--theme", "gelb", "-o", str(out)]) == 0
+    assert out.read_bytes() != rot
+    assert picpak.main(["--card", str(src), "--theme", "lila", "-o", str(out)]) == 2
     assert picpak.main(["--profile", "playdate-400x240", "--card", str(src), "-o", str(out)]) == 2
     assert picpak.main(["--card", str(tmp_path / "fehlt.json"), "-o", str(out)]) == 2
     # kein JSON → Textkarte, trotzdem ein Bild
@@ -150,7 +247,12 @@ def test_endpoint_local_with_token(server):
     assert r.headers["cache-control"] == "no-store"
     newest = c.get("/inbox").json()["cards"][-1]
     assert r.headers["x-pdc-card"] == str(newest["id"])
-    assert r.content == picpak.render_png({k: v for k, v in newest.items() if k not in ("id", "job", "ts")})
+    body = {k: v for k, v in newest.items() if k not in ("id", "job", "ts")}
+    assert r.content == picpak.render_png(body, "rot") and r.headers["x-pdc-theme"] == "rot"
+    r = lc.get("/internal/render/picpak?key=heute-2026-12-02&theme=gelb", headers={"X-Card-Token": CARD_TOKEN})
+    assert r.status_code == 200 and r.content == picpak.render_png(body, "gelb") and r.headers["x-pdc-theme"] == "gelb"
+    assert lc.get("/internal/render/picpak?key=heute-2026-12-02&theme=lila",
+                  headers={"X-Card-Token": CARD_TOKEN}).status_code == 400
     assert lc.get("/internal/render/picpak-400x300?key=heute-2026-12-02",
                   headers={"X-Card-Token": CARD_TOKEN}).status_code == 200
     assert lc.get("/internal/render/picpak?key=heute-2026-12-03", headers={"X-Card-Token": CARD_TOKEN}).status_code == 404

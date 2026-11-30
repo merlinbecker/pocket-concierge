@@ -1,5 +1,6 @@
 // Web-UI von Pocket Concierge: dünner Client für das Kartenprofil 400×240.
-// Mit ?profile=picpak Vorschau im Profil picpak-400x300 (E-Ink-Bilderrahmen, Spec 014): ohne Aktionen.
+// Mit ?profile=picpak Vorschau im Profil picpak-400x300 (E-Ink-Bilderrahmen, Spec 014): ohne Aktionen;
+// Farbvariante mit &theme=rot|gelb (Spec 021, ohne Angabe rot).
 // Zeigt Karten, schickt Eingaben (Text, Sprache, Auswahl, Abhaken) und bekommt neue Karten per Push.
 "use strict";
 
@@ -13,7 +14,9 @@
   const canvas = $("screen");
   // Gezeichnet wird in einen 400×240-Framebuffer (1 Bit). present() vergrößert ihn
   // pixelgenau in ganzen Gerätepixeln auf das sichtbare Canvas, ohne Glättung.
-  const PROFILE = Render.size(new URLSearchParams(location.search).get("profile") || "");
+  const QUERY = new URLSearchParams(location.search);
+  const PROFILE = Render.size(QUERY.get("profile") || "");
+  const THEME = Render.themeName(QUERY.get("theme") || "");
   const fb = document.createElement("canvas");
   fb.width = PROFILE.W; fb.height = PROFILE.H;
   let devScale = 1;
@@ -60,7 +63,7 @@
   function draw() {
     const card = current();
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
-    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() }, PROFILE.name);
+    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() }, PROFILE.name, THEME);
     if (state.view.actions && !state.layout.actions.length) state.view.actions = null;
     present();
     $("a").disabled = !state.layout.actions.length;
@@ -490,7 +493,7 @@
   // ---------- Start ----------
 
   if (!PROFILE.interactive) {
-    $("profile").textContent = `Kartenprofil ${PROFILE.name} (Vorschau, ohne Aktionen)`;
+    $("profile").textContent = `Kartenprofil ${PROFILE.name}, Theme ${THEME} (Vorschau, ohne Aktionen)`;
     canvas.setAttribute("aria-label", `Karte im Profil ${PROFILE.name}`);
   }
   $("text").value = session.get("pdc.draft");

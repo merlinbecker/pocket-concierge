@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
-"""Server-Renderer für das Kartenprofil „picpak-400x300“ (E-Ink-Bilderrahmen, Spec 014).
+"""Server-Renderer für das Kartenprofil „picpak-400x300“ (E-Ink-Bilderrahmen, Spec 014 und 021).
 
-Zeichnet eine geprüfte Karte als PNG 400×300, 1 Bit, nur Schwarz (0,0,0) und Weiß (255,255,255),
-ohne Glättung und ohne Dithering. Reine Darstellung: keine Aktionen, kein Fokus, kein Overlay.
+Zeichnet eine geprüfte Karte als Palettenbild 400×300 mit genau vier Farben, den Ankerfarben des
+Rahmens: Schwarz (0,0,0), Weiß (255,255,255), Rot (255,0,0), Gelb (255,255,0). Ohne Glättung und ohne
+Dithering. Reine Darstellung: keine Aktionen, kein Fokus, kein Overlay.
 
-Das Layout ist ein Nachbau des Web-Renderers (server/web/render.js, Profil picpak-400x300) und muss
-mit ihm pixelgleich bleiben. Das prüfen die Referenzbilder in server/tests/fixtures/picpak/ (pytest und
-node). Bei einer gewollten Änderung beide Renderer anpassen und die Referenzbilder neu schreiben:
+Eigenes Layout (Spec 021): rundum 16 px weißer Rand, gezeichnet wird nur in der Nutzfläche 368×268 ab
+(16,16). Mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik. Zwei
+Farbvarianten (Themes): `rot` (kräftig, Standard) und `gelb` (dezent); Standard über PDC_PICPAK_THEME.
+
+Der Web-Renderer (server/web/render.js, drawPicpak) zeichnet dasselbe pixelgleich. Das prüfen die
+Referenzbilder in server/tests/fixtures/picpak/ (<karte>-<theme>.png, pytest und node). Bei einer
+gewollten Änderung beide Renderer anpassen und die Referenzbilder neu schreiben:
 
     server/.venv/bin/python server/picpak.py --update-fixtures
 
 Karte als PNG:
 
-    server/.venv/bin/python server/picpak.py --card karte.json -o karte.png
+    server/.venv/bin/python server/picpak.py --card karte.json --theme gelb -o karte.png
     pocket-… | server/.venv/bin/python server/picpak.py --card - -o karte.png
 
 Pillow lädt nur die Bildtabellen und schreibt das PNG; gezeichnet wird mit ganzzahligen Rechtecken
@@ -36,12 +41,30 @@ import cards as cardlib
 
 PROFILE = "picpak-400x300"
 ALIASES = {"picpak": PROFILE, PROFILE: PROFILE}
-W, H, HEADER, FOOTER, PAD, LINE = 400, 300, 24, 20, 8, 18
+W, H, PAD, LINE = 400, 300, 8, 18
 GLYPH_Y, STRIKE_Y, UNDERLINE_Y = 1, 9, 14
-ROWS, ROWS_MAX, ROWS_MIN = 9, 6, 3        # Listenzeilen der Layout-Karten (Regel: specs/014-profil-picpak/spec.md)
 KIND_TILE = {"status": 4, "result": 2, "question": 8, "error": 3}
 LAYOUTS = {"day", "day-summary"}
-BLACK, WHITE = "#000", "#fff"
+
+# Ankerfarben des Rahmens; Reihenfolge = Palettenindex im PNG
+BLACK, WHITE, RED, YELLOW = "#000", "#fff", "#f00", "#ff0"
+PALETTE = {BLACK: (0, 0, 0), WHITE: (255, 255, 255), RED: (255, 0, 0), YELLOW: (255, 255, 0)}
+INDEX = {c: i for i, c in enumerate(PALETTE)}
+# Erlaubte Textfarben und ihre Hintergründe: schwarz auf weiß/gelb, weiß auf rot/schwarz
+TEXT_ON = {BLACK: {WHITE, YELLOW}, WHITE: {RED, BLACK}}
+
+# Themes (Spec 021): Rolle → Farbe. *_fg sind Textfarben auf der Fläche davor.
+THEMES = {
+    "rot": {"block": RED, "today": RED, "today_fg": WHITE, "stamp": RED, "hatch": RED, "icon": RED,
+            "rule": BLACK, "next": YELLOW, "next_fg": BLACK, "head": RED, "accent": RED},
+    "gelb": {"block": BLACK, "today": YELLOW, "today_fg": BLACK, "stamp": RED, "hatch": BLACK, "icon": BLACK,
+             "rule": BLACK, "next": YELLOW, "next_fg": BLACK, "head": BLACK, "accent": BLACK},
+}
+DEFAULT_THEME = "rot"
+
+# Nutzfläche (Spec 021): 16 px Rand, 368×268
+MARGIN = 16
+X0, Y0, X1, Y1 = MARGIN, MARGIN, W - MARGIN, H - MARGIN
 
 # Zellen im Tileset std (1-basiert, assets/tilemap/std.json), wie TILE in render.js
 BOX_OPEN, BOX_DONE, DSL_MAX = 10, 11, 8
@@ -53,9 +76,20 @@ def digit_cell(d: int) -> int:
     return 25 + 24 * (d // 4) + 2 * (d % 4)
 
 
-DAY = {"BLOCK_W": 96, "BLOCK_H": 60, "WEEK_X": 116, "WEEK_CW": 24, "RIGHT_X": 290, "RIGHT_W": 108,
-       "BAND_Y": 60, "SEC1": 66, "ROW": 18, "ROW_X": 28, "GAP": 4}
+# Layout der Tages- und Abendkarte, absolute Pixel (Begründung: specs/021-picpak-farbe/plan.md)
+DAY = {"BLOCK_W": 96, "BLOCK_H": 60, "WEEK_X": 132, "WEEK_CW": 22, "RIGHT_X": 292, "RIGHT_W": 92,
+       "BAND_Y": 76, "SEC1": 82, "ROW": 18, "ROW_X": 44, "GAP": 4, "FOOT_Y": 264, "FOOT_H": 20}
+ROWS, ROWS_MAX, ROWS_MIN = 7, 6, 3        # Listenzeilen der Layout-Karten (Regel: specs/021-picpak-farbe/spec.md)
+HEAD_H = 24                               # Kopf der Elementkarten
 WEEK_LETTERS = "MDMDFSS"
+
+
+def theme_name(theme: str | None = None) -> str:
+    """Theme oder Standard: PDC_PICPAK_THEME, sonst rot. Unbekannte Namen → Standard."""
+    if theme in THEMES:
+        return theme
+    env = (os.environ.get("PDC_PICPAK_THEME") or "").strip().lower()
+    return env if env in THEMES else DEFAULT_THEME
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS_DIR = Path(os.path.expanduser(os.environ.get("PDC_ASSETS_DIR") or str(ROOT / "assets"))).resolve()
@@ -189,12 +223,17 @@ def assets() -> Assets:
 # ---------- Zeichenfläche ----------
 
 class Canvas:
-    """1-Bit-Bild mit Clip-Rechteck; nur ganzzahlige Rechtecke und Bitmaps."""
+    """Palettenbild (vier Ankerfarben) mit Clip-Rechteck; nur ganzzahlige Rechtecke und Bitmaps.
+
+    texts protokolliert jede Textstelle als (Farbe, Rechteck im Clip) für den Farbtest (Spec 021).
+    """
 
     def __init__(self, w: int = W, h: int = H):
-        self.img = Image.new("1", (w, h), 255)
+        self.img = Image.new("P", (w, h), INDEX[WHITE])
+        self.img.putpalette([v for rgb in PALETTE.values() for v in rgb])
         self.clip = (0, 0, w, h)
         self.stack: list[tuple] = []
+        self.texts: list[tuple[str, tuple[int, int, int, int]]] = []
 
     def save(self):
         self.stack.append(self.clip)
@@ -214,7 +253,7 @@ class Canvas:
     def fill(self, x, y, w, h, color):
         box = self._box(int(x), int(y), int(w), int(h))
         if box:
-            self.img.paste(0 if color == BLACK else 255, box)
+            self.img.paste(INDEX[color], box)
 
     def stroke_rect(self, x, y, w, h, color):
         """strokeRect mit Linienbreite 1 auf halben Pixeln: Rahmen von floor(x) bis floor(x + w)."""
@@ -237,7 +276,12 @@ class Canvas:
             return
         x0, y0, x1, y1 = box
         mask = s.mask.crop((sx + x0 - dx, sy + y0 - dy, sx + x1 - dx, sy + y1 - dy))
-        self.img.paste(0 if color == BLACK else 255, box, mask)
+        self.img.paste(INDEX[color], box, mask)
+
+    def note_text(self, color, x, y, w, h):
+        box = self._box(int(x), int(y), int(w), int(h))
+        if box:
+            self.texts.append((color, box))
 
 
 # ---------- Text (wie render.js) ----------
@@ -266,6 +310,7 @@ def draw_text(c: Canvas, f: Font, s: str, x, y, color) -> int:
         if i is not None and ch != " ":
             c.blit(f.sheet, i, cx, y, color, w)
         cx += w + f.tracking
+    c.note_text(color, js_round(x), y, cx - js_round(x), f.sheet.ch)
     return cx
 
 
@@ -367,7 +412,9 @@ def checkbox(c: Canvas, done: bool, x, y, color):
     tile(c, BOX_DONE if done else BOX_OPEN, x, y, color)
 
 
-# ---------- Layout-Karten (Spec 013, Zeilenregel Spec 014) ----------
+
+
+# ---------- Layout-Karten (Spec 013, eigenes Layout und Zeilenregel Spec 021) ----------
 
 def day_rows(a: int, b: int) -> tuple[int, int]:
     """Zeilen der oberen und unteren Liste: zuerst je bis zu 3, freie Zeilen zuerst oben, je höchstens 6."""
@@ -390,17 +437,17 @@ def big_number(c: Canvas, s: str, x, y, color):
         x += 24
 
 
-def day_head(c: Canvas, day: dict):
+def day_head(c: Canvas, day: dict, th: dict):
     cal = day.get("cal") if isinstance(day.get("cal"), dict) else {}
-    c.fill(0, 0, DAY["BLOCK_W"], DAY["BLOCK_H"], BLACK)
+    c.fill(X0, Y0, DAY["BLOCK_W"], DAY["BLOCK_H"], th["block"])
     for k in range(4):
-        tile(c, SLANT + k, DAY["BLOCK_W"], k * 16, BLACK)
+        tile(c, SLANT + k, X0 + DAY["BLOCK_W"], Y0 + k * 16, th["block"])
     dnum = js_int(cal.get("d"))
     d = str(dnum) if dnum is not None else ""
-    big_number(c, d, 18 if len(d) == 1 else 6, 6, WHITE)
-    c.fill(60, 8, 28, 20, WHITE)
-    txt(c, cal.get("wd") or "", 66, 10, BLACK, True)
-    txt(c, cal.get("mon") or "", 60, 34, WHITE, True)
+    big_number(c, d, X0 + (18 if len(d) == 1 else 6), Y0 + 6, WHITE)
+    c.fill(X0 + 60, Y0 + 8, 28, 20, WHITE)
+    txt(c, cal.get("wd") or "", X0 + 66, Y0 + 10, BLACK, True)
+    txt(c, cal.get("mon") or "", X0 + 60, Y0 + 34, WHITE, True)
 
     days = cal.get("days") if isinstance(cal.get("days"), list) else []
     week = day.get("week") if isinstance(day.get("week"), list) else []
@@ -409,50 +456,52 @@ def day_head(c: Canvas, day: dict):
     for i in range(7):
         x = DAY["WEEK_X"] + i * cw
         on = today == i
-        col = WHITE if on else BLACK
+        col = th["today_fg"] if on else BLACK
         if on:
-            c.fill(x, 2, cw - 2, 52, BLACK)
-        txt(c, WEEK_LETTERS[i], x + 7, 4, col, True)
+            c.fill(x, Y0 + 2, cw - 2, 52, th["today"])
+        txt(c, WEEK_LETTERS[i], x + (cw - 2 - 8) // 2, Y0 + 4, col, True)
         n = js_str(days[i])[:2] if i < len(days) else ""
-        txt(c, n, x + js_round((cw - 2 - len(n) * 8) / 2), 22, col, False)
+        txt(c, n, x + js_round((cw - 2 - len(n) * 8) / 2), Y0 + 22, col, False)
         k = max(0, min(3, math.floor(js_num(week[i]) if i < len(week) else 0)))
         x0 = x + js_round((cw - 2 - (k * 6 - 2)) / 2)
         for j in range(k):
-            c.fill(x0 + j * 6, 44, 4, 4, col)
+            c.fill(x0 + j * 6, Y0 + 44, 4, 4, col)
         if i < 6 and not on and (today is None or i + 1 != today):
-            c.fill(x + cw - 1, 6, 1, 44, BLACK)
+            c.fill(x + cw - 1, Y0 + 6, 1, 44, BLACK)
 
+    rx, rw = DAY["RIGHT_X"], DAY["RIGHT_W"]
     if day.get("daytype"):
-        stamp = fit(js_str(day["daytype"]).upper(), DAY["RIGHT_W"] - 30, True)
-        c.fill(DAY["RIGHT_X"], 2, text_width(stamp, True) + 6, 18, BLACK)
-        txt(c, stamp, DAY["RIGHT_X"] + 3, 3, WHITE, True)
+        stamp = fit(js_str(day["daytype"]).upper(), rw - 26, True)
+        c.fill(rx, Y0 + 2, text_width(stamp, True) + 6, 18, th["stamp"])
+        txt(c, stamp, rx + 3, Y0 + 3, WHITE, True)
     phase = day.get("phase")
-    tile(c, PHASE.get(phase, PHASE["mittag"]) if isinstance(phase, str) else PHASE["mittag"], W - 18, 3, BLACK)
-    for i, line in enumerate(wrap(day.get("theme") or "", DAY["RIGHT_W"], True, 2)):
-        txt(c, line, DAY["RIGHT_X"], 22 + i * 16, BLACK, True)
+    tile(c, PHASE.get(phase, PHASE["mittag"]) if isinstance(phase, str) else PHASE["mittag"], X1 - 16, Y0 + 3,
+         th["icon"])
+    for i, line in enumerate(wrap(day.get("theme") or "", rw, True, 2)):
+        txt(c, line, rx, Y0 + 22 + i * 16, BLACK, True)
 
-    for x in range(0, W, 16):
-        tile(c, HATCH, x, DAY["BAND_Y"], BLACK)
+    for x in range(X0, X1, 16):
+        tile(c, HATCH, x, DAY["BAND_Y"], th["hatch"])
 
 
-def day_section(c: Canvas, y, cell, title):
-    tile(c, cell, 4, y, BLACK)
-    x = txt(c, title, 26, y, BLACK, True) + 6
-    c.fill(x, y + 8, W - 4 - x, 1, BLACK)
+def day_section(c: Canvas, y, cell, title, th: dict):
+    tile(c, cell, X0 + 4, y, th["icon"])
+    x = txt(c, title, X0 + 26, y, BLACK, True) + 6
+    c.fill(x, y + 8, X1 - 4 - x, 1, th["rule"])
 
 
 def row_y(sec, i):
     return sec + DAY["ROW"] + i * DAY["ROW"]
 
 
-def draw_layout(c: Canvas, card: dict) -> int:
+def draw_layout(c: Canvas, card: dict, th: dict) -> int:
     """Tageskarte bzw. Ergebniskarte; Rückgabe: Zahl der nicht gezeigten Einträge."""
     day = card.get("day") if isinstance(card.get("day"), dict) else {}
 
     def entries(a):
         return [r for r in a if isinstance(r, dict)] if isinstance(a, list) else []
 
-    day_head(c, day)
+    day_head(c, day, th)
     summary = card.get("layout") == "day-summary"
     top = entries(day.get("done") if summary else day.get("events"))
     bottom = entries(day.get("postponed") if summary else day.get("todos"))
@@ -460,142 +509,149 @@ def draw_layout(c: Canvas, card: dict) -> int:
     sec1 = DAY["SEC1"]
     sec2 = sec1 + DAY["ROW"] + max(nx, 1) * DAY["ROW"] + DAY["GAP"]
     hidden = len(top) - nx + len(bottom) - ny
-    rx = DAY["ROW_X"]
+    rx, hint_x, box_x = DAY["ROW_X"], X0 + 10, X0 + 6
     if summary:
-        day_section(c, sec1, 2, "ERLEDIGT")
+        day_section(c, sec1, 2, "ERLEDIGT", th)
         if not nx:
-            txt(c, "Nichts erledigt", 10, row_y(sec1, 0), BLACK, False)
+            txt(c, "Nichts erledigt", hint_x, row_y(sec1, 0), BLACK, False)
         for i, r in enumerate(top[:nx]):
             y = row_y(sec1, i)
-            checkbox(c, True, 6, y, BLACK)
-            txt(c, fit(r.get("s"), W - 4 - rx, False), rx, y, BLACK, False)
-        day_section(c, sec2, 4, "VERSCHOBEN")
+            checkbox(c, True, box_x, y, BLACK)
+            txt(c, fit(r.get("s"), X1 - 4 - rx, False), rx, y, BLACK, False)
+        day_section(c, sec2, 4, "VERSCHOBEN", th)
         if not ny:
-            txt(c, "Nichts verschoben", 10, row_y(sec2, 0), BLACK, False)
+            txt(c, "Nichts verschoben", hint_x, row_y(sec2, 0), BLACK, False)
         for i, r in enumerate(bottom[:ny]):
             y = row_y(sec2, i)
-            checkbox(c, False, 6, y, BLACK)
+            checkbox(c, False, box_x, y, BLACK)
             to = fit(r["to"], 64, True) if r.get("to") else ""
             tw = text_width(to, True) if to else 0
             if to:
-                txt(c, to, W - 6 - tw, y, BLACK, True)
-            txt(c, fit(r.get("s"), W - 6 - rx - (tw + 8 if tw else 0), False), rx, y, BLACK, False)
+                txt(c, to, X1 - 6 - tw, y, BLACK, True)
+            txt(c, fit(r.get("s"), X1 - 6 - rx - (tw + 8 if tw else 0), False), rx, y, BLACK, False)
         return hidden
-    day_section(c, sec1, 4, "TERMINE")
+    day_section(c, sec1, 4, "TERMINE", th)
     if not nx:
-        txt(c, "Keine Termine mehr", 10, row_y(sec1, 0), BLACK, False)
+        txt(c, "Keine Termine mehr", hint_x, row_y(sec1, 0), BLACK, False)
     for i, e in enumerate(top[:nx]):
         y = row_y(sec1, i)
-        col = WHITE if i == 0 else BLACK
+        col = th["next_fg"] if i == 0 else BLACK
         if i == 0:
-            c.fill(4, y - 1, W - 8, DAY["ROW"], BLACK)
-        x = txt(c, fit(e["time"], 64, True), 10, y, col, True) if e.get("time") else 10
-        tx = max(x + 12, 74)
-        txt(c, fit(e.get("s"), W - 8 - tx, False), tx, y, col, False)
-    day_section(c, sec2, BOX_DONE, "TO-DO")
+            c.fill(X0 + 4, y - 1, X1 - X0 - 8, DAY["ROW"], th["next"])
+        x = txt(c, fit(e["time"], 64, True), hint_x, y, col, True) if e.get("time") else hint_x
+        tx = max(x + 12, X0 + 74)
+        txt(c, fit(e.get("s"), X1 - 8 - tx, False), tx, y, col, False)
+    day_section(c, sec2, BOX_DONE, "TO-DO", th)
     if not ny:
-        txt(c, "Nichts offen", 10, row_y(sec2, 0), BLACK, False)
+        txt(c, "Nichts offen", hint_x, row_y(sec2, 0), BLACK, False)
     for i, it in enumerate(bottom[:ny]):
         y = row_y(sec2, i)
         done = bool(it.get("done"))
-        checkbox(c, done, 6, y, BLACK)
-        s = fit(it.get("s"), W - 8 - rx, False)
+        checkbox(c, done, box_x, y, BLACK)
+        s = fit(it.get("s"), X1 - 8 - rx, False)
         txt(c, s, rx, y, BLACK, False)
         if done:
             c.fill(rx, y + 8, text_width(s, False), 1, BLACK)
     return hidden
 
 
-def footer(c: Canvas, info: str):
-    c.fill(0, H - FOOTER, W, FOOTER, WHITE)
-    c.fill(0, H - FOOTER, W, 1, BLACK)
+def footer(c: Canvas, info: str, th: dict | None = None):
+    th = th or THEMES[DEFAULT_THEME]
+    fy, fh = DAY["FOOT_Y"], DAY["FOOT_H"]
+    c.fill(X0, fy, X1 - X0, fh, WHITE)
+    c.fill(X0, fy, X1 - X0, 1, th["rule"])
     c.save()
-    c.clip_rect(0, H - FOOTER, W, FOOTER)
-    draw_rich(c, info, PAD, H - FOOTER + 2, 1000, BLACK)
+    c.clip_rect(X0, fy, X1 - X0, fh)
+    draw_rich(c, info, X0 + PAD, fy + 2, 1000, BLACK)
     c.restore()
 
 
 # ---------- Elementkarten ----------
 
-def draw_elements(c: Canvas, card: dict):
-    top, bottom = HEADER, H
+def draw_elements(c: Canvas, card: dict, th: dict):
+    top, left, width = Y0 + HEAD_H, X0 + PAD, X1 - X0 - 2 * PAD
     c.save()
-    c.clip_rect(0, top, W, bottom - top)
+    c.clip_rect(X0, top, X1 - X0, Y1 - top)
     y = top + 6
     for e in card.get("elements") or []:
         if not isinstance(e, dict):
             continue
         t = e.get("t")
         if t == "text":
-            n = draw_rich(c, e.get("s") or "", PAD, y, W - 2 * PAD, BLACK)
+            n = draw_rich(c, e.get("s") or "", left, y, width, BLACK)
             y += max(n * LINE, LINE) + 2
         elif t == "list":
             for it in (e.get("items") or [])[:6]:
-                c.fill(PAD + 2, y + 8, 4, 2, BLACK)
-                c.fill(PAD + 3, y + 7, 2, 4, BLACK)
-                draw_rich(c, js_str(it), PAD + 12, y, W - 2 * PAD - 12, BLACK)
+                c.fill(left + 2, y + 8, 4, 2, th["accent"])
+                c.fill(left + 3, y + 7, 2, 4, th["accent"])
+                draw_rich(c, js_str(it), left + 12, y, width - 12, BLACK)
                 y += 20
         elif t == "icon":
-            icon(c, e.get("tile"), PAD, y, BLACK)
+            icon(c, e.get("tile"), left, y, BLACK)
             y += 20
         elif t == "bar":
             v = max(0.0, min(1.0, js_num(e.get("value"))))
             if e.get("label"):
-                draw_rich(c, e["label"], PAD, y, W - 2 * PAD, BLACK)
+                draw_rich(c, e["label"], left, y, width, BLACK)
                 y += LINE
-            c.stroke_rect(PAD + 0.5, y + 0.5, W - 2 * PAD - 1, 9, BLACK)
-            c.fill(PAD + 2, y + 2, math.floor((W - 2 * PAD - 4) * v), 6, BLACK)
+            c.stroke_rect(left + 0.5, y + 0.5, width - 1, 9, BLACK)
+            c.fill(left + 2, y + 2, math.floor((width - 4) * v), 6, th["accent"])
             y += 16
         elif t == "kv":
-            draw_rich(c, js_str(e.get("k") or ""), PAD, y, W / 2, BLACK)
+            draw_rich(c, js_str(e.get("k") or ""), left, y, width / 2, BLACK)
             val = js_str(e.get("val") or "")
-            plain(c, val, W - PAD - text_width(val, True), y + GLYPH_Y, BLACK, True)
+            plain(c, val, X1 - PAD - text_width(val, True), y + GLYPH_Y, BLACK, True)
             y += 20
         elif t == "sep":
-            c.fill(PAD, y + 4, W - 2 * PAD, 1, BLACK)
+            c.fill(left, y + 4, width, 1, th["rule"])
             y += 10
         elif t == "checklist":
             for it in (e.get("items") or [])[:6]:
                 it = it if isinstance(it, dict) else {}
                 done = bool(it.get("done"))
-                checkbox(c, done, PAD, y + 2, BLACK)
-                draw_rich(c, it.get("s") or "", PAD + 20, y + 2, W - 2 * PAD - 44, BLACK, strike=done)
+                checkbox(c, done, left, y + 2, BLACK)
+                draw_rich(c, it.get("s") or "", left + 20, y + 2, width - 20, BLACK, strike=done)
                 y += 22
     c.restore()
 
-    # Kopf: schwarz, Icon auf weißem Rechteck mit abgeschnittenen Ecken, Titel fett, keine Seitenzahl
-    c.fill(0, 0, W, HEADER, BLACK)
+    # Kopf: Fläche in Theme-Farbe, Icon auf weißem Rechteck mit abgeschnittenen Ecken, Titel fett weiß
+    c.fill(X0, Y0, X1 - X0, HEAD_H, th["head"])
     c.save()
-    c.clip_rect(28, 0, W - 28 - PAD, HEADER)
-    draw_rich(c, f"*{card.get('title') or ''}*", 28, 4, 1000, WHITE)
+    c.clip_rect(X0 + 28, Y0, X1 - PAD - X0 - 28, HEAD_H)
+    draw_rich(c, f"*{card.get('title') or ''}*", X0 + 28, Y0 + 4, 1000, WHITE)
     c.restore()
-    c.fill(6, 3, 16, 18, WHITE)
-    c.fill(5, 4, 18, 16, WHITE)
+    c.fill(X0 + 6, Y0 + 3, 16, 18, WHITE)
+    c.fill(X0 + 5, Y0 + 4, 18, 16, WHITE)
     kind = card.get("kind")
-    icon(c, KIND_TILE.get(kind, 1) if isinstance(kind, str) else 1, 6, 4, BLACK)
+    icon(c, KIND_TILE.get(kind, 1) if isinstance(kind, str) else 1, X0 + 6, Y0 + 4, BLACK)
 
 
 # ---------- Einstieg ----------
 
-def render(card: dict | None) -> Image.Image:
-    """Karte (wie vom Server geprüft) → Bild 400×300, Modus 1."""
+def render_canvas(card: dict | None, theme: str | None = None) -> Canvas:
+    th = THEMES[theme_name(theme)]
     c = Canvas()
     if not isinstance(card, dict):
         centered(c, "Keine Karte", 142, True)
     elif card.get("layout") in LAYOUTS:
-        hidden = draw_layout(c, card)
+        hidden = draw_layout(c, card, th)
         day = card.get("day") if isinstance(card.get("day"), dict) else {}
         more = js_int(day.get("more"))
         n = (more if more and more > 0 else 0) + hidden
-        footer(c, f"+{n} weitere" if n > 0 else "")
+        footer(c, f"+{n} weitere" if n > 0 else "", th)
     else:
-        draw_elements(c, card)
-    return c.img
+        draw_elements(c, card, th)
+    return c
 
 
-def render_png(card: dict | None) -> bytes:
+def render(card: dict | None, theme: str | None = None) -> Image.Image:
+    """Karte (wie vom Server geprüft) → Palettenbild 400×300 mit vier Farben."""
+    return render_canvas(card, theme).img
+
+
+def render_png(card: dict | None, theme: str | None = None) -> bytes:
     buf = io.BytesIO()
-    render(card).save(buf, "PNG")
+    render(card, theme).save(buf, "PNG")
     return buf.getvalue()
 
 
@@ -605,22 +661,31 @@ def profile_name(name: str) -> str | None:
 
 def update_fixtures() -> list[Path]:
     out = []
+    for old in FIXTURES.glob("*.png"):
+        old.unlink()
     for src in sorted(FIXTURES.glob("*.json")):
-        dst = src.with_suffix(".png")
-        dst.write_bytes(render_png(json.loads(src.read_text(encoding="utf-8"))))
-        out.append(dst)
+        card = json.loads(src.read_text(encoding="utf-8"))
+        for theme in THEMES:
+            dst = src.with_name(f"{src.stem}-{theme}.png")
+            dst.write_bytes(render_png(card, theme))
+            out.append(dst)
     return out
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Karte im Profil picpak-400x300 als PNG (1 Bit) zeichnen.")
+    ap = argparse.ArgumentParser(description="Karte im Profil picpak-400x300 als PNG (vier Farben) zeichnen.")
     ap.add_argument("--profile", default=PROFILE, help="Kartenprofil (nur picpak-400x300)")
+    ap.add_argument("--theme", help=f"Farbvariante: {', '.join(THEMES)} (Standard PDC_PICPAK_THEME, sonst "
+                                    f"{DEFAULT_THEME})")
     ap.add_argument("--card", help="Karte als JSON-Datei oder - für die Standardeingabe")
     ap.add_argument("-o", "--output", help="Ziel-PNG")
     ap.add_argument("--update-fixtures", action="store_true", help="Referenzbilder der Tests neu schreiben")
     args = ap.parse_args(argv)
     if not profile_name(args.profile):
         print(f"Unbekanntes Profil: {args.profile} (nur {PROFILE})", file=sys.stderr)
+        return 2
+    if args.theme is not None and args.theme not in THEMES:
+        print(f"Unbekanntes Theme: {args.theme} (nur {', '.join(THEMES)})", file=sys.stderr)
         return 2
     if args.update_fixtures:
         for p in update_fixtures():
@@ -637,7 +702,7 @@ def main(argv: list[str] | None = None) -> int:
     result, repaired = cardlib.parse_payload(text, "picpak")
     for r in repaired:
         print(f"repariert: {r}", file=sys.stderr)
-    Path(args.output).write_bytes(render_png(result[0]))
+    Path(args.output).write_bytes(render_png(result[0], args.theme))
     return 0
 
 

@@ -871,10 +871,12 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
 
 
 @app.get("/internal/render/{profile}")
-def internal_render(profile: str, req: Request, key: str = "", x_card_token: str | None = Header(None)):
-    """Karte als Bild im Profil picpak-400x300 (Spec 014): PNG 400×300, 1 Bit. Nur localhost, Card-Token.
+def internal_render(profile: str, req: Request, key: str = "", theme: str = "",
+                    x_card_token: str | None = Header(None)):
+    """Karte als Bild im Profil picpak-400x300 (Spec 014, 021): PNG 400×300, vier Farben. Nur localhost, Card-Token.
 
     key = Kartenschlüssel; ohne key die Tageskarte von heute (heute-<Datum>). Neueste Karte mit diesem Schlüssel.
+    theme = Farbvariante (rot, gelb); ohne theme der Standard aus PDC_PICPAK_THEME, sonst rot.
     """
     if not CARD_TOKEN or not hmac.compare_digest((x_card_token or "").encode(), CARD_TOKEN.encode()):
         raise HTTPException(403, "card token")
@@ -890,13 +892,16 @@ def internal_render(profile: str, req: Request, key: str = "", x_card_token: str
         import picpak  # Pillow erst hier: ohne Pillow läuft der übrige Server weiter
     except ImportError:
         raise HTTPException(503, "Pillow fehlt: server/requirements.txt installieren (sudo pocket-update)") from None
+    if theme and theme not in picpak.THEMES:
+        raise HTTPException(400, "unknown theme")
     rows = q("SELECT seq, job, body, ts FROM cards WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1",
              (key,))
     if not rows:
         raise HTTPException(404, "no card")
-    png = picpak.render_png(json.loads(rows[0]["body"]))
+    png = picpak.render_png(json.loads(rows[0]["body"]), theme or None)
     return Response(png, media_type="image/png",
-                    headers={"Cache-Control": "no-store", "X-PDC-Card": str(rows[0]["seq"])})
+                    headers={"Cache-Control": "no-store", "X-PDC-Card": str(rows[0]["seq"]),
+                             "X-PDC-Theme": picpak.theme_name(theme or None)})
 
 
 @api.get("/assets/{name}")
