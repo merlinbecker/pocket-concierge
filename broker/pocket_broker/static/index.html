@@ -29,6 +29,8 @@
       <p>Noch kein Passkey. Der erste Passkey lässt sich nur jetzt im Einrichtungsmodus anlegen (nur im Tailnet,
         nur solange es keinen gibt). Danach braucht jede heikle Aktion diesen Passkey.</p>
       <label>Name <input id="pk-first-name" value="Passkey 1" maxlength="40"></label>
+      <label id="setup-code-field" hidden>Einrichtungscode (am Terminal der Admin-Kennung:
+        <code>sudo pocket-broker setup-code</code>) <input id="setup-code" autocomplete="off" spellcheck="false"></label>
       <button id="btn-pk-first" type="button">Ersten Passkey anlegen</button>
     </div>
     <div id="setup-init" hidden>
@@ -53,6 +55,19 @@
       <input id="unseal-key" type="password" autocomplete="off" spellcheck="false" aria-label="Unseal-Schlüssel">
       <button type="submit">Entsperren</button>
     </form>
+  </section>
+
+  <section id="priv" hidden>
+    <h2>Privilegierte Aktionen</h2>
+    <p class="hint">Rollen haben kein allgemeines sudo (Härtung H1). Jede Freigabe braucht deinen Passkey.
+      Freigegeben wird genau der angezeigte Befehl (Hash); der Zweck ist eine Angabe der Rolle.</p>
+    <div id="priv-open"></div>
+    <h3>Freigaben für eine Zeitspanne</h3>
+    <table id="priv-grants"><thead><tr><th>#</th><th>Für</th><th>Aktion</th><th>Hash</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
+    <details>
+      <summary>Letzte Aktionen</summary>
+      <table id="priv-done"><thead><tr><th>#</th><th>Von</th><th>Befehl</th><th>Zustand</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
+    </details>
   </section>
 
   <section>

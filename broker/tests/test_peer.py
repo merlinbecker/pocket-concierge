@@ -17,7 +17,7 @@ STAT = "123 (python3 (x)) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 {start}
     ("0::/system.slice/pocket-broker-spool.service\n", 0, "dienst:pocket-broker-spool"),
     ("0::/user.slice/user-1000.slice/session-3.scope\n", 1000, "nutzer:1000"),
     ("0::/user.slice/user-0.slice/session-4.scope\n", 0, "admin"),
-    ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/pocket-role@bauen.service\n", 1000, "rolle:bauen"),
+    ("0::/user.slice/user-1000.slice/user@1000.service/app.slice/pocket-role@bauen.service\n", 1000, "nutzer:1000"),   # Nutzer-Unit gleichen Namens ist keine Rolle (Spec 016)
     ("0::/system.slice/pocket-role@Böse.service\n", 1000, "nutzer:1000"),
 ])
 def test_identity_from_cgroup(cgroup, uid, expected):

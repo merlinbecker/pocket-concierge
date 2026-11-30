@@ -8,8 +8,11 @@ Zugang (alle drei nötig):
 3. Eigene Broker-Sitzung (Cookie ``__Host-pkb``) mit CSRF-Token; für Eintragen, Freigeben, Verlängern,
    Entsperren und Aufheben der Sperre zusätzlich Passkey-Step-up (15 Minuten).
 
-Grenze bis Härtung H1: Ein lokaler Prozess unter der Kennung der Rollen kann Kopfzeilen 1 und 2 fälschen;
-den Passkey-Step-up nicht. Darum hängt alles, was Rechte erweitert, am Passkey.
+Grenze: Ein lokaler Prozess unter der Kennung der Rollen kann Kopfzeilen 1 und 2 fälschen (über die Frontdoor),
+den Passkey nicht. Darum hängt alles, was Rechte erweitert, am Passkey. Mit Härtung H1 (Spec 016) nimmt der
+Web-Socket nur Verbindungen aus der cgroup der Frontdoor an (``serve.py``), die Frontdoor läuft unter eigener
+Kennung, privilegierte Aktionen brauchen je Freigabe eine eigene Passkey-Bestätigung (Challenge gebunden an
+Anfrage, Hash, Art und Dauer), und der erste Passkey nur mit Einmal-Code vom Terminal.
 """
 import hashlib
 import hmac
@@ -175,6 +178,9 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         return ok(
             csrf=request.state.session["csrf"], stepup=stepup_left(request), status=st,
             secrets=broker.secrets(), requests=broker.requests(), grants=broker.grants(),
+            priv={"enabled": broker.priv.enabled,
+                  "requests": broker.priv.requests() if broker.priv.enabled else [],
+                  "grants": broker.priv.grants() if broker.priv.enabled else []},
             passkeys=[{"id": p["id"], "name": p["name"], "created": p["created"], "last_used": p["last_used"]}
                       for p in broker.passkeys()],
             roles=cfg.roles, services=cfg.deliver_targets, now=int(now()))
@@ -222,6 +228,9 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         first = not broker.passkeys()
         if first and not broker.setup_open():
             raise BrokerError("forbidden", "Einrichtungsmodus aus")
+        if first and cfg.hardening and not broker.take_setup_code(data.get("setup_code")):
+            broker.store.audit("nutzer", "passkey-registrierung", result="Einrichtungscode falsch")
+            raise BrokerError("setup_code", "Einrichtungscode fehlt oder falsch (sudo pocket-broker setup-code)")
         if not first:
             need_stepup(request)
         try:
@@ -245,22 +254,26 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         request.state.session["stepup_until"] = now() + cfg.stepup_seconds
         return ok(first=first)
 
-    @app.post(PREFIX + "/api/passkey/stepup")
-    async def passkey_stepup(request: Request):
-        data = await body(request)
-        challenge = take_challenge(request, "stepup")
+    def verify_passkey(request: Request, cred, challenge: bytes, event: str) -> dict:
         rp_id, origin = rp(request)
-        cred = data.get("credential") or {}
+        cred = cred if isinstance(cred, dict) else {}
         row = broker.store.one("SELECT * FROM passkeys WHERE cred_id=?", (str(cred.get("id", "")),))
         if not row:
-            broker.store.audit("nutzer", "step-up", result="unbekannter Passkey")
+            broker.store.audit("nutzer", event, result="unbekannter Passkey")
             raise BrokerError("forbidden", "Passkey unbekannt")
         try:
             count = passkey.verify_authentication(cred, challenge, rp_id, origin, row["public_key"], row["sign_count"])
         except passkey.PasskeyError as e:
-            broker.store.audit("nutzer", "step-up", result="abgelehnt", detail=str(e))
+            broker.store.audit("nutzer", event, result="abgelehnt", detail=str(e))
             raise BrokerError("forbidden", str(e)) from None
         broker.store.x("UPDATE passkeys SET sign_count=?, last_used=? WHERE id=?", (count, now(), row["id"]))
+        return row
+
+    @app.post(PREFIX + "/api/passkey/stepup")
+    async def passkey_stepup(request: Request):
+        data = await body(request)
+        challenge = take_challenge(request, "stepup")
+        row = verify_passkey(request, data.get("credential"), challenge, "step-up")
         request.state.session["stepup_until"] = now() + cfg.stepup_seconds
         broker.store.audit("nutzer", "step-up", result="ok", detail=row["name"])
         return ok(stepup=cfg.stepup_seconds)
@@ -344,6 +357,39 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         need_stepup(request)
         data = await body(request)
         return ok(grant=broker.extend("nutzer", gid, data.get("duration")))
+
+    # ---------- Privilegierte Aktionen (Spec 016, nur mit Härtung H1) ----------
+
+    @app.post(PREFIX + "/api/priv/{rid}/options")
+    async def priv_options(rid: int, request: Request):
+        data = await body(request)
+        key = broker.priv.binding(rid, data.get("mode"), data.get("duration"))
+        rp_id, _origin = rp(request)
+        creds = [p["cred_id"] for p in broker.passkeys()]
+        if not creds:
+            raise BrokerError("bad_request", "Noch kein Passkey")
+        options, challenge = passkey.authentication_options(rp_id, creds)
+        # Die Challenge gilt genau für diese Anfrage, diesen Hash, diese Art und Dauer.
+        request.state.session["challenge"] = (key, challenge, now() + CHALLENGE_TTL)
+        return ok(options=options)
+
+    @app.post(PREFIX + "/api/priv/{rid}/approve")
+    async def priv_approve(rid: int, request: Request):
+        data = await body(request)
+        key = broker.priv.binding(rid, data.get("mode"), data.get("duration"))
+        challenge = take_challenge(request, key)
+        verify_passkey(request, data.get("credential"), challenge, "priv-bestätigung")
+        return ok(**broker.priv.approve("nutzer", rid, data.get("mode"), data.get("duration"), key))
+
+    @app.post(PREFIX + "/api/priv/{rid}/deny")
+    async def priv_deny(rid: int, request: Request):
+        data = await body(request)
+        return ok(**broker.priv.deny("nutzer", rid, str(data.get("reason") or "")))
+
+    @app.post(PREFIX + "/api/priv/grants/{gid}/revoke")
+    def priv_revoke(gid: int):
+        broker.priv.revoke("nutzer", gid)
+        return ok()
 
     @app.post(PREFIX + "/api/lock")
     def lock():

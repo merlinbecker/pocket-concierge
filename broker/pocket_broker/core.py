@@ -6,10 +6,13 @@ Wer etwas auslöst, steht als ``actor`` im Protokoll: ``nutzer`` (Broker-Seite),
 Werte von Geheimnissen verlassen diese Schicht nur auf zwei Wegen: eingesetzt in einen Request an das
 gebundene Ziel (``use_http``) oder als Credential-Datei an einen freigegebenen Systemdienst (``deliver``).
 """
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import threading
 import time
 from collections import deque
@@ -40,7 +43,7 @@ MODE_LABEL = {"use": "benutzen", "deliver": "ausliefern"}
 ERROR_STATUS = {"sealed": 503, "unavailable": 503, "uninitialized": 503, "locked": 403, "no_grant": 403,
                 "binding": 403, "not_found": 404, "bad_request": 400, "too_large": 413, "rate_limited": 429,
                 "upstream": 502, "timeout": 504, "stepup": 401, "forbidden": 403, "conflict": 409,
-                "bad_key": 400, "paused": 429, "too_many": 429}
+                "bad_key": 400, "paused": 429, "too_many": 429, "priv_off": 403, "setup_code": 403}
 
 
 class BrokerError(Exception):
@@ -100,6 +103,8 @@ class Broker:
         for d in (cfg.outbox, cfg.notify_dir):
             d.mkdir(parents=True, exist_ok=True)
             os.chmod(d, 0o700)
+        from .priv import Priv     # spät, weil priv.py BrokerError aus diesem Modul nutzt
+        self.priv = Priv(self)
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
 
@@ -635,7 +640,44 @@ class Broker:
         return self.store.q("SELECT id, cred_id, name, created, last_used, sign_count FROM passkeys ORDER BY id")
 
     def setup_open(self) -> bool:
-        return self.cfg.setup_mode and not self.passkeys()
+        if self.passkeys():
+            return False
+        return self.cfg.setup_mode or self._setup_code_entry() is not None
+
+    SETUP_CODE_TTL = 15 * 60
+    SETUP_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    def _setup_code_entry(self) -> tuple[str, float] | None:
+        raw = self.store.get_state("setup_code")
+        if "|" not in raw:
+            return None
+        digest, until = raw.split("|", 1)
+        try:
+            if float(until) > self.now():
+                return digest, float(until)
+        except ValueError:
+            pass
+        return None
+
+    def new_setup_code(self, actor: str) -> dict:
+        """Mit Härtung H1: Einmal-Code für den ersten Passkey (nur root am Terminal, 15 Minuten)."""
+        if self.passkeys():
+            raise BrokerError("conflict", "Es gibt schon einen Passkey; weitere legt man auf /broker/ mit Passkey an")
+        code = "".join(secrets.choice(self.SETUP_CODE_ALPHABET) for _ in range(10))
+        until = self.now() + self.SETUP_CODE_TTL
+        self.store.set_state("setup_code", f"{hashlib.sha256(code.encode()).hexdigest()}|{until}")
+        self.store.audit(actor, "setup-code", detail="Einrichtungsmodus 15 Minuten offen")
+        return {"code": code, "valid_until": int(until)}
+
+    def take_setup_code(self, code) -> bool:
+        entry = self._setup_code_entry()
+        if not entry or not isinstance(code, str):
+            return False
+        given = hashlib.sha256(code.strip().upper().encode()).hexdigest()
+        if not hmac.compare_digest(given, entry[0]):
+            return False
+        self.store.set_state("setup_code", "")
+        return True
 
     def reset_passkeys(self, actor: str) -> int:
         n = len(self.passkeys())
@@ -643,8 +685,12 @@ class Broker:
         self.store.set_state("rp_id", "")
         self.store.set_state("origin", "")
         self.store.audit(actor, "passkeys-zurückgesetzt", detail=f"{n} entfernt")
-        self.notify("Rechte-Broker: Alle Passkeys wurden am Terminal zurückgesetzt. Der Einrichtungsmodus ist "
-                    "wieder offen, bis der Nutzer auf /broker/ einen neuen Passkey anlegt.")
+        if self.cfg.hardening:
+            self.notify("Rechte-Broker: Alle Passkeys wurden am Terminal zurückgesetzt. Mit Härtung H1 öffnet "
+                        "nur sudo pocket-broker setup-code (Admin-Kennung) den Einrichtungsmodus.")
+        else:
+            self.notify("Rechte-Broker: Alle Passkeys wurden am Terminal zurückgesetzt. Der Einrichtungsmodus ist "
+                        "wieder offen, bis der Nutzer auf /broker/ einen neuen Passkey anlegt.")
         return n
 
     # ================= Zustand =================
@@ -661,6 +707,9 @@ class Broker:
             "active_grants": len(self.grants()),
             "passkeys": len(self.passkeys()),
             "setup_open": self.setup_open(),
+            "hardening": self.cfg.hardening,
+            "setup_code_required": self.cfg.hardening,
+            "priv_open": len(self.store.q("SELECT id FROM priv_requests WHERE state='offen'")),
             "audit_ok": ok, "audit": msg,
             "updated": int(self.now()),
         }
@@ -678,6 +727,8 @@ class Broker:
     def tick(self) -> None:
         """Hintergrund (alle 30 s): Abläufe, Siegel-Hinweis, Statusdatei; täglich Protokoll kürzen."""
         self.expire()
+        if self.cfg.hardening:
+            self.priv.expire()
         self.check_seal_notice()
         if self.now() - float(self.store.get_state("last_prune", "0") or 0) > 86400:
             self.store.prune_audit(self.cfg.audit_days)

@@ -24,3 +24,11 @@ label.inline input { width: auto; }
 .state-ready { color: #170; font-weight: 600; }
 details { margin: .6rem 0; } summary { cursor: pointer; color: var(--accent); }
 .field { display: flex; gap: .4rem; } .field input:first-child { flex: 0 0 40%; }
+.priv-card { border: 1px solid var(--line); background: #fff; padding: .6rem; margin: .6rem 0; }
+.priv-card.raw { border: 2px solid var(--warn); }
+.priv-card pre, .priv-out { white-space: pre-wrap; word-break: break-all; background: #f3f3f3; padding: .4rem; margin: .3rem 0; font-size: .88rem; }
+.priv-card .row { align-items: center; flex-wrap: wrap; }
+.priv-card .row select { width: auto; }
+.badge { display: inline-block; padding: 0 .4rem; border: 1px solid var(--accent); border-radius: 3px; font-size: .82rem; margin-right: .3rem; }
+.badge.raw { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+.mono { font-family: ui-monospace, monospace; font-size: .85rem; }

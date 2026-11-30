@@ -1,6 +1,6 @@
 """Wer ruft an? Erkennung am Unix-Socket per SO_PEERCRED und cgroup (research.md, Abschnitt 5).
 
-- Prozesse einer Rolle laufen in ``pocket-role@<name>.service`` → ``rolle:<name>``
+- Prozesse einer Rolle laufen in ``system.slice/pocket-role@<name>.service`` → ``rolle:<name>``
 - andere systemd-Dienste → ``dienst:<unit ohne .service>``
 - root außerhalb eines Dienstes → ``admin`` (nur für ``pocket-broker`` am Terminal: sperren, Passkeys zurücksetzen)
 - alles andere (Shell per SSH, Nutzer-Sitzungen) → ``nutzer:<uid>``
@@ -49,11 +49,12 @@ def identity_from_cgroup(text: str, uid: int) -> str:
     else:
         path = text.splitlines()[-1].split(":", 2)[-1] if text.strip() else ""
     parts = [p for p in path.split("/") if p]
-    for part in reversed(parts):
-        m = ROLE_UNIT.fullmatch(part)
-        if m:
-            return f"rolle:{m.group(1)}"
+    # Nur Dienste des Systemmanagers: Eine Nutzer-Unit gleichen Namens (user.slice/…) ist keine Rolle.
     if parts and parts[0] == "system.slice":
+        for part in reversed(parts):
+            m = ROLE_UNIT.fullmatch(part)
+            if m:
+                return f"rolle:{m.group(1)}"
         for part in reversed(parts):
             m = SERVICE_UNIT.fullmatch(part)
             if m:

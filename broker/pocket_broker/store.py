@@ -1,7 +1,8 @@
 """SQLite des Brokers: alles außer den Geheimniswerten (die liegen nur in OpenBao).
 
 Tabellen: ``secrets`` (Metadaten, Ziel-Bindung, Attribute), ``requests`` (Anfragen der Rollen),
-``grants`` (Freigaben), ``passkeys``, ``state`` (Schlüssel/Wert) und ``audit`` (verkettetes Protokoll).
+``grants`` (Freigaben), ``passkeys``, ``state`` (Schlüssel/Wert), ``audit`` (verkettetes Protokoll) und mit
+Härtung H1 ``priv_requests``/``priv_grants`` (privilegierte Aktionen, Spec 016).
 
 Das Protokoll ist eine Hash-Kette: ``hash = SHA-256(prev_hash || kanonisches JSON des Eintrags)``.
 Wird ein Eintrag geändert, gelöscht oder eingefügt, passt die Kette ab dort nicht mehr (``verify``).
@@ -37,6 +38,16 @@ CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL,
   secret TEXT, target TEXT, result TEXT, size INTEGER, detail TEXT, prev TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS audit_ts ON audit (ts);
+CREATE TABLE IF NOT EXISTS priv_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL, action TEXT NOT NULL, params TEXT NOT NULL,
+  purpose TEXT, canonical TEXT NOT NULL, hash TEXT NOT NULL, display TEXT, klass TEXT, once_only INTEGER,
+  state TEXT NOT NULL, mode TEXT, duration TEXT, created REAL, decided REAL, finished REAL, exit_code INTEGER,
+  output TEXT, truncated INTEGER, reason TEXT, grant_id INTEGER);
+CREATE INDEX IF NOT EXISTS priv_requests_state ON priv_requests (state);
+CREATE TABLE IF NOT EXISTS priv_grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL, action TEXT NOT NULL, hash TEXT NOT NULL,
+  created REAL, expires REAL NOT NULL, state TEXT NOT NULL, request_id INTEGER, ended REAL);
+CREATE INDEX IF NOT EXISTS priv_grants_lookup ON priv_grants (identity, hash, state);
 """
 
 GENESIS = "0" * 64

@@ -8,10 +8,12 @@ name: Broker
 on:
   push:
     paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
-            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml"]
+            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml",
+            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv"]
   pull_request:
     paths: ["broker/**", "host/lib/broker.sh", "host/lib/pocket_secret.py", "host/lib/openbao-gpg-*.asc",
-            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml"]
+            "host/bin/pocket-broker", "host/bin/pocket-secret", "host/tests/test-broker.sh", ".github/workflows/broker.yml",
+            "host/lib/pocket_priv.py", "host/lib/pocket_privd.py", "host/bin/pocket-priv"]
   workflow_dispatch:
 
 permissions:

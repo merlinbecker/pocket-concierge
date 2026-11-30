@@ -38,6 +38,9 @@ class Config:
     max_open_requests: int = 10
     request_ttl_days: int = 7
     audit_days: int = 90
+    hardening: bool = False            # Härtung H1 (Spec 016): privilegierte Aktionen, Einrichtung nur mit Code
+    priv_socket: str = "/run/pocket-privd/privd.sock"
+    web_peer: str = ""                 # mit H1: nur Verbindungen aus dieser Identität am Web-Socket
 
     @property
     def db_path(self) -> Path:
@@ -68,7 +71,11 @@ class Config:
         def flag(name, default):
             return (env.get(name, default) or default).strip() == "1"
 
+        hardening = flag("PKB_HARDENING", "0")
         return cls(
+            hardening=hardening,
+            priv_socket=env.get("PKB_PRIV_SOCKET", "/run/pocket-privd/privd.sock"),
+            web_peer=(env.get("PKB_WEB_PEER", "dienst:pocket-frontdoor") if hardening else ""),
             data_dir=Path(env.get("PKB_DATA", "/var/lib/pocket-broker")),
             run_dir=Path(env.get("PKB_RUN", "/run/pocket-broker")),
             vault_socket=env.get("PKB_VAULT_SOCKET", "/run/openbao/openbao.sock"),
@@ -78,7 +85,7 @@ class Config:
             deliver_targets=[s for s in _list(env.get("PKB_DELIVER_TARGETS", "pocket-server"))
                              if SERVICE_NAME.fullmatch(s)],
             concierge=env.get("PKB_CONCIERGE_ROLE", "concierge") or "concierge",
-            setup_mode=flag("PKB_SETUP_MODE", "1"),
+            setup_mode=flag("PKB_SETUP_MODE", "1") and not hardening,
             allow_http_local=flag("PKB_ALLOW_HTTP_LOCAL", "0"),
             credentials_dir=env.get("CREDENTIALS_DIRECTORY", ""),
         )

@@ -72,7 +72,8 @@ async function registerPasskey(name) {
   try {
     const o = await call("passkey/options", { purpose: "register" });
     const cred = await navigator.credentials.create({ publicKey: creationOptions(o.options) });
-    const r = await call("passkey/register", { credential: credJSON(cred), name });
+    const r = await call("passkey/register", { credential: credJSON(cred), name, setup_code: $("setup-code").value.trim() });
+    $("setup-code").value = "";
     say(r.first ? "Erster Passkey angelegt. Einrichtungsmodus ist jetzt zu." : "Passkey angelegt.");
     await load();
   } catch (e) { say("Passkey nicht angelegt: " + e.message, true); }
@@ -103,6 +104,7 @@ function render() {
   const noPasskey = state.passkeys.length === 0;
   $("setup").hidden = !(noPasskey || st.vault === "uninitialized") && $("init-key").hidden;
   $("setup-passkey").hidden = !(noPasskey && st.setup_open);
+  $("setup-code-field").hidden = !st.setup_code_required;
   $("setup-init").hidden = st.vault !== "uninitialized";
   $("unseal").hidden = st.vault !== "sealed";
 
@@ -148,6 +150,77 @@ function render() {
     pk.appendChild(li);
   });
   $("btn-pk-add").disabled = noPasskey;
+  renderPriv();
+}
+
+// ---------- Privilegierte Aktionen (Härtung H1) ----------
+const PRIV_DURATIONS = [["1h", "1 Stunde"], ["1d", "1 Tag"], ["7d", "7 Tage"]];
+
+async function approvePriv(id, mode, duration) {
+  // Eigene Passkey-Bestätigung je Freigabe; die Challenge gilt nur für diese Anfrage, Art und Dauer.
+  const o = await call("priv/" + id + "/options", { mode, duration });
+  const cred = await navigator.credentials.get({ publicKey: requestOptions(o.options) });
+  await call("priv/" + id + "/approve", { mode, duration, credential: credJSON(cred) });
+}
+
+function infoBlock(info) {
+  const d = el("div");
+  if (!info || !Object.keys(info).length) return d;
+  if (info.current) d.appendChild(el("p", "Eingespielt ist " + info.current.slice(0, 12) + ". Neue Commits:", "hint"));
+  if (info.commits && info.commits.length) d.appendChild(el("pre", info.commits.join("\n")));
+  if (info.outside && info.outside.length) d.appendChild(el("p", "Außerhalb der Positivliste (deshalb Freigabe): " + info.outside.join(", "), "warn"));
+  if (info.diffstat && info.diffstat.length) { const det = el("details"); det.appendChild(el("summary", "Diffstat")); det.appendChild(el("pre", info.diffstat.join("\n"))); d.appendChild(det); }
+  return d;
+}
+
+function renderPriv() {
+  const p = state.priv || { enabled: false, requests: [], grants: [] };
+  $("priv").hidden = !p.enabled;
+  if (!p.enabled) return;
+  const box = $("priv-open"); box.textContent = "";
+  const open = p.requests.filter((r) => r.state === "offen");
+  if (!open.length) box.appendChild(el("p", "Keine offenen Anfragen.", "hint"));
+  open.forEach((r) => {
+    const d = r.display || {};
+    const card = el("div", undefined, "priv-card" + (d.raw ? " raw" : ""));
+    const head = el("p");
+    head.appendChild(el("strong", "#" + r.id + " " + (d.title || r.action) + " "));
+    head.appendChild(el("span", d.klass_label || d.klass, "badge" + (d.raw ? " raw" : "")));
+    if (d.raw) head.appendChild(el("span", "voller root-Zugriff", "badge raw"));
+    head.appendChild(el("span", " von " + r.identity + ", " + fmt(r.created)));
+    card.appendChild(head);
+    card.appendChild(el("pre", d.command || ""));
+    const argv = el("details"); argv.appendChild(el("summary", "argv, Umgebung, Zeitlimit"));
+    argv.appendChild(el("pre", JSON.stringify({ argv: d.argv, env: d.env, cwd: "/", timeout: d.timeout }, null, 1))); card.appendChild(argv);
+    card.appendChild(el("p", "Zweck (Angabe der Rolle): " + (r.purpose || ""), "hint"));
+    card.appendChild(el("p", "Hash " + r.hash, "mono"));
+    card.appendChild(infoBlock(d.info));
+    const row = el("div", undefined, "row");
+    row.appendChild(button("Einmal freigeben (Passkey)", "", action(() => approvePriv(r.id, "once"), "Freigegeben, wird ausgeführt.")));
+    if (!d.once_only) {
+      const sel = el("select"); PRIV_DURATIONS.forEach(([v, t]) => { const o = el("option", t); o.value = v; sel.appendChild(o); });
+      row.appendChild(sel);
+      row.appendChild(button("Für diese Zeit freigeben (nur genau dieser Befehl)", "secondary", action(() => approvePriv(r.id, "window", sel.value), "Freigegeben.")));
+    } else row.appendChild(el("span", "nur einmalig", "hint"));
+    row.appendChild(button("Ablehnen", "danger", action(() => call("priv/" + r.id + "/deny", { reason: prompt("Begründung (optional)") || "" }), "Abgelehnt.")));
+    card.appendChild(row);
+    box.appendChild(card);
+  });
+  const gb = $("priv-grants").tBodies[0]; gb.textContent = "";
+  p.grants.forEach((g) => {
+    const tr = el("tr"); [g.id, g.identity, g.action, g.hash.slice(0, 16) + "…", fmt(g.expires)].forEach((t) => tr.appendChild(el("td", String(t))));
+    const td = el("td"); td.appendChild(button("Entziehen", "danger", action(() => call("priv/grants/" + g.id + "/revoke", {}), "Entzogen.")));
+    tr.appendChild(td); gb.appendChild(tr);
+  });
+  const db = $("priv-done").tBodies[0]; db.textContent = "";
+  p.requests.filter((r) => r.state !== "offen").forEach((r) => {
+    const tr = el("tr"); [r.id, r.identity, (r.display || {}).command || r.action, r.state].forEach((t) => tr.appendChild(el("td", String(t))));
+    const td = el("td");
+    if (r.exit_code !== null && r.exit_code !== undefined) td.appendChild(el("span", "Exit " + r.exit_code + " "));
+    if (r.reason) td.appendChild(el("span", r.reason + " "));
+    if (r.output) { const det = el("details"); det.appendChild(el("summary", "Ausgabe")); det.appendChild(el("pre", r.output, "priv-out")); td.appendChild(det); }
+    tr.appendChild(td); db.appendChild(tr);
+  });
 }
 
 async function loadAudit() {
