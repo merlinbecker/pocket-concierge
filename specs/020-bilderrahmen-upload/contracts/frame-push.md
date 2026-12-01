@@ -8,6 +8,7 @@
 | `POCKET_CONCIERGE_FRAME_PUSH_PROFILE` | `picpak-400x300` | Profil für Einträge ohne `:profil` (einziges Profil: `picpak-400x300`, kurz `picpak`) |
 | `POCKET_CONCIERGE_FRAME_PUSH_PATH` | `/api/push/v1/frames/{frame_id}/image?dither=none` | Pfad beim Bilderrahmen-Dienst; Platzhalter setzt der Broker ein |
 | `POCKET_CONCIERGE_FRAME_PUSH_MORNING` | `05:30` | Wechsel des Rahmentags (HH:MM, Ortszeit) |
+| `POCKET_CONCIERGE_FRAME_PUSH_TIMES` | `05:30,12:00,17:00` | Uploadzeiten (Spec 027): je Fenster bis zur nächsten Zeit höchstens ein Upload, dazwischen keiner |
 | `POCKET_CONCIERGE_TZ` | `Europe/Berlin` | Zeitzone der Instanz (auch aus `remind.env`) |
 
 Nur für Tests: `PDC_FRAME_PUSH_SECRET_CMD`, `PDC_FRAME_PUSH_INBOX_CMD`, `PDC_FRAME_PUSH_STATE`, `PDC_DATA`.

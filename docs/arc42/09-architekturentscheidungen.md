@@ -635,6 +635,15 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Der Concierge kennt den Tag und wählt den Schwerpunkt; der Renderer bleibt dumm und rechnet nur die Regel. Playdate und Web ignorieren das Feld.
 - **Verworfen:** Zeilenhöhe 17 px (alles gedrängter, 16-px-Kästchen stoßen aneinander); feste Verteilung 4 + 4; Verteilung nach Anzahl ohne Wahl des Concierge.
 
+### ADR 65 – Bilderrahmen zu drei festen Zeiten
+
+*2026-12-01 · gebaut ([Spec 027](../../specs/027-picpak-feste-zeiten/spec.md)); präzisiert ADR 53 und 60*
+
+- **Kontext:** Der Rahmen bekam jede Änderung der Tageskarte (höchstens 1/min). Der Nutzer will genau drei Bilder am Tag, passend zur Tageszeit.
+- **Entscheidung:** Uploadzeiten (Standard 05:30, 12:00, 17:00; `POCKET_CONCIERGE_FRAME_PUSH_TIMES` bzw. Profil im Kartenverteiler) öffnen je ein Fenster bis zur nächsten Zeit; darin höchstens ein erfolgreicher Upload der neuesten Tageskarte, Nachholen mit Backoff höchstens bis zum Fensterende. Hat die Karte keine eigene Phase (`day.phase_auto`, vom Server gesetzt), kommt sie aus der Uploadzeit. Standardprofil PicPak im Kartenverteiler: Zeitplan mit diesen Zeiten, ohne „sofort beim Abhaken“.
+- **Begründung:** Ein Fenster übersteht Neustart, Tresorpause und eine spät kommende Tageskarte, ohne dass zwischen den Zeiten Bilder wechseln. Der Marker unterscheidet eine bewusst gewählte Phase von einer geschätzten.
+- **Verworfen:** Exakter Zeitpunkt ohne Nachholen (bis zu 7 Stunden altes Bild); Phase immer aus der Uploadzeit (überstimmt den Agenten).
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.

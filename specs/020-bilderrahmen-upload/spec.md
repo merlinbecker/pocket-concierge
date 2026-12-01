@@ -116,6 +116,8 @@ Der Nutzer trägt den Namen des Broker-Zugangs in `pocket-concierge.env` ein und
 - **FR-014**: Auswahlregel ab jetzt: neueste Karte mit Schlüssel `heute-T`; Abendkarten (`abend-T`) gehen nicht mehr auf den Rahmen. Abends bleibt die (zuletzt aktualisierte) Tageskarte stehen, um 05:30 folgt die neue, sobald es sie gibt.
 - **SC-006**: Eine Abendkarte löst keinen Upload aus; nur eine Abendkarte → kein Bild (pytest).
 
+**Nachtrag 2026-12-01 (Klarstellung):** Statt bei jeder Änderung lädt der Dienst nur noch zu drei festen Zeiten hoch (05:30, 12:00, 17:00, konfigurierbar), Phase aus der Uploadzeit: [Spec 027](../027-picpak-feste-zeiten/spec.md).
+
 ## Betroffene arc42-Kapitel
 
 5 (Bausteine), 6 (Szenario M), 7 (Unit), 8 (Broker-Identitäten), 9 (ADR 53), 11 (Risiken, Schuld abgebaut), 12, 13.

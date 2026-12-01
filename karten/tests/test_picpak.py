@@ -131,3 +131,49 @@ def test_migration_setzt_bestehende_picpak_auf_heute(make):
     assert on == {"heute"}
     assert json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])["rotation"] == ["heute"]
     assert v.store.meta("picpak_nur_heute")
+
+
+def test_drei_feste_zeiten_und_phase_aus_uploadzeit(make):
+    """Spec 027: Standardprofil des PicPak lädt nur ab 05:30, 12:00 und 17:00 hoch, dazwischen nichts; eine Karte
+    ohne eigene Tagesphase bekommt die Phase der Uploadzeit."""
+    from pocket_karten.core import PICPAK_PROFILE
+    assert PICPAK_PROFILE["zeiten"] == ["05:30", "12:00", "17:00"] and PICPAK_PROFILE["sofort_bei_abhaken"] is False
+    local = lambda h, m: dt.datetime(2025, 12, 1, h - 1, m, tzinfo=dt.timezone.utc).timestamp()  # noqa: E731
+    v, dev, fa, clock = setup(make, "upload", dict(PICPAK_PROFILE), Clock(local(7, 20)))
+    v.runner.answers["http"] = (0, "HTTP 200\n", b"{}")
+    day = today(v)
+    v.ingest("rolle:concierge", json.dumps(day_card(day)).encode())
+    clock.tick(6)
+    fa.step()
+    assert len(uploads(v)) == 1                   # erster Start: Karte zeigen
+    v.ingest("rolle:concierge", json.dumps(day_card(day, todos=("t5",))).encode())
+    for _ in range(3):
+        clock.tick(600)
+        fa.step()
+    assert len(uploads(v)) == 1                   # zwischen den Zeiten kein Upload, auch nicht bei Änderung
+    shown = v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))["zustand"]
+    morning_hash = json.loads(shown)["hash"]
+    clock.t = local(12, 0)
+    for _ in range(2):
+        fa.step()
+        clock.tick(6)
+    assert len(uploads(v)) == 2                   # 12:00: neuester Stand
+    v.ingest("rolle:concierge", json.dumps(day_card(day, todos=("t5",)) | {"topic": "heute"}).encode())
+    clock.t = local(17, 0)
+    for _ in range(2):
+        fa.step()
+        clock.tick(6)
+    assert len(uploads(v)) == 3                   # gleiche Karte, aber Phase „abend“ → neues Bild
+    fs = json.loads(v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))["zustand"])
+    assert fs["hash"] != morning_hash and fs["slot_open"] == 0
+
+
+def test_migration_setzt_bestehende_picpak_auf_drei_zeiten(make):
+    from pocket_karten.core import PICPAK_PROFILE
+    v = make(token="", picpak="schatten")
+    dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
+    v.update_device("admin", dev, aktualisierung={"art": "live"})
+    v.store.x("DELETE FROM meta WHERE k='picpak_drei_zeiten'")
+    v._picpak_fixed_times()
+    prof = json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])
+    assert prof == PICPAK_PROFILE and v.store.meta("picpak_drei_zeiten")

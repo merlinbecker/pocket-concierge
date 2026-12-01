@@ -139,7 +139,7 @@ Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock ba
 
 ## 7. Automatischer Upload auf den Bilderrahmen
 
-Der Dienst `pocket-frame-push` lädt die Tageskarte (nur diese, seit 2026-12-01) von selbst auf einen E-Ink-Bilderrahmen (Spec 020). Er ist eine eigene systemd-Unit; der Broker erkennt ihn daran als **`dienst:pocket-frame-push`**, unabhängig von jeder Rolle. Er braucht deshalb eine eigene Freigabe.
+Der Dienst `pocket-frame-push` lädt die Tageskarte (nur diese, seit 2026-12-01) zu drei festen Zeiten (Standard 05:30, 12:00, 17:00) von selbst auf einen E-Ink-Bilderrahmen (Spec 020). Er ist eine eigene systemd-Unit; der Broker erkennt ihn daran als **`dienst:pocket-frame-push`**, unabhängig von jeder Rolle. Er braucht deshalb eine eigene Freigabe.
 
 1. HTTP-Zugang für den Bilderrahmen-Dienst eintragen (Abschnitt 4), z. B. Name `rahmen-beispiel`, Methode `PUT`, Pfadmuster `/api/push/v1/frames/{frame_id}/image`, Attribut `frame_id=<id-des-rahmens>`.
 2. In `/etc/pocket-concierge/pocket-concierge.env` eintragen und einspielen:
@@ -150,6 +150,7 @@ POCKET_CONCIERGE_FRAME_PUSH=rahmen-beispiel                 # mehrere: "rahmen-a
 # POCKET_CONCIERGE_FRAME_PUSH_PROFILE=picpak-400x300       # einziges Profil; je Rahmen auch rahmen-a:picpak
 # POCKET_CONCIERGE_FRAME_PUSH_PATH=/api/push/v1/frames/{frame_id}/image?dither=none
 # POCKET_CONCIERGE_FRAME_PUSH_MORNING=05:30                # Wechsel auf den neuen Tag (Zeitzone POCKET_CONCIERGE_TZ)
+# POCKET_CONCIERGE_FRAME_PUSH_TIMES=05:30,12:00,17:00      # Uploadzeiten, dazwischen kein Upload (Spec 027)
 ```
 
 ```bash

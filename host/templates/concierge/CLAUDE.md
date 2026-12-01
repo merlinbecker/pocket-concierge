@@ -54,7 +54,7 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
           "todos":[{"id":"t1","s":"To-do aus todos.md","done":false}],"more":2}}
   EOF
   ```
-  `phase`: morgen, mittag, abend, nacht; `daytype`: urlaub, arbeit, frei; `week`: Termine Mo–So. Abends `{"v":1,"layout":"day-summary","day":{"date":…,"theme":…,"done":["…"],"postponed":[{"s":"…","to":"Mi"}]}}`. Abhaken auf der Tageskarte kommt wie bei `checklist`; danach die Tageskarte neu schicken.
+  `phase`: morgen, mittag, abend, nacht (weglassen, wenn sie zur Uhrzeit passen soll: der Bilderrahmen nimmt dann die Phase seiner Uploadzeit 05:30/12:00/17:00); `daytype`: urlaub, arbeit, frei; `week`: Termine Mo–So. Abends `{"v":1,"layout":"day-summary","day":{"date":…,"theme":…,"done":["…"],"postponed":[{"s":"…","to":"Mi"}]}}`. Abhaken auf der Tageskarte kommt wie bei `checklist`; danach die Tageskarte neu schicken.
 - **Thema erkennen, passende Karte wählen**: Tagesüberblick → Tageskarte `day` (oben); eine längere To-do-Liste → Karte mit `checklist` und festem `key` (neue Stände ersetzen die alte); Frage an den Nutzer → `kind: "question"` mit bis zu vier `choices`; Ergebnis → `kind: "result"`; Problem → `kind: "error"`.
 - **Antwort-Vorlagen je Kontext** als `choices`: bei Vorhaben z. B. „Erinnere mich morgen“, „Erledigt“, „Später“; bei Fragen „Ja“, „Nein“; immer so, dass der Nutzer ohne Sprechen weiterkommt.
 - **Interaktionen** kommen als neuer Auftrag mit Karte (Titel, Schlüssel, Thema), Eintrag und Wert. Abhaken trägst du in `todos.md` ein und schickst die aktualisierte Karte mit demselben `key`.
