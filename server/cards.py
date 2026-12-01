@@ -174,15 +174,17 @@ def _phase_now(now: dt.datetime) -> str:
     return "morgen" if 5 <= h < 11 else "mittag" if 11 <= h < 17 else "abend" if 17 <= h < 22 else "nacht"
 
 
-def phase_at(card: dict, when: dt.datetime) -> dict:
-    """Spec 027: Karte für eine bestimmte Uhrzeit (Uploadzeit des Bilderrahmens). Hat die Karte keine eigene
-    Tagesphase (``day.phase_auto``), kommt sie aus ``when``; sonst bleibt die Karte unverändert."""
+def phase_at(card: dict, when: dt.datetime | None = None, phase: str | None = None) -> dict:
+    """Spec 027/030: Karte für eine bestimmte Uploadzeit des Bilderrahmens. Hat die Karte keine eigene
+    Tagesphase (``day.phase_auto``), kommt sie aus ``phase`` (Ansicht des Zeitplans) bzw. aus der Uhrzeit ``when``;
+    sonst bleibt die Karte unverändert."""
     if not isinstance(card, dict) or card.get("layout") != "day":
         return card
     day = card.get("day")
     if not isinstance(day, dict) or day.get("phase_auto") is not True:
         return card
-    return {**card, "day": {**day, "phase": _phase_now(when)}}
+    name = phase if phase in PHASES.values() else (_phase_now(when) if when else None)
+    return {**card, "day": {**day, "phase": name}} if name else card
 
 
 def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None) -> dict:
