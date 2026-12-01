@@ -35,7 +35,7 @@
 - **Geräte-Ausgaben:** Erzeugt der Concierge sie selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25).
 - **MentraOS-Miniapp:** direkt an den Server, und Transkription von MentraOS oder eigenes Audio? Welches E-Ink-Display wird die Referenz für Abruf-Geräte?
 - **Bilderrahmen:** Hinweis „Stand <Zeit>“ auf dem Bild, wenn der Upload länger scheitert (braucht eine Zeitzonen-Regel für Web-Vorschau und Server)? Wie oft ruft der Rahmen tatsächlich ab (`next_poll_eta` beobachten)? Ersetzt `picpak-400x300` langfristig 400×240 im Web?
-- **Playdate-Client:** auf `assets/` umstellen (vorher prüfen, ob der Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz übernimmt); Aktionen-Overlay (Kurbel im Overlay?); Layout-Karten im Lua-Renderer (Meta-Tiles als `imagetable` oder eigene Bilder?); Idee des Nutzers: zwei Tilemaps „normal“ und „Overlay“ statt Invertieren, mit SDK und Hardware vergleichen.
+- **Playdate-Client:** auf `assets/` umstellen (vorher prüfen, ob der Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz übernimmt); Aktionen-Overlay und Kurbel im Overlay sind seit Spec 028 A gebaut (auf Hardware prüfen); Layout-Karten im Lua-Renderer (bis dahin Rückfall-`elements`; Meta-Tiles als `imagetable` oder eigene Bilder?); Idee des Nutzers: zwei Tilemaps „normal“ und „Overlay“ statt Invertieren, mit SDK und Hardware vergleichen.
 - **Tageskarte:** Variante „Als Nächstes“, Countdown, Auswahlregel für To-dos sind bewusst nicht Teil von Spec 013.
 - **Schrift:** weitere Größen (6×12, groß für Zahlen), Proportionalschrift?
 

@@ -46,7 +46,8 @@ Legende: [x] gebaut (im Repo, wirksam nach `sudo pocket-update`); [ ] offen. **S
 Server und Karten aus Meilenstein 2 werden weiterverwendet.
 
 - [x] Chunk-Ingest und Transkription auf dem Server; `tools/fake_playdate.py` für Tests ohne Hardware
-- [ ] Playdate auf echter Hardware: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry
+- [x] Playdate-Client mit Aktionen-Overlay, Checkliste, Abhaken und Kurbel-Rastung, eigener Geräteschlüssel über den Kartenverteiler ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) A, ohne Hardware geprüft)
+- [ ] Playdate auf echter Hardware: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry, Bedienung aus Spec 028 A
 - [ ] Inbox-Abruf und Renderer mit Tileset und Schrift aus `assets/`; Aktionen-Overlay (DSL 1.2); Layout-Karten (DSL 1.3, bis dahin Rückfall-Elemente)
 - [ ] Kopplung mit eigenem Geräteschlüssel (Spec 023)
 - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte

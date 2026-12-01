@@ -122,10 +122,10 @@ Die Abschnitte folgen dem Weg einer Eingabe: Geräte, pocket-server, Host-Werkze
 | --- | --- |
 | Recorder | Mikrofon → Sample → WAV; Downsampling auf ca. 8,8 kHz / 8 Bit |
 | Outbox | Offene Aufnahmen und Interaktionen; Chunking, Retry mit Backoff, Fortschritt |
-| Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht |
-| Renderer | Interpretiert die Karten-DSL |
+| Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht; gleicher `key` ersetzt die alte Fassung (Spec 028 A) |
+| Renderer | Interpretiert die Karten-DSL mit Systemschrift: `checklist` mit Kästchen und Fokus, `choices` nur im Overlay „Aktionen“ (Reihenfolge wie `render.js`), Layout-Karten über ihre Rückfall-`elements` (Spec 028 A) |
 | Asset-Cache | Tilesets und Bitmaps nach Hash |
-| Input | A halten = sprechen, A kurz = auswählen, Kurbel = scrollen, Steuerkreuz = Auswahl. Ziel laut [Karten-DSL 1.2](../karten-dsl.md#darstellung-und-bedienung-ab-12): A kurz öffnet bzw. bestätigt das Overlay „Aktionen“, B schließt (noch nicht umgesetzt, Kapitel 13) |
+| Input | A halten = sprechen, A kurz = Aktionen öffnen bzw. im Overlay bestätigen, B = Overlay schließen, ▲ ▼ und Kurbel (Rastung 40°) = Fokus über die Checklistenpunkte bzw. Auswahl im Overlay, ohne Einträge scrollt die Kurbel, ◀ ▶ = blättern ([Karten-DSL 1.2](../karten-dsl.md#darstellung-und-bedienung-ab-12), Spec 028 A) |
 
 ### Web-UI (Spec 007)
 
