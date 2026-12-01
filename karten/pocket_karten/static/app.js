@@ -41,7 +41,7 @@
   }
 
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
-  const ART = { web: "Web", playdate: "Playdate", picpak: "PicPak" };
+  const ART = { web: "Web", playdate: "Playdate", r1: "Rabbit R1", picpak: "PicPak" };
 
   // ---------- Geräte ----------
   function devices() {

@@ -28,12 +28,15 @@ import tempfile
 from dataclasses import dataclass
 
 NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
-RESERVED = {"concierge", "broker", "karten", "eingang", "geraet", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
+RESERVED = {"concierge", "broker", "karten", "eingang", "geraet", "r1", "login", "logout", "auth", "api", "web", "internal", "health", "rec", "task-text",
             "interaction", "inbox", "events", "assets", "gfx", "static", "index"}
 SAFE_PATH = re.compile(r"/[A-Za-z0-9._/@+-]*")
 UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
 KEYS = {"NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"}
-DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets", "geraet")
+DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets", "geraet", "r1")
+# Geräte von außen (Spec 028 B, ADR 66, Standard aus): nur die R1-Seite und die Geräte-API, nie Kopplung und Assets.
+# pocket-server lässt sie öffentlich nur mit PDC_PUBLIC_DEVICES=1 und nur mit Geräteschlüssel pkd_… zu.
+PUBLIC_DEVICE = ("r1", "rec", "task-text", "interaction", "inbox", "events")
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
@@ -329,7 +332,7 @@ def eingang_locations(socket_path: str, zone: str) -> list[str]:
 
 def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
                  listen: str = "", broker_public: bool = True, karten_socket: str = "",
-                 eingang_socket: str = "") -> list[str]:
+                 eingang_socket: str = "", devices_public: bool = False) -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
@@ -354,8 +357,17 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
     out += block("location = /health", ["return 404;"])
     out += block("location = /auth/check", ["return 404;"])
     if zone == "public":
-        out += ["    # Geräte-API nur im Tailnet"]
-        out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
+        if devices_public:
+            out += ["    # Geräte von außen (Spec 028 B): R1-Seite und Geräte-API, nur Geräteschlüssel (prüft pocket-server)"]
+            out += block("location = /r1", ["return 301 /r1/;"])
+            out += block(f"location ~ ^/({'|'.join(PUBLIC_DEVICE)})(/|$)", [
+                "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
+                "client_max_body_size 64k;"] + to_server)
+            rest = [d for d in DEVICE if d not in PUBLIC_DEVICE]
+            out += block(f"location ~ ^/({'|'.join(rest)})(/|$)", ["return 404;"])
+        else:
+            out += ["    # Geräte-API nur im Tailnet"]
+            out += block(f"location ~ ^/({'|'.join(DEVICE)})(/|$)", ["return 404;"])
         if broker_socket and broker_public:
             out += broker_locations(broker_socket, "public", to_server)
         else:
@@ -425,17 +437,22 @@ def render(sites: list[Site], a) -> str:
                   f'    "~^(?<pdc_a{i}>.*?)(?:^|;\\s*)__Host-pdc-[a-z]+=[^;]*(?<pdc_b{i}>.*)$" "$pdc_a{i}$pdc_b{i}";',
                   "  }"]
         prev = var
+    if devices_public(a):
+        # Spec 028 B: Bremse für die Geräte-API von außen (hinter Funnel kommt alles von 127.0.0.1, also gesamt)
+        lines += ["  limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;"]
     if a.entrance == "shared":
         lines += entry_block(a.port, rt)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",
                               karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
         lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock",
-                              broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
+                              broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
+                              devices_public=devices_public(a))
         lines.insert(0, SHARED_MARK)
     else:
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
         lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket,
-                              broker_public=broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
+                              broker_public=broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
+                              devices_public=devices_public(a))
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -486,6 +503,10 @@ def eingang_socket(a) -> str:
 
 def broker_public(a) -> bool:
     return str(getattr(a, "broker_public", "1")) != "0"
+
+
+def devices_public(a) -> bool:
+    return str(getattr(a, "devices_public", "0")) == "1"
 
 
 def sites_json(sites: list[Site], broker: bool = False, public: bool = True, karten: bool = False,
@@ -547,6 +568,8 @@ def main(argv=None) -> int:
     p.add_argument("--eingang-socket", default="", help="Web-Socket der Eingangs-Queue (Spec 024, leer = aus)")
     p.add_argument("--broker-public", choices=["0", "1"], default="1",
                    help="Rechte-Broker öffentlich für den Eigentümer (Spec 018); 0 = nur Tailnet")
+    p.add_argument("--devices-public", choices=["0", "1"], default="0",
+                   help="R1-Seite und Geräte-API öffentlich, nur mit Geräteschlüssel (Spec 028 B); 0 = nur Tailnet")
     p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
                    help="separate: Tailnet und öffentlich an eigenen Ports; shared: ein Eingang an --port (Spec 015)")
     p.add_argument("--name", default="")

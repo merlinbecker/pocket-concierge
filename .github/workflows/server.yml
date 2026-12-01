@@ -1,15 +1,16 @@
 # Prüft den POC-Server und die Web-UI: pytest mit Attrappen (kein Netz, kein Mistral,
 # kein Claude, kein Concierge), eine Syntaxprüfung der JavaScript-Dateien und die
 # Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010) und die
-# Renderer-Tests der Web-UI in node mit einer Canvas-Nachbildung (Spec 012).
+# Renderer-Tests der Web-UI in node mit einer Canvas-Nachbildung (Spec 012) und die Tests der
+# R1-Creation (clients/r1, Spec 028 B) mit Attrappen für DOM, fetch und die Ereignisse des R1.
 
 name: Server
 
 on:
   push:
-    paths: ["server/**", "karten/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "karten/**", "assets/**", "clients/**", "tools/tilemap/**", "tools/r1_qr.py", ".github/workflows/server.yml"]
   pull_request:
-    paths: ["server/**", "karten/**", "assets/**", "tools/tilemap/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "karten/**", "assets/**", "clients/**", "tools/tilemap/**", "tools/r1_qr.py", ".github/workflows/server.yml"]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +33,8 @@ jobs:
       - name: Tiles und Schriften prüfen
         run: python tools/tilemap/check.py
       - name: JavaScript-Syntax
-        run: for f in server/web/*.js; do node --check "$f"; done
+        run: for f in server/web/*.js clients/r1/*.js; do node --check "$f"; done
       - name: Renderer-Tests (node, ohne Browser)
         run: node --test server/web/test/render.test.js
+      - name: R1-Creation (node, ohne Browser und Gerät)
+        run: node --test clients/r1/test/app.test.js

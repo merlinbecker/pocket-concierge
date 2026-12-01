@@ -500,3 +500,80 @@ test("picpak: nur vier Farben, Rand 16 px weiß, unbekanntes Theme wie rot", asy
   assert.equal(Render.themeName("lila"), "rot");
   assert.deepEqual(local(renderPicpak(Render, card, "lila").img.data), local(renderPicpak(Render, card, "rot").img.data));
 });
+
+// ---------- Profil r1-240x282 (Spec 028 B) ----------
+
+const R1W = 240, R1H = 282;
+// images = false: Text mit Clip (Titel, Overlay) darf in der Attrappe über den Rand laufen, die Canvas schneidet ab
+const inR1 = (log, images = true) => {
+  for (const l of log.filter((x) => images && x[0] === "drawImage")) {
+    assert.ok(l[5] >= 0 && l[5] + l[7] <= R1W && l[6] >= 0 && l[6] + l[8] <= R1H, `drawImage außerhalb ${l}`);
+  }
+  for (const l of log.filter((x) => x[0] === "fillRect")) {
+    assert.ok(l[1] >= 0 && l[1] + l[3] <= R1W && l[2] >= 0 && l[2] + l[4] <= R1H, `fillRect außerhalb ${l}`);
+  }
+};
+
+test("r1: Profilgröße, Alias und Skalierung", async () => {
+  const { Render } = await loadRender();
+  assert.deepEqual(local(Render.size("r1")), { name: "r1-240x282", W: 240, H: 282, interactive: true });
+  assert.deepEqual(local(Render.size("r1-240x282")), { name: "r1-240x282", W: 240, H: 282, interactive: true });
+  assert.equal(Render.fitScale(240, 282, 1, "r1"), 1);
+  assert.equal(Render.fitScale(480, 600, 1, "r1"), 2);
+});
+
+test("r1: Tageskarte hochkant, alles innerhalb von 240×282, To-dos fokussierbar", async () => {
+  const { Render } = await loadRender();
+  const log = [];
+  const out = Render.draw(fakeCanvas(log), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
+  inR1(log);
+  const tiles = tileDraws(log);
+  const at = (cell) => tiles.filter((t) => t.cell === cell);
+  assert.equal(at(Render.TILE.HATCH).length, 15, "Schraffur über 240 px");
+  assert.deepEqual(local(at(Render.TILE.PHASE.mittag)), [{ cell: 15, dx: 222, dy: 3 }]);
+  // Woche als Zeile bei y 64, heute (Mittwoch) invertiert: Spalte 34 px
+  assert.ok(log.some((l) => l[0] === "fillRect" && l[1] === 1 + 2 * 34 && l[2] === 64 && l[3] === 33 && l[4] === 18));
+  // 3 Termine und 3 To-dos (zusammen höchstens 7 Zeilen)
+  assert.equal(out.focusables.length, 3);
+  const hits = out.hits.filter((h) => h.focus !== undefined);
+  assert.equal(hits.length, 3);
+  hits.forEach((h) => assert.ok(h.x >= 0 && h.x + h.w <= R1W && h.y >= 88 && h.y + h.h <= R1H - Render.FOOTER));
+  // Aktionen: Abhaken, dann „Zurück“ (keine Zurück-Taste am R1)
+  assert.deepEqual(local(out.actions.map((a) => a.type)), ["item", "back"]);
+  assert.equal(out.actions[1].label, "Zurück");
+});
+
+test("r1: Zeilenregel 7 Zeilen, je bis zu 5, day.focus", async () => {
+  const { Render } = await loadRender();
+  const p = { rows: 7, max: 5, focus: 4, fixed: false };
+  assert.deepEqual(local(Render.dayRows(7, 7, p)), [4, 3]);
+  assert.deepEqual(local(Render.dayRows(7, 7, p, "todos")), [3, 4]);
+  assert.deepEqual(local(Render.dayRows(1, 7, p)), [1, 5]);
+  assert.deepEqual(local(Render.dayRows(0, 7, p)), [0, 5]);
+  const many = { ...day, day: { ...day.day, focus: "todos",
+    events: Array.from({ length: 7 }, (_, i) => ({ time: `${10 + i}:00`, s: `Termin ${i}` })),
+    todos: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, s: `Aufgabe ${i}` })) } };
+  const log = [];
+  const out = Render.draw(fakeCanvas(log), many, { scroll: 0, focus: 3, actions: null }, nav, "r1");
+  inR1(log);
+  assert.equal(out.focusables.length, 4, "Schwerpunkt To-dos: 4 statt 3");
+});
+
+test("r1: Overlay schmal, modal, mit Zurück; generische Karten passen", async () => {
+  const { Render } = await loadRender();
+  for (const card of [todo, question, null, { id: 9, v: 1, title: "Ein sehr langer Titel für eine schmale Karte", kind: "result",
+    elements: [{ t: "text", s: "Ein langer Text, der auf 240 Pixel umbrechen muss, damit er auf den R1 passt." },
+      { t: "kv", k: "Quota", val: "42 %" }, { t: "bar", value: 0.5, label: "Woche" }, { t: "sep" }] }]) {
+    const log = [];
+    const out = Render.draw(fakeCanvas(log), card, { scroll: 0, focus: 0, actions: { focus: 0 } }, nav, "r1");
+    inR1(log, false);
+    if (card && card.choices) {
+      assert.equal(out.actions[out.actions.length - 1].type, "back");
+      assert.ok(out.hits.length === out.actions.length && out.hits.every((h) => h.action !== undefined));
+      out.hits.forEach((h) => assert.ok(h.x >= 0 && h.x + h.w <= R1W && h.y >= 0 && h.y + h.h <= R1H - Render.FOOTER));
+    }
+  }
+  // Standardprofil danach unverändert: kein Zurück-Eintrag
+  const out = Render.draw(fakeCanvas([]), question, { scroll: 0, focus: 0, actions: null }, nav);
+  assert.deepEqual(local(out.actions.map((a) => a.type)), ["choice", "choice"]);
+});

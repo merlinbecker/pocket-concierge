@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Teil A gebaut (2026-12-01), nicht auf echter Hardware erprobt; Teil B in Arbeit
+**Status**: Teil A und B gebaut (2026-12-01), beide nicht auf echter Hardware erprobt; Teil B mit Außenwirkung erst nach zwei Schaltern des Nutzers
 
 **Input**: Wunsch des Nutzers (über den Concierge, 01.12. abends): „Die Tageskarte (layout `day`, Spec 013) auf dem Playdate und auf dem Rabbit R1, über den Kartenverteiler (Spec 023, Geräteschlüssel `pkd_…`). In zwei Schritten mit je eigenem PR, damit schrittweise eingespielt werden kann. Playdate: D-Pad und Kurbel schalten durch die Einträge, A = Aktionsmenü, B = zurück. R1: eigenes Kartenprofil, Scrollrad und Seitentaste, Diktat per langem Druck.“
 
@@ -13,7 +13,7 @@
 Zwei Teile, zwei PRs:
 
 - **Teil A – Playdate**: Der Lua-Client bekommt die Bedienung aus Spec 012 (Aktionen-Overlay statt Knöpfen im Inhalt, Abhaken über die Aktionen, B schließt), zeichnet `checklist` (bisher übersprungen, also fehlten die To-dos der Tageskarte ganz) und die Kurbel schaltet mit Rastung durch die Einträge wie ▲ ▼. Er nimmt neue Fassungen einer Karte (gleicher `key`) an deren Stelle. Gekoppelt wird er mit einem eigenen Geräteschlüssel `pkd_…` über den Kartenverteiler; das funktioniert serverseitig schon (Spec 023), es fehlt nur die Anleitung.
-- **Teil B – Rabbit R1**: eigenes Kartenprofil `r1-240x282`, R1-Creation als statische Webseite, Zugang nur mit Geräteschlüssel. Details folgen in diesem Dokument mit PR B.
+- **Teil B – Rabbit R1**: eigenes Kartenprofil `r1-240x282` im Referenz-Renderer (Tageskarte hochkant mit 7 Listenzeilen), R1-Creation als statische Webseite unter `/r1/` (`clients/r1/`), Geräteart `r1` im Kartenverteiler, Diktat über die bestehende Aufnahme-API, Zugang von außen nur mit Geräteschlüssel hinter zwei Schaltern (ADR 66). Recherche zum Creations SDK: [research.md](research.md).
 
 ## Clarifications
 
@@ -35,6 +35,23 @@ Zwei Teile, zwei PRs:
 7. **Zugang**: Die Geräte-API ist weiterhin nur im Tailnet erreichbar (Spec 023, Annahme 4). Der Playdate braucht also wie bisher einen Weg ins Tailnet bzw. ins LAN des Servers; an diesem Weg ändert Teil A nichts.
 8. **Kein Serverteil**: Server und Kartenverteiler nehmen `pkd_…` am Playdate schon an (`server/main.py`, `require_token`, `karten_target`); Teil A ändert nur den Client und die Doku.
 
+
+### Annahmen dieser Spec (Teil B)
+
+1. **Creation = Webseite** in der WebView des R1, 240×282 px, Hardware-Ereignisse `sideClick`, `longPressStart`/`longPressEnd`, `scrollUp`/`scrollDown` (research.md, Abschnitt 2).
+2. **Mikrofon über `getUserMedia`**: Das SDK nennt dafür „standard mobile web technologies“ und hat keine eigene Audio- oder Sprach-API (research.md, Abschnitt 3). PCM aus dem AudioContext, 16 kHz mono `s16le`, Upload wie die Web-UI über `PUT /rec/{id}/chunk/{n}` und `POST /rec/{id}/done`; Ablage in IndexedDB bis zum erfolgreichen Upload (store-and-forward). Die Antwort kommt als Karte.
+3. **Repo-Ort**: im Repo pocket-concierge unter `clients/r1/` (ADR 66). Die Creation nutzt `server/web/render.js`, die Assets aus `assets/` und die Geräte-API unverändert; sie muss mit ihnen zusammen versioniert und eingespielt werden. pocket-server liefert sie unter `/r1/` aus (`render.js` direkt aus `server/web/`, Tiles und Schrift unter `/r1/gfx/`).
+4. **Zugang ohne GitHub-Login**: Der R1 ist nicht im Tailnet. Öffentlich erreichbar werden nur `/r1/` (statische Dateien ohne Daten) und die Geräte-API (`/inbox`, `/events`, `/interaction`, `/task-text`, `/rec/…`), nur mit Geräteschlüssel `pkd_…` in `X-Token`, nie mit dem gemeinsamen Token, nie Kopplung (`/geraet/…`) oder `/assets/`. Zwei Schalter, beide Standard aus: `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` (Frontdoor, `pocket-concierge.env`) und `PDC_PUBLIC_DEVICES=1` (pocket-server, `server.env`). Die Frontdoor bremst die öffentlichen Geräte-Pfade (20 Anfragen/s, Spitze 40, gesamt).
+5. **Schlüssel auf dem Gerät**: aus dem URL-Fragment `#k=…` des QR-Codes oder einmal eingegeben; gespeichert in `creationStorage.secure` (sonst `localStorage`); nie im Query-String; sperrbar auf `/karten/` (wirkt binnen 5 s, die Creation zeigt dann wieder die Eingabe).
+6. **Geräteart `r1`** im Kartenverteiler: Profil `r1-240x282`, interaktiv, Zustellweg `push-sse` (wie Web), Aktualisierung `live`; die Vorschau auf `/karten/` zeichnet im Profil des Geräts. Neue Typen sind wie immer aus; `eingang` ist bei interaktiven Geräten an.
+7. **Bedienung**: Rad = ▲ ▼ (Fokus über die To-dos, im Overlay die Auswahl); ist kein weiterer Eintrag da, scrollt es den Rest der Karte und blättert am Rand zur vorigen (oben, älter) bzw. nächsten Karte (unten, neuer). Seitentaste kurz = A; „Zurück“ als letzter Eintrag im Overlay; Seitentaste lang = Diktat. Am Rechner: ↑ ↓, ← →, Enter, Escape, Leertaste halten. Touch: Eintrag antippen = Fokus und Aktionen.
+8. **Profil `r1-240x282`**: Kopf wie 400×240 (Datumsblock, Schrägkante), rechts daneben Stempel, Phase, Thema; die Woche als eine Zeile darunter (Buchstabe und Tag, heute invertiert, Termine als Punkte); Schraffur; Listen mit zusammen 7 Zeilen, je bis zu 5, freie Zeilen zuerst an die obere bzw. an `day.focus` (4 Zeilen), wie die Regel aus Spec 026. Andere Karten generisch auf 240 px Breite. Fußzeile „Taste: Aktionen“ bzw. „Rad wählen · Taste ok“.
+9. **QR-Code**: Inhalt wie der Generator des Creations SDK (JSON mit `title`, `url`, `description`, `iconUrl`, `themeColor`), erzeugt lokal mit `tools/r1_qr.py` und `qrencode`; persönliche URL und Schlüssel nur zur Laufzeit, nie im Repo.
+
+### Offene Fragen an den Nutzer (Teil B)
+
+- **Öffentliche Geräte-API einschalten?** Nötig für den R1. Empfehlung: ja, nach dem Koppeln; beide Schalter setzen, `sudo pocket-update`, danach `pocket-status`. Die Angriffsfläche ist ein 256-Bit-Schlüssel je Gerät, sperrbar, gebremst; das gemeinsame Token gilt von außen nie.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 – Tageskarte durchgehen und abhaken (Priority: P1)
@@ -53,6 +70,22 @@ Zwei Teile, zwei PRs:
 1. **Given** auf `/karten/` ist ein Gerät „Playdate“ mit Schlüssel angelegt und `token = "pkd_…"` in `config.lua`, **Then** holt der Playdate seine Karten vom Kartenverteiler (Matrix „heute“ an) und Interaktionen gehen über ihn.
 2. **When** der Nutzer das Gerät auf `/karten/` sperrt, **Then** bekommt der Playdate binnen 5 s `401`.
 
+### User Story 4 – Tageskarte auf dem R1 (Priority: P1)
+
+1. **Given** ein R1 mit gekoppelter Creation und Matrix „heute“ an, **Then** zeigt er die Tageskarte hochkant: Datum, Woche, Termine und To-dos, zusammen bis zu 7 Zeilen.
+2. **When** das Rad dreht, **Then** wandert der Fokus durch die To-dos; Seitentaste, Seitentaste hakt ab (sofort vorgemerkt); „Zurück“ im Overlay schließt.
+3. **When** die Seitentaste gehalten wird, **Then** nimmt die Creation auf; beim Loslassen lädt sie das Diktat hoch, die Antwort kommt als Karte.
+
+### User Story 5 – Koppeln per QR-Code (Priority: P1)
+
+1. **Given** ein Gerät „R1“ (Art `r1`) mit Schlüssel auf `/karten/`, **When** der Nutzer den mit `tools/r1_qr.py` erzeugten QR-Code mit dem R1 scannt, **Then** öffnet sich die Creation, übernimmt den Schlüssel und zeigt die Karten; die Adresse enthält danach keinen Schlüssel mehr.
+2. **When** das Gerät auf `/karten/` gesperrt wird, **Then** zeigt die Creation binnen Sekunden wieder die Schlüsseleingabe.
+
+### User Story 6 – Von außen nur mit Schlüssel (Priority: P1)
+
+1. **Given** beide Schalter aus (Standard), **Then** antworten `/r1/` und die Geräte-API von außen mit 404 wie bisher.
+2. **Given** beide Schalter an, **Then** liefert `/r1/` die Seite; `/inbox` ohne Schlüssel, mit dem gemeinsamen Token oder mit falschem Schlüssel gibt 401; `/geraet/…` und `/assets/…` bleiben 404.
+
 ### Edge Cases
 
 - Karte ohne Checkliste und ohne `choices` (Statuskarte): A tut nichts, Kurbel scrollt.
@@ -68,16 +101,29 @@ Zwei Teile, zwei PRs:
 - **FR-A05**: Abhaken sendet `check`/`uncheck` mit `item`, idempotente Kennung, sofort vorgemerkt.
 - **FR-A06**: Gleicher `key` ersetzt die alte Karte; Ergebnis ersetzt Statuskarten des Jobs.
 - **FR-A07**: Anleitung zum Koppeln mit eigenem Schlüssel und zum Sperren des gemeinsamen Tokens.
+- **FR-B01**: Kartenprofil `r1-240x282` im Referenz-Renderer mit Tageskarte hochkant (7 Zeilen, je bis zu 5, `day.focus`), generischen Karten auf 240 px, schmalem Overlay mit „Zurück“, eigenen Hinweisen.
+- **FR-B02**: R1-Creation unter `/r1/` (`clients/r1/`): Karten per SSE (Rückfall Abfrage), Aktionen und Abhaken über `/interaction`, Diktat 16 kHz `s16le` über `/rec/…` mit Ablage in IndexedDB, Bedienung über die R1-Ereignisse und Tastatur.
+- **FR-B03**: Geräteschlüssel nur in `X-Token`, aus dem Fragment oder der Eingabe, im Gerätespeicher; bei 401 wieder die Eingabe.
+- **FR-B04**: pocket-server liefert `/r1/` und `/r1/gfx/…` ohne Anmeldung, mit eigener CSP; öffentlich nur mit `PDC_PUBLIC_DEVICES=1`, dort Geräte-API nur mit `pkd_…`.
+- **FR-B05**: Frontdoor mit `POCKET_FRONTDOOR_GERAETE_PUBLIC=1`: öffentlich `/r1/` und Geräte-API an pocket-server, gebremst; Kopplung und Assets 404; `r1` als Seitenname reserviert.
+- **FR-B06**: Kartenverteiler kennt die Art `r1` (Profil `r1-240x282`, interaktiv, `push-sse`).
+- **FR-B07**: `tools/r1_qr.py` erzeugt den QR-Inhalt im Format des Creations SDK; Anleitung `docs/anleitung-r1.md`.
 
 ## Success Criteria
 
 - Lua-Dateien sind syntaktisch gültiges Lua 5.4 (geprüft mit einem Lua-5.4-Interpreter).
 - Rauch-Test mit Attrappen der Playdate-API: Fokus wandert mit ▼ und Kurbel (39° kein Schritt, 41° ein Schritt), A öffnet das Overlay, B schließt, A, A legt eine `uncheck`- bzw. `check`-Interaktion in die Outbox.
 - Auf echter Hardware: offen (Verfassung, Prinzip V).
+- Teil B: Renderer-Tests im Profil `r1-240x282` (alles innerhalb 240×282, Zeilenregel, Overlay mit „Zurück“), Tests der Creation mit Attrappen (Schlüssel nur in der Kopfzeile und aus dem Fragment entfernt, Abhaken mit zwei Klicks, Rad, Tastatur, 401), pytest für `/r1/`, beide Schalter und den QR-Inhalt, Generator-Tests der Frontdoor und `nginx -t` der erzeugten Konfiguration.
 
 ## Betroffene arc42-Kapitel
 
-- **Kap. 5**: Playdate-Client (Input, Renderer, Inbox).
-- **Kap. 6**: Szenario Abhaken auf dem Playdate (wie Web, Verweis).
-- **Kap. 12**: Meilenstein 3 (Playdate-Renderer mit Aktionen).
-- **Kap. 13**: Offener Punkt „Playdate-Client“: Aktionen-Overlay erledigt, Layout-Karten im Lua-Renderer bleibt.
+- **Kap. 5**: Playdate-Client (Input, Renderer, Inbox); Teil B: R1-Creation, Renderer (Profil), Zugangsschicht, Frontdoor, Kartenverteiler (Art `r1`).
+- **Kap. 6**: Szenario Abhaken auf dem Playdate (wie Web, Verweis); Teil B: Ablauf „R1 koppeln, Karte, Diktat“.
+- **Kap. 7**: Schalter `PDC_PUBLIC_DEVICES` und `POCKET_FRONTDOOR_GERAETE_PUBLIC`.
+- **Kap. 8**: Kartenprofile (`r1-240x282`).
+- **Kap. 9**: ADR 66 (Repo-Ort der Creation, Zugang ohne GitHub-Login nur mit Geräteschlüssel).
+- **Kap. 11**: Risiken öffentliche Geräte-API, Schlüssel im QR-Code, Mikrofon in der WebView.
+- **Kap. 12**: Meilenstein 3 (Playdate-Renderer mit Aktionen), R1.
+- **Kap. 13**: Offener Punkt „Playdate-Client“: Aktionen-Overlay erledigt, Layout-Karten im Lua-Renderer bleibt; „Öffentliche Geräte-API?“ entschieden (ADR 66).
+- **Kap. 14**: Glossar Creation, R1, öffentliche Geräte-API.

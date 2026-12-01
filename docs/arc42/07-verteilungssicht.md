@@ -99,6 +99,8 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um; `pocket-up
 | `POCKET_CONCIERGE_HARDENING` | `pocket-concierge.env` | `0` (H0) | `1`: Härtung H1; derzeit nicht einschaltbar, weil die Tailnet-Zone noch fälschbar ist (ADR 48) | Nutzer mit `pocket-hardening` |
 | `POCKET_CONCIERGE_KARTEN` | `pocket-concierge.env` | `1` | `0`: kein Kartenverteiler | Nutzer |
 | `PDC_KARTEN_MODE` | `server.env` | `parallel` | `karten`: alle Geräte über den Kartenverteiler, gemeinsames Token nur noch als Bestandsgerät | Nutzer nach Neukoppeln |
+| `POCKET_FRONTDOOR_GERAETE_PUBLIC` | `pocket-concierge.env` | `0` | `1`: Frontdoor reicht `/r1/` und die Geräte-API von außen durch, gebremst (Spec 028 B, ADR 66) | Nutzer, nur zusammen mit `PDC_PUBLIC_DEVICES` |
+| `PDC_PUBLIC_DEVICES` | `server.env` | `0` | `1`: pocket-server nimmt `/r1/` und die Geräte-API von außen an, nur mit Geräteschlüssel (Spec 028 B) | Nutzer, für den Rabbit R1 |
 | `POCKET_CONCIERGE_KARTEN_PICPAK` | `pocket-concierge.env` | `schatten` (rendern ohne Upload) | `upload`: PicPak-Adapter lädt hoch, `pocket-frame-push` wird abgeschaltet | Nutzer |
 | `POCKET_CONCIERGE_FRAME_PUSH` | `pocket-concierge.env` | leer (aus) | Liste von Zugängen: `pocket-frame-push` lädt hoch (Spec 020) | Nutzer |
 | `POCKET_CONCIERGE_EINGANG` | `pocket-concierge.env` | `1` | `0`: keine Eingangs-Queue | Nutzer |

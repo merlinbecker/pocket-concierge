@@ -465,3 +465,31 @@ def test_site_name_passed_to_auth_check(tmp_path, home):
         assert block.count("set $pdc_site app;") == 2          # location = /app/ und location /app/
         assert "set $pdc_site dienst;" in block and "set $pdc_site concierge;" in block
     assert "set $pdc_site broker;" in tailnet and "set $pdc_site broker;" in public   # Spec 018
+
+
+def test_devices_public_default_off(tmp_path, home):
+    """Spec 028 B: ohne Schalter bleiben R1-Seite und Geräte-API öffentlich 404."""
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    conf = conf_of(tmp_path)
+    tail, pub = blocks(conf)
+    assert "location ~ ^/(rec|task-text|interaction|inbox|events|assets|geraet|r1)(/|$) {\n        return 404;" in pub
+    assert "limit_req" not in conf
+    with pytest.raises(fd.SiteError):
+        fd.make_site({"NAME": "r1", "TYPE": "static", "TARGET": str(home / "rolle/app/dist")}, str(home), PORTS)
+
+
+def test_devices_public_switch_on(tmp_path, home):
+    """Spec 028 B (ADR 66): nur /r1/ und die Geräte-API an pocket-server, Kopplung und Assets weiter 404."""
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--devices-public", "1")) == 0
+    conf = conf_of(tmp_path)
+    tail, pub = blocks(conf)
+    assert "limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;" in conf
+    loc = pub[pub.index("location ~ ^/(r1|rec|task-text|interaction|inbox|events)(/|$) {"):]
+    loc = loc[:loc.index("\n    }")]
+    assert "limit_req zone=pdc_geraete" in loc and "proxy_pass http://127.0.0.1:8001;" in loc
+    assert "proxy_set_header X-PDC-Zone public;" in loc
+    assert "location ~ ^/(assets|geraet)(/|$) {\n        return 404;" in pub
+    assert "location = /r1 {" in pub
+    assert "limit_req" not in tail
