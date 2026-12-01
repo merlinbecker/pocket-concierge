@@ -108,14 +108,15 @@ def test_zeitplan_mit_rotation(make):
     assert len(uploads(v)) == 2                   # 12:30: nächste Karte der Rotation
 
 
-def test_vorgabe_picpak_nur_heute(make):
-    """Nachtrag Spec 023 (Vorgabe des Nutzers 2026-12-01): neues PicPak-Gerät nur mit Typ heute, ohne Rotation."""
+def test_vorgabe_picpak_heute_und_abschluss(make):
+    """Spec 023/030 (Vorgabe des Nutzers 2026-12-01): PicPak mit Tageskarte, Abendkarte nur als Abschluss."""
     from pocket_karten.core import ARTS, PICPAK_TYPES
-    assert PICPAK_TYPES == ("heute",) and ARTS["picpak"][3]["rotation"] == ["heute"]
+    assert PICPAK_TYPES == ("heute", "abend")
+    assert ARTS["picpak"][3]["rotation"] == ["heute"] and ARTS["picpak"][3]["abschluss"] == "abend"
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
     on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
-    assert on == {"heute"}
+    assert on == {"heute", "abend"}
 
 
 def test_migration_setzt_bestehende_picpak_auf_heute(make):
@@ -128,16 +129,17 @@ def test_migration_setzt_bestehende_picpak_auf_heute(make):
     v.store.x("DELETE FROM meta WHERE k='picpak_nur_heute'")
     v._picpak_only_today()
     on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
-    assert on == {"heute"}
+    assert on == {"heute", "abend"}
     assert json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])["rotation"] == ["heute"]
     assert v.store.meta("picpak_nur_heute")
 
 
-def test_drei_feste_zeiten_und_phase_aus_uploadzeit(make):
-    """Spec 027: Standardprofil des PicPak lädt nur ab 05:30, 12:00 und 17:00 hoch, dazwischen nichts; eine Karte
-    ohne eigene Tagesphase bekommt die Phase der Uploadzeit."""
+def test_stuendlich_mit_abschluss_und_phase(make):
+    """Spec 030: Standardprofil lädt stündlich hoch (nur bei neuem Bild), Abendkarte nur zum Abschluss um 19:00,
+    Karte ohne eigene Tagesphase bekommt die Phase der Ansicht."""
     from pocket_karten.core import PICPAK_PROFILE
-    assert PICPAK_PROFILE["zeiten"] == ["05:30", "12:00", "17:00"] and PICPAK_PROFILE["sofort_bei_abhaken"] is False
+    assert PICPAK_PROFILE["zeiten"][0] == "05:30" and PICPAK_PROFILE["zeiten"][-1] == "19:00"
+    assert len(PICPAK_PROFILE["zeiten"]) == 15 and PICPAK_PROFILE["sofort_bei_abhaken"] is False
     local = lambda h, m: dt.datetime(2025, 12, 1, h - 1, m, tzinfo=dt.timezone.utc).timestamp()  # noqa: E731
     v, dev, fa, clock = setup(make, "upload", dict(PICPAK_PROFILE), Clock(local(7, 20)))
     v.runner.answers["http"] = (0, "HTTP 200\n", b"{}")
@@ -150,30 +152,35 @@ def test_drei_feste_zeiten_und_phase_aus_uploadzeit(make):
     for _ in range(3):
         clock.tick(600)
         fa.step()
-    assert len(uploads(v)) == 1                   # zwischen den Zeiten kein Upload, auch nicht bei Änderung
-    shown = v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))["zustand"]
-    morning_hash = json.loads(shown)["hash"]
-    clock.t = local(12, 0)
-    for _ in range(2):
-        fa.step()
-        clock.tick(6)
-    assert len(uploads(v)) == 2                   # 12:00: neuester Stand
-    v.ingest("rolle:concierge", json.dumps(day_card(day, todos=("t5",)) | {"topic": "heute"}).encode())
-    clock.t = local(17, 0)
-    for _ in range(2):
-        fa.step()
-        clock.tick(6)
-    assert len(uploads(v)) == 3                   # gleiche Karte, aber Phase „abend“ → neues Bild
+    assert len(uploads(v)) == 1                   # bis zur vollen Stunde kein Upload, auch nicht bei Änderung
+
+    def at(h):
+        clock.t = local(h, 0)
+        for _ in range(2):
+            fa.step()
+            clock.tick(6)
+
+    at(8)
+    assert len(uploads(v)) == 2                   # 08:00: neuester Stand
+    v.ingest("rolle:concierge", json.dumps({"layout": "day-summary", "day": {"date": day, "done": [
+        {"id": "d1", "s": "fertig"}]}}).encode())
+    at(9)
+    at(18)
+    assert len(uploads(v)) == 2                   # gleiches Bild, Abendkarte tagsüber nicht
+    at(19)
+    assert len(uploads(v)) == 3                   # Abschluss: Abendkarte
     fs = json.loads(v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))["zustand"])
-    assert fs["hash"] != morning_hash and fs["slot_open"] == 0
+    assert fs["card"].startswith("abend-") and fs["slot_open"] == 0
 
 
-def test_migration_setzt_bestehende_picpak_auf_drei_zeiten(make):
+def test_migration_setzt_bestehende_picpak_auf_standardprofil(make):
     from pocket_karten.core import PICPAK_PROFILE
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
     v.update_device("admin", dev, aktualisierung={"art": "live"})
-    v.store.x("DELETE FROM meta WHERE k='picpak_drei_zeiten'")
+    v.set_matrix("admin", "abend", dev, False)
+    v.store.x("DELETE FROM meta WHERE k='picpak_stuendlich'")
     v._picpak_fixed_times()
     prof = json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])
-    assert prof == PICPAK_PROFILE and v.store.meta("picpak_drei_zeiten")
+    on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
+    assert prof == PICPAK_PROFILE and on == {"heute", "abend"} and v.store.meta("picpak_stuendlich")

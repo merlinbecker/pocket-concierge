@@ -654,6 +654,15 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** Eigener Provider `voxtral-broker` (doppelte Einstellungen, zweites Opt-in-Wort); eigener Transkriptionsdienst mit Unit (Audio müsste zwischen Diensten wandern); Transkription in `pocket-eingang` (bekommt nur Text); Dienst-Zugang mit Credential-Datei (Key läge wieder beim Dienst); Rollen-Socket direkt aus Python (zweite Implementierung von Exit-Codes und Warten).
 - **Preis:** Ein Unterprozess je Aufnahme; Grenzen des Brokers gelten (20 MB, 60 s, 60 Aufrufe je Minute). Bei versiegeltem Tresor scheitert die Transkription statt zu warten.
 
+### ADR 68 – Bilderrahmen stündlich mit Start und Abschluss
+
+*2026-12-01 · gebaut ([Spec 030](../../specs/030-picpak-stuendlich/spec.md)); ersetzt die Zeiten aus ADR 65, lockert den Nachtrag „nur Tageskarte“ zu ADR 60*
+
+- **Kontext:** Drei Bilder am Tag waren dem Nutzer zu wenig; der Tag soll mit einem Start beginnen und mit einem Abschluss (erledigt/verschoben) enden.
+- **Entscheidung:** Uploadzeiten Start 05:30, stündlich 06:00–18:00, Abschluss 19:00 (`POCKET_CONCIERGE_FRAME_PUSH_TIMES` mit Reihen, Profil im Kartenverteiler). Ansicht aus der Position in der Zeitliste (erste morgen, letzte abend, sonst mittag); zur letzten Zeit die Abendkarte (Profilfeld `abschluss`), sonst nie. Fensterregel und Hash-Regel aus ADR 65 bleiben.
+- **Begründung:** Stündlich reicht für einen Rahmen an der Wand, der Hash verhindert Uploads ohne neues Bild; die Position macht den Abschluss unabhängig von der Uhrzeit.
+- **Verworfen:** Ansicht aus der Uhrzeit; Rotation heute/abend; Upload bei jeder Änderung.
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.

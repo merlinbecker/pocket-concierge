@@ -121,10 +121,28 @@ class FrameAdapter:
                 return best
         return now + 86400
 
+    def slot_start(self, prof: dict, now: float) -> float:
+        """Beginn des laufenden Zeitfensters (letzte Zeit des Profils ≤ now)."""
+        times = self.fp.parse_times(",".join(prof.get("zeiten") or ["05:30"]), [])
+        return self.fp.slot_bounds(now, self.v.tz, times)[0]
+
+    def view(self, prof: dict, at: float) -> str:
+        """Spec 030: Ansicht zur Uploadzeit ``at`` (erste Zeit morgen, letzte abend = Abschluss, sonst mittag)."""
+        times = self.fp.parse_times(",".join(prof.get("zeiten") or ["05:30"]), [])
+        start, _ = self.fp.slot_bounds(at, self.v.tz, times)
+        return self.fp.slot_view(start, self.v.tz, times)
+
     def choose(self, dev, fs: dict, now: float, rotate: bool):
         """Karte, die der Rahmen jetzt zeigen soll (Zeile aus candidates) oder None."""
         prof = json.loads(dev["aktualisierung"] or "{}")
         cands = self.candidates(dev["id"], now)
+        closing_type = prof.get("abschluss") if prof.get("art") == "zeitplan" else None
+        if closing_type and cands:            # Spec 030: Abendkarte nur als Abschluss, sonst nie
+            if self.view(prof, fs.get("slot_at") or now) == "abend":
+                hit = next((c for c in cands if c["typ"] == closing_type), None)
+                if hit:
+                    return hit
+            cands = [c for c in cands if c["typ"] != closing_type]
         if not cands:
             return None
         if prof.get("art") != "zeitplan" or not prof.get("rotation"):
@@ -172,7 +190,7 @@ class FrameAdapter:
                     self.save(dev["id"], fs)
                     return
                 rotate, fs["slot_due"], fs["slot_keys"] = True, 0, []
-                fs["slot_open"], fs["slot_at"] = 1, fs["next_slot"]
+                fs["slot_open"], fs["slot_at"] = 1, self.slot_start(prof, now)
                 fs["next_slot"] = self.next_time(prof.get("zeiten") or ["05:30"], now)
             takt = int(prof.get("takt_min") or 0) * 60
             if takt and now >= max(fs["next_takt"], dev["naechstes_wecken"] or 0):
@@ -187,7 +205,7 @@ class FrameAdapter:
         if strict and not fs["slot_open"]:     # zwischen den Uploadzeiten kein Upload (Spec 027)
             self.save(dev["id"], fs)
             return
-        image = self.image(card, fs["slot_at"] if strict else 0)
+        image = self.image(card, fs["slot_at"] if strict else 0, self.view(prof, fs["slot_at"]) if strict else None)
         if image is None:
             self.save(dev["id"], fs)
             return
@@ -206,9 +224,10 @@ class FrameAdapter:
             fs["slot_open"] = 0
         self.save(dev["id"], fs)
 
-    def image(self, card, at: float = 0) -> tuple[str, bytes] | None:
-        """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase deren Phase."""
-        tag = (card["seq"], f"picpak@{int(at)}")
+    def image(self, card, at: float = 0, view: str | None = None) -> tuple[str, bytes] | None:
+        """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase die Phase der Ansicht
+        ``view`` bzw. der Uhrzeit."""
+        tag = (card["seq"], f"picpak@{int(at)}:{view or ''}")
         cached = self.cache.get(tag)
         if cached:
             return (cached[0], cached[1]) if cached[1] else None
@@ -217,7 +236,7 @@ class FrameAdapter:
             import picpak  # noqa: PLC0415
             body = json.loads(card["body"])
             if at:
-                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz))
+                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view)
             png = picpak.render_png(body)
         except Exception as e:  # noqa: BLE001  kaputte Karte: nicht jede Sekunde neu versuchen
             log.warning("Karte %s (#%s) nicht darstellbar: %s", card["schluessel"], card["seq"], type(e).__name__)
