@@ -1000,6 +1000,20 @@ def get_rec(rec_id: str):
     return {"have": have, "status": row[0]["status"] if row else None}
 
 
+def client_diag(raw) -> dict:
+    """Diagnose des Geräts zur Aufnahme (R1: Abtastrate, AudioContext-Zustand, gehaltene/erhaltene ms); nur kleine Werte."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for k, v in list(raw.items())[:8]:
+        if not (isinstance(k, str) and re.fullmatch(r"[a-z_]{1,16}", k)):
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float, str)):
+            continue
+        out[k] = v if not isinstance(v, str) else re.sub(r"[^A-Za-z0-9 ._-]", "", v)[:16]
+    return out
+
+
 @api.post("/rec/{rec_id}/done")
 async def rec_done(rec_id: str, req: Request):
     rec_id = safe_id(rec_id)
@@ -1012,6 +1026,9 @@ async def rec_done(rec_id: str, req: Request):
     if fmt not in ("u8", "s16le") or not 4000 <= rate <= 48000:
         raise HTTPException(400, "bad format")
     expected = meta.get("chunks")
+    client = client_diag(meta.get("client"))
+    if client:
+        log.info("Aufnahme %s: Gerät meldet %s", rec_id, client)
     have = len(list((DATA / "rec" / rec_id).glob("*.chunk")))
     if expected is not None and have != int(expected):
         raise HTTPException(409, f"have {have} of {expected}")
@@ -1023,7 +1040,8 @@ async def rec_done(rec_id: str, req: Request):
     if eingang_client.mode() == "queue":
         # Spec 024: erst ablegen und quittieren, dann transkribieren (Ergebnis geht an die Queue)
         rdir = DATA / "rec" / rec_id
-        (rdir / "meta.json").write_text(json.dumps({"rate": rate, "format": fmt, "signed": bool(meta.get("signed"))}))
+        (rdir / "meta.json").write_text(json.dumps({"rate": rate, "format": fmt, "signed": bool(meta.get("signed")),
+                                                    **({"client": client} if client else {})}))
         geraet_id = await run_in_threadpool(device_id_of, req)
         out = await run_in_threadpool(submit_input, rec_id, "voice", "", None, device_of(req), False,
                                       str(rdir / "audio.wav"), geraet_id)

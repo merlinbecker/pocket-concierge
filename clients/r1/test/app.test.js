@@ -99,6 +99,8 @@ async function start({ hash = "", stored = "", events = [day], status = {}, net 
     constructor() { this.sampleRate = 48000; this.destination = {}; }
     createMediaStreamSource() { return { connect() {} }; }
     createScriptProcessor() { audio.proc = { connect() {}, disconnect() {} }; return audio.proc; }
+    get state() { return this.resumed ? "running" : "suspended"; }
+    async resume() { this.resumed = true; audio.resumed = true; }
     close() {}
   };
   sandbox.window = sandbox;
@@ -197,7 +199,10 @@ test("Diktat offline: bleibt im Puffer, geht bei „online“ raus (16 kHz s16le
   assert.equal(puts.length, 2, "65536 Byte in zwei Chunks zu 32 KiB");
   assert.ok(puts.every((c) => c[2].headers["X-Token"] === KEY));
   const done = rec.find((c) => c[1].endsWith("/done"));
-  assert.deepEqual(JSON.parse(done[2].body), { rate: 16000, chunks: 2, format: "s16le" });
+  const body = JSON.parse(done[2].body);
+  assert.deepEqual({ ...body, client: undefined }, { rate: 16000, chunks: 2, format: "s16le", client: undefined });
+  assert.equal(body.client.rate, 48000);
+  assert.equal(body.client.got_ms, 2048);   // 24 × 4096 Samples bei 48 kHz
   const ids = new Set(rec.map((c) => c[1].split("/")[2]));
   assert.equal(ids.size, 1, "eine Aufnahme-ID für alle Versuche");
 });

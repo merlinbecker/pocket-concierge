@@ -198,3 +198,17 @@ def test_sprache_dauerhafter_fehler_sofort_sichtbar_mit_karte(server, eingang, m
         time.sleep(0.05)
     assert svc.queue.show("v8")["zustand"] == "received"
     assert cards[-1]["title"] == "Transkription wiederholt" and "2 Minuten" in cards[-1]["elements"][0]["s"]
+
+
+def test_sprache_diagnose_des_geraets_in_meta(server, eingang, monkeypatch, tmp_path):
+    """Fix R1-Diktat: die Diagnose des Geräts landet bereinigt in meta.json (nur kleine Werte)."""
+    import json as _json
+    svc, sock = eingang
+    main, c = server(PDC_EINGANG_MODE="queue", PDC_EINGANG_SOCKET=sock)
+    monkeypatch.setattr(main.stt, "transcribe", lambda wav, transport=None: "ok")
+    c.put("/rec/v9/chunk/0", content=bytes(64))
+    client = {"rate": 48000, "state": "suspended<x>", "held_ms": 4200, "got_ms": 600, "BAD": 1, "obj": {"a": 1}}
+    assert c.post("/rec/v9/done", json={"rate": 16000, "chunks": 1, "format": "s16le", "client": client}).status_code == 200
+    meta = _json.loads((tmp_path / "data" / "rec" / "v9" / "meta.json").read_text())
+    assert meta["client"] == {"rate": 48000, "state": "suspendedx", "held_ms": 4200, "got_ms": 600}
+    assert main.client_diag("kein dict") == {} and main.client_diag({"ok": True}) == {}

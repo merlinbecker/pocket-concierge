@@ -279,6 +279,9 @@
     try {
       rec.media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
       rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // Die Seitentaste ist keine Nutzergeste im Sinn des Browsers: ohne resume() bleibt der AudioContext
+      // „suspended“ und liefert kaum Blöcke (Fund 01.12.: 0,6 s statt der gehaltenen Zeit).
+      if (rec.ctx.state === "suspended" && rec.ctx.resume) { try { await rec.ctx.resume(); } catch (_) { /* weiter */ } }
       const src = rec.ctx.createMediaStreamSource(rec.media);
       rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
       rec.proc.onaudioprocess = (e) => { if (state.recording === rec) rec.parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
@@ -300,11 +303,20 @@
     clearInterval(rec.timer);
     try { rec.proc.disconnect(); } catch (_) { /* egal */ }
     rec.media.getTracks().forEach((t) => t.stop());
-    const rate = rec.ctx.sampleRate;
+    const rate = rec.ctx.sampleRate, ctxState = rec.ctx.state;
     rec.ctx.close();
-    if (Date.now() - rec.t0 < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
+    const held = Date.now() - rec.t0;
+    if (held < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
+    let samples = 0;
+    for (const p of rec.parts) samples += p.length;
+    const got = Math.round(samples / rate * 1000);
+    // Diagnose für den Server (meta.json): Abtastrate, Zustand des AudioContext, gehaltene und erhaltene Zeit
+    const diag = { rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got };
+    const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
+    if (got < 400) { setInfo(`Mikrofon lieferte kaum Ton (${sec(got)} von ${sec(held)} s)`, 6000); return; }
+    if (held > 1500 && got < held / 2) setInfo(`Nur ${sec(got)} von ${sec(held)} s aufgenommen`, 6000);
     const pcm = toPcm16k(rec.parts, rate);
-    outboxAdd(pcm).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
+    outboxAdd(pcm, diag).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
   }
 
   // Float32-Stücke mit beliebiger Rate → 16 kHz s16le (Mittelwert je Ausgabe-Sample als einfacher Tiefpass)
@@ -349,8 +361,8 @@
       t.onerror = () => { d.close(); reject(t.error); };
     });
   }
-  async function outboxAdd(pcm) {
-    const item = { id: rid(), pcm: pcm.buffer, ts: Date.now() };
+  async function outboxAdd(pcm, diag) {
+    const item = { id: rid(), pcm: pcm.buffer, ts: Date.now(), diag };
     const done = await tx("readwrite", (s) => (s ? s.put(item) : memory.push(item)));
     return done;
   }
@@ -388,7 +400,7 @@
             await api("PUT", `/rec/${item.id}/chunk/${i}`, pcm.slice(i * CHUNK, (i + 1) * CHUNK), { "Content-Type": "application/octet-stream" });
           }
           state.upload = { sent: pcm.length, total: pcm.length };
-          await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }), { "Content-Type": "application/json" });
+          await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le", ...(item.diag ? { client: item.diag } : {}) }), { "Content-Type": "application/json" });
         }
         await outboxDel(item.id);   // fertig oder schon beim Server (doppelt erkannt)
         state.upload = null;
