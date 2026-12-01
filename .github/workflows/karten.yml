@@ -1,15 +1,16 @@
 # Prüft den Kartenverteiler (Spec 023): pytest mit Attrappen (Peer-Identität, Broker, pocket-server, Inbox),
 # kein Netz, keine Geräte. Nutzt Prüfung und Renderer aus server/ (cards.py, picpak.py, framepush.py).
+# Dazu der QR-Code des R1 in node mit Gegenprobe gegen tools/r1_qr.py (Spec 035).
 
 name: Karten
 
 on:
   push:
     paths: ["karten/**", "server/cards.py", "server/picpak.py", "server/framepush.py", "assets/**",
-            ".github/workflows/karten.yml"]
+            "tools/r1_qr.py", ".github/workflows/karten.yml"]
   pull_request:
     paths: ["karten/**", "server/cards.py", "server/picpak.py", "server/framepush.py", "assets/**",
-            ".github/workflows/karten.yml"]
+            "tools/r1_qr.py", ".github/workflows/karten.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,4 +29,6 @@ jobs:
       - name: pytest
         run: python -m pytest -q karten/tests
       - name: JavaScript-Syntax
-        run: for f in karten/pocket_karten/static/*.js; do node --check "$f"; done
+        run: for f in karten/pocket_karten/static/*.js karten/pocket_karten/static/vendor/*.js; do node --check "$f"; done
+      - name: QR-Code für den R1 (node, Gegenprobe mit tools/r1_qr.py, Spec 035)
+        run: node --test karten/tests/js/r1qr.test.js

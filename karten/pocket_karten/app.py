@@ -21,7 +21,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from .core import RANK, KartenError, Verteiler
 
 STATIC = Path(__file__).with_name("static")
-UI_FILES = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "style.css": "style.css"}
+UI_FILES = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "style.css": "style.css",
+            "r1qr.js": "r1qr.js", "qrcode.js": "vendor/qrcode.js"}   # Spec 035: QR-Code für den R1, lokal
 CSRF_COOKIE = "__Host-pkk"
 DEVICE_COOKIE = "__Host-pdc-geraet"
 SECURITY = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",

@@ -396,13 +396,14 @@ Ausführlich mit Gegenmaßnahmen in [Kapitel 11](11-risiken.md); hier die, die d
 ## Kartenverteiler: Matrix, Vertraulichkeit, Präsenz (Spec 023)
 
 - **Karte** = Typ, Quelle (Rolle, aus `SO_PEERCRED` und cgroup), Vertraulichkeit `offen` | `vertraulich`, Thema, Inhalt (Karten-DSL). Wirksam ist das Strengere aus Vorgabe der Quelle und Angabe der Karte; Lockern wird ignoriert und protokolliert. Karten mit Token-Mustern werden abgelehnt.
-- **Gerät** = Name, Art (`web`, `playdate`, `picpak`; später `eink`, `g1`, `r1`), Profil, interaktiv, Zustellweg, maximale Vertraulichkeit, Aktualisierungsprofil (`live` bzw. `zeitplan` mit Zeiten, Rotation, Takt), Schlüssel als Hash bzw. Broker-Zugang.
+- **Gerät** = Name, Art (`web`, `playdate`, `r1`, `picpak`; später `eink`, `g1`), Profil, interaktiv, Zustellweg, maximale Vertraulichkeit, Aktualisierungsprofil (`live` bzw. `zeitplan` mit Zeiten, Rotation, Takt), Schlüssel als Hash bzw. Broker-Zugang.
 - **Matrix** Kartentyp × Gerät; neue Typen und neue Geräte sind zunächst AUS. Senken von Freigabe oder Schalter nimmt aktuelle Karten vom Gerät (`entfernt`). Ausnahme (Spec 025): Typ `eingang` ist bei interaktiven Geräten von Anfang an AN, weil diese Quittungen nur an das Herkunftsgerät gehen und dort die einzige Rückmeldung auf eine Eingabe sind; die Regel „zunächst AUS“ schützt vor ungefragter Verbreitung, die hier nicht droht.
 - **Zielgerät** (Spec 025): Ausgewählte Dienste (`PKK_ZIEL_QUELLEN`) dürfen eine Karte an genau ein Gerät richten (`an_geraet`). Das Ziel schränkt nur ein (Matrix, Sperre und Freigabe gelten dort weiter), hängt an der Karte und gilt für alle weiteren Fassungen; unbekannt bzw. ohne Angabe gilt die Matrix für alle Geräte.
 - **Rückkanal** (Spec 025): Antworten auf Karten von Quellen aus `PKK_ANTWORT_ZIELE` gehen an deren Socket statt an den Concierge; dort gilt „einmal beantwortet“ je Fassung, weil jede Antwort eine neue Fassung mit neuen Knöpfen auslöst.
 - **Präsenz**: SSE offen, letzter Abruf (120 s), bekannter Weckplan (`next_poll_eta`). Nicht verbundene Geräte bekommen nichts gepusht. Wird ein Gerät aktiv, fordert der Kartenverteiler fehlende aktuelle Karten (Standard: `heute-<Tag>`) einmal je 30 Minuten bei der Quelle an und liefert nach 90 s die letzte vorhandene.
 - **Abgleich**: Abhaken ergibt sofort eine abgeleitete Fassung (`done`, `pending`) für alle Geräte; die nächste Fassung der Quelle gilt.
 - **Protokoll** wie beim Broker verkettet (SHA-256), 90 Tage mit Anker; Verlauf 30 Tage.
+- **Schlüssel einmal zeigen** (Spec 023, 035): Ein neuer Geräteschlüssel erscheint nur in der Antwort auf das Anlegen und nur auf der Seite. Beim R1 zeichnet die Seite daraus den QR-Code der Creation selbst (Inhalt wie `tools/r1_qr.py`, Adresse aus `location`, im Feld anpassbar), mit lokal ausgelieferter Bibliothek unter der unveränderten CSP `default-src 'self'`. Der Schlüssel geht in keine weitere Anfrage, keine Adresse, keinen Browser-Speicher; „ausblenden“ und Neuladen entfernen ihn. So muss er nie durch ein Terminal oder einen Agenten.
 
 ## Doku und Diagramme (Verfassung Prinzip VIII, Spec 019)
 
