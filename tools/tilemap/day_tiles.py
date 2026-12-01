@@ -8,6 +8,7 @@ Neu (Zellen ab 1, 8 je Zeile, Bild danach 8×12 Zellen):
   14–17  Tagesphasen morgen, mittag, abend, nacht (16×16)
   18     Schraffur (oberste 4 Zeilen, nahtlos kachelbar)
   19–22  Schrägkante des Datumsblocks, von oben nach unten (Meta-Tile 1×4)
+  23     Abschnitt GERADE DRAN (Sprechblase, Spec 032)
   25 …   große Ziffern 0–9 aus der fetten Schrift, dreifach vergrößert (24×48),
          je Meta-Tile 2×3 Zellen; linke obere Zelle = 25 + 24·(d // 4) + 2·(d % 4)
 
@@ -103,6 +104,26 @@ PHASES = {
 }
 
 
+# Abschnitts-Icon GERADE DRAN (Spec 032): Sprechblase mit drei Punkten, Umriss wie Uhr und Häkchen
+NOW = """
+................
+..############..
+.#............#.
+#..............#
+#..............#
+#..............#
+#..##..##..##..#
+#..##..##..##..#
+#..............#
+#..............#
+.#............#.
+..###..#######..
+....#.#.........
+....##..........
+....#...........
+................"""
+
+
 def bitmap(text: str) -> list[list[bool]]:
     rows = [r.strip() for r in text.strip().splitlines()]
     return [[c == "#" for c in r.ljust(CELL, ".")[:CELL]] for r in rows]
@@ -163,6 +184,7 @@ def new_cells(fonts: Path) -> dict[int, tuple[str, str, list[list[bool]]]]:
     cells[18] = ("hatch", "Schraffur, oberste 4 Zeilen, nahtlos kachelbar", hatch())
     for k in range(4):
         cells[19 + k] = (f"slant-{k + 1}", f"Schrägkante Datumsblock, Teil {k + 1} von 4 (oben nach unten)", slant(k))
+    cells[23] = ("now", "Abschnitt GERADE DRAN (Sprechblase)", bitmap(NOW))
     for d, glyph in bold_digits(fonts).items():
         base = digit_cell(d)
         for i, part in enumerate(digit_parts(glyph)):
@@ -187,14 +209,15 @@ def describe(old: dict) -> dict:
               for c, n, m in [(14, "phase-morning", "Tagesphase morgen"), (15, "phase-noon", "Tagesphase mittag"),
                               (16, "phase-evening", "Tagesphase abend"), (17, "phase-night", "Tagesphase nacht"),
                               (18, "hatch", "Schraffur (oberste 4 Zeilen)")]
-              + [(19 + k, f"slant-{k + 1}", f"Schrägkante Datumsblock {k + 1}/4") for k in range(4)]]
+              + [(19 + k, f"slant-{k + 1}", f"Schrägkante Datumsblock {k + 1}/4") for k in range(4)]
+              + [(23, "now", "Abschnitt GERADE DRAN (Sprechblase, Spec 032)")]]
     return {
         **{k: v for k, v in old.items() if k not in ("rows", "tiles", "meta", "note")},
         "rows": ROWS,
         "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). "
                 "Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer. Meta-Tiles (meta) sind "
                 "Gruppen von Zellen, die zusammen gezeichnet werden; cells = Zeilen von Zellnummern. "
-                "Tiles der Tageskarte: Spec 013, erzeugt mit tools/tilemap/day_tiles.py.",
+                "Tiles der Tageskarte: Spec 013 (Zelle 23: Spec 032), erzeugt mit tools/tilemap/day_tiles.py.",
         "tiles": tiles,
         "meta": meta(),
     }

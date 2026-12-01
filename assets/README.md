@@ -28,7 +28,8 @@ Tileset `std` (Details in `std.json`):
 | 14–17 | Tagesphase morgen, mittag, abend, nacht (Tageskarte, Spec 013) |
 | 18 | Schraffur (obere 4 Zeilen) |
 | 19–22 | Schrägkante des Datumsblocks, von oben nach unten (Meta-Tile 1×4) |
-| 23, 24 | frei |
+| 23 | Abschnitt GERADE DRAN der Tageskarte: Sprechblase mit drei Punkten (Spec 032) |
+| 24 | frei |
 | 25–96 | große Ziffern 0–9, je 2×3 Zellen (Meta-Tile, Glyph 24×48 aus der fetten Schrift ×3); linke obere Zelle: 0 → 25, 1 → 27, 2 → 29, 3 → 31, 4 → 49, 5 → 51, 6 → 53, 7 → 55, 8 → 73, 9 → 75 |
 | 77–80, 85–88, 93–96 | frei |
 
@@ -61,7 +62,7 @@ Jeder Editor geht, der PNG ohne Kantenglättung speichert, z. B. [Aseprite](http
 
 - Schrift aus einer PSF-Konsolenschrift: `python3 tools/tilemap/psf2fnt.py /usr/share/consolefonts/Uni2-Terminus16.psf.gz --name pocket-8x16 --out assets/fonts` (überschreibt eigene Zeichnungen!).
 - Tileset aus den ursprünglichen Bitmaps: `python3 tools/tilemap/build_std.py --force` (überschreibt eigene Zeichnungen und erzeugt nur die Zellen 1–13!), danach `python3 tools/tilemap/day_tiles.py`.
-- Tiles der Tageskarte (Zellen 14–22 und Ziffern) eintragen: `python3 tools/tilemap/day_tiles.py`; Zellen 1–13 bleiben, schon anders bemalte Zielzellen nur mit `--force`. Die Ziffern entstehen aus `fonts/pocket-8x16-bold`, nach einer Änderung der fetten Ziffern also mit `--force` neu erzeugen.
+- Tiles der Tageskarte (Zellen 14–23 und Ziffern) eintragen: `python3 tools/tilemap/day_tiles.py`; Zellen 1–13 bleiben, schon anders bemalte Zielzellen nur mit `--force`. Die Ziffern entstehen aus `fonts/pocket-8x16-bold`, nach einer Änderung der fetten Ziffern also mit `--force` neu erzeugen.
 
 ## Teilen
 

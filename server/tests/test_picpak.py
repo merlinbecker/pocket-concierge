@@ -57,6 +57,7 @@ def cards_under_test() -> list[tuple[str, dict]]:
     many = day_card(6, 6, more=3)
     many["day"]["events"][0]["s"] = long
     many["day"]["todos"][1]["done"] = True
+    many["day"]["now"] = [{"s": long[:40]}, {"s": "Zweites Thema"}]
     summary = cards.validate_card({"v": 1, "layout": "day-summary",
                                    "day": {"date": "2026-12-02", "phase": "abend", "theme": long,
                                            "done": [f"Erledigt {i}" for i in range(6)],
@@ -65,7 +66,7 @@ def cards_under_test() -> list[tuple[str, dict]]:
 
 
 def test_fixtures_exist():
-    assert {"heute", "abend", "elemente"} <= set(NAMES)
+    assert {"heute", "abend", "elemente", "heute-gerade"} <= set(NAMES)
     assert THEMES == ["rot", "gelb"]
     for n, t in CASES:
         assert (FIXTURES / f"{n}-{t}.png").is_file(), (n, t)
@@ -153,70 +154,79 @@ def test_day_card_has_no_action_hint_and_shows_more():
     assert (0, 0, 0) in colors(img.crop((24, 266, 120, 283))), "links „+n weitere“"
 
 
-def test_day_rows_rule():
-    """Spec 026: 8 Zeilen, ohne Schwerpunkt je 3 und freie Zeilen zuerst oben, je höchstens 7."""
-    assert picpak.ROWS == 8
-    assert picpak.day_rows(5, 6) == (5, 3)
-    assert picpak.day_rows(1, 8) == (1, 7)
-    assert picpak.day_rows(6, 6) == (5, 3)
-    assert picpak.day_rows(0, 6) == (0, 6)
-    assert picpak.day_rows(8, 0) == (7, 0)
-    assert picpak.day_rows(3, 3) == (3, 3)
-    assert picpak.day_rows(4, 5) == (4, 4)
+def test_day_rows_fixed():
+    """Spec 032: fest je bis zu 3 Einträge, ohne Schwerpunkt."""
+    assert picpak.day_rows(5, 6) == (3, 3)
+    assert picpak.day_rows(1, 8) == (1, 3)
+    assert picpak.day_rows(0, 6) == (0, 3)
+    assert picpak.day_rows(2, 2) == (2, 2)
     assert picpak.day_rows(0, 0) == (0, 0)
 
 
-def test_day_rows_focus():
-    """Schwerpunkt: bevorzugte Liste zuerst bis zu 5, freie Zeilen zuerst dorthin."""
-    for top in (None, "termine", "erledigt"):
-        assert picpak.day_rows(6, 6, top) == (5, 3)
-    for bottom in ("todos", "verschoben"):
-        assert picpak.day_rows(6, 6, bottom) == (3, 5)
-        assert picpak.day_rows(5, 6, bottom) == (3, 5)
-        assert picpak.day_rows(1, 2, bottom) == (1, 2)
-        assert picpak.day_rows(7, 1, bottom) == (7, 1)
-        assert picpak.day_rows(1, 9, bottom) == (1, 7)
-        assert picpak.day_rows(2, 9, bottom) == (2, 6)
-    for focus in (None, "termine", "todos"):
-        for a in range(10):
-            for b in range(10):
-                x, y = picpak.day_rows(a, b, focus)
-                assert max(x, 1) + max(y, 1) <= 8 and x <= min(a, 7) and y <= min(b, 7)
-                assert x + y == min(a, 7) + min(b, 7) or max(x, 1) + max(y, 1) == 8, (focus, a, b)
+def test_focus_has_no_effect():
+    """day.focus (Spec 026) wird angenommen, ändert aber nichts mehr am Bild."""
+    c = day_card(6, 6)
+    with_focus = dict(c, day={**c["day"], "focus": "todos"})
+    assert picpak.render_png(with_focus) == picpak.render_png(c)
 
 
 def test_rows_fit_above_footer():
-    """Größter Fall: 8 Zeilen zusammen; die letzte (Glyph 16 px, 1 px unter der Oberkante) endet über y 264."""
+    """Größter Fall: 3 + 3 + 2 Zeilen mit drei Köpfen in gedrängten Zeilen (16 px); die letzte Zeile (Glyph 16 px)
+    endet über der Linie der Fußzeile bei y 264. Ohne Gerade dran bleibt es bei 18 px."""
     d = picpak.DAY
-    last = d["SEC1"] + 2 * d["ROW"] + d["GAP"] + 7 * d["ROW"]
-    assert last + 1 + 16 <= d["FOOT_Y"] - 2
+    tight = d["ROW_TIGHT"]
+    last = d["SEC1"] + 2 * (tight + 3 * tight + d["GAP"]) + 2 * tight   # Oberkante der 2. Zeile Gerade dran
+    assert last == 245 and last + 16 <= d["FOOT_Y"] - 2
+    assert d["SEC1"] + 2 * (d["ROW"] + 3 * d["ROW"]) + d["GAP"] <= d["FOOT_Y"]
+    assert 3 * (d["ROW"] + 3 * d["ROW"]) + 2 * d["GAP"] > d["FOOT_Y"] - d["SEC1"], "18 px passen nicht"
     assert d["SEC1"] >= d["BAND_Y"] + 4, "Schraffur (obere 4 Zeilen der Tiles) frei"
     assert d["FOOT_Y"] + d["FOOT_H"] == 284
 
 
-def test_day_card_with_more_entries_uses_eight_rows():
-    """6 Termine und 6 To-dos: 5 + 3 Zeilen, mit Schwerpunkt todos 3 + 5; alles über der Fußzeile."""
+def test_day_card_shows_three_and_three():
+    """6 Termine und 6 To-dos: 3 + 3 Zeilen, darunter bleibt alles frei; „+6 weitere“."""
     d = picpak.DAY
-    for focus, nx, ny in ((None, 5, 3), ("todos", 3, 5)):
-        c = day_card(6, 6)
-        if focus:
-            c["day"]["focus"] = focus
-        img = picpak.render(c, "gelb")
-        sec2 = d["SEC1"] + d["ROW"] + nx * d["ROW"] + d["GAP"]
-        rows = dark_rows(img.crop((22, sec2 + 18, 38, 264)), 0, 16)
-        starts = [y for i, y in enumerate(rows) if i == 0 or rows[i - 1] != y - 1]
-        assert len(starts) == ny, focus
-    img3 = picpak.render(day_card(3, 3), "gelb")
-    assert white(img3, (16, d["SEC1"] + 18 + 3 * 18 + d["GAP"] + 18 + 3 * 18, 384, 264))
+    img = picpak.render(day_card(6, 6), "gelb")
+    sec2 = d["SEC1"] + d["ROW"] + 3 * d["ROW"] + d["GAP"]
+    rows = dark_rows(img.crop((22, sec2 + 18, 38, 264)), 0, 16)
+    starts = [y for i, y in enumerate(rows) if i == 0 or rows[i - 1] != y - 1]
+    assert len(starts) == 3
+    assert white(img, (16, sec2 + 18 + 3 * 18, 384, 264))
+
+
+def test_now_section_below_todos():
+    """Mit day.now: dritter Abschnitt GERADE DRAN mit Icon (Zelle 23) unter TO-DO, Zeilen 16 px, über der Fußzeile."""
+    d = picpak.DAY
+    c = day_card(6, 6)
+    c["day"]["now"] = [{"s": "Erstes Thema"}, {"s": "Zweites Thema"}]
+    canvas = picpak.render_canvas(c, "gelb")
+    tight = d["ROW_TIGHT"]
+    sec3 = d["SEC1"] + 2 * (tight + 3 * tight + d["GAP"])
+    texts = [box for _fg, box in canvas.texts]
+    assert any(box[1] == sec3 for box in texts), "Kopf GERADE DRAN"
+    assert max(box[3] for box in texts if box[1] < d["FOOT_Y"]) <= d["FOOT_Y"], "über der Fußzeile"
+    assert any(box[1] == sec3 + 2 * tight for box in texts), "zweiter Eintrag"
+    probe = picpak.Canvas()
+    picpak.tile(probe, picpak.NOW, 20, sec3, picpak.BLACK)
+    icon = probe.img.crop((20, sec3, 36, sec3 + 16))
+    assert rgb(canvas.img).crop((20, sec3, 36, sec3 + 16)).tobytes() == rgb(icon).tobytes()
+    assert colors(icon) != {(255, 255, 255)}, "Zelle 23 bemalt"
+    # Abendkarte: kein now
+    s = cards.validate_card({"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "now": ["x"],
+                                                                       "done": ["a"], "postponed": ["b"]}})
+    assert "now" not in s["day"]
+    # leere Liste: keine Zeilen, Bild wie ohne Feld
+    c2 = day_card(2, 2)
+    assert picpak.render_png(dict(c2, day={**c2["day"], "now": []})) == picpak.render_png(c2)
 
 
 def test_more_counts_hidden_entries():
     c = day_card(6, 6, more=2)
     assert len(c["day"]["events"]) == 6 and len(c["day"]["todos"]) == 6 and c["day"]["more"] == 2
-    # 5 + 3 gezeigt, 4 versteckt, plus 2 → „+6 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
+    # 3 + 3 gezeigt, 6 versteckt, plus 2 → „+8 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
     a = picpak.render(c).crop((0, 265, 400, 300))
     probe = picpak.Canvas()
-    picpak.footer(probe, "+6 weitere")
+    picpak.footer(probe, "+8 weitere")
     assert a.tobytes() == probe.img.crop((0, 265, 400, 300)).tobytes()
 
 

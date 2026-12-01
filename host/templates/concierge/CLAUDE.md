@@ -44,14 +44,15 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
   pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
   pocket-card --job <id> --typ notiz --vertraulich - # Private Inhalte: nie auf Anzeigen mit Freigabe „offen“ (Spec 023)
   ```
-- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Bis zu sieben Einträge je Liste, die wichtigsten zuerst (die nächsten Termine, die wichtigsten To-dos): Web und Playdate zeigen die ersten drei, der E-Ink-Bilderrahmen zusammen acht. Mit `day.focus` wählst du je Tag den Schwerpunkt auf dem Rahmen: `termine` (5 Termine + 3 To-dos) oder `todos` (3 + 5), abends `erledigt` oder `verschoben`; ohne Feld bekommt die obere Liste den Vorrang. Den Rest als `more`.
+- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Die wichtigsten Einträge zuerst (die nächsten Termine, die wichtigsten To-dos): alle Geräte zeigen fest 3 Termine + 3 To-dos (abends 3 erledigt + 3 verschoben), den Rest als `more`. In `now` bis zu zwei kurze Zeilen (je höchstens 40 Zeichen) dazu, was ihr gerade tut oder besprecht, kein To-do: Bilderrahmen und R1 zeigen sie unter „GERADE DRAN“, der Playdate als letzte Zeile. `day.focus` hat keine Wirkung mehr.
   ```bash
   pocket-card --job <id> <<'EOF'
   {"v":1,"layout":"day","title":"Heute",
    "day":{"date":"JJJJ-MM-TT","phase":"morgen","daytype":"arbeit","theme":"1–3 Worte",
           "week":[0,2,1,0,0,1,0],
           "events":[{"time":"09:30","s":"Termin"}],
-          "todos":[{"id":"t1","s":"To-do aus todos.md","done":false}],"more":2}}
+          "todos":[{"id":"t1","s":"To-do aus todos.md","done":false}],
+          "now":["Woran wir gerade sind"],"more":2}}
   EOF
   ```
   `phase`: morgen, mittag, abend, nacht (weglassen, wenn sie zur Uhrzeit passen soll: der Bilderrahmen nimmt dann die Phase seiner Uploadzeit 05:30/12:00/17:00); `daytype`: urlaub, arbeit, frei; `week`: Termine Mo–So. Abends `{"v":1,"layout":"day-summary","day":{"date":…,"theme":…,"done":["…"],"postponed":[{"s":"…","to":"Mi"}]}}`. Abhaken auf der Tageskarte kommt wie bei `checklist`; danach die Tageskarte neu schicken.

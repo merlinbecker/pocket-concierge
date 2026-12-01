@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Umgesetzt (2026-12-01)
+**Status**: Umgesetzt (2026-12-01), **abgelöst durch [Spec 032](../032-tageskarte-gerade-dran/spec.md)** (fest 3 + 3 mit „Gerade dran“; `day.focus` ohne Wirkung)
 
 **Input**: Wunsch des Nutzers (über den Concierge, 01.12.): „Auf dem Rahmen ist Platz für 2 Einträge mehr als 3 + 3. Ziel: zusammen 8 Zeilen, Verteilung 5 Termine + 3 To-dos oder 3 Termine + 5 To-dos, je nach Tag vom Concierge gewählt. Optionales Feld `day.focus`; ohne Feld die automatische Verteilung, nur mit 8 Zeilen. Gilt nur fürs Profil `picpak-400x300`, auch für die Abendkarte sinngemäß (erledigt/verschoben). Web und Playdate unverändert.“
 
