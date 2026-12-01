@@ -27,9 +27,10 @@ def test_extends_without_touching_old_cells(tmp_path):
     assert (t.columns, t.rows) == (8, 12)
     for i in range(13):
         assert t.cell(i) == before.cell(i), i + 1
-    for n in (14, 15, 16, 17, 18, 19, 20, 21, 22):
+    for n in (14, 15, 16, 17, 18, 19, 20, 21, 22, 23):
         assert not t.empty(n - 1), n
-    assert t.empty(22) and t.empty(23)          # 23, 24 frei
+    assert t.cell(22) == day_tiles.bitmap(day_tiles.NOW)   # 23: GERADE DRAN (Spec 032)
+    assert t.empty(23)                          # 24 frei
     assert t.empty(76) and t.empty(95)          # 77, 96 frei
 
 

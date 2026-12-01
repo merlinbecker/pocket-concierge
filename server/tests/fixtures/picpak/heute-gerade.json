@@ -1,0 +1,147 @@
+{
+ "v": 1,
+ "layout": "day",
+ "title": "Heute",
+ "kind": "status",
+ "day": {
+  "date": "2026-12-02",
+  "phase": "morgen",
+  "daytype": "arbeit",
+  "theme": "Umzug gut planen",
+  "week": [
+   0,
+   2,
+   1,
+   0,
+   3,
+   0,
+   1
+  ],
+  "now": [
+   {
+    "s": "Tageskarte mit Gerade dran bauen"
+   },
+   {
+    "s": "Urlaub im Frühjahr besprechen, mit sehr…"
+   }
+  ],
+  "events": [
+   {
+    "s": "Team-Runde",
+    "time": "09:30"
+   },
+   {
+    "s": "Anruf Handwerker",
+    "time": "11:00"
+   },
+   {
+    "s": "Mittagessen mit dem Team",
+    "time": "13:00"
+   },
+   {
+    "s": "Zahnarzt",
+    "time": "16:30"
+   },
+   {
+    "s": "Konzert im Stadtpark mit einem sehr lan…",
+    "time": "Fr 18:00"
+   }
+  ],
+  "todos": [
+   {
+    "s": "Kartons besorgen",
+    "id": "t1",
+    "done": false
+   },
+   {
+    "s": "Zählerstand ablesen",
+    "id": "t2",
+    "done": true
+   },
+   {
+    "s": "Nachsendeauftrag stellen",
+    "id": "t3",
+    "done": false
+   },
+   {
+    "s": "Keller aufräumen",
+    "id": "t4",
+    "done": false
+   },
+   {
+    "s": "Bücher sortieren",
+    "id": "t5",
+    "done": false
+   },
+   {
+    "s": "Umzugshelfer fragen",
+    "id": "t6",
+    "done": false
+   }
+  ],
+  "more": 0,
+  "cal": {
+   "d": 2,
+   "wd": "MI",
+   "mon": "DEZ",
+   "days": [
+    30,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "today": 2
+  }
+ },
+ "elements": [
+  {
+   "t": "text",
+   "s": "*MI 2. DEZ* · Morgen · ARBEIT"
+  },
+  {
+   "t": "text",
+   "s": "Thema: Umzug gut planen"
+  },
+  {
+   "t": "list",
+   "items": [
+    "09:30 Team-Runde",
+    "11:00 Anruf Handwerker",
+    "13:00 Mittagessen mit dem Team"
+   ]
+  },
+  {
+   "t": "checklist",
+   "items": [
+    {
+     "s": "Kartons besorgen",
+     "id": "t1",
+     "done": false
+    },
+    {
+     "s": "Zählerstand ablesen",
+     "id": "t2",
+     "done": true
+    },
+    {
+     "s": "Nachsendeauftrag stellen",
+     "id": "t3",
+     "done": false
+    }
+   ]
+  },
+  {
+   "t": "text",
+   "s": "_+5 weitere_"
+  },
+  {
+   "t": "text",
+   "s": "Gerade dran: Tageskarte mit Gerade dran bauen · Urlaub im Frühjahr besprechen, mit sehr…"
+  }
+ ],
+ "key": "heute-2026-12-02",
+ "topic": "heute"
+}

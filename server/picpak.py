@@ -69,7 +69,7 @@ X0, Y0, X1, Y1 = MARGIN, MARGIN, W - MARGIN, H - MARGIN
 # Zellen im Tileset std (1-basiert, assets/tilemap/std.json), wie TILE in render.js
 BOX_OPEN, BOX_DONE, DSL_MAX = 10, 11, 8
 PHASE = {"morgen": 14, "mittag": 15, "abend": 16, "nacht": 17}
-HATCH, SLANT = 18, 19
+HATCH, SLANT, NOW = 18, 19, 23
 
 
 def digit_cell(d: int) -> int:
@@ -78,9 +78,9 @@ def digit_cell(d: int) -> int:
 
 # Layout der Tages- und Abendkarte, absolute Pixel (Begründung: specs/021-picpak-farbe/plan.md)
 DAY = {"BLOCK_W": 96, "BLOCK_H": 60, "WEEK_X": 132, "WEEK_CW": 22, "RIGHT_X": 292, "RIGHT_W": 92,
-       "BAND_Y": 76, "SEC1": 81, "ROW": 18, "ROW_X": 44, "GAP": 2, "FOOT_Y": 264, "FOOT_H": 20}
-ROWS, ROWS_MAX, ROWS_MIN, ROWS_FOCUS = 8, 7, 3, 5   # Listenzeilen der Layout-Karten (Regel: specs/026-picpak-acht-zeilen/spec.md)
-FOCUS_BOTTOM = ("todos", "verschoben")    # day.focus: untere Liste bevorzugt
+       "BAND_Y": 76, "SEC1": 81, "ROW": 18, "ROW_TIGHT": 16, "ROW_X": 44, "GAP": 2, "FOOT_Y": 264, "FOOT_H": 20}
+ROWS_MIN = 3     # fest 3 + 3 Listenzeilen der Layout-Karten (Spec 032)
+NOW_ROWS = 2     # Zeilen „Gerade dran“ (day.now, nur Tageskarte); mit ihnen Zeilenhöhe ROW_TIGHT
 HEAD_H = 24                               # Kopf der Elementkarten
 WEEK_LETTERS = "MDMDFSS"
 
@@ -417,20 +417,9 @@ def checkbox(c: Canvas, done: bool, x, y, color):
 
 # ---------- Layout-Karten (Spec 013, eigenes Layout und Zeilenregel Spec 021) ----------
 
-def day_rows(a: int, b: int, focus: str | None = None) -> tuple[int, int]:
-    """Zeilen der oberen und unteren Liste (8 zusammen): die bevorzugte Liste zuerst bis zu 5, die andere bis zu 3
-    (ohne Schwerpunkt je 3); freie Zeilen zuerst an die bevorzugte (ohne Schwerpunkt die obere), je höchstens 7."""
-    bottom = focus in FOCUS_BOTTOM
-    qa = ROWS_MIN if bottom or not focus else ROWS_FOCUS
-    qb = ROWS_FOCUS if bottom else ROWS_MIN
-    n = [min(a, qa), min(b, qb)]
-    want = [min(a, ROWS_MAX), min(b, ROWS_MAX)]
-    free = ROWS - max(n[0], 1) - max(n[1], 1)
-    for i in ((1, 0) if bottom else (0, 1)):
-        d = max(0, min(free, want[i] - n[i]))
-        n[i] += d
-        free -= d
-    return n[0], n[1]
+def day_rows(a: int, b: int) -> tuple[int, int]:
+    """Zeilen der oberen und unteren Liste: fest je bis zu 3 (Spec 032, ersetzt die Regel aus Spec 026)."""
+    return min(a, ROWS_MIN), min(b, ROWS_MIN)
 
 
 def big_number(c: Canvas, s: str, x, y, color):
@@ -496,8 +485,8 @@ def day_section(c: Canvas, y, cell, title, th: dict):
     c.fill(x, y + 8, X1 - 4 - x, 1, th["rule"])
 
 
-def row_y(sec, i):
-    return sec + DAY["ROW"] + i * DAY["ROW"]
+def row_y(sec, i, row=DAY["ROW"]):
+    return sec + row + i * row
 
 
 def draw_layout(c: Canvas, card: dict, th: dict) -> int:
@@ -511,10 +500,11 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
     summary = card.get("layout") == "day-summary"
     top = entries(day.get("done") if summary else day.get("events"))
     bottom = entries(day.get("postponed") if summary else day.get("todos"))
-    focus = day.get("focus")
-    nx, ny = day_rows(len(top), len(bottom), focus if isinstance(focus, str) else None)
+    now = [] if summary else [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
+    nx, ny = day_rows(len(top), len(bottom))
+    row = DAY["ROW_TIGHT"] if now else DAY["ROW"]
     sec1 = DAY["SEC1"]
-    sec2 = sec1 + DAY["ROW"] + max(nx, 1) * DAY["ROW"] + DAY["GAP"]
+    sec2 = sec1 + row + max(nx, 1) * row + DAY["GAP"]
     hidden = len(top) - nx + len(bottom) - ny
     rx, hint_x, box_x = DAY["ROW_X"], X0 + 10, X0 + 6
     if summary:
@@ -539,26 +529,33 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
         return hidden
     day_section(c, sec1, 4, "TERMINE", th)
     if not nx:
-        txt(c, "Keine Termine mehr", hint_x, row_y(sec1, 0), BLACK, False)
+        txt(c, "Keine Termine mehr", hint_x, row_y(sec1, 0, row), BLACK, False)
     for i, e in enumerate(top[:nx]):
-        y = row_y(sec1, i)
+        y = row_y(sec1, i, row)
         col = th["next_fg"] if i == 0 else BLACK
-        if i == 0:
-            c.fill(X0 + 4, y - 1, X1 - X0 - 8, DAY["ROW"], th["next"])
+        if i == 0:   # gedrängt ab y, sonst schnitte die Markierung das Icon des Abschnitts an
+            c.fill(X0 + 4, y if now else y - 1, X1 - X0 - 8, row, th["next"])
         x = txt(c, fit(e["time"], 64, True), hint_x, y, col, True) if e.get("time") else hint_x
         tx = max(x + 12, X0 + 74)
         txt(c, fit(e.get("s"), X1 - 8 - tx, False), tx, y, col, False)
     day_section(c, sec2, BOX_DONE, "TO-DO", th)
     if not ny:
-        txt(c, "Nichts offen", hint_x, row_y(sec2, 0), BLACK, False)
+        txt(c, "Nichts offen", hint_x, row_y(sec2, 0, row), BLACK, False)
     for i, it in enumerate(bottom[:ny]):
-        y = row_y(sec2, i)
+        y = row_y(sec2, i, row)
         done = bool(it.get("done"))
         checkbox(c, done, box_x, y, BLACK)
         s = fit(it.get("s"), X1 - 8 - rx, False)
         txt(c, s, rx, y, BLACK, False)
         if done:
             c.fill(rx, y + 8, text_width(s, False), 1, BLACK)
+    if now:   # Gerade dran (Spec 032): Lage, kein To-do; Punkt statt Kästchen
+        sec3 = sec2 + row + max(ny, 1) * row + DAY["GAP"]
+        day_section(c, sec3, NOW, "GERADE DRAN", th)
+        for i, r in enumerate(now):
+            y = row_y(sec3, i, row)
+            c.fill(box_x + 6, y + 6, 4, 4, th["icon"])
+            txt(c, fit(r.get("s"), X1 - 8 - rx, False), rx, y, BLACK, False)
     return hidden
 
 

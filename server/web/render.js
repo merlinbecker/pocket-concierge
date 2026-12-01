@@ -3,7 +3,7 @@
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
 // Zweites Profil picpak-400x300 (Spec 014, eigenes Layout seit Spec 021): E-Ink-Bilderrahmen, reine
 // Darstellung ohne Aktionen, Fokus und Overlay, 16 px weißer Rand, vier Farben (Themes rot und gelb),
-// 8 Listenzeilen in Layout-Karten (Spec 026, Schwerpunkt day.focus). Eigener Zeichenweg drawPicpak;
+// Layout-Karten fest 3 + 3 plus bis zu 2 Zeilen „Gerade dran“ (Spec 032). Eigener Zeichenweg drawPicpak;
 // server/picpak.py zeichnet es pixelgleich (Paritätstest mit
 // server/tests/fixtures/picpak/); Änderungen am Profil immer an beiden Stellen.
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
@@ -16,16 +16,16 @@
 const Render = (() => {
   const HEADER = 24, FOOTER = 20, PAD = 8;
   let W = 400;                                      // Breite des aktuellen Profils, gesetzt von draw()
-  // Kartenprofile (Spec 014). rows: Listenzeilen der Layout-Karten zusammen, max: je Liste,
-  // fixed: untere Liste an fester Stelle (3 + 3) statt direkt unter der oberen; focus: Zeilen der
-  // bevorzugten Liste bei day.focus (Spec 026). hint/open: Fußzeile ohne bzw. mit offenem Overlay;
+  // Kartenprofile (Spec 014). Layout-Karten zeigen fest 3 + 3 Einträge (Spec 032); now: Zeilen des
+  // Abschnitts „Gerade dran“ (day.now, nur Tageskarte, mit ihm rücken die Zeilen auf 16 px zusammen);
+  // fixed: untere Liste an fester Stelle statt direkt unter der oberen. hint/open: Fußzeile ohne bzw. mit offenem Overlay;
   // back: eigener Eintrag „Zurück“ im Overlay (Gerät ohne Zurück-Taste); idle: Text ohne Karte.
   const IDLE = ["Leertaste halten und sprechen", "oder Text eingeben"];
   const PROFILES = {
-    "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, rows: 6, max: 3, fixed: true },
-    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 8, max: 7, focus: 5, fixed: false },
-    // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 7 Listenzeilen, je bis zu 5
-    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, rows: 7, max: 5, focus: 4, fixed: false,
+    "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, now: 0, fixed: true },
+    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, now: 2, fixed: false },
+    // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
+    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 1, fixed: false,
       compact: true, hint: "Taste: Aktionen", open: "Rad wählen · Taste ok", back: true,
       idle: ["Taste halten und sprechen", "Rad: Karten und Einträge"] },
   };
@@ -45,7 +45,7 @@ const Render = (() => {
   // Schrägkante (Meta-Tile 1×4) und große Ziffern (Meta-Tile 2×3, linke obere Zelle DIGIT(d))
   const TILE = {
     FRAME: 9, BOX_OPEN: 10, BOX_DONE: 11, BOX_PENDING: 12, CHECKMARK: 13, DSL_MAX: 8,
-    PHASE: { morgen: 14, mittag: 15, abend: 16, nacht: 17 }, HATCH: 18, SLANT: 19,
+    PHASE: { morgen: 14, mittag: 15, abend: 16, nacht: 17 }, HATCH: 18, SLANT: 19, NOW: 23,
     DIGIT: (d) => 25 + 24 * Math.floor(d / 4) + 2 * (d % 4),
   };
   const FILES = {
@@ -269,27 +269,20 @@ const Render = (() => {
   // Maße wie specs/013-karte-heute/plan.md, Entscheidung 4. Invertiert wird durch Umfärben.
 
   const DAY = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 116, WEEK_CW: 24, RIGHT_X: 290, RIGHT_W: 108, BAND_Y: 60,
-    SEC1: 66, ROW: 18, ROW_X: 28, GAP: 4, MIN: 3 };
+    SEC1: 66, ROW: 18, ROW_TIGHT: 16, ROW_X: 28, GAP: 4, MIN: 3 };
 
-  // Zeilen der beiden Listen (Spec 014): zuerst je bis zu 3; im Profil mit freien Zeilen gehen diese
-  // zuerst an die obere, dann an die untere Liste (je höchstens prof.max). Eine leere Liste belegt
-  // eine Zeile für ihren Hinweis.
-  function dayRows(a, b, p, focus) {
-    if (p.fixed) return [Math.min(a, DAY.MIN), Math.min(b, DAY.MIN)];
-    // Schwerpunkt (Spec 026): bevorzugte Liste zuerst bis zu p.focus, freie Zeilen zuerst dorthin
-    const bottom = focus === "todos" || focus === "verschoben";
-    const n = [Math.min(a, bottom || !focus ? DAY.MIN : p.focus), Math.min(b, bottom ? p.focus : DAY.MIN)];
-    const want = [Math.min(a, p.max), Math.min(b, p.max)];
-    let free = p.rows - Math.max(n[0], 1) - Math.max(n[1], 1);
-    for (const i of bottom ? [1, 0] : [0, 1]) {
-      const d = Math.max(0, Math.min(free, want[i] - n[i]));
-      n[i] += d; free -= d;
-    }
-    return n;
+  // Zeilen der beiden Listen: fest je bis zu 3 in allen Profilen (Spec 032, ersetzt Spec 026).
+  // Eine leere Liste belegt eine Zeile für ihren Hinweis.
+  function dayRows(a, b) { return [Math.min(a, DAY.MIN), Math.min(b, DAY.MIN)]; }
+
+  // Lage des nächsten Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der Liste davor
+  function nextSec(sec, x, p, row) { return sec + row + (p.fixed ? DAY.MIN : Math.max(x, 1)) * row + DAY.GAP; }
+
+  // Einträge von day.now (Spec 032), höchstens p.now; die Abendkarte hat keine
+  function nowRows(day, p, summary) {
+    if (summary || !p.now || !Array.isArray(day.now)) return [];
+    return day.now.filter((r) => r && typeof r === "object" && !Array.isArray(r) && r.s).slice(0, p.now);
   }
-
-  // Lage des unteren Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der oberen Liste
-  function sec2Y(x, p, sec1) { return (sec1 || DAY.SEC1) + DAY.ROW + (p.fixed ? DAY.MIN : Math.max(x, 1)) * DAY.ROW + DAY.GAP; }
   const WEEK_LETTERS = "MDMDFSS";
 
   // Text ohne *fett*/_kursiv_-Zeichen; das Layout setzt die Stile selbst
@@ -411,7 +404,7 @@ const Render = (() => {
     c.fillStyle = "#000"; c.fillRect(x, y + 8, W - 4 - x, 1);
   }
 
-  function rowY(sec, i) { return sec + DAY.ROW + i * DAY.ROW; }
+  function rowY(sec, i, row) { return sec + (row || DAY.ROW) * (i + 1); }
 
   function emptyRow(c, y, s) { txt(c, s, 10, y, "#000", false); }
 
@@ -425,9 +418,9 @@ const Render = (() => {
     (compact ? r1Head : dayHead)(c, day);
     const summary = card.layout === "day-summary";
     const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
-    const focusList = !prof.fixed && typeof day.focus === "string" ? day.focus : null;
-    const [nx, ny] = dayRows(top.length, bottom.length, prof, focusList);
-    const SEC2 = sec2Y(nx, prof, SEC1);
+    const now = nowRows(day, prof, summary), row = now.length ? DAY.ROW_TIGHT : DAY.ROW;
+    const [nx, ny] = dayRows(top.length, bottom.length);
+    const SEC2 = nextSec(SEC1, nx, prof, row);
     const hidden = top.length - nx + bottom.length - ny;
     if (summary) {
       daySection(c, SEC1, 2, "ERLEDIGT");
@@ -453,19 +446,19 @@ const Render = (() => {
     }
     daySection(c, SEC1, 4, "TERMINE");
     const events = top.slice(0, nx);
-    if (!events.length) emptyRow(c, rowY(SEC1, 0), "Keine Termine mehr");
+    if (!events.length) emptyRow(c, rowY(SEC1, 0, row), "Keine Termine mehr");
     events.forEach((e, i) => {
-      const y = rowY(SEC1, i), next = i === 0, col = next ? "#fff" : "#000";
-      if (next) { c.fillStyle = "#000"; c.fillRect(4, y - 1, W - 8, DAY.ROW); }
+      const y = rowY(SEC1, i, row), next = i === 0, col = next ? "#fff" : "#000";
+      if (next) { c.fillStyle = "#000"; c.fillRect(4, now.length ? y : y - 1, W - 8, row); }
       const x = e.time ? txt(c, fit(e.time, 64, true), 10, y, col, true) : 10;
       const tx = compact ? x + 8 : Math.max(x + 12, 74);
       txt(c, fit(e.s, W - 8 - tx, false), tx, y, col, false);
     });
     daySection(c, SEC2, TILE.BOX_DONE, "TO-DO");
     const todos = bottom.slice(0, ny);
-    if (!todos.length) emptyRow(c, rowY(SEC2, 0), "Nichts offen");
+    if (!todos.length) emptyRow(c, rowY(SEC2, 0, row), "Nichts offen");
     todos.forEach((it, i) => {
-      const y = rowY(SEC2, i), f = focusables.length;
+      const y = rowY(SEC2, i, row), f = focusables.length;
       const p = live ? pending[it.id] : undefined;
       const done = p ? p === "check" : !!it.done;
       checkbox(c, done && !p ? "done" : p === "check" ? "pending" : "open", 6, y, "#000");
@@ -476,9 +469,18 @@ const Render = (() => {
       if (!live) return;
       focusables.push({ type: "item", item: it });
       // Fokus als Rahmen: Invertieren markiert schon den nächsten Termin
-      if (view.focus === f) { c.strokeStyle = "#000"; roundRect(c, 2.5, y - 1.5, W - 5, DAY.ROW + 1, 3, false); }
-      hits.push({ x: 2, y: y - 2, w: W - 4, h: DAY.ROW + 2, focus: f });
+      if (view.focus === f) { c.strokeStyle = "#000"; roundRect(c, 2.5, y - 1.5, W - 5, row + 1, 3, false); }
+      hits.push({ x: 2, y: y - 2, w: W - 4, h: row + 2, focus: f });
     });
+    if (now.length) {   // Gerade dran (Spec 032): Lage, kein To-do, nicht fokussierbar
+      const SEC3 = nextSec(SEC2, ny, prof, row);
+      daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
+      now.forEach((r, i) => {
+        const y = rowY(SEC3, i, row);
+        c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4);
+        txt(c, fit(r.s, W - 8 - ROW_X, false), ROW_X, y, "#000", false);
+      });
+    }
     return hidden;
   }
 
@@ -497,7 +499,7 @@ const Render = (() => {
   const PP_DEFAULT_THEME = "rot";
   const PP_X0 = 16, PP_Y0 = 16, PP_X1 = 384, PP_Y1 = 284, PP_HEAD = 24;
   const PP = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 132, WEEK_CW: 22, RIGHT_X: 292, RIGHT_W: 92,
-    BAND_Y: 76, SEC1: 81, ROW: 18, ROW_X: 44, GAP: 2, FOOT_Y: 264, FOOT_H: 20 };
+    BAND_Y: 76, SEC1: 81, ROW: 18, ROW_TIGHT: 16, ROW_X: 44, GAP: 2, FOOT_Y: 264, FOOT_H: 20 };
 
   function themeOf(name) { return PP_THEMES[name] || PP_THEMES[PP_DEFAULT_THEME]; }
   function fill(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
@@ -545,7 +547,7 @@ const Render = (() => {
     fill(c, x, y + 8, PP_X1 - 4 - x, 1, th.rule);
   }
 
-  function ppRowY(sec, i) { return sec + PP.ROW + i * PP.ROW; }
+  function ppRowY(sec, i, row) { return sec + (row || PP.ROW) * (i + 1); }
 
   function ppLayout(c, card, th) {
     const day = card.day && typeof card.day === "object" && !Array.isArray(card.day) ? card.day : {};
@@ -553,8 +555,9 @@ const Render = (() => {
     ppHead(c, day, th);
     const summary = card.layout === "day-summary";
     const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
-    const [nx, ny] = dayRows(top.length, bottom.length, prof, typeof day.focus === "string" ? day.focus : null);
-    const sec1 = PP.SEC1, sec2 = sec1 + PP.ROW + Math.max(nx, 1) * PP.ROW + PP.GAP;
+    const now = nowRows(day, prof, summary), row = now.length ? PP.ROW_TIGHT : PP.ROW;
+    const [nx, ny] = dayRows(top.length, bottom.length);
+    const sec1 = PP.SEC1, sec2 = sec1 + row + Math.max(nx, 1) * row + PP.GAP;
     const hidden = top.length - nx + bottom.length - ny;
     const rx = PP.ROW_X, hintX = PP_X0 + 10, boxX = PP_X0 + 6;
     if (summary) {
@@ -578,23 +581,32 @@ const Render = (() => {
       return hidden;
     }
     ppSection(c, sec1, 4, "TERMINE", th);
-    if (!nx) txt(c, "Keine Termine mehr", hintX, ppRowY(sec1, 0), BLACK, false);
+    if (!nx) txt(c, "Keine Termine mehr", hintX, ppRowY(sec1, 0, row), BLACK, false);
     top.slice(0, nx).forEach((e, i) => {
-      const y = ppRowY(sec1, i), col = i === 0 ? th.next_fg : BLACK;
-      if (i === 0) fill(c, PP_X0 + 4, y - 1, PP_X1 - PP_X0 - 8, PP.ROW, th.next);
+      const y = ppRowY(sec1, i, row), col = i === 0 ? th.next_fg : BLACK;
+      if (i === 0) fill(c, PP_X0 + 4, now.length ? y : y - 1, PP_X1 - PP_X0 - 8, row, th.next);
       const x = e.time ? txt(c, fit(e.time, 64, true), hintX, y, col, true) : hintX;
       const tx = Math.max(x + 12, PP_X0 + 74);
       txt(c, fit(e.s, PP_X1 - 8 - tx, false), tx, y, col, false);
     });
     ppSection(c, sec2, TILE.BOX_DONE, "TO-DO", th);
-    if (!ny) txt(c, "Nichts offen", hintX, ppRowY(sec2, 0), BLACK, false);
+    if (!ny) txt(c, "Nichts offen", hintX, ppRowY(sec2, 0, row), BLACK, false);
     bottom.slice(0, ny).forEach((it, i) => {
-      const y = ppRowY(sec2, i), done = !!it.done;
+      const y = ppRowY(sec2, i, row), done = !!it.done;
       checkbox(c, done ? "done" : "open", boxX, y, BLACK);
       const s = fit(it.s, PP_X1 - 8 - rx, false);
       txt(c, s, rx, y, BLACK, false);
       if (done) fill(c, rx, y + 8, textWidth(s, false), 1, BLACK);
     });
+    if (now.length) {   // Gerade dran (Spec 032)
+      const sec3 = sec2 + row + Math.max(ny, 1) * row + PP.GAP;
+      ppSection(c, sec3, TILE.NOW, "GERADE DRAN", th);
+      now.forEach((r, i) => {
+        const y = ppRowY(sec3, i, row);
+        fill(c, boxX + 6, y + 6, 4, 4, th.icon);
+        txt(c, fit(r.s, PP_X1 - 8 - rx, false), rx, y, BLACK, false);
+      });
+    }
     return hidden;
   }
 

@@ -189,6 +189,7 @@ test("Zellnummern im Renderer passen zu std.json", async () => {
   assert.equal(T.HATCH, cell.hatch);
   assert.equal(T.SLANT, cell["slant-1"]);
   assert.equal(T.BOX_OPEN, cell["box-open"]);
+  assert.equal(T.NOW, cell.now);
   const m = Object.fromEntries(meta.meta.map((x) => [x.name, x.cells]));
   for (let d = 0; d < 10; d++) {
     const n = T.DIGIT(d);
@@ -439,26 +440,43 @@ test("picpak: Profilgröße, keine Aktionen, kein Fokus, keine Treffer", async (
   assert.equal(Render.draw(fakeCanvas([]), day, { scroll: 0, focus: 0, actions: null }, nav).focusables.length, 3);
 });
 
-test("picpak: Zeilenregel der Layout-Karten", async () => {
+test("Zeilenregel der Layout-Karten: fest 3 + 3 (Spec 032)", async () => {
   const { Render } = await loadRender();
-  const p = { rows: 8, max: 7, focus: 5, fixed: false }, q = { rows: 6, max: 3, fixed: true };
-  const rows = (a, b, pr, f) => local(Render.dayRows(a, b, pr, f));
-  assert.deepEqual(rows(5, 6, p), [5, 3]);
-  assert.deepEqual(rows(1, 8, p), [1, 7]);
-  assert.deepEqual(rows(6, 6, p), [5, 3]);
-  assert.deepEqual(rows(0, 6, p), [0, 6]);
-  assert.deepEqual(rows(2, 2, p), [2, 2]);
-  assert.deepEqual(rows(4, 5, p), [4, 4]);
-  // Schwerpunkt (Spec 026)
-  assert.deepEqual(rows(6, 6, p, "termine"), [5, 3]);
-  assert.deepEqual(rows(6, 6, p, "todos"), [3, 5]);
-  assert.deepEqual(rows(6, 6, p, "verschoben"), [3, 5]);
-  assert.deepEqual(rows(7, 1, p, "todos"), [7, 1]);
-  assert.deepEqual(rows(2, 9, p, "todos"), [2, 6]);
-  // Profil 400×240 ignoriert den Schwerpunkt
-  assert.deepEqual(rows(6, 6, q), [3, 3]);
-  assert.deepEqual(rows(6, 6, q, "todos"), [3, 3]);
-  assert.deepEqual(rows(1, 6, q), [1, 3]);
+  const rows = (a, b) => local(Render.dayRows(a, b));
+  assert.deepEqual(rows(5, 6), [3, 3]);
+  assert.deepEqual(rows(1, 8), [1, 3]);
+  assert.deepEqual(rows(0, 6), [0, 3]);
+  assert.deepEqual(rows(2, 2), [2, 2]);
+});
+
+test("Gerade dran (Spec 032): picpak 2, R1 1, Web 400×240 keine; day.focus ohne Wirkung", async () => {
+  const { Render } = await loadRender();
+  const now = { ...day, day: { ...day.day, focus: "todos", now: [{ s: "Erstes Thema" }, { s: "Zweites Thema" }, { s: "Drittes" }] } };
+  const texts = (log) => log.filter((l) => l[0] === "drawImage" && l[3] !== 16).length;
+  const nowTiles = (log) => tileDraws(log).filter((t) => t.cell === Render.TILE.NOW);
+  // Profil 400×240: kein Abschnitt, gleiche Zeichenschritte wie ohne now
+  const a = [], b = [];
+  Render.draw(fakeCanvas(a), now, { scroll: 0, focus: 0, actions: null }, nav);
+  Render.draw(fakeCanvas(b), day, { scroll: 0, focus: 0, actions: null }, nav);
+  assert.equal(nowTiles(a).length, 0);
+  assert.deepEqual(local(a), local(b));
+  // R1: ein Eintrag, Icon unter TO-DO, alles über der Fußzeile; To-dos bleiben die einzigen Fokusziele
+  const r = [];
+  const out = Render.draw(fakeCanvas(r), now, { scroll: 0, focus: 0, actions: null }, nav, "r1");
+  inR1(r);
+  assert.deepEqual(local(nowTiles(r)), [{ cell: Render.TILE.NOW, dx: 4, dy: 224 }]);
+  assert.equal(out.focusables.length, 3);
+  const r0 = [];
+  Render.draw(fakeCanvas(r0), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
+  assert.equal(texts(r) - texts(r0), "GERADE DRAN".length + "Erstes Thema".length - 2, "nur der erste Eintrag");
+  // picpak: zwei Einträge, Icon bei y 213
+  const p = [];
+  Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
+  assert.deepEqual(local(nowTiles(p)), [{ cell: Render.TILE.NOW, dx: 20, dy: 213 }]);
+  // Abendkarte: nie
+  const s = [];
+  Render.draw(fakeCanvas(s), { ...now, layout: "day-summary" }, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
+  assert.equal(nowTiles(s).length, 0);
 });
 
 test("picpak: Web-Renderer trifft die Referenzbilder des Servers Pixel für Pixel (RGB, je Theme)", async () => {
@@ -543,20 +561,15 @@ test("r1: Tageskarte hochkant, alles innerhalb von 240×282, To-dos fokussierbar
   assert.equal(out.actions[1].label, "Zurück");
 });
 
-test("r1: Zeilenregel 7 Zeilen, je bis zu 5, day.focus", async () => {
+test("r1: viele Einträge, fest 3 + 3", async () => {
   const { Render } = await loadRender();
-  const p = { rows: 7, max: 5, focus: 4, fixed: false };
-  assert.deepEqual(local(Render.dayRows(7, 7, p)), [4, 3]);
-  assert.deepEqual(local(Render.dayRows(7, 7, p, "todos")), [3, 4]);
-  assert.deepEqual(local(Render.dayRows(1, 7, p)), [1, 5]);
-  assert.deepEqual(local(Render.dayRows(0, 7, p)), [0, 5]);
   const many = { ...day, day: { ...day.day, focus: "todos",
     events: Array.from({ length: 7 }, (_, i) => ({ time: `${10 + i}:00`, s: `Termin ${i}` })),
     todos: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, s: `Aufgabe ${i}` })) } };
   const log = [];
-  const out = Render.draw(fakeCanvas(log), many, { scroll: 0, focus: 3, actions: null }, nav, "r1");
+  const out = Render.draw(fakeCanvas(log), many, { scroll: 0, focus: 2, actions: null }, nav, "r1");
   inR1(log);
-  assert.equal(out.focusables.length, 4, "Schwerpunkt To-dos: 4 statt 3");
+  assert.equal(out.focusables.length, 3, "Schwerpunkt ohne Wirkung");
 });
 
 test("r1: Overlay schmal, modal, mit Zurück; generische Karten passen", async () => {

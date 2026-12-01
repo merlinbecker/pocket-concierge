@@ -7,7 +7,7 @@
   ],
   "columns": 8,
   "rows": 12,
-  "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer. Meta-Tiles (meta) sind Gruppen von Zellen, die zusammen gezeichnet werden; cells = Zeilen von Zellnummern. Tiles der Tageskarte: Spec 013, erzeugt mit tools/tilemap/day_tiles.py.",
+  "note": "Zelle n ab 1, links nach rechts, oben nach unten (Playdate imagetable:getImage(n)). Zellen 1–8 = Tiles der Karten-DSL, ab 9 nur für den Renderer. Meta-Tiles (meta) sind Gruppen von Zellen, die zusammen gezeichnet werden; cells = Zeilen von Zellnummern. Tiles der Tageskarte: Spec 013 (Zelle 23: Spec 032), erzeugt mit tools/tilemap/day_tiles.py.",
   "tiles": [
     {
       "cell": 1,
@@ -139,6 +139,12 @@
       "cell": 22,
       "name": "slant-4",
       "meaning": "Schrägkante Datumsblock 4/4",
+      "dsl": false
+    },
+    {
+      "cell": 23,
+      "name": "now",
+      "meaning": "Abschnitt GERADE DRAN (Sprechblase, Spec 032)",
       "dsl": false
     }
   ],

@@ -66,7 +66,8 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Kartenverteiler: Matrix, Vertraulichkeit, Geräteschlüssel mit Kopplung, Abgleich beim Abhaken, Präsenz und Zeitplan, `/karten/` ([Spec 023](../../specs/023-kartenverteiler/spec.md), ersetzt Spec 004)
 - [x] Eingangs-Queue mit Triage, Themen-Batches, Ausgang, `/eingang/` ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md), setzt Spec 002 um)
 - [x] Quittung nur am Herkunftsgerät mit Knöpfen, Rückkanal zur Queue ([Spec 025](../../specs/025-quittung-am-geraet/spec.md), ADR 63)
-- [x] PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt `day.focus` ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md), ADR 64)
+- [x] PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt `day.focus` ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md), ADR 64; abgelöst durch Spec 032)
+- [x] Tageskarte fest 3 + 3 mit „Gerade dran“ (`day.now`) auf Bilderrahmen, R1 und Playdate ([Spec 032](../../specs/032-tageskarte-gerade-dran/spec.md), ADR 69)
 - [x] Bilderrahmen zu drei festen Zeiten, Phase aus der Uploadzeit ([Spec 027](../../specs/027-picpak-feste-zeiten/spec.md), ADR 65)
 - [x] Bilderrahmen stündlich mit Start und Abschluss ([Spec 030](../../specs/030-picpak-stuendlich/spec.md), ADR 68)
 - [ ] Schalter (Nutzer): Geräte neu koppeln, `PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`
