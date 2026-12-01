@@ -1,5 +1,8 @@
 # Feature Specification: Nur noch die Tageskarte (Abschluss als Phase „abend“)
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt: Es gibt nur die Karte `heute` für alle Geräte; der Abschluss ist Phase `abend` mit `done`/`postponed`, `day-summary` wird nur noch als Altlast angenommen (ADR 77).
+
 **Feature Branch**: `041-nur-heute`
 
 **Created**: 2026-12-01

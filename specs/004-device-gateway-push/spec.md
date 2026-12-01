@@ -1,7 +1,7 @@
 # Feature Specification: Device-Gateway mit Push und Pub/Sub
 
 > **Status:** ersetzt durch Spec 023 · Stand 2026-12-01  
-> Die Ausgabeseite liegt beim Kartenverteiler ([Spec 023](../023-kartenverteiler/spec.md)); Themen-Abos entfallen, die Matrix kennt künftig nur `heute` (Spec 041).
+> Die Ausgabeseite liegt beim Kartenverteiler ([Spec 023](../023-kartenverteiler/spec.md)); Themen-Abos entfallen, die Matrix kennt nur noch `heute` ([Spec 041](../041-nur-heute/spec.md)).
 
 > **Ersetzt durch [Spec 023 (Kartenverteiler)](../023-kartenverteiler/spec.md)** für die Ausgabeseite (Registry, Schlüssel je Gerät, Verteilung, Push und Pull, Abgleich). Übernommen und dort umgesetzt: FR-001–003, 010, 017–020, 022, 023, 028; Themen-Abos sind durch die Matrix ersetzt. Ingest (FR-024, FR-025) bleibt bei pocket-server bzw. Spec 002. Übersicht: Abschnitt „Was übernommen und was ersetzt wird“ in Spec 023.
 

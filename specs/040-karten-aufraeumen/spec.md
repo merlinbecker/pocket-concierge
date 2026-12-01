@@ -1,7 +1,7 @@
 # Feature Specification: Kartenverteiler aufräumen (Matrix, Rechte von außen, Aufbewahrung)
 
 > **Status:** umgesetzt · Stand 2026-12-01  
-> Rechte von außen für den Eigentümer und 7 Tage Aufbewahrung ohne Bilder gelten; die Matrix schrumpft mit Spec 041 auf `heute`.
+> Rechte von außen für den Eigentümer und 7 Tage Aufbewahrung ohne Bilder gelten; die Matrix kennt seit [Spec 041](../041-nur-heute/spec.md) nur noch `heute`.
 
 **Feature Branch**: `040-karten-aufraeumen`
 

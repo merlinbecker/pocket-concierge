@@ -1,7 +1,7 @@
 # Feature Specification: Bilderrahmen stündlich mit Start und Abschluss
 
 > **Status:** ersetzt durch Spec 039 · Stand 2026-12-01  
-> Statt Uploads nach Uhrzeit holt der Rahmen sein Bild beim Aufwachen ([Spec 039](../039-karte-bei-abruf/spec.md)); der Abschluss um 19:00 wird Phase `abend` der Tageskarte (Spec 041).
+> Statt Uploads nach Uhrzeit holt der Rahmen sein Bild beim Aufwachen ([Spec 039](../039-karte-bei-abruf/spec.md)); der Abschluss um 19:00 wird Phase `abend` der Tageskarte ([Spec 041](../041-nur-heute/spec.md)).
 
 **Feature Branch**: `picpak-stuendlich`
 
