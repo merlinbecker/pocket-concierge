@@ -125,7 +125,12 @@ function playdate.AButtonUp()
   end
 end
 
-function playdate.BButtonDown() state.actions = nil end
+-- B beendet ein laufendes Diktat immer (Vorgabe des Nutzers 01.12.); die Aufnahme geht in den Puffer
+function playdate.BButtonDown()
+  if holdTimer then holdTimer:remove(); holdTimer = nil end
+  if Recorder.recording then Recorder.stop(); return end
+  state.actions = nil
+end
 function playdate.leftButtonDown() if not state.actions and not Pairing.active then show(index - 1) end end
 function playdate.rightButtonDown() if not state.actions and not Pairing.active then show(index + 1) end end
 function playdate.upButtonDown() if not Pairing.active then step(-1) end end

@@ -220,7 +220,8 @@
   }
 
   function back() {
-    if (cancelRecording()) return;   // Zurück bricht ein laufendes Diktat immer ab
+    // Vorgabe des Nutzers 01.12.: Zurück beendet ein laufendes Diktat immer; was aufgenommen ist, bleibt im Puffer
+    if (state.recording) { finishRecording(); return; }
     if (!state.view.actions) return;
     state.view.actions = null;
     draw();
@@ -312,7 +313,7 @@
     }
   }
 
-  // Abbrechen ohne Senden (Zurück); Mikrofon und Zeitgeber freigeben
+  // Abbrechen ohne Ton (Mikrofon kam nie an); Mikrofon und Zeitgeber freigeben
   function cancelRecording(msg) {
     const rec = state.recording;
     if (!rec) return false;
@@ -325,6 +326,14 @@
     setInfo(msg || "Diktat abgebrochen", 4000);
     draw();
     return true;
+  }
+
+  // Beenden, das immer wirkt: läuft die Aufnahme, wird sie gespeichert; hängt noch getUserMedia, wird abgebrochen
+  function finishRecording() {
+    const rec = state.recording;
+    if (!rec) return;
+    if (rec.ctx) stopRecording(); else cancelRecording("Diktat abgebrochen");
+    draw();
   }
 
   function stopRecording() {
@@ -498,7 +507,7 @@
     const now = Date.now();
     if (now - lastClick < 250 || now - lastLong < 500) return;
     lastClick = now;
-    if (state.recording) { stopRecording(); return; }   // kommt longPressEnd nicht an, beendet ein Klick das Diktat
+    if (state.recording) { finishRecording(); return; }   // kommt longPressEnd nicht an, beendet ein Klick das Diktat
     activate();
   });
   window.addEventListener("scrollUp", () => wheel(-1));
