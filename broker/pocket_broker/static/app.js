@@ -6,6 +6,11 @@ let csrf = "";
 let state = null;
 const DURATIONS = [["1h", "1 Stunde"], ["1d", "1 Tag"], ["7d", "7 Tage"], ["30d", "30 Tage"], ["unbefristet", "bis Widerruf"]];
 const GITHUB_FIELDS = ["PDC_GITHUB_CLIENT_ID", "PDC_GITHUB_CLIENT_SECRET", "PDC_GITHUB_ALLOWED_ID"];
+// Vorlagen für HTTP-Zugänge (Spec 029): füllen nur die Bindung, nie den Wert. grant = Identität für „gleich freigeben“.
+const HTTP_PRESETS = {
+  mistral: { name: "mistral", base: "https://api.mistral.ai", methods: "POST", paths: "/v1/audio/transcriptions",
+    header: "Authorization: Bearer {secret}", attrs: "", prefix: "", grant: "dienst:pocket-server" },
+};
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -145,6 +150,7 @@ function restoreDraft() {
   }
   window.PkbDraft.apply(form, d);
   if (form.id === "form-wa") $("wa-sites").hidden = $("wa-all").checked;
+  if (form.id === "form-http") { const p = HTTP_PRESETS[$("http-preset").value]; $("http-grant-row").hidden = !p; $("http-grant-who").textContent = p ? p.grant : ""; }
   const det = form.closest("details"); if (det) det.open = true;
   const secret = form.querySelector('input[type="password"]');
   formSay(form, secret ? "Formular wiederhergestellt. Bitte den geheimen Wert neu eingeben und noch einmal speichern."
@@ -356,6 +362,17 @@ $("btn-stepup").onclick = startStepup;
 $("btn-stepup-need").onclick = startStepup;
 $("btn-unlock").onclick = action(() => call("unlock", {}), "Sperre aufgehoben.");
 $("svc-preset").onchange = svcPreset;
+
+function httpPreset() {
+  const p = HTTP_PRESETS[$("http-preset").value];
+  $("http-grant-row").hidden = !p;
+  $("http-grant").checked = Boolean(p);
+  $("http-grant-who").textContent = p ? p.grant : "";
+  if (!p) return;
+  $("http-name").value = p.name; $("http-base").value = p.base; $("http-methods").value = p.methods;
+  $("http-paths").value = p.paths; $("http-header").value = p.header; $("http-attrs").value = p.attrs; $("http-prefix").value = p.prefix;
+}
+$("http-preset").onchange = httpPreset;
 $("svc-add").onclick = () => svcField("");
 
 $("btn-init").onclick = async () => {
@@ -391,7 +408,14 @@ $("form-http").onsubmit = async (ev) => {
   const body = { kind: "http", name: $("http-name").value.trim(), base_url: $("http-base").value.trim(), methods: $("http-methods").value.split(/[ ,]+/).filter(Boolean),
     paths: lines($("http-paths").value), header: $("http-header").value, attributes: attrs, redact_prefix: $("http-prefix").value.trim(), value: $("http-value").value, replace: $("http-replace").checked };
   $("http-value").value = "";
-  try { await call("secrets", body); formSay(form, "Gespeichert."); await load(); } catch (e) { failed(form, e); }
+  const preset = HTTP_PRESETS[$("http-preset").value];
+  const grantFor = preset && $("http-grant").checked && body.name === preset.name ? preset.grant : "";
+  try {
+    await call("secrets", body);
+    if (grantFor) await call("grants", { identity: grantFor, secret: body.name, duration: "unbefristet" });
+    formSay(form, grantFor ? "Gespeichert und freigegeben für " + grantFor + "." : "Gespeichert.");
+    await load();
+  } catch (e) { failed(form, e); }
 };
 
 $("form-service").onsubmit = async (ev) => {

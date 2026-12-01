@@ -1,6 +1,6 @@
-name=Claude Client
-author=playdate-claude-client
-description=Sprachgesteuerter Client für einen selbst gehosteten Claude-Code-Agenten
-bundleID=io.github.playdateclaudeclient
-version=0.1
-buildNumber=1
+name=Pocket Concierge
+author=Pocket Concierge
+description=Karten und Sprachaufträge für Pocket Concierge, deinen selbst gehosteten Assistenten
+bundleID=io.github.pocketconcierge.playdate
+version=0.2
+buildNumber=2

@@ -653,6 +653,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Seite und API mit derselben Herkunft (kein CORS, CSP `connect-src 'self'`), gleiche Version wie Renderer und Server, ein `pocket-update`. Der Geräteschlüssel ist je Gerät, gehasht und sperrbar und damit der passende einzige Nachweis für ein Gerät ohne Anmeldung; zwei Schalter verhindern, dass ein Fehler an einer Stelle die API öffnet.
 - **Verworfen:** Eigenes Repo bzw. GitHub Pages (zweite Herkunft, CORS, Kopien von Renderer und Assets); Seite per `pocket-site` (immer mit Anmeldung); gemeinsames Token von außen; Gerätecode-Kopplung von außen (anonyme Anfragen); Schlüssel im Query-String (Protokolle).
 
+### ADR 67 – Voxtral-Key im Rechte-Broker, pocket-server als Dienst-Identität
+
+*2026-12-01 · gebaut ([Spec 029](../../specs/029-transkription-broker/spec.md)), wirkt mit `PDC_VOXTRAL_ZUGANG`; ergänzt ADR 7*
+
+- **Kontext:** Der Mistral-Key lag im Klartext in `server.env` und in der Umgebung von pocket-server, also für jeden Prozess unter derselben Kennung lesbar. Alle anderen externen Tokens liegen schon im Broker.
+- **Entscheidung:** Der Key ist ein HTTP-Zugang im Broker (Bindung `POST https://api.mistral.ai/v1/audio/transcriptions`). pocket-server, wo allein transkribiert wird, baut den Multipart-Request selbst und schickt ihn per `pocket-secret http` an den Broker; Identität `dienst:pocket-server` aus der cgroup, eigene Freigabe. Weg über `PDC_VOXTRAL_ZUGANG` am Provider `voxtral`, ohne die Variable bleibt der alte Weg. Fehlerwege wie `pocket-frame-push`: einmal Anfrage, einmal Hinweis, Karten nur mit eigenen Texten. Der Broker bleibt unverändert; Multipart ist für ihn nur ein Body mit `Content-Type`.
+- **Begründung:** Ein Ort für Geheimnisse mit Freigabe, Protokoll und Sperre. Die enge Bindung macht den Key selbst bei übernommenem pocket-server nur zum Transkribieren nutzbar. Ein Opt-in-Wort (`voxtral`) für „Audio an Mistral“ bleibt.
+- **Verworfen:** Eigener Provider `voxtral-broker` (doppelte Einstellungen, zweites Opt-in-Wort); eigener Transkriptionsdienst mit Unit (Audio müsste zwischen Diensten wandern); Transkription in `pocket-eingang` (bekommt nur Text); Dienst-Zugang mit Credential-Datei (Key läge wieder beim Dienst); Rollen-Socket direkt aus Python (zweite Implementierung von Exit-Codes und Warten).
+- **Preis:** Ein Unterprozess je Aufnahme; Grenzen des Brokers gelten (20 MB, 60 s, 60 Aufrufe je Minute). Bei versiegeltem Tresor scheitert die Transkription statt zu warten.
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
@@ -698,3 +708,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Queue als Tabelle in `pdc.db`; Concierge ordnet selbst ein; Anthropic-API direkt; Schattenbetrieb | 2026-11-30 | keine Identität für CLI-Aufrufe; teuer; eigener Schlüssel; doppelte Karten | 62 |
 | Zielgerät per Name; Zielgerät für Rollen; Knöpfe der Quittung über den Concierge | 2026-11-30 | nicht eindeutig; Rollen verteilen nach Matrix; kostet Quota | 63 |
 | R1-Creation in eigenem Repo oder auf GitHub Pages; gemeinsames Token oder Gerätecode-Kopplung von außen; Schlüssel im Query-String | 2026-12-01 | zweite Herkunft und Kopien; altes Geheimnis bzw. anonyme Anfragen im Internet; Protokolle | 66 |
+| Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |

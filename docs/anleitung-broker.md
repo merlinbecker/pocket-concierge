@@ -93,6 +93,8 @@ Als Nächstes, wenn du die Webseite auch aus dem Internet nutzen willst: die Git
 
 Der Wert ist ab jetzt **nicht mehr lesbar**, auch nicht für dich. Angezeigt werden nur Name, Ziel und die letzten vier Zeichen. Neues Token: dasselbe Formular mit „vorhandenes ersetzen“.
 
+**Vorlage „Mistral (Voxtral)“** (Spec 029): füllt Name `mistral`, Basis-URL, `POST` und `/v1/audio/transcriptions`; du fügst nur den Key ein und lässt das Häkchen „gleich freigeben für `dienst:pocket-server`“ stehen. Danach transkribiert pocket-server über den Broker: [anleitung-transkription.md](anleitung-transkription.md).
+
 ### Dienst-Zugang (z. B. GitHub-Anmeldung für pocket-server)
 
 Für Dienste des Servers, die Zugangsdaten selbst brauchen. Das ist der einzige Fall, in dem ein Wert den Broker verlässt: als Datei, die nur dieser Dienst lesen kann, nie an eine Rolle. Schritt für Schritt für GitHub: [anleitung-github-login.md](anleitung-github-login.md), Schritt 5.

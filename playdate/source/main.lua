@@ -1,4 +1,4 @@
--- playdate-claude-client
+-- Pocket Concierge: Playdate-Client (Karten, Aktionen, Diktat)
 -- A halten = sprechen, A tippen = Aktionen öffnen bzw. im Overlay bestätigen, B = Overlay schließen,
 -- ◀ ▶ = Karten blättern, ▲ ▼ und Kurbel = Fokus über die Einträge bzw. Auswahl im Overlay
 -- (ohne Einträge scrollt die Kurbel). Bedienung wie Web (Spec 012), Kurbel mit Rastung (Spec 028 A).

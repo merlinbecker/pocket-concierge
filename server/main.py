@@ -952,7 +952,8 @@ api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/ap
 
 @app.get("/health")
 def health():
-    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "access": "open" if ALLOWED_LOGINS else "closed",
+    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "stt_route": stt.route(),
+            "access": "open" if ALLOWED_LOGINS else "closed",
             "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "tailnet": "tailscale", "emergency": True,
                     "github": {"active": bool(github_config()), "ready": github_ready(),
                                "problem": "" if github_ready() else GITHUB.problem, "logins": WEB.github_logins(),

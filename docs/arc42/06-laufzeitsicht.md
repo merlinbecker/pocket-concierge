@@ -2,7 +2,7 @@
 
 > Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
 
-Dieses Kapitel zeigt dreizehn Abläufe. Jeder erklärt eine Entscheidung: warum etwas so abläuft und nicht einfacher. Einzelheiten (Pfade, Kopfzeilen, Befehle) stehen im Text unter dem Bild, nicht im Bild. Was gebaut, aber standardmäßig aus ist, steht im ersten Absatz jedes Ablaufs; die Schalter stehen in [Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte).
+Dieses Kapitel zeigt vierzehn Abläufe. Jeder erklärt eine Entscheidung: warum etwas so abläuft und nicht einfacher. Einzelheiten (Pfade, Kopfzeilen, Befehle) stehen im Text unter dem Bild, nicht im Bild. Was gebaut, aber standardmäßig aus ist, steht im ersten Absatz jedes Ablaufs; die Schalter stehen in [Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte).
 
 | Nr. | Ablauf | Warum | Stand |
 | --- | --- | --- | --- |
@@ -20,6 +20,7 @@ Dieses Kapitel zeigt dreizehn Abläufe. Jeder erklärt eine Entscheidung: warum 
 | 11 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-11-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | gebaut |
 | 12 | [GitHub über den Broker: Push mit Freigabe](#ablauf-12-github-über-den-broker-push-mit-freigabe) | Unumkehrbares nur mit dem Nutzer, Token nie bei der Rolle | gebaut, wirkt nach `pocket-github-mode broker` |
 | 13 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-13-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | gebaut, H1 standardmäßig aus |
+| 14 | [Sprache transkribieren über den Broker](#ablauf-14-sprache-transkribieren-über-den-broker) | Audio an Mistral, ohne dass pocket-server den Key kennt | gebaut, wirkt mit `PDC_VOXTRAL_ZUGANG` |
 
 **Frühere Nummern** (ältere Specs und Devlog verweisen darauf): 3 → 5, 4 → 6, 5 → 7, 6 → 8, 7 → 9, 8 → 10, 9 → 11, 10 → 13, 11 → 12, 12 „GitHub umstellen“ → Text in 12, 12 „Kartenverteiler“ → 4, 13, 14 und 15 → 3. Die Buchstaben der frühesten Szenarien: A, B (Upload) → 1; B, C, F, H, L → 2; M → 5; D, D2, D3 → 6; J → 7; G → 8; T, I, N, K, U → 9; V → 10; O, P, R, S, E → 11; Q, Q2 → 13.
 
@@ -680,6 +681,39 @@ end note
 ```
 
 Einzelheiten: `pocket-update` läuft als root über die sudo-Allowlist und arbeitet im root-eigenen Klon `/opt/pocket-concierge` (`git fetch`, Unterschied `HEAD..origin/main`). Liegen alle Änderungen in der Positivliste (`docs/`, `specs/`, `server/web/`, `README.md`), folgen `checkout --detach <neu>` und `setup-host.sh`. Sonst (z. B. `host/`, `server/*.py`) fragt es als Agent `pocket-priv request pocket-update <commit> --wait 15m`; `pocket-privd` prüft, dass der Commit auf `origin/main` liegt, und zeigt Commit-Liste, Diffstat, Pfade außerhalb der Positivliste und Hash. Nach der Freigabe (nur einmalig) startet es `systemd-run --no-block` mit `pocket-update --apply <commit>` als Unit `pocket-update-<commit>`, danach `setup-host.sh`. Abgelehnt, abgelaufen oder Broker nicht erreichbar: „NICHT eingespielt“. Die Admin-Kennung spielt ohne Freigabe ein.
+
+### Ablauf 14: Sprache transkribieren über den Broker
+
+**Warum:** Für Voxtral braucht es einen Key von Mistral. Er soll so liegen wie alle anderen Tokens: nur im Broker, mit Freigabe, Protokoll und Sperre. Deshalb baut pocket-server den Request selbst, aber ohne Key, und der Broker setzt ihn ein ([Spec 029](../../specs/029-transkription-broker/spec.md), ADR 67). Audio geht nur bei `PDC_STT=voxtral` an Mistral; ohne `PDC_VOXTRAL_ZUGANG` gilt der alte Weg mit `MISTRAL_API_KEY`.
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Gerät" as G
+participant "pocket-\nserver" as S
+participant "Broker" as B
+participant "Mistral" as M
+participant "Concierge" as C
+G -> S : Aufnahme\n(Chunks, done)
+S -> S : WAV und\nMultipart bauen\n(ohne Key)
+S -> B : Request\nohne Key
+B -> B : dienst:pocket-server,\nFreigabe, Bindung
+B -> M : mit Key
+M --> B : JSON mit Text
+B --> S : bereinigte\nAntwort
+S --> G : Karte „Verstanden“
+alt keine Freigabe, versiegelt
+  B --> S : 77 bzw. 75
+  S -> B : einmal Anfrage
+  S -> C : einmal Hinweis
+  S --> G : Karte mit Grund
+end
+@enduml
+```
+
+Einzelheiten: `stt.transcribe_voxtral_broker` baut mit httpx den Body (`model`, `language`, `file` als WAV), schreibt ihn in eine temporäre Datei und ruft `pocket-secret http <zugang> POST /v1/audio/transcriptions --data-file … --header "Content-Type: multipart/form-data; boundary=…" -o …` auf. Der Unterprozess bleibt in der cgroup von `pocket-server.service`, daher die Identität `dienst:pocket-server`. Der Broker reicht Body und `Content-Type` unverändert durch (bis 20 MB, 60 s) und setzt `Authorization: Bearer <key>` aus OpenBao ein. Im Modus `queue` meldet pocket-server Text oder Fehler an die Eingangs-Queue (Ablauf 3), die bei vorübergehenden Fehlern nach 2 Minuten erneut transkribieren lässt; im Modus `inbox` geht der Text als Auftrag an den Concierge (Ablauf 2). Anfrage und Hinweise merkt sich pocket-server in `stt-broker.json` bis zum nächsten Erfolg.
 
 ## Architektur-Seite neu bauen (Spec 019, ohne Bild)
 

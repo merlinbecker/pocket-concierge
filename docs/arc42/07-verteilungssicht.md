@@ -109,6 +109,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um; `pocket-up
 | `PQE_UI_PUBLIC_WRITE` | `eingang.env` | `1` | `0`: `/eingang/` von außen nur lesbar | Nutzer |
 | `POCKET_CONCIERGE_ARCHITEKTUR` | `pocket-concierge.env` | `1` | `0`: keine Architektur-Seite | Nutzer |
 | `PDC_STT` | `server.env` | `none` (von `setup-host.sh`) | `faster-whisper` bzw. lokal, `voxtral` (Audio geht an Mistral) | Nutzer |
+| `PDC_VOXTRAL_ZUGANG` | `server.env` | leer (alter Weg mit `MISTRAL_API_KEY`) | Name des HTTP-Zugangs im Broker, z. B. `mistral`: Key nur im Broker (Spec 029) | Nutzer |
 | `PDC_PICPAK_THEME` | `server.env` | `rot` | `gelb` | Nutzer |
 | `PDC_GITHUB_REQUIRE_2FA` | Dienst-Zugang `github-oauth` | `1` | `0` lässt nur ein ausdrückliches `false` zu; ein fehlendes Feld bleibt Ablehnung | Nutzer |
 
