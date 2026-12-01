@@ -251,6 +251,8 @@
 
   // B bzw. Escape: Aktionen schließen, sonst das Interaktionsfenster (Spec 033)
   function back() {
+    // Vorgabe des Nutzers 01.12.: Zurück beendet ein laufendes Diktat immer; die Aufnahme geht in den Puffer
+    if (state.recording) { stopRecording(); return; }
     if (state.view.actions) { state.view.actions = null; draw(); return; }
     const top = windows()[0];
     if (top) dismiss(top);
@@ -526,7 +528,8 @@
   });
 
   const recBtn = $("rec");
-  recBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); startRecording(); });
+  // Erneut drücken beendet eine Aufnahme, deren Loslassen verloren ging (z. B. Finger vom Knopf gerutscht)
+  recBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); if (state.recording) stopRecording(); else startRecording(); });
   for (const ev of ["pointerup", "pointerleave", "pointercancel"]) recBtn.addEventListener(ev, stopRecording);
   if (!micAvailable()) $("mic-hint").hidden = false;
 
