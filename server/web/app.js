@@ -57,6 +57,8 @@
 
   function footer() {
     if (state.recording) return `● Aufnahme ${((Date.now() - state.recording.t0) / 1000).toFixed(1)} s`;
+    const out = outbox.status();
+    if (out) return out;
     return state.info || { live: "bereit", poll: "bereit (Abfrage)", offline: "keine Verbindung" }[state.link];
   }
 
@@ -303,7 +305,7 @@
     r.rec.onstop = () => {
       r.media.getTracks().forEach((t) => t.stop());
       if (ms < 500) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
-      upload(new Blob(r.parts, { type: r.rec.mimeType })).catch((e) => setInfo(`Upload fehlgeschlagen (${e.message})`));
+      enqueue(new Blob(r.parts, { type: r.rec.mimeType })).catch((e) => setInfo(`Aufnahme nicht gespeichert (${e.message})`));
     };
     r.rec.stop();
     draw();
@@ -328,22 +330,129 @@
     return new Uint8Array(out.buffer);
   }
 
-  async function upload(blob) {
+  // ---------- Ausgangspuffer für Aufnahmen (offline, im Hintergrund) ----------
+  // Jede Aufnahme bekommt sofort ihre ID (Idempotenz beim Server: gleiche ID, gleiche Chunks, doppeltes „done“
+  // wird ignoriert) und liegt als PCM in IndexedDB, bis sie ganz hochgeladen ist. Kein Netz oder Fehler beim
+  // Senden: Neuversuch mit Backoff (2 s … 5 min) und sofort, wenn der Browser wieder online ist. Die Bedienung
+  // blockiert nie; die Fußzeile zeigt „↑ 12/48 KB · 2 warten“. Ohne IndexedDB (privater Modus) nur im Speicher.
+  const outbox = (() => {
+    const DB = "pdc-ausgang", STORE = "aufnahmen";
+    let db = null, mem = [], busy = false, timer = null, delay = 2000, progress = null, waiting = 0;
+
+    function open() {
+      if (db !== null) return Promise.resolve(db);
+      return new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(DB, 1);
+          req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+          req.onsuccess = () => { db = req.result; resolve(db); };
+          req.onerror = () => { db = false; resolve(false); };
+        } catch (_) { db = false; resolve(false); }
+      });
+    }
+    function tx(mode, fn) {
+      return open().then((d) => new Promise((resolve, reject) => {
+        if (!d) { resolve(fn(null)); return; }
+        const t = d.transaction(STORE, mode), store = t.objectStore(STORE);
+        let out;
+        t.oncomplete = () => resolve(out);
+        t.onerror = () => reject(t.error);
+        Promise.resolve(fn(store)).then((v) => { out = v; });
+      }));
+    }
+    const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+
+    async function all() {
+      const d = await open();
+      if (!d) return mem.slice();
+      return new Promise((resolve, reject) => {
+        const r = d.transaction(STORE).objectStore(STORE).getAll();
+        r.onsuccess = () => resolve(r.result.sort((x, y) => x.t - y.t));
+        r.onerror = () => reject(r.error);
+      });
+    }
+    async function put(item) {
+      if (!(await open())) { mem.push(item); return; }
+      await tx("readwrite", (st) => req(st.put(item)));
+    }
+    async function drop(id) {
+      if (!(await open())) { mem = mem.filter((x) => x.id !== id); return; }
+      await tx("readwrite", (st) => req(st.delete(id)));
+    }
+
+    async function send(item) {
+      const pcm = new Uint8Array(item.pcm), n = Math.ceil(pcm.length / CHUNK);
+      const have = new Set((await api("GET", `/rec/${item.id}`)).have);
+      let sent = [...have].reduce((sum, i) => sum + Math.min(CHUNK, pcm.length - i * CHUNK), 0);
+      for (let i = 0; i < n; i++) {
+        if (have.has(i)) continue;
+        progress = { sent, total: pcm.length }; draw();
+        const part = pcm.slice(i * CHUNK, (i + 1) * CHUNK);
+        await api("PUT", `/rec/${item.id}/chunk/${i}`, part, { "Content-Type": "application/octet-stream" });
+        sent += part.length;
+      }
+      progress = { sent: pcm.length, total: pcm.length }; draw();
+      await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }),
+        { "Content-Type": "application/json" });
+    }
+
+    async function run() {
+      if (busy || !state.csrf) return;
+      busy = true;
+      clearTimeout(timer); timer = null;
+      try {
+        for (;;) {
+          const items = await all();
+          waiting = items.length;
+          if (!items.length) { delay = 2000; break; }
+          try {
+            await send(items[0]);
+            await drop(items[0].id);
+            delay = 2000;
+            setInfo("Aufnahme abgelegt", 4000);
+          } catch (e) {
+            if (e.message === "401") break;                       // Anmeldung: relogin() läuft, Puffer bleibt
+            if (/^HTTP 4/.test(e.message) && e.message !== "HTTP 409" && e.message !== "HTTP 429") {
+              await drop(items[0].id);                            // vom Server abgelehnt: nicht endlos senden
+              setInfo(`Aufnahme verworfen (${e.message})`, 6000);
+              continue;
+            }
+            timer = setTimeout(run, delay);                       // offline bzw. Fehler: später erneut
+            delay = Math.min(delay * 2, 300000);
+            break;
+          }
+        }
+      } finally {
+        busy = false; progress = null;
+        waiting = (await all().catch(() => [])).length;
+        draw();
+      }
+    }
+
+    window.addEventListener("online", () => { delay = 2000; run(); });
+    return {
+      async add(pcm) {
+        await put({ id: rid(), t: Date.now(), pcm: pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength) });
+        waiting += 1; draw();
+        run();
+      },
+      run,
+      status() {
+        const kb = (b) => Math.ceil(b / 1024);
+        const rest = progress ? waiting - 1 : waiting;
+        const parts = [];
+        if (progress) parts.push(`↑ ${kb(progress.sent)}/${kb(progress.total)} KB`);
+        if (rest > 0) parts.push(`${rest} ${rest === 1 ? "wartet" : "warten"}`);
+        return parts.join(" · ");
+      },
+    };
+  })();
+
+  async function enqueue(blob) {
     setInfo("verarbeite Aufnahme …");
     let pcm;
     try { pcm = await toPcm(blob); } catch (_) { setInfo("Aufnahmeformat nicht lesbar. Texteingabe nutzen."); return; }
-    const id = rid();
-    const n = Math.ceil(pcm.length / CHUNK);
-    await withRetry(async () => {
-      const have = new Set((await api("GET", `/rec/${id}`)).have);
-      for (let i = 0; i < n; i++) {
-        if (have.has(i)) continue;
-        setInfo(`lade hoch ${i + 1}/${n}`);
-        await api("PUT", `/rec/${id}/chunk/${i}`, pcm.slice(i * CHUNK, (i + 1) * CHUNK), { "Content-Type": "application/octet-stream" });
-      }
-      await api("POST", `/rec/${id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }), { "Content-Type": "application/json" });
-    }, 5);
-    setInfo("Aufnahme abgelegt", 4000);
+    await outbox.add(pcm);
   }
 
   // ---------- Sitzung ----------
@@ -363,6 +472,7 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       state.csrf = (await r.json()).csrf;
       stream();
+      outbox.run();          // Aufnahmen aus dem Puffer (auch von früheren Besuchen) nachsenden
     } catch (e) {
       setInfo(`keine Verbindung (${e.message})`);
       setTimeout(startSession, 5000);
