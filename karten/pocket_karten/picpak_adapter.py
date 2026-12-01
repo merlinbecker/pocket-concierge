@@ -4,7 +4,9 @@
 höchstens ein Upload je 60 s und Rahmen, nur bei geändertem SHA-256, Fehlerwege und Hinweise, beim Start werden
 Wartezeiten außer ``Retry-After`` verworfen. Neu: 5 s Sammelzeit nach einer Änderung, Aktualisierungsprofil
 (``live`` = jede Änderung, ``zeitplan`` = Zeiten mit Rotation, Takt, sofort beim Abhaken) und Präsenz über
-``next_poll_eta``. Schalter ``POCKET_CONCIERGE_KARTEN_PICPAK``: ``schatten`` (Standard) rendert und vermerkt nur,
+``next_poll_eta``. Spec 027: Im Zeitplan ohne „sofort beim Abhaken“ lädt der Adapter nur in Zeitfenstern ab
+den Zeiten des Profils hoch (je Fenster höchstens ein Upload, Nachholen bis zur nächsten Zeit), und eine Karte
+ohne eigene Tagesphase bekommt die Phase der Uploadzeit. Schalter ``POCKET_CONCIERGE_KARTEN_PICPAK``: ``schatten`` (Standard) rendert und vermerkt nur,
 ``upload`` lädt hoch. Identität beim Broker: ``dienst:pocket-karten``.
 """
 from __future__ import annotations
@@ -54,7 +56,7 @@ class FrameAdapter:
         self.fp = framepush()
         self.lock = threading.Lock()
         self.dirty: dict[str, float] = {}
-        self.cache: dict[tuple[int, str], tuple[str, bytes | None]] = {}
+        self.cache: dict[tuple[int, str], tuple[str, bytes | None]] = {}   # (seq, picpak@Uploadzeit)
         v.listeners.append(self.on_version)
         now = v.clock()
         for dev in self.devices():
@@ -72,7 +74,7 @@ class FrameAdapter:
     def state(self, dev: str) -> dict:
         row = self.v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))
         base = {**self.fp.new_frame_state(), "shown": 0, "rotation_index": 0, "next_slot": 0, "next_takt": 0,
-                "slot_keys": [], "slot_due": 0, "shown_seq": 0}
+                "slot_keys": [], "slot_due": 0, "shown_seq": 0, "slot_open": 0, "slot_at": 0}
         if row:
             try:
                 base.update(json.loads(row["zustand"]))
@@ -155,10 +157,13 @@ class FrameAdapter:
         with self.lock:
             dirty = self.dirty.get(dev["id"], 0)
         rotate = False
+        strict = prof.get("art") == "zeitplan" and not prof.get("sofort_bei_abhaken", True)   # Spec 027
         if prof.get("art") == "zeitplan":
             if not fs["next_slot"]:
                 fs["next_slot"] = self.next_time(prof.get("zeiten") or ["05:30"], now)
                 rotate = not fs["shown"]
+                if rotate:
+                    fs["slot_open"], fs["slot_at"] = 1, now
             if now >= fs["next_slot"] and not fs["slot_due"]:
                 fs["slot_keys"] = self.v.activate(dev["id"])           # fehlende Karten anfordern (FR-040)
                 fs["slot_due"] = now
@@ -167,52 +172,61 @@ class FrameAdapter:
                     self.save(dev["id"], fs)
                     return
                 rotate, fs["slot_due"], fs["slot_keys"] = True, 0, []
+                fs["slot_open"], fs["slot_at"] = 1, fs["next_slot"]
                 fs["next_slot"] = self.next_time(prof.get("zeiten") or ["05:30"], now)
             takt = int(prof.get("takt_min") or 0) * 60
             if takt and now >= max(fs["next_takt"], dev["naechstes_wecken"] or 0):
                 if fs["next_takt"]:
                     rotate = True
+                    fs["slot_open"], fs["slot_at"] = 1, now
                 fs["next_takt"] = now + takt
         card = self.choose(dev, fs, now, rotate)
         if card is None:
             self.save(dev["id"], fs)
             return
-        sofort = prof.get("art") != "zeitplan" or prof.get("sofort_bei_abhaken", True)
-        changed_shown = card["id"] == fs["shown"] and card["seq"] != fs["shown_seq"]
-        if prof.get("art") == "zeitplan" and not rotate and fs["shown"] and changed_shown and not sofort:
+        if strict and not fs["slot_open"]:     # zwischen den Uploadzeiten kein Upload (Spec 027)
             self.save(dev["id"], fs)
             return
-        image = self.image(card)
+        image = self.image(card, fs["slot_at"] if strict else 0)
         if image is None:
             self.save(dev["id"], fs)
             return
         digest, png = image
         fs["shown"], fs["shown_seq"] = card["id"], card["seq"]
         if digest == fs["hash"]:
+            fs["slot_open"] = 0
             self.save(dev["id"], fs)
             return
         due = max(fs["not_before"], fs["last_success"] + MIN_INTERVAL if fs["last_success"] else 0, dirty + DEBOUNCE)
         if now < due:
             self.save(dev["id"], fs)
             return
-        self.deliver(dev, fs, card, digest, png, now)
+        self.deliver(dev, fs, card, digest, png, now, fs["next_slot"] if strict else 0)
+        if fs["hash"] == digest:
+            fs["slot_open"] = 0
         self.save(dev["id"], fs)
 
-    def image(self, card) -> tuple[str, bytes] | None:
-        cached = self.cache.get((card["seq"], "picpak"))
+    def image(self, card, at: float = 0) -> tuple[str, bytes] | None:
+        """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase deren Phase."""
+        tag = (card["seq"], f"picpak@{int(at)}")
+        cached = self.cache.get(tag)
         if cached:
             return (cached[0], cached[1]) if cached[1] else None
         try:
+            import cards as cardlib  # noqa: PLC0415
             import picpak  # noqa: PLC0415
-            png = picpak.render_png(json.loads(card["body"]))
+            body = json.loads(card["body"])
+            if at:
+                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz))
+            png = picpak.render_png(body)
         except Exception as e:  # noqa: BLE001  kaputte Karte: nicht jede Sekunde neu versuchen
             log.warning("Karte %s (#%s) nicht darstellbar: %s", card["schluessel"], card["seq"], type(e).__name__)
-            self.cache[(card["seq"], "picpak")] = ("", None)
+            self.cache[tag] = ("", None)
             return None
         digest = hashlib.sha256(png).hexdigest()
         if len(self.cache) > 64:
             self.cache.clear()
-        self.cache[(card["seq"], "picpak")] = (digest, png)
+        self.cache[tag] = (digest, png)
         return digest, png
 
     def record(self, dev: str, seq: int, digest: str, png: bytes, result: str, now: float) -> None:
@@ -221,7 +235,7 @@ class FrameAdapter:
                        (digest, result[:60], now, seq, dev))
         self.v.store.x("UPDATE geraete SET letzte_zustellung=? WHERE id=?", (now, dev))
 
-    def deliver(self, dev, fs: dict, card, digest: str, png: bytes, now: float) -> None:
+    def deliver(self, dev, fs: dict, card, digest: str, png: bytes, now: float, slot_end: float = 0) -> None:
         name = dev["zugang"]
         label = f"{card['schluessel']} (#{card['seq']}), sha256 {digest[:12]}"
         if self.v.cfg.picpak_mode != "upload":
@@ -257,6 +271,8 @@ class FrameAdapter:
             return
         fs["failures"] += 1
         fs["not_before"] = done + res.wait
+        if slot_end and res.kind != "retry_after":    # Spec 027: nachholen höchstens bis zur nächsten Uploadzeit
+            fs["not_before"] = min(fs["not_before"], slot_end)
         fs["wait"] = f"noperm:{res.code}" if res.kind == "noperm" else res.kind
         log.info("PicPak %s: %s, Karte %s, nächster Versuch in %d s", name, res.detail, label, int(res.wait))
         if res.kind == "sealed":

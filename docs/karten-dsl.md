@@ -136,7 +136,7 @@ Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten K
 | Feld | Inhalt | Prüfung durch den Server |
 | --- | --- | --- |
 | `date` | `JJJJ-MM-TT` | fehlt oder ungültig → heute (Ortszeit des Servers) |
-| `phase` | `morgen`, `mittag`, `abend`, `nacht` (auch `morning`, `noon`, `evening`, `night`) | fehlt → aus der Uhrzeit (5–10 morgen, 11–16 mittag, 17–21 abend, sonst nacht); `day-summary` → `abend` |
+| `phase` | `morgen`, `mittag`, `abend`, `nacht` (auch `morning`, `noon`, `evening`, `night`) | fehlt → aus der Uhrzeit (5–10 morgen, 11–16 mittag, 17–21 abend, sonst nacht) und Vermerk `phase_auto: true` (ab 1.6: der Bilderrahmen nimmt dann die Phase seiner Uploadzeit); `day-summary` → `abend` |
 | `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
 | `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
 | `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
@@ -285,4 +285,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.4 | 2026-11-30 | Abwärtskompatibel: Kartenprofil `picpak-400x300` (E-Ink-Bilderrahmen, PNG vom Server, Vorschau im Web); Layout-Karten behalten je Liste bis zu 6 Einträge, `more` zählt nur den Rest, jedes Profil zählt seine nicht gezeigten Einträge dazu (Spec 014) |
 | 1.4 | 2026-11-30 | Ohne Formatänderung: Profil `picpak-400x300` mit eigenem Layout, 16 px Rand, vier Farben und Themes `rot`/`gelb`, 7 Listenzeilen (Spec 021) |
 | 1.5 | 2026-11-30 | Abwärtskompatibel: Feld `pending` an Checklisten-Einträgen und Tages-To-dos (Vormerkung auf allen Geräten), Kartentyp und Vertraulichkeit beim Einliefern (Kartenverteiler, Spec 023) |
-| 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026) |
+| 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026); vom Server gesetztes `day.phase_auto` (Spec 027) |

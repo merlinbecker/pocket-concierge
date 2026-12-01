@@ -31,16 +31,18 @@ log = logging.getLogger("pkk")
 
 RANK = {"offen": 0, "vertraulich": 1}
 LEVELS = tuple(RANK)
+# Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
+PICPAK_TYPES = ("heute",)
+# Spec 027 (Vorgabe des Nutzers 2026-12-01): genau drei Uploads am Tag zu festen Zeiten, dazwischen keiner
+PICPAK_PROFILE = {"art": "zeitplan", "zeiten": ["05:30", "12:00", "17:00"], "rotation": ["heute"], "takt_min": 0,
+                  "sofort_bei_abhaken": False}
 # Art → (Profil, interaktiv, Zustellweg, Aktualisierungsprofil)
 ARTS = {
     "web": ("playdate-400x240", 1, "push-sse", {"art": "live"}),
     "playdate": ("playdate-400x240", 1, "pull", {"art": "live"}),
     "picpak": ("picpak-400x300", 0, "push-broker",
-               {"art": "zeitplan", "zeiten": ["05:30", "12:00", "18:00"], "rotation": ["heute"],
-                "takt_min": 0, "sofort_bei_abhaken": True}),
+               PICPAK_PROFILE),
 }
-# Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
-PICPAK_TYPES = ("heute",)
 DEFAULT_TYPES = ("heute", "abend", "erinnerung", "quota", "antwort", "frage", "test", "eingang")
 # Spec 025: Typen, die bei interaktiven Geräten von Anfang an AN sind (Ausnahme von „neue Typen zunächst aus“):
 # Quittungen der Eingangs-Queue gehen nur an das Herkunftsgerät und sind dessen einzige Rückmeldung.
@@ -158,6 +160,8 @@ class Verteiler:
             self._interactive_defaults()
         if not self.store.meta("picpak_nur_heute"):
             self._picpak_only_today()
+        if not self.store.meta("picpak_drei_zeiten"):
+            self._picpak_fixed_times()
         self.floor_seq()
 
     def _picpak_only_today(self) -> None:
@@ -186,6 +190,20 @@ class Verteiler:
         if n:
             self.store.audit("karten", "matrix-vorgabe", typen=list(PICPAK_TYPES), art="picpak", eintraege=n)
 
+    def _picpak_fixed_times(self) -> None:
+        """Spec 027, einmalig: vorhandene PicPak-Geräte auf das langsame Profil mit drei festen Zeiten setzen
+        (Vorgabe des Nutzers). Spätere Änderungen auf /karten/ bleiben."""
+        n = 0
+        with self.store.tx():
+            for dev in self.store.q("SELECT id FROM geraete WHERE art='picpak'"):
+                self.store.x("UPDATE geraete SET aktualisierung=? WHERE id=?",
+                             (json.dumps(PICPAK_PROFILE), dev["id"]))
+                n += 1
+            self.store.set_meta("picpak_drei_zeiten", str(self.clock()))
+        if n:
+            self.store.audit("karten", "aktualisierung-vorgabe", art="picpak", geraete=n,
+                             zeiten=PICPAK_PROFILE["zeiten"])
+
     def _interactive_defaults(self) -> None:
         """Spec 025, einmalig: Typen aus INTERACTIVE_ON bei vorhandenen interaktiven Geräten AN, sofern dort
         noch nichts eingestellt ist (eine bewusste Einstellung des Nutzers bleibt)."""
@@ -212,7 +230,7 @@ class Verteiler:
             made.append(self._insert_device("Web (Bestand)", "web", "", "vertraulich", bestand=1))
             for zugang in self.cfg.frame_push:
                 made.append(self._insert_device(f"PicPak {zugang}", "picpak", "", "offen", bestand=1, zugang=zugang,
-                                                aktualisierung={"art": "live"}))
+                                                aktualisierung=dict(PICPAK_PROFILE)))
             for dev in made:
                 picpak = self.store.one("SELECT art FROM geraete WHERE id=?", (dev,))["art"] == "picpak"
                 for t in (PICPAK_TYPES if picpak else on_types):

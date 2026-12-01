@@ -174,6 +174,17 @@ def _phase_now(now: dt.datetime) -> str:
     return "morgen" if 5 <= h < 11 else "mittag" if 11 <= h < 17 else "abend" if 17 <= h < 22 else "nacht"
 
 
+def phase_at(card: dict, when: dt.datetime) -> dict:
+    """Spec 027: Karte für eine bestimmte Uhrzeit (Uploadzeit des Bilderrahmens). Hat die Karte keine eigene
+    Tagesphase (``day.phase_auto``), kommt sie aus ``when``; sonst bleibt die Karte unverändert."""
+    if not isinstance(card, dict) or card.get("layout") != "day":
+        return card
+    day = card.get("day")
+    if not isinstance(day, dict) or day.get("phase_auto") is not True:
+        return card
+    return {**card, "day": {**day, "phase": _phase_now(when)}}
+
+
 def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None) -> dict:
     """Daten einer Layout-Karte prüfen, kürzen und um den Kalender ergänzen."""
     now = now or dt.datetime.now()
@@ -188,6 +199,9 @@ def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None)
     phase = PHASES.get(str(src.get("phase", "")).strip().lower())
     if not phase:
         phase = "abend" if layout == "day-summary" else _phase_now(now)
+        day["phase_auto"] = True          # Spec 027: Bilderrahmen leitet die Phase aus der Uploadzeit ab
+    elif src.get("phase_auto") is True:   # schon geprüfte Karte erneut geprüft (z. B. im Kartenverteiler)
+        day["phase_auto"] = True
     day["phase"] = phase
     daytype = DAYTYPES.get(str(src.get("daytype", "")).strip().lower())
     if daytype:

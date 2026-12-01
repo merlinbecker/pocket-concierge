@@ -221,7 +221,7 @@ D --> R : Bild beim\nnächsten Abruf
 @enduml
 ```
 
-**Auswahlregel:** Rahmentag T = Datum von „jetzt minus 05:30“ (Ortszeit der Instanz); es gilt die neueste Karte mit Schlüssel `heute-T` (Abendkarten nicht, Vorgabe des Nutzers 2026-12-01); gibt es keine, bleibt das Bild. Der Server zeichnet sie im Profil `picpak-400x300` als PNG (`picpak.render_png`, SHA-256). Weniger als 60 s seit dem letzten Erfolg oder eine Sperrfrist: warten, der neueste Stand gewinnt.
+**Auswahlregel:** Rahmentag T = Datum von „jetzt minus 05:30“ (Ortszeit der Instanz); es gilt die neueste Karte mit Schlüssel `heute-T` (Abendkarten nicht, Vorgabe des Nutzers 2026-12-01); gibt es keine, bleibt das Bild. Hochgeladen wird nur zu festen Zeiten (Spec 027, Standard 05:30, 12:00, 17:00): Jede Uploadzeit öffnet ein Fenster bis zur nächsten, darin höchstens ein erfolgreicher Upload; fehlt die Karte noch oder scheitert der Upload, holt der Dienst ihn im Fenster nach (Sperrfristen gekappt auf das Fensterende, außer `Retry-After`). Der Server zeichnet sie im Profil `picpak-400x300` als PNG (`picpak.render_png`, SHA-256); eine Karte ohne eigene Tagesphase bekommt die Phase der Uploadzeit (`cards.phase_at`).
 
 Einzelheiten: `pocket-frame-push` liest `pdc.db` nur lesend (`SELECT` der neuesten Karte) und ruft `pocket-secret http <zugang> PUT …/frames/{frame_id}/image?dither=none -v` über `role.sock` auf. Der Broker erkennt die Identität `dienst:pocket-frame-push` aus der cgroup `system.slice/pocket-frame-push.service`, prüft Freigabe und Ziel-Bindung und setzt das Bearer-Token aus OpenBao ein (nur beim Broker). Der Dienst antwortet mit `200 {etag, applied_at, next_poll_eta}` bzw. `429 Retry-After`.
 
@@ -232,7 +232,7 @@ Einzelheiten: `pocket-frame-push` liest `pdc.db` nur lesend (`SELECT` der neuest
 | 5xx, Netz, Broker fehlt | Backoff 1, 2, 4 … 30 min |
 | versiegelt (75) bzw. keine Freigabe (77) | bei `no_grant` einmal `pocket-secret request <zugang> --dauer unbefristet`; einmal `pocket-inbox` „Bilderrahmen wartet …“ an den Concierge, bis zum nächsten Erfolg nicht erneut |
 
-Um 05:30 wechselt der Rahmentag: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Tageskarte des Vortags. Nach dem Entsperren des Tresors (Ablauf 11) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
+Um 05:30 wechselt der Rahmentag und beginnt das erste Fenster: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Tageskarte des Vortags. Nach dem Entsperren des Tresors (Ablauf 11) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
 

@@ -4,14 +4,20 @@
 Läuft als eigene Unit ``pocket-frame-push.service``; der Rechte-Broker erkennt den Dienst an seiner cgroup als
 ``dienst:pocket-frame-push`` (Spec 005) und setzt beim Upload das Token ein. Der Dienst sieht nie ein Token.
 
-    framepush.py run       Dauerläufer: alle 5 s neueste Karte prüfen, bei geändertem Bild hochladen
+    framepush.py run       Dauerläufer: zu festen Zeiten die neueste Tageskarte hochladen (Spec 027)
     framepush.py once      ein Durchlauf (von Hand prüfen)
     framepush.py status    Zeilen für pocket-status
 
 Auswahlregel: Rahmentag T = Datum von „jetzt minus 05:30“ in der Zeitzone der Instanz. Es gilt die neueste Karte
 (höchste ``seq``) mit Schlüssel ``heute-T``; gibt es keine, bleibt das Bild auf dem Rahmen. Abendkarten gehen
 nicht auf den Rahmen (Vorgabe des Nutzers 2026-12-01, Nachtrag Spec 020: nur die Tageskarte, keine Rotation).
-Je Rahmen höchstens ein Upload in 60 s, nur bei geändertem SHA-256 des PNG.
+
+Feste Zeiten (Spec 027): Hochgeladen wird nur in Zeitfenstern, die an den Uploadzeiten beginnen (Standard
+05:30, 12:00, 17:00, ``POCKET_CONCIERGE_FRAME_PUSH_TIMES``) und an der nächsten enden; je Fenster höchstens ein
+erfolgreicher Upload. Gibt es zur Uploadzeit noch keine Tageskarte oder scheitert der Upload, holt der Dienst ihn
+im selben Fenster nach (Backoff wie bisher, höchstens bis zur nächsten Uploadzeit); dazwischen kein Upload.
+Hat die Karte keine eigene Tagesphase, kommt sie aus der Uploadzeit (``cards.phase_at``).
+Nur bei geändertem SHA-256 des PNG, je Rahmen höchstens ein Upload in 60 s.
 
 Wartezeiten: Beim Start verwirft der Dienst jeden gespeicherten Backoff (fehlende Freigabe, versiegelter Tresor,
 Netz- und Zielfehler) und versucht sofort; nur ein ``Retry-After`` des Rahmendienstes (HTTP 429) gilt weiter.
@@ -20,6 +26,7 @@ nach (``pocket-secret list`` bzw. ``status``) und lädt sofort hoch, sobald es g
 
 Konfiguration (``/etc/pocket-concierge/pocket-concierge.env``, Vertrag: specs/020-bilderrahmen-upload/contracts):
 ``POCKET_CONCIERGE_FRAME_PUSH`` (Liste ``zugang[:profil]``, leer = aus), ``…_PROFILE``, ``…_PATH``, ``…_MORNING``,
+``…_TIMES`` (Uploadzeiten, Standard ``05:30,12:00,17:00``),
 ``POCKET_CONCIERGE_TZ``. Im Journal stehen Zugang, Kartenschlüssel, Hash-Anfang und Ergebnis, nie Token oder Kartentext.
 """
 from __future__ import annotations
@@ -48,6 +55,8 @@ DEFAULT_PROFILE = "picpak-400x300"
 DEFAULT_PATH = "/api/push/v1/frames/{frame_id}/image?dither=none"
 DEFAULT_TZ = "Europe/Berlin"
 DEFAULT_MORNING = "05:30"
+DEFAULT_TIMES = "05:30,12:00,17:00"      # Spec 027: Uploadzeiten (Vorgabe des Nutzers)
+TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")          # wie SECRET_NAME im Broker
 MIN_INTERVAL = 60          # Sekunden zwischen zwei erfolgreichen Uploads je Rahmen
 POLL = 5                   # Sekunden zwischen zwei Blicken in die Datenbank
@@ -67,6 +76,7 @@ class Config:
     path: str = DEFAULT_PATH
     tz: ZoneInfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TZ))
     morning: dt.time = dt.time(5, 30)
+    times: list[dt.time] = field(default_factory=lambda: [dt.time(5, 30), dt.time(12, 0), dt.time(17, 0)])
     db: Path = Path("pdc.db")
     state: Path = Path("frame-push.json")
     secret_cmd: list[str] = field(default_factory=lambda: ["pocket-secret"])
@@ -105,6 +115,19 @@ def load_config(env=None) -> Config:
     if not m:
         problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_MORNING „{morning_raw[:20]}“ ist keine Uhrzeit, nehme 05:30")
         m = re.fullmatch(r"(\d+):(\d+)", DEFAULT_MORNING)
+    times = []
+    for t in re.split(r"[\s,]+", (env.get("POCKET_CONCIERGE_FRAME_PUSH_TIMES") or DEFAULT_TIMES).strip()):
+        if not t:
+            continue
+        tm = TIME_RE.fullmatch(t)
+        if tm:
+            times.append(dt.time(int(tm.group(1)), int(tm.group(2))))
+        else:
+            problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_TIMES: „{t[:20]}“ ist keine Uhrzeit, übersprungen")
+    if not times:
+        problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_TIMES ohne gültige Zeit, nehme {DEFAULT_TIMES}")
+        times = [dt.time(int(a), int(b)) for a, b in (x.split(":") for x in DEFAULT_TIMES.split(","))]
+    times = sorted(set(times))
     path = (env.get("POCKET_CONCIERGE_FRAME_PUSH_PATH") or DEFAULT_PATH).strip()
     if not path.startswith("/") or any(c.isspace() for c in path):
         problems.append("POCKET_CONCIERGE_FRAME_PUSH_PATH muss mit / beginnen, nehme den Standard")
@@ -113,7 +136,7 @@ def load_config(env=None) -> Config:
     data = Path(os.path.expanduser(env.get("PDC_DATA") or str(home / ".local/share/pocket-concierge/server")))
     state = Path(os.path.expanduser(env.get("PDC_FRAME_PUSH_STATE")
                                     or str(home / ".local/state/pocket-concierge/frame-push.json")))
-    return Config(frames=frames, path=path, tz=tz, morning=dt.time(int(m.group(1)), int(m.group(2))),
+    return Config(frames=frames, path=path, tz=tz, morning=dt.time(int(m.group(1)), int(m.group(2))), times=times,
                   db=data / "pdc.db", state=state,
                   secret_cmd=shlex.split(env.get("PDC_FRAME_PUSH_SECRET_CMD") or "pocket-secret"),
                   inbox_cmd=shlex.split(env.get("PDC_FRAME_PUSH_INBOX_CMD") or "pocket-inbox"),
@@ -138,6 +161,16 @@ def next_morning(now: float, tz: ZoneInfo, morning: dt.time) -> float:
     return now + 86400
 
 
+def slot_bounds(now: float, tz: ZoneInfo, times: list[dt.time]) -> tuple[float, float]:
+    """Spec 027: Zeitfenster um ``now``: (Beginn = letzte Uploadzeit ≤ now, Ende = nächste Uploadzeit)."""
+    local = dt.datetime.fromtimestamp(now, tz)
+    cands = sorted(dt.datetime.combine(local.date() + dt.timedelta(days=d), t, tzinfo=tz).timestamp()
+                   for d in (-1, 0, 1, 2) for t in times)
+    start = max((c for c in cands if c <= now), default=now)
+    end = min((c for c in cands if c > now), default=now + 86400)
+    return start, end
+
+
 # ---------- Karten ----------
 
 @dataclass(frozen=True)
@@ -159,11 +192,14 @@ def select_card(db: Path, day: dt.date) -> Card | None:
     return Card(int(row[0]), str(row[1]), row[2]) if row else None
 
 
-def render(card: Card, profile: str) -> bytes:
+def render(card: Card, profile: str, at: dt.datetime | None = None) -> bytes:
+    """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase die Phase dieser Zeit."""
     if profile != DEFAULT_PROFILE:
         raise ValueError(f"Profil {profile} unbekannt")
+    import cards as cardlib  # noqa: PLC0415
     import picpak  # Pillow erst hier: status kommt ohne aus
-    return picpak.render_png(json.loads(card.body))
+    body = json.loads(card.body)
+    return picpak.render_png(cardlib.phase_at(body, at) if at else body)
 
 
 # ---------- Ergebnis von pocket-secret ----------
@@ -224,7 +260,7 @@ def classify(rc: int, stderr: str, failures: int, now: float) -> Outcome:
 
 def new_frame_state() -> dict:
     return {"hash": "", "card": "", "last_success": 0, "last_attempt": 0, "last_result": "", "not_before": 0,
-            "failures": 0, "notified": None, "requested": False, "next": 0, "wait": "", "probe_at": 0}
+            "failures": 0, "notified": None, "requested": False, "next": 0, "wait": "", "probe_at": 0, "slot": 0}
 
 
 def load_state(path: Path) -> dict:
@@ -268,7 +304,7 @@ class Pusher:
         self.cfg, self.log, self.clock = cfg, log, clock
         self.state = load_state(cfg.state)
         self.saved = json.dumps(self.state, sort_keys=True)
-        self.rendered: dict[str, tuple[int, str, bytes | None]] = {}   # Profil → (seq, hash, png)
+        self.rendered: dict[str, tuple[tuple, str, bytes | None]] = {}   # Profil → ((seq, Fenster), hash, png)
         self.last_error = ""
         now = self.clock()
         for name, _ in cfg.frames:
@@ -291,10 +327,13 @@ class Pusher:
 
     # --- Durchlauf ---
     def step(self, now: float | None = None) -> float:
-        """Ein Durchlauf; gibt zurück, wie lange bis zum nächsten gewartet werden soll."""
+        """Ein Durchlauf; gibt zurück, wie lange bis zum nächsten gewartet werden soll.
+
+        Spec 027: Je Rahmen höchstens ein erfolgreicher Upload je Zeitfenster (``fs["slot"]`` = Beginn des
+        erledigten Fensters). Offen bleibt ein Fenster, bis hochgeladen ist oder das Bild schon stimmt."""
         now = self.clock() if now is None else now
         day = frame_day(now, self.cfg.tz, self.cfg.morning)
-        morning = next_morning(now, self.cfg.tz, self.cfg.morning)
+        start, end = slot_bounds(now, self.cfg.tz, self.cfg.times)
         try:
             card = select_card(self.cfg.db, day)
         except sqlite3.Error as e:
@@ -305,9 +344,15 @@ class Pusher:
         wake = now + POLL
         for name, profile in self.cfg.frames:
             fs = self.state["frames"].setdefault(name, new_frame_state())
-            image = self._image(card, profile) if card else None
-            if not image or image[1] == fs["hash"]:
-                fs["next"] = max(morning, fs["not_before"]) if fs["not_before"] > now else morning
+            if fs["slot"] >= start:              # Fenster erledigt: bis zur nächsten Uploadzeit nichts
+                fs["next"] = end
+                continue
+            image = self._image(card, profile, start) if card else None
+            if not image:                        # noch keine Tageskarte: im Fenster weiter nachsehen
+                fs["next"] = fs["not_before"] if fs["not_before"] > now else end
+                continue
+            if image[1] == fs["hash"]:           # Bild stimmt schon
+                fs["slot"], fs["next"] = start, end
                 continue
             if fs["not_before"] > now and self._probe(name, fs, now):
                 fs["not_before"] = 0
@@ -316,22 +361,26 @@ class Pusher:
                 fs["next"] = due
                 wake = min(wake, due)
                 continue
-            self._upload(name, fs, card, image[1], image[2], now)
-            fs["next"] = fs["not_before"] if fs["hash"] != image[1] else max(morning, fs["not_before"])
+            self._upload(name, fs, card, image[1], image[2], now, end)
+            if fs["hash"] == image[1]:
+                fs["slot"], fs["next"] = start, end
+            else:
+                fs["next"] = fs["not_before"]
         self._save()
         return max(0.5, min(wake, now + POLL) - now)
 
-    def _image(self, card: Card, profile: str):
+    def _image(self, card: Card, profile: str, slot: float):
+        tag = (card.seq, slot)
         cached = self.rendered.get(profile)
-        if cached and cached[0] == card.seq:
+        if cached and cached[0] == tag:
             return cached if cached[2] is not None else None
         try:
-            png = render(card, profile)
+            png = render(card, profile, dt.datetime.fromtimestamp(slot, self.cfg.tz))
         except Exception as e:  # kaputte Karte: nicht jede 5 s neu versuchen
             self.log(f"Karte {card.key} (#{card.seq}) nicht darstellbar: {type(e).__name__}")
-            self.rendered[profile] = (card.seq, "", None)
+            self.rendered[profile] = (tag, "", None)
             return None
-        entry = (card.seq, hashlib.sha256(png).hexdigest(), png)
+        entry = (tag, hashlib.sha256(png).hexdigest(), png)
         self.rendered[profile] = entry
         return entry
 
@@ -359,7 +408,8 @@ class Pusher:
             self.last_error = msg
 
     # --- Upload ---
-    def _upload(self, name: str, fs: dict, card: Card, digest: str, png: bytes, now: float) -> None:
+    def _upload(self, name: str, fs: dict, card: Card, digest: str, png: bytes, now: float,
+                slot_end: float = 0) -> None:
         with tempfile.TemporaryDirectory(prefix="frame-push-") as td:
             img, out = Path(td) / "karte.png", Path(td) / "antwort"
             img.write_bytes(png)
@@ -388,6 +438,8 @@ class Pusher:
             return
         fs["failures"] += 1
         fs["not_before"] = done + res.wait
+        if slot_end and res.kind != "retry_after":   # Spec 027: nachholen höchstens bis zur nächsten Uploadzeit
+            fs["not_before"] = min(fs["not_before"], slot_end)
         fs["wait"] = f"noperm:{res.code}" if res.kind == "noperm" else res.kind
         fs["probe_at"] = done + PROBE_INTERVAL
         self.log(f"Upload {name}: {res.detail}, Karte {label}, nächster Versuch in {int(res.wait)} s")
@@ -463,11 +515,11 @@ def status_lines(cfg: Config, now: float | None = None) -> list[str]:
     lines = [f"  Hinweis: {p}" for p in cfg.problems]
     if not cfg.frames:
         return ["Bilderrahmen: aus (POCKET_CONCIERGE_FRAME_PUSH leer)"] + lines
-    morning = next_morning(now, cfg.tz, cfg.morning)
+    _, slot_end = slot_bounds(now, cfg.tz, cfg.times)
     for name, profile in cfg.frames:
         fs = state["frames"].get(name) or new_frame_state()
         nxt = fs["next"] if fs["next"] and fs["next"] > now else (fs["not_before"] if fs["not_before"] > now
-                                                                   else morning)
+                                                                   else slot_end)
         result = fs["last_result"] or "–"
         if fs["last_attempt"]:
             result += f" ({when(fs['last_attempt'])})"
@@ -495,7 +547,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     pusher = Pusher(cfg)
     names = ", ".join(f"{n} ({p})" for n, p in cfg.frames)
-    _log(f"pocket-frame-push: Rahmen {names}, Identität {IDENTITY}, Wechsel {cfg.morning.strftime('%H:%M')} {cfg.tz.key}")
+    _log(f"pocket-frame-push: Rahmen {names}, Identität {IDENTITY}, Wechsel {cfg.morning.strftime('%H:%M')}, "
+         f"Uploadzeiten {', '.join(t.strftime('%H:%M') for t in cfg.times)} {cfg.tz.key}")
     if args.command == "once":
         pusher.step()
         return 0
