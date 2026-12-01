@@ -8,20 +8,21 @@
 
 - [x] T000 Spec, Plan, Tasks und `contracts/tile-raster.md`
 
-## Paket A – Tilemap `pocket` (parallel)
+## Paket A – Import und Ergänzung der HansDither-Tilemap
 
-- [ ] A001 `tools/tilemap/build_pocket.py`: erzeugt `assets/tilemap/pocket-table-8-16.png` (32 Spalten) und `pocket.json` aus `std-table-16-16.png` (Icons 1–8, Kästchen, Haken, Phasen und „now“ halbiert) und `fonts/pocket-8x16{,-bold}` (sechs Blöcke, unterstrichen bei y 14, durchgestrichen bei y 9), große Ziffern 3×3 aus der fetten Schrift ×3. IDs genau nach Vertrag § 1. Nur Standardbibliothek und `pngio.py`.
-- [ ] A002 Neue Glyphs zeichnen bzw. erzeugen: rule-top/-mid/-bottom, vrule-left/-right, bullet, dots-1..3, frame-* (Ecken gerundet), bar-*, hatch, slant 2×3 (Schräge über 48 px).
-- [ ] A003 `pocket.json`: `cell`, `columns`, `glyphs` (Name → ID), `chars` (Reihenfolge der `.fnt`), `blocks` (`regular`, `regular-underline`, … mit Basis), `styles` und `variants` (`mono`, `r1` mit `#FF4F00`, `picpak-rot`, `picpak-gelb`) nach Vertrag § 5.
-- [ ] A004 `check.py`: prüft `pocket`: Größe, 1 Bit, feste IDs des Vertrags vorhanden und nicht leer, `chars` passt zur `.fnt`, Varianten vollständig. `preview.py`: 8×16 mit Namen bzw. Zeichen, optional `--variant`.
-- [ ] A005 Tests `tools/tilemap/tests/test_build_pocket.py` (Bereiche, Ziffer 0 = Ausschnitt der fetten 0 ×3, unterstrichenes `a` = `a` plus Linie, Determinismus).
+- [x] A000 Vertrag, Spec und Plan auf die HansDither-Tilemap umgestellt (Zell-ID = halbes Tile, Pflicht-Glyphs über Namen, ohne Overlay).
+- [ ] A001 `tools/tilemap/hansdither.py`: PDI lesen und schreiben, `frames.json` lesen und schreiben, Frame 1 zusammensetzen.
+- [ ] A002 `hansdither.py export`: Version 2 des Projekts nach `assets/hansdither/pocket-tilemap/` (Std-Tiles 14–23, große Ziffern 3×3, neue Glyphs in Zeile 1, „fett invertiert“ in Zeile 9–11, Frames 2–7 unverändert, Sheet neu ohne Doppel) plus `layout.json`.
+- [ ] A003 `hansdither.py import`: `assets/tilemap/pocket-table-8-16.png` und `pocket.json` (`chars`, `fonts`, `glyphs`, `icons`, `styles`, `variants`), Warnung, wenn „fett invertiert“ von „fett“ abweicht.
+- [ ] A004 `check.py`: prüft `pocket.json` (Pflicht-Glyphs vorhanden, IDs im Bild, nicht leer, `chars` passt zur `.fnt`, Varianten vollständig).
+- [ ] A005 Tests `tools/tilemap/tests/test_hansdither.py` (PDI hin und zurück, Import des Exports, Ziffer = Ausschnitt aus `std`, Schrift-IDs = Basis + Stelle, Determinismus) und `assets/README.md`.
 
 ## Paket B – Renderer `server/tileraster/` (parallel)
 
-- [ ] B001 `tilemap.py`: `pocket.json` laden (Pfad wie `picpak.ASSETS_DIR`), `glyph(ch, bold, deco)`, NFD- und `U+FFFD`-Rückfall, `runs` für `*fett*`/`_kursiv_`, `fit` und `wrap` mit „…“. Solange A fehlt: Tabelle aus dem Vertrag als Rückfall in `tilemap.py` (wird nach A entfernt).
+- [ ] B001 `tilemap.py`: `pocket.json` laden (Pfad wie `picpak.ASSETS_DIR`), `glyph(ch, bold)`, NFD- und `U+FFFD`-Rückfall, `runs` für `*fett*` (`_kursiv_` normal), `fit` und `wrap` mit „…“.
 - [ ] B002 `grid.py` (`Raster`: `put`, `pair`, `fill`, `invert`, `style`, `text`, `focus`, `to_wire`) und `profiles.py` (Vertrag § 4).
 - [ ] B003 `window.py`: Elementkarten (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `checklist`) im Fenster mit Rahmen, Titelzeile und Icon der Art. `choices` als Fokusziele `choose`, Checklisten als Fokusziele mit `p`. `fix = [2, 2]`, höchstens 64 Zeilen. PicPak ohne Fenster: Elementkarte ganzflächig mit Kopf wie heute (Spec 021).
-- [ ] B004 `day.py`: Tageskarte je Profil nach plan.md (Entscheidung 3): Kopf, Woche, Schraffur, Abschnitte, 3 + 3, „Gerade dran“, `+n weitere`, Statusfeld `st`, To-dos als Fokusziele mit `p` (Kästchen vorgemerkt, Uhr rechts). Stile 2/3/5/7 nur für PicPak. **Erst nach Spec 041 in `main`**: Abschluss-Ansicht (Felder nach 041); `day-summary` rendert wie die Abschluss-Ansicht.
+- [ ] B004 `day.py`: Tageskarte je Profil nach plan.md (Entscheidung 3): Kopf (Datum zweistellig), Woche, Schraffur, Abschnitte, 3 + 3, „Gerade dran“ mit Überschrift und einer Zeile, `+n weitere`, Statusfeld `st`, To-dos als Fokusziele mit `p` (Kästchen vorgemerkt, Uhr rechts). Stile 2/3/5/7 nur für PicPak. Abschluss-Ansicht für `day-summary` und für `day` in der Phase `abend` mit `done`/`postponed` (Spec 041).
 - [ ] B005 Leerlauf `render(None, profil)` und `ansicht(card)`.
 - [ ] B006 `image.py`: `to_png(raster, variant)` mit Versatz und Rand nach § 4, Palette der Variante, PNG mit Palette (4 bzw. 2 Farben). CLI `python -m tileraster --card karte.json --profile … --variant … -o x.png` und `--dump` (Textansicht des Rasters).
 - [ ] B007 Tests `server/tileraster/tests/`: Golden-Rasters (`golden/*.json` und `*.txt`) für Tageskarte, Abschluss, Antwort, Frage mit Auswahl, lange Antwort (Scrollen), Leerlauf je Profil. Eigenschaften: `len(t) == w·h`, keine IDs außerhalb des Vertrags, Profile mit zwei Farben nur Stil 0/1, kaputte Karte wirft nicht. `--update-golden`.

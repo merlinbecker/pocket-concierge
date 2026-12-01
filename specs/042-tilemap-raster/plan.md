@@ -22,8 +22,11 @@ Python 3.11 (FastAPI, SQLite, Pillow nur für PNG-Ein- und Ausgabe), JavaScript 
 
 ## Entscheidungen
 
-1. **Tilemap `pocket`** (Paket A): `assets/tilemap/pocket-table-8-16.png` (256×512, 32×32 Zellen) und `pocket.json` (`cell`, `columns`, `glyphs` Name→ID, `chars` in `.fnt`-Reihenfolge, `blocks`, `variants`, `styles`). Erzeugt mit `tools/tilemap/build_pocket.py` aus `std-table-16-16.png` (Icons, Kästchen, Phasen und „now“ halbiert), aus der Schrift (sechs Blöcke, Linien bei y 9 bzw. 14 eingerechnet) und aus neu gezeichneten Glyphs (Linien, Rahmen, Punkte, Balken, Schrägkante 2×3, Schraffur). Große Ziffern werden wie bisher aus der fetten Schrift ×3 erzeugt, aber auf 3×3 Zellen geschnitten. `check.py` prüft die festen IDs des Vertrags, `preview.py` kann 8×16 mit Namen.
-2. **Renderer** (Paket B) `server/tileraster/`: `tilemap.py` (lädt `pocket.json`, `glyph(ch, bold, deco)`, `text(s, …) → [ids]`, `fit`, `wrap`), `grid.py` (Klasse `Raster` mit `put`, `fill`, `invert`, `text`, `pair` für 2er-Glyphs, `focus`), `profiles.py` (Tabelle aus Vertrag § 4), `day.py` (Tageskarte und Abschluss-Ansicht je Profil), `window.py` (Elementkarten als Fenster: Rahmen, Titel mit Icon, Elemente, `choices` als Zeilen), `image.py` (`to_png`), `__init__.py` (API aus Vertrag § 6). Logik aus `render.js` und `picpak.py` übernehmen (Kürzen, Umbruch, `*fett*`/`_kursiv_`, 3 + 3 Zeilen, `nowRows`, `+n weitere`).
+1. **Import und Ergänzung der HansDither-Tilemap** (Paket A): `tools/tilemap/hansdither.py` mit zwei Richtungen.
+   - `import <projekt>`: liest `sheet.pdi` (Playdate-Bildformat: `"Playdate IMG"`, Flags, Länge und Größe, zlib mit Kopf `<8H w,h,stride,…>` und Bitebene, 1 = weiß), `frames.json` und `layout.json`, setzt Frame 1 aus den Tiles zusammen und schreibt `assets/tilemap/pocket-table-8-16.png` (400×240 = 50×15 Zellen) und `pocket.json` (`chars`, `fonts`, `glyphs` Name → Zeilen von IDs, `icons`, `styles`, `variants`).
+   - `export <alt> <neu>`: baut aus dem heutigen Projekt Version 2: Frame 1 behält Icons 1–13 und die Schriften normal und fett an ihrer Stelle, ergänzt aus `std-table-16-16.png` die Tiles 14–23 (Zeile 0) und die großen Ziffern (Zeile 12–14, je 3×3 Zellen), zeichnet in Zeile 1 die neuen Glyphs (Linien, Punkte, Rahmen, Balken) und rückt „fett invertiert“ eine Zeile hoch (9–11), damit die Ziffern drei freie Zeilen haben. Die Frames 2–7 (Vorschauen) bleiben. Das Sheet entsteht neu wie in HansDither: Tile 1 weiß, Tile 2 schwarz, dann ohne Doppel. Dazu `layout.json`.
+   - Der Ablauf: Nutzer bearbeitet in HansDither → Export nach `assets/hansdither/pocket-tilemap/` → `hansdither.py import` → Commit. `check.py` prüft `pocket.json` gegen die Pflicht-Glyphs des Vertrags.
+2. **Renderer** (Paket B) `server/tileraster/`: `tilemap.py` (lädt `pocket.json`, `glyph(ch, bold, deco)`, `text(s, …) → [ids]`, `fit`, `wrap`), `grid.py` (Klasse `Raster` mit `put`, `fill`, `invert`, `text`, `pair` für 2er-Glyphs, `focus`), `profiles.py` (Tabelle aus Vertrag § 4), `day.py` (Tageskarte und Abschluss-Ansicht je Profil), `window.py` (Elementkarten als Fenster: Rahmen, Titel mit Icon, Elemente, `choices` als Zeilen), `image.py` (`to_png`), `__init__.py` (API aus Vertrag § 6). Logik aus `render.js` und `picpak.py` übernehmen (Kürzen, Umbruch, `*fett*`, 3 + 3 Zeilen, `+n weitere`). `_kursiv_` wird normal gesetzt.
 3. **Layouts** auf Zellzeilen (Zeile = 16 px), Spalten frei in 8 px. Skizze, die genauen Spalten legt B mit Golden-Tests fest:
 
    | Zeile | `playdate-400x240` (50×15) | `r1-240x282` (30×17) | `picpak-400x300` (46×17) |
@@ -34,8 +37,8 @@ Python 3.11 (FastAPI, SQLite, Pillow nur für PNG-Ein- und Ausgabe), JavaScript 
    | 5–7 | 3 Termine, erster invertiert | 5: TERMINE, 6–8: 3 Termine | 3 Termine, erster Stil 5 |
    | 8 | TO-DO | 9: TO-DO | TO-DO |
    | 9–11 | 3 To-dos (Fokusziele) | 10–12: 3 To-dos | 3 To-dos |
-   | 12 | Gerade dran (Icon + Text, eine Zeile) | 13–14: Gerade dran, 2 Zeilen | 12–13: Gerade dran, 2 Zeilen |
-   | 13 | `rule-bottom` | 15: `rule-bottom` | 14 leer, 15 `rule-bottom` |
+   | 12 | GERADE DRAN (Icon, Titel, Linie) | 13: GERADE DRAN | 12: GERADE DRAN |
+   | 13 | eine Zeile „Gerade dran“, unten `rule-bottom` | 14: eine Zeile; 15: `rule-bottom` | 13: eine Zeile; 14 leer; 15: `rule-bottom` |
    | 14 | Fußzeile: `st` links, `+n weitere` rechts | 16: Fußzeile | 16: `+n weitere`, Stempel rechts |
 
    Die Abschluss-Ansicht (Spec 041) ersetzt TERMINE/TO-DO durch ERLEDIGT/VERSCHOBEN, ohne Fokusziele.
@@ -50,7 +53,7 @@ Python 3.11 (FastAPI, SQLite, Pillow nur für PNG-Ein- und Ausgabe), JavaScript 
 
 | Paket | Inhalt | Dateien (nur diese) | Hängt ab von |
 | --- | --- | --- | --- |
-| **A** Tilemap | Tilemap `pocket`, Werkzeuge | `assets/tilemap/pocket*`, `tools/tilemap/*` | Vertrag |
+| **A** Import und Ergänzung der HansDither-Tilemap | `hansdither.py` (Import, Export), Tilemap `pocket`, neue Version des HansDither-Projekts | `assets/tilemap/pocket*`, `assets/hansdither/**`, `tools/tilemap/*`, `assets/README.md` | Vertrag |
 | **B** Renderer | `server/tileraster/` + Tests, `to_png` | `server/tileraster/**` | Vertrag; für `to_png`-Referenzen und Golden-Tests mit echten Glyphs: A. Tageskarte: Spec 041 in `main` |
 | **C** Auslieferung | Weiche, Hüllen, Cache, `geraete.format`, PicPak über `to_png`, `/karten/` | `karten/pocket_karten/**`, `server/main.py`, `server/framepush.py`, `karten/tests`, `server/tests` | Vertrag § 3, § 6; bis B fertig ist, mit Attrappe `tileraster` (Fixture-Raster) |
 | **D** Web + R1 | `tiles.js`, beide Apps | `server/web/tiles.js`, `server/web/app.js`, `server/web/index.html`, `clients/r1/**`, `server/web/test/*` | Vertrag § 1–5; Fixture-Raster aus B oder von Hand; zum Laden das Bild aus A |
@@ -70,7 +73,10 @@ Die Pakete überschneiden sich in keiner Datei. Jedes baut auf einem eigenen Bra
 - **Zwei Raster (Schrift 8×16 und Icons 16×16) übereinander**: zwei Koordinatensysteme, Überlappungen, der Client müsste mischen.
 - **Inversion als eigene Glyphs**: verdoppelt die Tilemap ohne Nutzen. Bit 12 kostet auf jedem Gerät nur eine zweite Tabelle.
 - **Fokus serverseitig**: ein Rundweg je Kurbelrast, offline tot.
-- **Overlay als zweites Raster je Fokusziel**: nur eine Aktion je To-do, Auswahl gehört ins Fenster.
+- **Overlay als zweites Raster je Fokusziel**: nur eine Aktion je To-do, Auswahl gehört ins Fenster (Nutzer, 01.12.).
+- **Tilemap neu zeichnen** (Entwurf vom Mittag): Die HansDither-Tilemap gibt es schon, der Nutzer bearbeitet dort. Eine zweite Quelle liefe auseinander.
+- **Zelle = ganzes 16×16-Tile mit zwei Zeichen**: Text bräuchte Zeichenpaare als IDs (über 14 000 Paare) oder 16 px je Zeichen.
+- **Eigene Blöcke für invertiert, unterstrichen, durchgestrichen**: passen nicht in Frame 1 (375 Tiles); Inversion geht über Bit 12.
 - **Base64-Uint16**: auf dem Playdate langsamer als JSON (Dekodieren in Lua). Spart nur bei vollen Rastern.
 - **Bild auch für R1**: größer, Fokus nur per Rundweg.
 - **`render.js` als zweiter Renderer behalten** (z. B. für die Vorschau): wieder zwei Wahrheiten. Die Vorschau nutzt PNG vom Server.
