@@ -438,7 +438,7 @@ def day_head(c: Canvas, day: dict, th: dict):
     for k in range(4):
         tile(c, SLANT + k, X0 + DAY["BLOCK_W"], Y0 + k * 16, th["block"])
     dnum = js_int(cal.get("d"))
-    d = str(dnum) if dnum is not None else ""
+    d = f"{dnum:02d}" if dnum is not None else ""   # immer zweistellig (Nachtrag 01.12.)
     big_number(c, d, X0 + (18 if len(d) == 1 else 6), Y0 + 6, WHITE)
     c.fill(X0 + 60, Y0 + 8, 28, 20, WHITE)
     txt(c, cal.get("wd") or "", X0 + 66, Y0 + 10, BLACK, True)
@@ -455,7 +455,7 @@ def day_head(c: Canvas, day: dict, th: dict):
         if on:
             c.fill(x, Y0 + 2, cw - 2, 52, th["today"])
         txt(c, WEEK_LETTERS[i], x + (cw - 2 - 8) // 2, Y0 + 4, col, True)
-        n = js_str(days[i])[:2] if i < len(days) else ""
+        n = js_str(days[i])[:2].rjust(2, "0") if i < len(days) else ""
         txt(c, n, x + js_round((cw - 2 - len(n) * 8) / 2), Y0 + 22, col, False)
         k = max(0, min(3, math.floor(js_num(week[i]) if i < len(week) else 0)))
         x0 = x + js_round((cw - 2 - (k * 6 - 2)) / 2)

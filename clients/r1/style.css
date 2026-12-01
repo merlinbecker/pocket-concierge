@@ -1,7 +1,7 @@
 /* R1-Creation (Spec 028 B): 240×282 hochkant, auf dem Gerät 1:1, am Rechner ganzzahlig vergrößert */
 html, body { margin: 0; padding: 0; background: #ff4f00; color: #000; height: 100%; overflow: hidden; }
 body { display: flex; align-items: center; justify-content: center; font: 14px/1.3 sans-serif; }
-canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; background: #ff4f00; outline: none; touch-action: manipulation; }
+canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; background: #fff; outline: none; touch-action: manipulation; }
 form { position: fixed; inset: 0; padding: 12px; background: #fff; color: #000; box-sizing: border-box; }
 form[hidden] { display: none; }
 form p { margin: 0 0 10px; }

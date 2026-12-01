@@ -28,10 +28,10 @@ const Render = (() => {
       nowInline: true, nowJoin: true },
     "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, now: 2, fixed: false },
     // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
-    // paper (Nachtrag 01.12.): Weiß wird zur Gehäusefarbe des R1 (Leuchtorange, Annahme #FF4F00); Schwarz bleibt.
-    // Kontrast Schwarz auf Orange ≈ 6,4:1 (WCAG AA), invertierte Stellen werden Orange auf Schwarz.
-    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 2, fixed: false, nowInline: true,
-      paper: [255, 79, 0],
+    // fill/on (Nachtrag 01.12.): Flächen (Datumsblock, erster Termin, Fokus, Kopfzeile) in der Gehäusefarbe des R1
+    // (Leuchtorange, Annahme #FF4F00), Schrift darauf Schwarz (Kontrast ≈ 6,4:1); Papier bleibt Weiß.
+    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 1, fixed: false, nowInline: true,
+      fill: "#ff4f00", on: "#000",
       compact: true, hint: "Taste: Aktionen", open: "Rad wählen · Taste ok", back: true,
       idle: ["Taste halten und sprechen", "Rad: Karten und Einträge"] },
   };
@@ -39,6 +39,7 @@ const Render = (() => {
   const DEFAULT = PROFILES["playdate-400x240"];
   function profileOf(name) { return PROFILES[ALIASES[name] || name] || DEFAULT; }
   let H = DEFAULT.H, prof = DEFAULT;                // gesetzt von draw()
+  let FILL = "#000", ON = "#fff";                   // Flächen und Schrift darauf (Profil r1: Orange und Schwarz)
   const LINE = 18;                                  // Zeilenhöhe: 16 Glyph + 2
   const HINT = "A Aktionen", HINT_OPEN = "↑↓ wählen · A ok · B zurück";
   // Overlay „Aktionen“ (Spec 012): Kasten über dem Inhalt, unten bündig über der Fußzeile
@@ -137,7 +138,8 @@ const Render = (() => {
     cv.width = s.w; cv.height = s.h;
     const c = cv.getContext("2d");
     const img = c.createImageData(s.w, s.h);
-    const [r, g, b] = PALETTE[color] || PALETTE[BLACK];
+    const hex = /^#[0-9a-f]{6}$/i.test(color) ? [1, 3, 5].map((k) => parseInt(color.slice(k, k + 2), 16)) : null;
+    const [r, g, b] = PALETTE[color] || hex || PALETTE[BLACK];
     for (let p = 0; p < s.mask.length; p++) {
       if (s.mask[p]) { const i = p * 4; img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255; }
     }
@@ -333,21 +335,21 @@ const Render = (() => {
   // Kopf: Datumsblock, Wochenleiste, Stempel, Tagesphase, Thema, Schraffur
   function dayHead(c, day) {
     const cal = day.cal || {};
-    c.fillStyle = "#000";
+    c.fillStyle = FILL;
     c.fillRect(0, 0, DAY.BLOCK_W, DAY.BLOCK_H);
-    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, DAY.BLOCK_W, k * 16, "#000");
-    const d = Number.isInteger(cal.d) ? String(cal.d) : "";
-    bigNumber(c, d, d.length === 1 ? 18 : 6, 6, "#fff");
+    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, DAY.BLOCK_W, k * 16, FILL);
+    const d = Number.isInteger(cal.d) ? String(cal.d).padStart(2, "0") : "";   // immer zweistellig
+    bigNumber(c, d, d.length === 1 ? 18 : 6, 6, ON);
     c.fillStyle = "#fff"; c.fillRect(60, 8, 28, 20);
     txt(c, cal.wd || "", 66, 10, "#000", true);
-    txt(c, cal.mon || "", 60, 34, "#fff", true);
+    txt(c, cal.mon || "", 60, 34, ON, true);
 
     const days = Array.isArray(cal.days) ? cal.days : [], week = Array.isArray(day.week) ? day.week : [];
     for (let i = 0; i < 7; i++) {
-      const x = DAY.WEEK_X + i * DAY.WEEK_CW, on = i === cal.today, col = on ? "#fff" : "#000";
-      if (on) { c.fillStyle = "#000"; c.fillRect(x, 2, DAY.WEEK_CW - 2, 52); }
+      const x = DAY.WEEK_X + i * DAY.WEEK_CW, on = i === cal.today, col = on ? ON : "#000";
+      if (on) { c.fillStyle = FILL; c.fillRect(x, 2, DAY.WEEK_CW - 2, 52); }
       txt(c, WEEK_LETTERS[i], x + 7, 4, col, true);
-      const n = days[i] === undefined ? "" : String(days[i]).slice(0, 2);
+      const n = days[i] === undefined ? "" : String(days[i]).slice(0, 2).padStart(2, "0");
       txt(c, n, x + Math.round((DAY.WEEK_CW - 2 - n.length * 8) / 2), 22, col, false);
       const k = Math.max(0, Math.min(3, Math.floor(Number(week[i]) || 0)));
       const x0 = x + Math.round((DAY.WEEK_CW - 2 - (k * 6 - 2)) / 2);
@@ -358,8 +360,8 @@ const Render = (() => {
 
     if (day.daytype) {
       const stamp = fit(String(day.daytype).toUpperCase(), DAY.RIGHT_W - 30, true);
-      c.fillStyle = "#000"; c.fillRect(DAY.RIGHT_X, 2, textWidth(stamp, true) + 6, 18);
-      txt(c, stamp, DAY.RIGHT_X + 3, 3, "#fff", true);
+      c.fillStyle = FILL; c.fillRect(DAY.RIGHT_X, 2, textWidth(stamp, true) + 6, 18);
+      txt(c, stamp, DAY.RIGHT_X + 3, 3, ON, true);
     }
     tile(c, TILE.PHASE[day.phase] || TILE.PHASE.mittag, W - 18, 3, "#000");
     wrap(day.theme || "", DAY.RIGHT_W, true, 2).forEach((line, i) => txt(c, line, DAY.RIGHT_X, 22 + i * 16, "#000", true));
@@ -373,20 +375,20 @@ const Render = (() => {
 
   function r1Head(c, day) {
     const cal = day.cal || {};
-    c.fillStyle = "#000";
+    c.fillStyle = FILL;
     c.fillRect(0, 0, DAY.BLOCK_W, DAY.BLOCK_H);
-    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, DAY.BLOCK_W, k * 16, "#000");
-    const d = Number.isInteger(cal.d) ? String(cal.d) : "";
-    bigNumber(c, d, d.length === 1 ? 18 : 6, 6, "#fff");
+    for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, DAY.BLOCK_W, k * 16, FILL);
+    const d = Number.isInteger(cal.d) ? String(cal.d).padStart(2, "0") : "";   // immer zweistellig
+    bigNumber(c, d, d.length === 1 ? 18 : 6, 6, ON);
     c.fillStyle = "#fff"; c.fillRect(60, 8, 28, 20);
     txt(c, cal.wd || "", 66, 10, "#000", true);
-    txt(c, cal.mon || "", 60, 34, "#fff", true);
+    txt(c, cal.mon || "", 60, 34, ON, true);
 
     const rw = W - R1.RIGHT_X - 2;
     if (day.daytype) {
       const stamp = fit(String(day.daytype).toUpperCase(), rw - 24, true);
-      c.fillStyle = "#000"; c.fillRect(R1.RIGHT_X, 2, textWidth(stamp, true) + 6, 18);
-      txt(c, stamp, R1.RIGHT_X + 3, 3, "#fff", true);
+      c.fillStyle = FILL; c.fillRect(R1.RIGHT_X, 2, textWidth(stamp, true) + 6, 18);
+      txt(c, stamp, R1.RIGHT_X + 3, 3, ON, true);
     }
     tile(c, TILE.PHASE[day.phase] || TILE.PHASE.mittag, W - 18, 3, "#000");
     wrap(day.theme || "", rw, true, 2).forEach((line, i) => txt(c, line, R1.RIGHT_X, 22 + i * 16, "#000", true));
@@ -394,10 +396,10 @@ const Render = (() => {
     const days = Array.isArray(cal.days) ? cal.days : [], week = Array.isArray(day.week) ? day.week : [];
     const cw = Math.floor((W - 2) / 7);
     for (let i = 0; i < 7; i++) {
-      const x = 1 + i * cw, on = i === cal.today, col = on ? "#fff" : "#000";
-      if (on) { c.fillStyle = "#000"; c.fillRect(x, R1.WEEK_Y, cw - 1, R1.WEEK_H); }
+      const x = 1 + i * cw, on = i === cal.today, col = on ? ON : "#000";
+      if (on) { c.fillStyle = FILL; c.fillRect(x, R1.WEEK_Y, cw - 1, R1.WEEK_H); }
       txt(c, WEEK_LETTERS[i], x + 2, R1.WEEK_Y + 1, col, true);
-      const n = days[i] === undefined ? "" : String(days[i]).slice(0, 2);
+      const n = days[i] === undefined ? "" : String(days[i]).slice(0, 2).padStart(2, "0");
       txt(c, n, x + cw - 3 - n.length * 8, R1.WEEK_Y + 1, col, false);
       const k = Math.max(0, Math.min(3, Math.floor(Number(week[i]) || 0)));
       c.fillStyle = col;
@@ -456,8 +458,8 @@ const Render = (() => {
     const events = top.slice(0, nx);
     if (!events.length) emptyRow(c, rowY(SEC1, 0, row), "Keine Termine mehr");
     events.forEach((e, i) => {
-      const y = rowY(SEC1, i, row), next = i === 0, col = next ? "#fff" : "#000";
-      if (next) { c.fillStyle = "#000"; c.fillRect(4, now.length ? y : y - 1, W - 8, row); }
+      const y = rowY(SEC1, i, row), next = i === 0, col = next ? ON : "#000";
+      if (next) { c.fillStyle = FILL; c.fillRect(4, now.length ? y : y - 1, W - 8, row); }
       const x = e.time ? txt(c, fit(e.time, 64, true), 10, y, col, true) : 10;
       const tx = compact ? x + 8 : Math.max(x + 12, 74);
       txt(c, fit(e.s, W - 8 - tx, false), tx, y, col, false);
@@ -518,7 +520,7 @@ const Render = (() => {
     const cal = day.cal && typeof day.cal === "object" ? day.cal : {};
     fill(c, PP_X0, PP_Y0, PP.BLOCK_W, PP.BLOCK_H, th.block);
     for (let k = 0; k < 4; k++) tile(c, TILE.SLANT + k, PP_X0 + PP.BLOCK_W, PP_Y0 + k * 16, th.block);
-    const d = Number.isInteger(cal.d) ? String(cal.d) : "";
+    const d = Number.isInteger(cal.d) ? String(cal.d).padStart(2, "0") : "";   // immer zweistellig
     bigNumber(c, d, PP_X0 + (d.length === 1 ? 18 : 6), PP_Y0 + 6, WHITE);
     fill(c, PP_X0 + 60, PP_Y0 + 8, 28, 20, WHITE);
     txt(c, cal.wd || "", PP_X0 + 66, PP_Y0 + 10, BLACK, true);
@@ -530,7 +532,7 @@ const Render = (() => {
       const x = PP.WEEK_X + i * cw, on = today === i, col = on ? th.today_fg : BLACK;
       if (on) fill(c, x, PP_Y0 + 2, cw - 2, 52, th.today);
       txt(c, WEEK_LETTERS[i], x + Math.floor((cw - 2 - 8) / 2), PP_Y0 + 4, col, true);
-      const n = i < days.length ? String(days[i]).slice(0, 2) : "";
+      const n = i < days.length ? String(days[i]).slice(0, 2).padStart(2, "0") : "";
       txt(c, n, x + Math.round((cw - 2 - n.length * 8) / 2), PP_Y0 + 22, col, false);
       const k = Math.max(0, Math.min(3, Math.floor(Number(week[i]) || 0)));
       const x0 = x + Math.round((cw - 2 - (k * 6 - 2)) / 2);
@@ -745,10 +747,10 @@ const Render = (() => {
     actions.forEach((a, i) => {
       const y = b.y + OV.TOP + 2 + i * OV.ROW;
       const focused = i === focus;
-      if (focused) { c.fillStyle = "#000"; roundRect(c, b.x + 4, y, b.w - 8, 20, 4, true); }
+      if (focused) { c.fillStyle = FILL; roundRect(c, b.x + 4, y, b.w - 8, 20, 4, true); }
       c.save();
       c.beginPath(); c.rect(b.x + 4, y, b.w - 8, 20); c.clip();
-      drawRich(c, a.label, b.x + 10, y + 1, 1000, focused ? "#fff" : "#000");
+      drawRich(c, a.label, b.x + 10, y + 1, 1000, focused ? ON : "#000");
       c.restore();
       hits.push({ x: b.x + 4, y, w: b.w - 8, h: 20, action: i });
     });
@@ -770,6 +772,7 @@ const Render = (() => {
   // Rückgabe: {hits:[{x,y,w,h,focus|action}], focusables, actions, contentHeight}
   function draw(canvas, card, view, nav, profile, theme) {
     prof = profileOf(profile);
+    FILL = prof.fill || "#000"; ON = prof.on || "#fff";
     H = prof.H;
     W = prof.W;
     view = prof.interactive ? view || {} : { scroll: 0, focus: -1, actions: null, pending: {} };
@@ -841,8 +844,8 @@ const Render = (() => {
             const focused = prof.interactive && view.focus === f;
             const p = pending[it.id];
             const done = p ? p === "check" : !!it.done;
-            if (focused) { c.fillStyle = "#000"; roundRect(c, PAD - 2, y, W - 2 * PAD + 4, 20, 4, true); }
-            const fg = focused ? "#fff" : "#000";
+            if (focused) { c.fillStyle = FILL; roundRect(c, PAD - 2, y, W - 2 * PAD + 4, 20, 4, true); }
+            const fg = focused ? ON : "#000";
             checkbox(c, done && !p ? "done" : (p === "check" ? "pending" : "open"), PAD, y + 2, fg);
             if (p) icon(c, 4, W - PAD - 18, y + 2, fg); // vorgemerkt: Uhr rechts
             drawRich(c, it.s || "", PAD + 20, y + 2, W - 2 * PAD - 44, fg, { strike: done });
@@ -859,15 +862,15 @@ const Render = (() => {
       c.restore();
 
       // Kopfzeile; ohne Bedienung ohne Seitenzahl und mit eckigem Icon-Hintergrund (pixelgenau nachbaubar)
-      c.fillStyle = "#000";
+      c.fillStyle = FILL;
       c.fillRect(0, 0, W, HEADER);
       const pos = prof.interactive ? `${nav.index}/${nav.total}` : "";
       const pw = pos ? textWidth(pos, false) + 6 : 0;
       c.save();
       c.beginPath(); c.rect(28, 0, W - 28 - PAD - pw, HEADER); c.clip();
-      drawRich(c, `*${card.title || ""}*`, 28, 4, 1000, "#fff");
+      drawRich(c, `*${card.title || ""}*`, 28, 4, 1000, ON);
       c.restore();
-      if (pos) plain(c, pos, W - PAD - pw + 6, 4 + GLYPH_Y, "#fff", false);
+      if (pos) plain(c, pos, W - PAD - pw + 6, 4 + GLYPH_Y, ON, false);
       c.fillStyle = "#fff";
       if (prof.interactive) roundRect(c, 5, 3, 18, 18, 3, true);
       else { c.fillRect(6, 3, 16, 18); c.fillRect(5, 4, 18, 16); }
@@ -907,10 +910,17 @@ const Render = (() => {
   function threshold(c) {
     const img = c.getImageData(0, 0, W, H);
     const d = img.data;
-    const paper = prof.paper || [255, 255, 255];
+    // Ohne Flächenfarbe 1 Bit; mit (R1) die nächste von Schwarz, Weiß und Flächenfarbe
+    const pal = [[0, 0, 0], [255, 255, 255]];
+    if (prof.fill) pal.push([1, 3, 5].map((k) => parseInt(prof.fill.slice(k, k + 2), 16)));
     for (let i = 0; i < d.length; i += 4) {
-      const ink = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 140;
-      d[i] = ink ? 0 : paper[0]; d[i + 1] = ink ? 0 : paper[1]; d[i + 2] = ink ? 0 : paper[2];
+      let best = pal[0], bd = Infinity;
+      if (pal.length === 2) best = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 140 ? pal[0] : pal[1];
+      else for (const p of pal) {
+        const e = (d[i] - p[0]) ** 2 + (d[i + 1] - p[1]) ** 2 + (d[i + 2] - p[2]) ** 2;
+        if (e < bd) { bd = e; best = p; }
+      }
+      d[i] = best[0]; d[i + 1] = best[1]; d[i + 2] = best[2];
       d[i + 3] = 255;
     }
     c.putImageData(img, 0, 0);

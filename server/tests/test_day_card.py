@@ -50,7 +50,7 @@ def test_day_valid_and_complete():
 def test_day_fallback_elements_for_old_clients():
     card, _ = check(DAY)
     els = card["elements"]
-    assert els[0] == {"t": "text", "s": "*MI 2. DEZ* · Mittag · ARBEIT"}
+    assert els[0] == {"t": "text", "s": "*MI 02. DEZ* · Mittag · ARBEIT"}
     assert {"t": "text", "s": "Thema: Umzug planen"} in els
     assert {"t": "list", "items": ["09:30 Team-Runde", "13:00 Mittagessen", "Fr 18:00 Konzert"]} in els
     cl = [e for e in els if e["t"] == "checklist"][0]
