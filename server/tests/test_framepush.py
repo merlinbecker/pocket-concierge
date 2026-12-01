@@ -101,7 +101,7 @@ def env(tmp_path, monkeypatch):
               "PDC_FRAME_PUSH_SECRET_CMD": str(secret), "PDC_FRAME_PUSH_INBOX_CMD": str(inbox), "HOME": str(tmp_path)}
 
     def add(key, theme="Fokus", layout=None):
-        layout = layout or ("day-summary" if key.startswith("abend-") else "day")
+        layout = layout or "day"
         card = cardlib.parse_payload(json.dumps(day_card(key, theme, layout)), "concierge")[0][0]
         db.execute("INSERT INTO cards(job, body, ts) VALUES('concierge', ?, 0)", (json.dumps(card),))
         db.commit()
@@ -295,17 +295,17 @@ def test_failure_is_retried_at_most_until_next_upload_time(env):
     assert state["slot"] == ts(2026, 12, 1, 12, 0)
 
 
-def test_evening_card_only_at_closing_and_quiet_night(env):
-    """Spec 030: Abendkarte nur als Abschluss (letzte Uploadzeit, 19:00); über Nacht bis 05:30 kein Upload."""
+def test_closing_is_day_card_in_phase_evening_and_quiet_night(env):
+    """Spec 030/041: Abschluss zur letzten Uploadzeit (19:00) = Tageskarte in Phase abend, auch wenn sie eine eigene
+    Phase hat; über Nacht bis 05:30 kein Upload."""
     env.add("heute-2026-12-01", "Tag")
     p = env.pusher()
     run(env, p, ts(2026, 12, 1, 8, 0))
-    env.add("abend-2026-12-01", "Abend")
     run(env, p, ts(2026, 12, 1, 18, 0))
-    assert len(env.calls()) == 1                     # tagsüber zählt nur die Tageskarte
+    assert len(env.calls()) == 1                     # tagsüber gleiches Bild, kein Upload
     run(env, p, ts(2026, 12, 1, 19, 0))
-    assert len(env.calls()) == 2                     # Abschluss: Abendkarte
-    env.add("abend-2026-12-01", "Spaeter")
+    assert len(env.calls()) == 2                     # Abschluss: Phase abend erzwungen, neues Bild
+    env.add("heute-2026-12-01", "Spaeter")
     env.add("heute-2026-12-02", "Neu")
     for h in (21, 23):
         run(env, p, ts(2026, 12, 1, h, 0))
@@ -316,20 +316,18 @@ def test_evening_card_only_at_closing_and_quiet_night(env):
     assert len(env.calls()) == 3
 
 
-def test_only_evening_card_waits_for_closing(env):
-    env.add("abend-2026-12-01", "Abend")
-    p = env.pusher()
-    run(env, p, ts(2026, 12, 1, 17, 0))
-    assert env.calls() == []
-    assert fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)) is None
-    run(env, p, ts(2026, 12, 1, 19, 0))
-    assert len(env.calls()) == 1
-    assert fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1), closing=True).key.startswith("abend-")
+def test_legacy_evening_card_becomes_day_card(env):
+    """Spec 041: eine alte Abendkarte (day-summary, abend-T) landet als heute-T in Phase abend mit done."""
+    env.add("abend-2026-12-01", "Abend", layout="day-summary")
+    c = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
+    body = json.loads(c.body)
+    assert c.key == "heute-2026-12-01" and body["layout"] == "day"
+    assert body["day"]["phase"] == "abend" and body["day"]["done"] == []
+    assert cardlib.is_closing(body["day"])
 
 
 def test_newest_day_card_wins(env):
     env.add("heute-2026-12-01", "Tag")
-    env.add("abend-2026-12-01", "Abend")
     env.add("heute-2026-12-01", "Spaet")
     expected = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
     assert expected.key == "heute-2026-12-01" and "Spaet" in expected.body

@@ -62,7 +62,14 @@ def cards_under_test() -> list[tuple[str, dict]]:
                                    "day": {"date": "2026-12-02", "phase": "abend", "theme": long,
                                            "done": [f"Erledigt {i}" for i in range(6)],
                                            "postponed": [{"s": long, "to": "übermorgen"} for _ in range(6)]}})
-    return [(n, load(n)) for n in NAMES] + [("viele", many), ("abend-viele", summary), ("leer", None)]
+    closing = cards.validate_card({"v": 1, "layout": "day",
+                                   "day": {"date": "2026-12-02", "phase": "abend", "theme": long,
+                                           "events": [{"time": "23:59", "s": long}] * 4,
+                                           "done": [long] * 6, "postponed": [{"s": long, "to": "Mo"}] * 6,
+                                           "now": [long[:40], "Zweites Thema"]}})
+    legacy = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": [{"s": "a"}]}}
+    return [(n, load(n)) for n in NAMES] + [("viele", many), ("abend-viele", summary), ("abend-voll", closing),
+                                            ("abend-alt", legacy), ("leer", None)]
 
 
 def test_fixtures_exist():
@@ -211,10 +218,10 @@ def test_now_section_below_todos():
     icon = probe.img.crop((20, sec3, 36, sec3 + 16))
     assert rgb(canvas.img).crop((20, sec3, 36, sec3 + 16)).tobytes() == rgb(icon).tobytes()
     assert colors(icon) != {(255, 255, 255)}, "Zelle 23 bemalt"
-    # Abendkarte: kein now
+    # Abschluss (Spec 041): now bleibt
     s = cards.validate_card({"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "now": ["x"],
                                                                        "done": ["a"], "postponed": ["b"]}})
-    assert "now" not in s["day"]
+    assert s["day"]["now"] == [{"s": "x"}]
     # leere Liste: keine Zeilen, Bild wie ohne Feld
     c2 = day_card(2, 2)
     assert picpak.render_png(dict(c2, day={**c2["day"], "now": []})) == picpak.render_png(c2)
