@@ -50,3 +50,15 @@ cd ~/pocket-concierge/karten   # bzw. das Repo-Verzeichnis
 ../server/.venv/bin/python -m pocket_karten.cli geraet list
 ../server/.venv/bin/python -m pocket_karten.cli pruefen       # Protokollkette
 ```
+
+## 6. Playdate mit eigenem Schlüssel (Spec 028 A)
+
+Vorbereitete Schritte; erst ausführen, wenn du den Playdate neu koppeln willst. Server und Kartenverteiler können das schon, es ändert sich nur `config.lua` auf dem Gerät.
+
+1. Auf `/karten/` (im Tailnet) **Gerät anmelden → Gerät mit Schlüssel**, Art `playdate`, Name z. B. „Playdate“. Der Schlüssel `pkd_…` erscheint genau einmal: sofort in `playdate/source/config.lua` eintragen (`token = "pkd_…"`; die Datei wird nicht eingecheckt). Server, Port und `ssl` bleiben wie bisher.
+2. In der **Matrix** beim neuen Gerät mindestens `heute` einschalten (dazu z. B. `antwort`, `frage`, `erinnerung`; `eingang` ist bei interaktiven Geräten schon an). Freigabe je nach Wunsch `offen` oder `vertraulich`.
+3. **Neu bauen und aufspielen**: `pdc playdate/source PocketConcierge.pdx` mit dem Playdate-SDK, dann per Sideload (Konto auf der Playdate-Webseite) oder per USB aus dem Simulator aufs Gerät. Die App heißt seit Spec 028 A „Pocket Concierge“ (`bundleID` `io.github.pocketconcierge.playdate`) und ist damit auf dem Gerät eine neue App: Die alte „Claude Client“ danach löschen; nicht hochgeladene Aufnahmen der alten App gehen dabei verloren, also vorher einmal mit Netz öffnen. Der Kartenverteiler liefert beim ersten Abruf die aktuellen Karten des Geräts.
+4. **Prüfen**: Auf `/karten/` steht das Gerät nach dem ersten Abruf als online; die Tageskarte erscheint (auf dem Playdate als Rückfall-Ansicht: Datum und Phase, 3 Termine, 3 To-dos). ▲ ▼ oder die Kurbel (je gut 40° ein Schritt) wandern durch die To-dos, A öffnet „Aktionen“, A hakt ab, B schließt. Eine **Testkarte** an das Gerät zeigt, ob die Zustellung klappt.
+5. **Gemeinsames Token sperren**, wenn kein anderes Gerät es mehr nutzt: erst `PDC_KARTEN_MODE=karten` (Abschnitt 3), dann auf `/karten/` „Playdate (Bestand)“ sperren. Im Modus `parallel` gilt `PDC_TOKEN` am Server weiter, unabhängig vom Bestandsgerät.
+
+Sperren des neuen Geräts auf `/karten/` wirkt binnen 5 s (`401` am Playdate).

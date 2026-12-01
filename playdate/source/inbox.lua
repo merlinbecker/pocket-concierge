@@ -1,6 +1,6 @@
 -- Holt neue Karten vom Server und hält einen lokalen Cache für die Offline-Ansicht.
 
-Inbox = { cards = {}, since = 0, nextPoll = 0, onNew = nil }
+Inbox = { cards = {}, since = 0, nextPoll = 0, onNew = nil, onDrop = nil }
 
 local MAX_CARDS <const> = 30
 
@@ -14,6 +14,25 @@ local function save()
   playdate.datastore.write({ cards = Inbox.cards, since = Inbox.since }, "inbox")
 end
 
+-- Neue Karte einsortieren wie die Web-UI: gleicher Schlüssel ersetzt (neue Fassung, z. B. nach dem
+-- Abhaken), ein Ergebnis ersetzt die Statuskarten seines Jobs. false = schon vorhanden bzw. überholt.
+function Inbox.add(card)
+  if type(card) ~= "table" or card.id == nil then return false end
+  for _, c in ipairs(Inbox.cards) do
+    if c.id == card.id then return false end
+    if card.kind == "status" and card.job and c.job == card.job and c.kind ~= "status" then return false end
+  end
+  for i = #Inbox.cards, 1, -1 do
+    local c = Inbox.cards[i]
+    if (card.key and c.key == card.key) or (card.kind ~= "status" and card.job and c.job == card.job and c.kind == "status") then
+      table.remove(Inbox.cards, i)
+      if Inbox.onDrop then Inbox.onDrop(c) end
+    end
+  end
+  table.insert(Inbox.cards, card)
+  return true
+end
+
 function Inbox.update()
   if Net.busy then return end
   local now = playdate.getCurrentTimeMilliseconds()
@@ -25,8 +44,7 @@ function Inbox.update()
     if not res or not res.cards then return end
     local added = 0
     for _, c in ipairs(res.cards) do
-      table.insert(Inbox.cards, c)
-      added = added + 1
+      if Inbox.add(c) then added = added + 1 end
     end
     while #Inbox.cards > MAX_CARDS do table.remove(Inbox.cards, 1) end
     Inbox.since = res.next or Inbox.since

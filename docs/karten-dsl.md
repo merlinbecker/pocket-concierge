@@ -88,12 +88,12 @@ Hat eine Karte weder `choices` noch `checklist` (z. B. Statuskarte), gibt es kei
 | --- | --- | --- | --- |
 | Aktionen / bestätigen | A oder Enter, Knopf „Aktionen“, Tippen auf einen Checklisten-Eintrag | A kurz | gewählte Aktion senden, Overlay schließt |
 | Zurück | B, Escape oder Rücktaste, Tippen neben das Overlay | B | Overlay schließen |
-| Fokus bzw. Auswahl | ↑ ↓ | ▲ ▼ | Auswahl im Overlay |
+| Fokus bzw. Auswahl | ↑ ↓ | ▲ ▼, Kurbel (je 40° ein Schritt) | Auswahl im Overlay |
 | Blättern | ← → | ◀ ▶ | gesperrt |
-| Scrollen | Bild ↑↓, Mausrad | Kurbel | – |
+| Scrollen | Bild ↑↓, Mausrad | Kurbel stufenlos, wenn die Karte keine Einträge zum Fokussieren hat | – |
 | Sprechen | Leertaste halten, Knopf „Halten und sprechen“ | A halten (ab 250 ms) | Overlay schließt |
 
-Ohne fokussierbaren Eintrag scrollt ↑↓ den Inhalt. Eine neue Karte oder Blättern schließt das Overlay. Der Playdate-Client setzt das noch nicht um und zeigt `choices` bis dahin wie in 1.1 als Knöpfe im Inhalt (offener Punkt, arc42 Kapitel 13); das Format ist dasselbe.
+Ohne fokussierbaren Eintrag scrollt ↑↓ den Inhalt. Eine neue Karte oder Blättern schließt das Overlay. Der Playdate-Client setzt das seit Spec 028 A um (nicht auf echter Hardware erprobt); A bei offenem Overlay startet keine Aufnahme. Layout-Karten zeigt er über ihre Rückfall-`elements`.
 
 Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche: ganzzahlige Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos ohne Glättung (Spec 012).
 
@@ -286,3 +286,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.4 | 2026-11-30 | Ohne Formatänderung: Profil `picpak-400x300` mit eigenem Layout, 16 px Rand, vier Farben und Themes `rot`/`gelb`, 7 Listenzeilen (Spec 021) |
 | 1.5 | 2026-11-30 | Abwärtskompatibel: Feld `pending` an Checklisten-Einträgen und Tages-To-dos (Vormerkung auf allen Geräten), Kartentyp und Vertraulichkeit beim Einliefern (Kartenverteiler, Spec 023) |
 | 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026); vom Server gesetztes `day.phase_auto` (Spec 027) |
+| 1.6 | 2026-12-01 | Ohne Formatänderung: Playdate-Client mit Aktionen-Overlay, `checklist` und Abhaken, Kurbel schaltet den Fokus mit Rastung (Spec 028 A) |
