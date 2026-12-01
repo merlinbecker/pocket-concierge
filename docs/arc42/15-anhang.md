@@ -2,7 +2,7 @@
 
 > Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
 
-Dieser Anhang sammelt Betriebsdetails und die vollständige Liste der Entscheidungen. Wie man einen Schalter tatsächlich umlegt, steht in den Anleitungen unter `docs/` (zum Beispiel [Broker](../anleitung-broker.md), [Karten](../anleitung-karten.md), [Eingang](../anleitung-eingang.md), [Härtung](../anleitung-haertung.md)).
+Dieser Anhang sammelt Betriebsdetails und die vollständige Liste der Entscheidungen. Wie man einen Schalter tatsächlich umlegt, steht in den Anleitungen (zum Beispiel [Broker](../anleitung-broker.md), [Karten](../anleitung-karten.md), [Eingang](../anleitung-eingang.md), [Härtung](../anleitung-haertung.md)).
 
 ## A. Schalter und Standardwerte
 
@@ -33,7 +33,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 
 ## B. Alle Architekturentscheidungen
 
-Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.md). Die vollständigen Fassungen der übrigen stehen in den jeweiligen Specs (Übersicht in [`specs/README.md`](../../specs/README.md)).
+Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.md). Die vollständigen Fassungen der übrigen stehen in den jeweiligen Specs ([Übersicht der Specs](../../specs/README.md)).
 
 | Nr. | Titel | Datum | In einem Satz | Status |
 | --- | --- | --- | --- | --- |

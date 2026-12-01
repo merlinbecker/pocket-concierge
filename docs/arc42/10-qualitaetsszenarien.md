@@ -1,52 +1,43 @@
 # 10. Qualitätsszenarien
 
-> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
 
-Die Szenarien sind nach den Qualitätszielen aus [Kapitel 1](01-einfuehrung-und-ziele.md#qualitätsziele) geordnet. Viele sind als Tests abgesichert (Spec und Testdatei stehen in der jeweiligen Spec); Szenarien zu Teilen hinter Schaltern gelten, sobald der Nutzer umgeschaltet hat.
+Die Szenarien machen die Qualitätsziele aus [Kapitel 1](01-einfuehrung-und-ziele.md#qualitätsziele) prüfbar. Viele sind als Tests abgesichert; Szenarien zu Teilen hinter Schaltern gelten, sobald der Nutzer umgeschaltet hat.
 
-## 1. Ablegen geht immer (und 5. Offline-Robustheit)
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Container(z1, "Ablegen geht immer", "Ziel 1 und 5", "Quittung ohne Modell, Puffer ohne Netz")
+Container(z2, "Bedienbar ohne Sprache", "Ziel 2", "Abhaken, Fenster, Tasten")
+Container(z3, "Kontrollierte Werkzeuge", "Ziel 3", "Broker, Zonen, Freigaben")
+Container(z4, "Anpassbar", "Ziel 4", "neue Geräte, Rückweg")
+Rel_D(z1, z2, "geht vor")
+Rel_D(z2, z3, "geht vor")
+Rel_D(z3, z4, "geht vor")
+@enduml
+```
 
-- Agent pausiert wegen leerer Quota, Nutzer spricht eine Idee ein: Quittung „abgelegt“ in < 2 s, Bearbeitung nach dem Reset.
-- WLAN reißt bei Chunk 5 von 10 ab: Upload setzt bei Chunk 6 fort, keine Duplikate.
-- Server neu gestartet: Queue und Verlauf bleiben erhalten, offene Einträge werden fortgesetzt.
-- Erinnerung für 09:00, Quota-Pause aktiv: Der Nutzer bekommt spätestens 09:02 eine Erinnerungskarte vom Server, „In 1 Stunde“ wirkt sofort, ohne Modell.
-- Server um 08:55 neu gestartet, Erinnerung für 09:00: Sie kommt trotzdem, nach einem längeren Ausfall als „verspätet“ mit dem ursprünglichen Zeitpunkt; keine geht verloren, keine kommt doppelt.
-- Wochenlimit erreicht, Reset in drei Tagen: bis dahin kein einziger Weckversuch und keine neue Limit-Meldung; nach dem Reset kommt ein dringender Auftrag vor jedem normalen dran (Spec 003).
-- Eine Rolle läuft mitten in einer Aufgabe ins Fünf-Stunden-Limit: Spätestens 5 Minuten nach dem Reset bekommt sie den Anstoß, weiterzumachen, auch ohne neuen Auftrag; nichts geht verloren.
-- Eingangs-Queue umgeleitet (`queue`), Quota-Pause: Eine Spracheingabe ist in unter 1 s am Gerät als „Abgelegt“ quittiert; die Triage wartet, nichts geht an den Concierge, bis die Pause endet; danach kommt die Einordnung „Thema X, Platz n“ (Spec 024, Ablauf 3).
-- Die Eingangs-Queue ist kurz nicht erreichbar: pocket-server nimmt den heutigen Weg über die Inbox, nichts geht verloren, `pocket-status` warnt (Spec 024).
+Das Bild zeigt die Rangfolge der Ziele, nach der Konflikte entschieden werden. Die Abschnitte darunter folgen ihr.
 
-## 2. Bedienbar ohne Sprache
+## Ablegen geht immer, auch offline
 
-- Nutzer hat nur die Brille: Er kann die Tagesthemen durchgehen und einen nächsten Schritt wählen, ohne zu sprechen.
-- Der Nutzer tippt „Quota“: Er bekommt eine Karte mit Wochen-Stand (Quelle Statuszeile), Pause und Reset-Zeit und geschätzten Anteilen je Rolle, ohne dass ein Modell dafür arbeitet, wenn er die feste Karte ansieht.
-- Nutzer drückt auf der Quittung „Parken“: Die Queue parkt sofort, ohne Concierge und ohne Quota, und schickt eine neue Fassung mit „Einreihen“ nur an dieses Gerät (Spec 025).
-- Nutzer hakt auf dem Playdate ab: Web und Bilderrahmen zeigen den Eintrag sofort als vorgemerkt, auch wenn der Concierge in der Quota-Pause ist; die bestätigte Karte ersetzt die Vormerkung später (Spec 023, Ablauf 4).
+Der Agent pausiert, weil die Quota leer ist, und der Nutzer spricht eine Idee ein. Am Gerät erscheint in unter zwei Sekunden die Quittung „abgelegt“; bearbeitet wird nach dem Reset. Reißt das WLAN beim fünften von zehn Stücken ab, setzt der Upload beim sechsten fort, ohne Duplikate. Ist die Eingangs-Queue kurz nicht erreichbar, nimmt der Server den alten Weg über die Inbox, und der Status warnt. Nach einem Neustart des Servers bleiben Queue und Verlauf erhalten.
 
-## 3. Kontrollierte Werkzeuge und Zugang
+Eine Erinnerung für neun Uhr kommt auch in der Quota-Pause spätestens zwei Minuten später als einfache Karte vom Server; „in einer Stunde“ wirkt sofort, ohne Modell. Ein Wochenlimit mit Reset in drei Tagen führt zu keinem einzigen Weckversuch; danach kommt ein dringender Auftrag vor jedem normalen dran.
 
-- Agent will eine Mail senden: Ohne Bestätigung passiert nichts; der Aufruf steht im Protokoll.
-- Eine Rolle lädt ein Bild zum Bilderrahmen-Dienst hoch: Das Bild kommt an, und eine Suche nach dem Token in allem, was die Rolle erreicht (Ausgaben, Arbeitsordner, Umgebung, Hinweise), findet nichts (Spec 005, Ende-zu-Ende-Test).
-- Der Nutzer entzieht eine Freigabe oder drückt „Alles sperren“: Der nächste Aufruf der Rolle scheitert (Exit-Code 77), ohne dass etwas gesendet wird.
-- Nach einem Neustart ist der Tresor versiegelt: Rollen bekommen sofort Exit-Code 75 statt zu hängen, der Concierge bekommt genau einen Hinweis und schickt die Karte „Broker entsperren“; nach dem Entsperren geht alles weiter.
-- Nach einem Neustart entsperrt der Nutzer den Tresor vom Handy im Tailnet: Seite öffnen, Schlüssel aus dem Passwortmanager einfügen, fertig; keine weitere Anmeldung, im Protokoll steht `tailnet:<login>`.
-- Frisch installierter Server, noch keine GitHub-Werte: Der Nutzer richtet den Broker im Tailnet ohne weitere Anmeldung ein; der öffentliche Eingang bleibt zu, bis die Datei `github-oauth` ausgeliefert ist.
-- Funnel ist an, GitHub noch nicht eingerichtet: Aus dem Internet ist außer der Anmeldeseite „nicht eingerichtet“ nichts erreichbar (404).
-- Der Broker fällt aus: Alle Rollen laufen weiter, nur `pocket-secret` meldet „Broker nicht erreichbar“ (Exit-Code 69).
-- Ein Angreifer schickt über Funnel Anfragen mit gefälschtem `Tailscale-User-Login` an die Geräte-API: `tailscaled` löscht die Kopfzeile, die Anfrage gilt als öffentlich, Antwort 404. An `/broker/` ohne Sitzung: Weiterleitung zur Anmeldung bzw. 401; mit Gast-Sitzung 403; mit Sitzung des Eigentümers ansehen und ändern (Spec 034), gefälschte Kopfzeilen ändern weder Zone noch Akteur.
-- Jemand ruft von außen ohne Anmeldung eine beliebige Seite oder ein Asset einer Seite ab (`/<seite>/assets/…`, `/concierge/app.js`, `/broker/static/app.js`): 401, Weiterleitung oder 404, nie Inhalt (Integrationstest, Grundsatz aus Kapitel 2).
-- Der Eigentümer entfernt ein Gast-Konto auf `/broker/`: Bei der nächsten Anfrage des Gasts antwortet die Frontdoor mit 401 bzw. leitet zur Anmeldung, ohne Neustart von pocket-server; die Sitzung des Eigentümers bleibt (Spec 017).
-- Ein Gast mit Freigabe nur für eine Seite öffnet `/concierge/`: 403; die Startseite zeigt ihm nur seine Seite.
-- Der Nutzer will H1 einschalten, `tailscale serve` zeigt noch auf TCP: `pocket-hardening check` nennt die fehlende Zonenbindung, sudo der Rollen bleibt unverändert, niemand wird ausgesperrt.
-- Eine Rolle fragt eine privilegierte Aktion an und ändert danach einen Parameter: anderer Hash, neue Anfrage; ausgeführt wird nur, was der Nutzer wörtlich gesehen hat (Spec 016).
-- Eine Rolle ruft `gh pr merge` auf: Der Broker hält an, legt eine Freigabe-Anfrage an, gebunden an Repo, Operation und Kopf-Commit; nach der Freigabe geht genau dieser Merge, ein neuer Commit braucht eine neue Freigabe (Spec 022, Ablauf 12).
-- Eine Rolle sucht nach der GitHub-Umstellung ein Token: `pocket-github inventur` und eine Suche in Home, Umgebung und Ausgaben finden keins; ohne Broker erreicht sie GitHub nur anonym (Spec 022).
-- Eine vertrauliche Karte und ein Gerät mit Freigabe „offen“: Die Karte wird zurückgehalten, der Grund steht im Verlauf auf `/karten/`; senkt der Nutzer die Freigabe eines Geräts, verschwinden vertrauliche Karten dort sofort (Spec 023).
-- Gestohlene GitHub-Sitzung des Eigentümers von außen: `/karten/` erlaubt nur ansehen und rechte-mindernde Änderungen, koppeln geht nur im Tailnet; im Broker reicht sie seit ADR 70 für alles (bewusste Entscheidung des Nutzers; Gegenmittel: abmelden, Sitzungen widerrufen, Zugang von außen abschalten; mit H1 von außen nur ansehen) (ADR 61, 70).
+## Bedienbar ohne Sprache
 
-## 4. Anpassbar und robust gegen Fehler
+Der Nutzer hakt auf dem Playdate ab: Web und Bilderrahmen zeigen den Eintrag sofort als vorgemerkt, auch wenn der Concierge in der Pause ist; die bestätigte Karte ersetzt die Vormerkung später. Auf der Quittung einer Eingabe drückt er „Parken“: Die Queue parkt sofort, ohne Concierge und ohne Quota. Abends zeigt jedes Gerät den Abschluss des Tages, ohne dass der Nutzer etwas anfragen muss. Im Zielbild der Tilemap hakt ein einziger Druck ab, ein zweiter macht es rückgängig.
 
-- Neues E-Ink-Display: Anbindung mit einem neuen Adapter, ohne Änderung an Agent oder Queue.
-- Agent liefert kaputtes JSON: Nutzer sieht eine lesbare Textansicht.
-- Neue Rolle liefert einen neuen Kartentyp: Er ist auf allen Geräten zunächst AUS, bis der Nutzer ihn in der Matrix einschaltet (Spec 023).
-- Der Nutzer schaltet zurück (`pocket-eingang-mode inbox`, `pocket-github-mode direkt`, `PDC_KARTEN_MODE=parallel`): Der alte Weg geht sofort wieder, ohne Datenverlust (Kapitel 8, Umschalten mit Probe und Rückweg).
+## Kontrollierte Werkzeuge und Zugang
+
+Eine Rolle lädt ein Bild zum Dienst des Bilderrahmens hoch; danach findet eine Suche nach dem Token in allem, was die Rolle erreicht, nichts. Entzieht der Nutzer eine Freigabe oder drückt „alles sperren“, scheitert der nächste Aufruf der Rolle, ohne dass etwas gesendet wird. Nach einem Neustart ist der Tresor versiegelt; Rollen bekommen sofort eine klare Meldung statt zu hängen, der Concierge bittet genau einmal ums Entsperren. Fällt der Broker aus, laufen alle Rollen weiter, nur der Zugriff auf Geheimnisse meldet „nicht erreichbar“.
+
+Wer von außen ohne Anmeldung irgendeine Seite oder ein Asset abruft, bekommt nie Inhalt. Eine gefälschte Tailnet-Identität über Funnel wird vom Tailscale-Dienst gelöscht; die Anfrage gilt als öffentlich. Ein Gast mit Freigabe für eine Seite sieht auf der Startseite nur diese, und die Web-Oberfläche verweigert ihm den Zugang. Der Eigentümer gibt von unterwegs auf der Broker-Seite direkt frei, und im Protokoll steht er aus der Kontenliste des Brokers, nicht aus Angaben der Anfrage.
+
+Eine Rolle will auf den Hauptzweig mergen: Der Broker hält an und fragt; nach der Freigabe geht genau dieser Merge, ein neuer Stand braucht eine neue Freigabe. Eine vertrauliche Karte erreicht kein Gerät mit Freigabe „offen“; senkt der Nutzer die Freigabe eines Geräts, verschwinden vertrauliche Karten dort sofort. Der Nutzer will H1 einschalten, aber die Tailnet-Zone ist noch nachahmbar: Die Prüfung nennt den Grund, und niemand wird ausgesperrt.
+
+## Anpassbar und robust
+
+Ein neues Gerät mit eigenem Profil braucht keine Änderung an Agent oder Queue. Liefert der Agent kaputtes JSON, sieht der Nutzer eine lesbare Textkarte. Schaltet der Nutzer einen neuen Weg zurück, geht der alte sofort wieder, ohne Datenverlust. Ein alter Playdate-Build ohne das neue Tile-Format bekommt weiter Karten im bisherigen Format, bis er aktualisiert ist.
