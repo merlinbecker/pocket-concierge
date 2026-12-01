@@ -6,7 +6,7 @@
 
 Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter hat eine Probe und einen Rückweg ([Kapitel 8](08-querschnittliche-konzepte.md#umschalten-mit-probe-und-rückweg)).
 
-- **Wann umschalten?** GitHub über den Broker; der Bild-Abruf durch den Bilderrahmen, sobald im PikPakFeeder „Quelle testen“ grün ist; alle Geräte über den Kartenverteiler nach dem Neukoppeln; Geräte-Eingaben über die Eingangs-Queue; der gemeinsame Eingang auf dem Standardport.
+- **Wann umschalten?** GitHub über den Broker; der Bild-Abruf durch den Bilderrahmen, sobald im PikPakFeeder „Quelle testen“ grün ist; alle Geräte über den Kartenverteiler nach dem Neukoppeln; der gemeinsame Eingang auf dem Standardport.
 - **Geräte von außen einschalten?** Rabbit R1 und Playdate erreichen den Server nur über den öffentlichen Eingang. Dafür müssen beide Schalter für Geräte von außen an sein; sie öffnen dann auch Kopplung und Bild-Abruf.
 - **Wann das alte Kartenformat abschalten?** Erst wenn kein Gerät mehr ohne das Tile-Format abruft.
 - **Tilemap in HansDither hochladen:** Bis der Nutzer die neue Fassung des Projekts hochlädt, ist der Stand im Repo neuer als der im Editor.

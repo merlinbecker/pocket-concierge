@@ -48,7 +48,7 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 
 ### ADR 62 – Eingangs-Queue als eigener Dienst mit Einordnung
 
-*2026-11-30 · gilt; Geräte werden durch den Nutzer umgeleitet · präzisiert ADR 10*
+*2026-11-30 · gilt; live seit 01.12., alle Geräteeingaben laufen darüber · präzisiert ADR 10*
 
 **Kontext:** Eingaben sollen sofort sicher abgelegt sein, unabhängig von der Quota, und der Nutzer will sehen, wo sie liegen. **Entscheidung:** Ein eigener Dienst legt jede Eingabe ab, quittiert sofort am Herkunftsgerät, lässt ein kleines Modell ohne Werkzeuge Thema und Priorität vorschlagen und gibt dem Concierge Themen-Batches, nur wenn Quota da ist. Im selben Dienst liegt der Ausgang für Meldungen der Rollen. **Begründung:** Ablegen ist das oberste Qualitätsziel und darf an keinem Modell hängen. Die Einordnung ist eine Hilfe mit Regel-Rückfall, kein Pflichtschritt. Eine eigene Datenbank in einem eigenen Dienst war einfacher als eine fremde Nachrichtenqueue.
 

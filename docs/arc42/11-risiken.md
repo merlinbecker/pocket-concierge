@@ -45,7 +45,7 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 
 ## Technische Schulden
 
-Die größte Schuld sind **doppelte Wege bis zum Umschalten**: Inbox und Eingangs-Queue, Upload-Dienst und Bild-Abruf für den Rahmen, eigenes Token und GitHub über den Broker, gemeinsames Geräte-Token und Geräteschlüssel, bald auch alter und neuer Renderer. Jeder Weg ist getestet, aber zwei Wege kosten Pflege. Nach jedem Umschalten wird der alte Weg zurückgebaut.
+Die größte Schuld sind **doppelte Wege bis zum Umschalten**: Upload-Dienst und Bild-Abruf für den Rahmen, eigenes Token und GitHub über den Broker, gemeinsames Geräte-Token und Geräteschlüssel, bald auch alter und neuer Renderer. Jeder Weg ist getestet, aber zwei Wege kosten Pflege. Nach jedem Umschalten wird der alte Weg zurückgebaut; bei der Eingangs-Queue bleibt der Weg über die Inbox nur noch als Rückfall.
 
 Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden nur noch ignoriert bzw. beim Start gelöscht, ältere Specs enthalten überholte Abschnitte, und die Abendkarte wird noch als Altlieferung angenommen und in den Abschluss der Tageskarte umgewandelt. Der **Playdate-Client** und der **Rabbit R1** sind nie auf echter Hardware gelaufen.
 

@@ -27,7 +27,7 @@ Rel(c, q, "Themen-Batch, nur mit Quota")
 @enduml
 ```
 
-Warum so: Ablegen geht immer (Qualitätsziel 1), und ohne Netz geht nichts verloren (Ziel 5). Die Quittung kommt vom Ablegen, nicht von der Bearbeitung; der Nutzer weiß also sofort, dass seine Eingabe sicher ist, auch wenn der Agent gerade pausiert. Dass sie nur am Herkunftsgerät erscheint, hält die anderen Geräte ruhig.
+Warum so: Ablegen geht immer (Qualitätsziel 1), und ohne Netz geht nichts verloren (Ziel 5). Die Quittung kommt vom Ablegen, nicht von der Bearbeitung; der Nutzer weiß also sofort, dass seine Eingabe sicher ist, auch wenn der Agent gerade pausiert. Dass sie nur am Herkunftsgerät erscheint, hält die anderen Geräte ruhig. Seit dem 01.12. ist das der Ist-Stand für alle Geräteeingaben, also Text, Sprache und Interaktionen; der direkte Weg zur Inbox des Concierge bleibt nur als Rückfall, falls die Queue nicht erreichbar ist.
 
 ## Ablauf 2: Vom Auftrag zur Tageskarte
 

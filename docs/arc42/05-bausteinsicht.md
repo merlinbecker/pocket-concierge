@@ -170,7 +170,7 @@ Die [Vision](../vision.md) nennt die Bausteine nach ihrer Aufgabe. Die Tabelle o
 | --- | --- | --- |
 | Frontdoor | Ein Eingang für alle Webseiten, Prüfung vor jeder Seite und jedem Asset | gebaut, an |
 | pocket-server | Anmeldung, Seitenrechte, Geräte-API, Upload in Stücken, Transkription, Weichen zu Queue und Kartenverteiler | gebaut, an |
-| Eingangs-Queue | Ablegen, Quittung am Herkunftsgerät, Einordnung, Themen-Batches, Ausgang, eigene Seite | gebaut, an; Geräte gehen dorthin, sobald der Nutzer umleitet |
+| Eingangs-Queue | Ablegen, Quittung am Herkunftsgerät, Einordnung, Themen-Batches, Ausgang, eigene Seite | gebaut, live seit 01.12.: alle Geräteeingaben laufen darüber |
 | Kartenverteiler | Geräte und Schlüssel, Kopplung, Auswahl, Auffrischen bei Abruf, Rendern, Zustellen, Abgleich, eigene Seite | gebaut, an, parallel zum alten Kartenweg |
 | Tile-Raster-Renderer | Ein Renderer für alle Profile, Raster aus Tile-Nummern, Rahmenbild aus dem Raster | **im Bau** (Spec 042) |
 | Concierge und Rollen | Annehmen, ordnen, bauen, Wissen pflegen | gebaut |

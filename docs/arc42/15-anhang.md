@@ -23,7 +23,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Bilderrahmen | Schatten (rendern ohne Upload) | Upload durch den Kartenverteiler, oder Bild-Abruf durch den Rahmen über den PikPakFeeder; in beiden Fällen entfällt der alte Upload-Dienst |
 | Alter Upload-Dienst für den Rahmen | aus | an: lädt die Tageskarte zu festen Zeiten über den Broker hoch |
 | Eingangs-Queue | an | aus: keine Eingangs-Queue |
-| Weg der Geräte-Eingaben | Inbox des Concierge | Queue: alle Eingaben über die Eingangs-Queue, mit Rückfall auf die Inbox |
+| Weg der Geräte-Eingaben | Queue (Standard im Code: Inbox; auf dem Server seit 01.12. umgestellt) | Inbox: Eingaben direkt an den Concierge; die Queue fällt ohnehin auf die Inbox zurück, wenn sie fehlt |
 | Einordnung durch ein kleines Modell | an | aus: nur Einordnung nach Regeln |
 | Seite der Eingangs-Queue von außen | schreibbar | nur lesbar |
 | Architektur-Seite | an | aus |
@@ -61,7 +61,7 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 22 | Bau-Rolle mit eigenem Token | 2026-11-28 | Lokaler Klon mit einem auf wenige Repos beschränkten Token. | gilt bis zur Umstellung; dann ersetzt durch 58 |
 | 23 | Gedächtnis des Concierge als privates Repo | 2026-11-28 | Der Concierge sichert sein Verzeichnis selbst in ein privates Repo. | gilt |
 | 24 | Nächtliches Wartungsfenster | 2026-11-28 | Updates und Neustarts nachts, nur im Leerlauf, verschiebbar. | gilt |
-| 25 | Geräte-Eingaben über die Inbox des Concierge | 2026-11-28 | Der laufende Concierge bearbeitet Geräte-Eingaben über seine Inbox. | gilt bis zur Umleitung in die Queue (62) |
+| 25 | Geräte-Eingaben über die Inbox des Concierge | 2026-11-28 | Der laufende Concierge bearbeitet Geräte-Eingaben über seine Inbox. | ersetzt durch 62 (seit 01.12. live); Inbox nur noch Rückfall |
 | 26 | Voxtral als Provider | 2026-11-28 | Mistral-Transkription als günstige Option, ein Upload-Weg für alle Geräte. | gilt |
 | 27 | Push an den Browser per SSE | 2026-11-28 | Eine Richtung reicht, Fortsetzen über einen Cursor. | gilt |
 | 28 | Web-Oberfläche nur im Tailnet mit Erlaubnisliste | 2026-11-28 | Tailscale liefert die Identität. | geändert durch 45 |

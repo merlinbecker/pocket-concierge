@@ -8,7 +8,7 @@ Pocket Concierge ist in wenigen Tagen gewachsen, weil der Agent sich seit dem er
 
 Der **Bootstrap in der Cloud** steht: Ein Server mit Claude Code, Rollen und Fernsteuerung, angelegt mit Pulumi, und der Agent baut am eigenen Repo weiter. Die **Web-Oberfläche** dient als Simulator für die kleinen Geräte und zeigt die Tageskarte im Layout. **Betrieb und Zeitsteuerung** sind gebaut: nächtliche Wartung, Erinnerungen ohne Modell und eine Quota-Steuerung, die bei Limits pausiert und geordnet weitermacht.
 
-**Zugang und Geheimnisse** sind gebaut: die Frontdoor mit Prüfung vor jeder Seite, die Anmeldung mit GitHub, Gäste mit Seitenrechten, der Rechte-Broker vor OpenBao und GitHub als Fähigkeit über den Broker. Ebenso **Eingang und Karten**: die Eingangs-Queue mit Einordnung und Quittung am Herkunftsgerät, der Kartenverteiler mit Geräteschlüsseln, Kopplung, Vertraulichkeit und der Prüfung bei jedem Abruf, und seit dem 01.12. nur noch die eine Tageskarte mit Abschluss-Ansicht.
+**Zugang und Geheimnisse** sind gebaut: die Frontdoor mit Prüfung vor jeder Seite, die Anmeldung mit GitHub, Gäste mit Seitenrechten, der Rechte-Broker vor OpenBao und GitHub als Fähigkeit über den Broker. Ebenso **Eingang und Karten**: die Eingangs-Queue mit Einordnung und Quittung am Herkunftsgerät, über die seit dem 01.12. alle Geräteeingaben laufen, der Kartenverteiler mit Geräteschlüsseln, Kopplung, Vertraulichkeit und der Prüfung bei jedem Abruf, und seit dem 01.12. nur noch die eine Tageskarte mit Abschluss-Ansicht.
 
 Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwachen ist auf unserer Seite gebaut. Playdate-App (aus der CI, mit Kopplung per Gerätecode) und Rabbit R1 sind gebaut. Die **Architektur-Seite** zeigt Specs und arc42 aller Bau-Repos mit lokal gerenderten Diagrammen.
 
@@ -18,7 +18,7 @@ Die **Tilemap als einziges Medium** ([Spec 042](../../specs/README.md)): ein Ren
 
 ## Offen
 
-Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, der Bild-Abruf durch den Rahmen über den PikPakFeeder, alle Geräte über den Kartenverteiler, Geräte-Eingaben über die Eingangs-Queue, der gemeinsame Eingang auf dem Standardport. Die Härtung H1 braucht vorher die nicht fälschbare Tailnet-Zone. Playdate und R1 müssen sich auf echter Hardware beweisen. Nicht gebaut sind ein eigener Lagebild-Subagent, die Anbindung fremder MCP-Server über den Broker und der Status aus GitHub auf der Architektur-Seite.
+Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, der Bild-Abruf durch den Rahmen über den PikPakFeeder, alle Geräte über den Kartenverteiler, der gemeinsame Eingang auf dem Standardport. Die Härtung H1 braucht vorher die nicht fälschbare Tailnet-Zone. Playdate und R1 müssen sich auf echter Hardware beweisen. Nicht gebaut sind ein eigener Lagebild-Subagent, die Anbindung fremder MCP-Server über den Broker und der Status aus GitHub auf der Architektur-Seite.
 
 ```plantuml
 @startuml
@@ -44,7 +44,7 @@ Rel_D(m4, m5, "")
 | Web-Simulator | gebaut |
 | Playdate | App aus der CI gebaut, nicht auf Hardware erprobt; Tageskarte im Layout erst mit der Tilemap |
 | Dashboard und Scheduler | Wartung und Erinnerungen gebaut; Lagebild-Subagent offen |
-| Queue und Gerätewege | Queue, Kartenverteiler, Karte bei Abruf gebaut; Umschalten durch den Nutzer offen |
+| Queue und Gerätewege | Queue live seit 01.12. für alle Geräteeingaben; Kartenverteiler und Karte bei Abruf gebaut, Kartenweg-Umstellung offen |
 | Broker und Zugang | gebaut; GitHub-Umstellung, Zonenbindung und H1 offen |
 | Weitere Geräte | Bilderrahmen in Betrieb, Bild-Abruf gebaut; Rabbit R1 gebaut, nicht auf Hardware erprobt |
 | Tilemap als einziges Medium | in Arbeit |
