@@ -28,7 +28,7 @@ TRANSITIONS = {
     "queued": {"in_progress", "parked", "done"},
     "in_progress": {"done", "parked", "error", "queued"},
     "parked": {"queued", "done", "error"},
-    "error": {"queued", "done"},
+    "error": {"queued", "done", "received"},   # received: Sprache erneut transkribieren (Durchstich 01.12.)
     "done": set(),
 }
 ARTS = ("text", "sprache", "interaktion", "nachtrag", "chat")
@@ -293,6 +293,11 @@ class Queue:
             elif what == "requeue":
                 if r["zustand"] not in ("parked", "error", "in_progress"):
                     raise QueueError(409, "uebergang", f"{r['zustand']} lässt sich nicht neu einreihen")
+                if r["zustand"] == "error" and r["art"] == "sprache" and not r["text"] and r["audio"]:
+                    # Transkription gescheitert, Audio liegt noch: erneut transkribieren (pocket-server nimmt
+                    # Aufnahmen in „received“ nach spätestens 2 Minuten wieder auf)
+                    self._move(r, "received", "erneut transkribieren", actor, versuche=0)
+                    return {"ok": True, "id": entry_id, "zustand": "received"}
                 self._move(r, "queued", "wieder eingereiht", actor, park_grund=None, batch=None,
                            thema=r["thema"] or "allgemein", pos=r["pos"] if r["pos"] is not None else
                            self._end_pos(r["thema"] or "allgemein"))

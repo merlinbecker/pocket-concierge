@@ -161,3 +161,40 @@ def test_sprache_ohne_stt_endgueltig_und_wiederaufnahme(server, eingang, monkeyp
             break
         time.sleep(0.05)
     assert svc.queue.show("v2")["text"] == "zweiter Versuch"
+
+
+def test_sprache_dauerhafter_fehler_sofort_sichtbar_mit_karte(server, eingang, monkeypatch):
+    """Durchstich 01.12.: HTTP 402 (kein Guthaben) → sofort error in der Queue, Karte am Gerät; vorübergehende
+    Fehler → Karte „Transkription wiederholt“ statt dauerhaft „wird transkribiert“."""
+    svc, sock = eingang
+    main, c = server(PDC_EINGANG_MODE="queue", PDC_EINGANG_SOCKET=sock)
+
+    def pay(wav, transport=None):
+        raise main.stt.SttError("Transkription fehlgeschlagen (HTTP 402)")
+    monkeypatch.setattr(main.stt, "transcribe", pay)
+    c.put("/rec/v7/chunk/0", content=b"\x80" * 100)
+    c.post("/rec/v7/done", json={"rate": 8820, "chunks": 1})
+    for _ in range(100):
+        if svc.queue.show("v7")["zustand"] == "error":
+            break
+        time.sleep(0.05)
+    assert svc.queue.show("v7")["zustand"] == "error"
+    cards = [x for x in c.get("/inbox").json()["cards"] if x.get("key") == "eingang-v7"]
+    assert cards[-1]["kind"] == "error" and "402" in cards[-1]["elements"][0]["s"]
+
+    def net(wav, transport=None):
+        raise main.stt.SttError("Broker nicht erreichbar")
+    monkeypatch.setattr(main.stt, "transcribe", net)
+    c.put("/rec/v8/chunk/0", content=b"\x80" * 100)
+    c.post("/rec/v8/done", json={"rate": 8820, "chunks": 1})
+    for _ in range(100):
+        if svc.queue.show("v8")["versuche"] == 1:
+            break
+        time.sleep(0.05)
+    for _ in range(50):
+        cards = [x for x in c.get("/inbox").json()["cards"] if x.get("key") == "eingang-v8"]
+        if cards and cards[-1]["title"] == "Transkription wiederholt":
+            break
+        time.sleep(0.05)
+    assert svc.queue.show("v8")["zustand"] == "received"
+    assert cards[-1]["title"] == "Transkription wiederholt" and "2 Minuten" in cards[-1]["elements"][0]["s"]

@@ -278,3 +278,13 @@ Abgestimmt mit [Spec 023](../023-kartenverteiler/spec.md) (Stand `origin/main`, 
 | [13 Offene Fragen](../../docs/arc42/13-offene-fragen.md) | Fragen oben |
 
 Außerhalb von arc42: `docs/rollen.md` (Queue und Ausgang), Vorlage der Concierge-Rolle, `docs/anleitung-eingang.md`, Devlog, Backlog.
+
+
+## Nachtrag 2026-12-01: Durchstich, Transkriptionsfehler sichtbar
+
+Befund beim ersten Durchstich (Sprache, Mistral antwortete HTTP 402 ohne Guthaben): Die Aufnahme lag korrekt in der Queue (`received`, Audio erhalten), aber (a) `pocket-queue status` und `/eingang/` zählten `received`/`transcribed` nicht, (b) bei einem wiederholbaren Fehler bekam das Gerät keine Karte und zeigte dauerhaft „wird transkribiert …“, (c) ein dauerhafter Fehler wurde wie ein vorübergehender wiederholt.
+
+- **FR-N1**: Dauerhafte Fehler der Transkription (HTTP 4xx außer 429) setzen den Eintrag sofort auf `error` (Grund im Verlauf); vorübergehende (Netz, 5xx, 429, Tresor) wie bisher bis `PQE_MAX_VERSUCHE`.
+- **FR-N2**: Das Gerät bekommt immer eine Rückmeldung mit demselben Schlüssel wie die Quittung (`eingang-<id>`): „Transkription wiederholt … Neuer Versuch in 2 Minuten“ bzw. eine Fehlerkarte „Aufnahme bleibt in der Eingangs-Queue; erneut über ‚wieder einreihen‘“.
+- **FR-N3**: `requeue` auf einen Spracheintrag im Fehler ohne Text, aber mit Audio, setzt ihn auf `received` (Versuche 0); pocket-server transkribiert ihn spätestens nach 2 Minuten erneut. Audio bleibt bis zur Aufbewahrungsfrist erhalten.
+- **FR-N4**: `pocket-queue status` und `/eingang/` zeigen „vor der Einordnung“ (`received` + `transcribed`) und Fehler.

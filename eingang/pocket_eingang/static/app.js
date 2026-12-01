@@ -140,7 +140,9 @@
   function draw() {
     drawQuota(data.quota || {});
     const st = data.status.zustaende;
+    const vorher = st.received + st.transcribed;
     $("zahl").textContent = `${st.queued} wartend, ${st.in_progress} in Arbeit, ${st.parked} geparkt` +
+      (vorher ? `, ${vorher} vor der Einordnung` : "") + (st.error ? `, ${st.error} Fehler` : "") +
       (data.schreiben ? "" : " · nur lesen");
     const shown = data.themen.filter((t) => t.eintraege.length);
     const box = $("themen");
