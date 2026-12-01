@@ -40,7 +40,7 @@ frontdoor_settings() {
   # Kartenverteiler (Spec 023): /karten/ (owner-only), solange POCKET_CONCIERGE_KARTEN nicht 0 ist
   FRONTDOOR_KARTEN_SOCKET="${POCKET_FRONTDOOR_KARTEN_SOCKET-/run/pocket-karten/web.sock}"
   if [[ ${POCKET_CONCIERGE_KARTEN:-1} == 0 ]]; then FRONTDOOR_KARTEN_SOCKET=""; fi
-  # Spec 018: /broker/ auch öffentlich, nur für den Eigentümer, Ändern mit GitHub-Step-up; 0 = nur Tailnet
+  # Spec 018/034: /broker/ auch öffentlich, nur für den Eigentümer (darf dann auch ändern); 0 = nur Tailnet
   FRONTDOOR_BROKER_PUBLIC="${POCKET_FRONTDOOR_BROKER_PUBLIC:-1}"
   [[ $FRONTDOOR_BROKER_PUBLIC == 0 ]] || FRONTDOOR_BROKER_PUBLIC=1
   # Spec 028 B: R1-Seite und Geräte-API von außen (nur Geräteschlüssel); Standard 0 = nur Tailnet.

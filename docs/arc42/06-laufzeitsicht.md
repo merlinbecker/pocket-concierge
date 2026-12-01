@@ -16,7 +16,7 @@ Dieses Kapitel zeigt vierzehn Abläufe. Jeder erklärt eine Entscheidung: warum 
 | 7 | [Erinnerung ohne Modell](#ablauf-7-erinnerung-ohne-modell) | Pünktlich auch bei Quota-Pause | gebaut |
 | 8 | [Nächtliches Wartungsfenster](#ablauf-8-nächtliches-wartungsfenster) | Updates, ohne laufende Arbeit abzubrechen | gebaut |
 | 9 | [Anmeldung: Tailnet oder GitHub, dann Seitenrechte](#ablauf-9-anmeldung-tailnet-oder-github-dann-seitenrechte) | Die Herkunft bestimmt die Zone, jede Seite wird geprüft | gebaut |
-| 10 | [Broker von außen: Step-up über GitHub](#ablauf-10-broker-von-außen-step-up-über-github) | Von außen ändern nur mit frischem Nachweis | gebaut |
+| 10 | [Broker von außen: Eigentümer ändert direkt](#ablauf-10-broker-von-außen-eigentümer-ändert-direkt) | Unterwegs freigeben ohne zweiten Durchlauf, Gäste bleiben draußen | gebaut |
 | 11 | [Geheimnis anfragen, freigeben, nutzen](#ablauf-11-geheimnis-anfragen-freigeben-nutzen) | Die Rolle sieht den Wert nie | gebaut |
 | 12 | [GitHub über den Broker: Push mit Freigabe](#ablauf-12-github-über-den-broker-push-mit-freigabe) | Unumkehrbares nur mit dem Nutzer, Token nie bei der Rolle | gebaut, wirkt nach `pocket-github-mode broker` |
 | 13 | [Privilegierte Aktion und `pocket-update` unter H1](#ablauf-13-privilegierte-aktion-und-pocket-update-unter-h1) | root nur über Freigabe des Nutzers, gebunden an einen Hash | gebaut, H1 standardmäßig aus |
@@ -381,7 +381,7 @@ Der Neustart einer Rolle ist `systemctl restart` (die Sitzung setzt mit `--conti
 
 ## Zugang und Rechte
 
-Die folgenden Abläufe zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-11-30 (spät). Frühere Abläufe mit Web-Passwort, Passkey oder Step-up über pocket-server gibt es nicht mehr (ADR 47, 49, 50); von außen gibt es seit Spec 018 einen Step-up, den der Broker selbst prüft (Ablauf 10, ADR 52).
+Die folgenden Abläufe zeigen das Zugangs- und Rechtekonzept aus [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte), Stand 2026-12-01. Frühere Abläufe mit Web-Passwort, Passkey oder Step-up (über pocket-server oder, bis 2026-12-01, im Broker selbst) gibt es nicht mehr (ADR 47, 49, 50, 70).
 
 ### Ablauf 9: Anmeldung: Tailnet oder GitHub, dann Seitenrechte
 
@@ -462,9 +462,9 @@ Abmelden (`POST /auth/logout`) löscht die Sitzung: Jede weitere Prüfung ergibt
 
 Eigentümer und letztes Konto lassen sich nicht entfernen; der Eigentümer lässt sich auf ein anderes Konto übertragen.
 
-### Ablauf 10: Broker von außen: Step-up über GitHub
+### Ablauf 10: Broker von außen: Eigentümer ändert direkt
 
-**Warum:** Unterwegs ohne Tailscale soll der Eigentümer Anfragen freigeben können, aber eine gestohlene Web-Sitzung darf dafür nicht reichen. Deshalb zeigt der Broker von außen erst nur an und verlangt für jede Änderung einen eigenen, frischen GitHub-Nachweis, den er selbst prüft, unabhängig von pocket-server ([Spec 018](../../specs/018-broker-oeffentlich/spec.md), ADR 52).
+**Warum:** Unterwegs ohne Tailscale soll der Eigentümer Anfragen freigeben können, ohne zweiten Durchlauf über GitHub. Die Frontdoor lässt nur seine GitHub-Sitzung durch; der Broker nimmt den Akteur aus seiner eigenen Kontenliste, nicht aus Kopfzeilen ([Spec 034](../../specs/034-broker-ohne-stepup/spec.md), ADR 70; früher Step-up nach ADR 52).
 
 ```plantuml
 @startuml
@@ -475,38 +475,21 @@ actor "Eigentümer\n(Internet)" as E
 participant "Frontdoor" as F
 participant "pocket-\nserver" as S
 participant "Broker" as B
-participant "GitHub" as G
-E -> F : Broker öffnen
-F -> S : Prüfung: nur\nEigentümer
+E -> F : Anfrage 7 freigeben
+F -> S : Prüfung: nur Eigentümer,\ngleiche Herkunft
 S --> F : ok
-F -> B : Zone public
-B --> E : „Nur ansehen“
-E -> B : Anfrage 7 freigeben
-B --> E : 403: Step-up nötig
-E -> B : Step-up starten
-B --> E : weiter zu GitHub (state brk., PKCE)
-E -> G : anmelden mit 2FA
-G --> E : zurück mit Code
-E -> F : Rückruf\n(state brk.)
-F -> B : an den Broker,\nohne Prüfung
-B -> G : Code tauschen,\nKonto lesen,\nToken widerrufen
-B -> B : Eigentümer?\n2FA? Step-up\nfür 5 min
-E -> B : Anfrage 7 freigeben
+F -> B : Zone public,\nTailscale-Kopfzeilen leer
+B -> B : Sitzung und CSRF?\nAkteur aus Kontenliste
 B --> E : ok, protokolliert
 @enduml
 ```
 
 Der Eigentümer ist mit GitHub angemeldet (Ablauf 9). Einzelheiten:
 
-1. `GET /broker/api/state` mit Cookie `__Host-pdc-pub`; die Frontdoor prüft mit `X-PDC-Site: broker`, `X-PDC-Site-Zone: owner-only` (204 nur für die Sitzung des Eigentümerkontos) und gibt mit `X-PDC-Zone: public` und leeren Tailscale-Kopfzeilen an den Broker. Antwort: Zustand, CSRF, `stepup 0`.
-2. `POST requests/7/approve` ergibt `403 stepup` (`ready`, `start`); die Seite schickt das gar nicht erst ab, sondern bietet den Knopf an und merkt sich das Formular ohne geheime Werte.
-3. `POST stepup/github` (CSRF): Der Broker bindet state, PKCE-Verifier und Ablauf an die Broker-Sitzung und setzt das Cookie `__Host-pkb-flow` (Lax, 10 min). Bei GitHub: `authorize` mit `client_id`, `redirect_uri …/auth/github/callback`, state `brk.…`, `code_challenge`, `prompt=select_account`.
-4. Rückruf `GET /auth/github/callback?code&state=brk.…`: Beginnt state mit `brk.`, leitet die Frontdoor intern an `/broker/api/stepup/callback` (ohne `auth_request`), sonst an pocket-server.
-5. Der Broker prüft Ablauf-Cookie und state (einmalig, ≤ 10 min), tauscht den Code mit dem Client-Secret aus seiner eigenen Kopie und dem `code_verifier`, liest `GET /user` (`id`, `login`, `two_factor_authentication`) und widerruft das Token.
-6. Ist `id` der Eigentümer der eigenen Kontenliste und 2FA an: Step-up für 5 Minuten, Protokoll `step-up` (`github:<login>`); eine kleine Seite leitet gleich-sitzig zu `/broker/?bestaetigt=1`.
-7. `POST requests/7/approve` innerhalb von 5 Minuten: 200, Protokoll `freigabe` (`github:<login>`).
+1. `GET /broker/api/state` mit Cookie `__Host-pdc-pub`; die Frontdoor prüft mit `X-PDC-Site: broker`, `X-PDC-Site-Zone: owner-only` (204 nur für die Sitzung des Eigentümerkontos) und gibt mit `X-PDC-Zone: public` und leeren Tailscale-Kopfzeilen an den Broker. Antwort: Zustand, CSRF, Akteur `github:<login>`.
+2. `POST requests/7/approve` mit `X-PKB-CSRF` und Broker-Sitzung: Die Frontdoor prüft wieder Eigentümer und Herkunft, der Broker Sitzung und CSRF-Token. 200, Protokoll `freigabe` mit `github:<login>` (Login des Eigentümers aus der eigenen Kontenliste, sonst `github:eigentuemer`).
 
-Nach 5 Minuten gibt es wieder `403 stepup`. Falsches Konto, ohne 2FA, fremder state, fehlendes Ablauf-Cookie oder zweites Einlösen: abgelehnt und protokolliert. Im Tailnet gibt es den Step-up nicht (`stepup/*` 404); dort gilt Ablauf 11 mit `tailnet:<login>`.
+Ein Gast bekommt schon an der Frontdoor 403. Gefälschte Kopfzeilen (`X-PDC-Zone`, `Tailscale-User-Login`, `X-PDC-Actor`) ändern weder Zone noch Akteur. Mit H1 antwortet der Broker auf Änderungen von außen 403 `tailnet_only`. Im Tailnet gilt Ablauf 11 mit `tailnet:<login>`.
 
 ### Ablauf 11: Geheimnis anfragen, freigeben, nutzen
 

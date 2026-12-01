@@ -90,11 +90,10 @@ window.renderGitHub = function () {
   const repoForm = $("form-gh-repo");
   repoForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (typeof guard === "function" && guard(repoForm)) return;
     try {
       await call("github/repos", { identity: $("gh-identity").value.trim(), repo: $("gh-repo").value.trim(), profile: $("gh-profile").value, default_rule: $("gh-default").value, workflow_rule: $("gh-workflow").value });
       formSay(repoForm, "Eingetragen."); $("gh-repo").value = ""; await load();
-    } catch (e) { if (typeof failed === "function") failed(repoForm, e); else formSay(repoForm, e.message, true); }
+    } catch (e) { failed(repoForm, e); }
   });
   $("gh-suggest-load").onclick = async () => {
     try {
@@ -107,14 +106,13 @@ window.renderGitHub = function () {
   const tokenForm = $("form-gh-token");
   tokenForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (typeof guard === "function" && guard(tokenForm)) return;
     const input = $("gh-token");
     try {
       const r = await call("github/token", { value: input.value });
       input.value = "";
       formSay(tokenForm, "Gespeichert. Prüfung bei GitHub: " + (r.check.status === 200 ? "ok, Konto " + r.check.login : "HTTP " + r.check.status + (r.check.error ? " (" + r.check.error + ")" : "")), r.check.status !== 200);
       await load();
-    } catch (e) { input.value = ""; if (typeof failed === "function") failed(tokenForm, e); else formSay(tokenForm, e.message, true); }
+    } catch (e) { input.value = ""; failed(tokenForm, e); }
   });
   $("gh-token-check").onclick = async () => {
     try { const r = await call("github/token/check", {}); formSay(tokenForm, "Prüfung: " + (r.check.status === 200 ? "ok, Konto " + r.check.login : "HTTP " + r.check.status), r.check.status !== 200); await load(); }

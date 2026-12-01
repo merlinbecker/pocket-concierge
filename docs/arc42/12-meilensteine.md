@@ -83,7 +83,7 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Anmeldung über GitHub (Spec 015 Teil A und B), Notzugang lokal, gemeinsamer Eingang auf 443 hinter Schalter
 - [x] Tailnet ohne Web-Anmeldung, öffentlich nur GitHub, kein Passwort, keine Passkeys (ADR 45, 49, 50); im Tailnet volle Rechte im Broker (ADR 47)
 - [x] Weitere GitHub-Konten mit Seitenrechten ([Spec 017](../../specs/017-web-konten/spec.md))
-- [x] Broker von außen nur für den Eigentümer mit eigenem Step-up; Seitenzonen; Grundsatz „keine Seite ohne Anmeldung“ im Test ([Spec 018](../../specs/018-broker-oeffentlich/spec.md))
+- [x] Broker von außen nur für den Eigentümer (bis 2026-12-01 mit eigenem Step-up, seitdem ohne, [Spec 034](../../specs/034-broker-ohne-stepup/spec.md)); Seitenzonen; Grundsatz „keine Seite ohne Anmeldung“ im Test ([Spec 018](../../specs/018-broker-oeffentlich/spec.md))
 - [x] Bilderrahmen-Upload als eigene Unit ([Spec 020](../../specs/020-bilderrahmen-upload/spec.md), Standard aus)
 - [x] Härtung H1 ([Spec 016](../../specs/016-haertung-h1/spec.md), Standard aus; [Anleitung](../anleitung-haertung.md))
 - [x] GitHub über den Broker ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58)

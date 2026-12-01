@@ -72,7 +72,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [49](#adr-49--keine-passkeys) | Keine Passkeys | 2026-11-30 | gilt |
 | [50](#adr-50--kein-web--bzw-master-passwort) | Kein Web- bzw. Master-Passwort | 2026-11-30 | gilt |
 | [51](#adr-51--konten-allowlist-im-broker) | Konten-Allowlist im Broker | 2026-11-30 | gilt; geändert durch 52 |
-| [52](#adr-52--seitenzonen-und-broker-von-außen-mit-eigenem-step-up) | Seitenzonen und Broker von außen mit eigenem Step-up | 2026-11-30 | gilt |
+| [52](#adr-52--seitenzonen-und-broker-von-außen-mit-eigenem-step-up) | Seitenzonen und Broker von außen mit eigenem Step-up | 2026-11-30 | gilt; Step-up-Teil ersetzt durch 70 |
 | [53](#adr-53--bilderrahmen-upload-als-eigene-unit) | Bilderrahmen-Upload als eigene Unit | 2026-11-30 | gebaut, standardmäßig aus; abgelöst nach Umstellung durch 59 |
 | [54](#adr-54--picpak-mit-eigenem-layout-und-vier-farben) | PicPak mit eigenem Layout und vier Farben | 2026-11-30 | gilt |
 | [55](#adr-55--architektur-seite-aus-eigenem-generator) | Architektur-Seite aus eigenem Generator | 2026-11-30 | gilt |
@@ -84,6 +84,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [61](#adr-61--rechte-auf-karten) | Rechte auf `/karten/` | 2026-11-30 | gebaut |
 | [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer; ergänzt durch 63 |
 | [63](#adr-63--quittung-nur-am-herkunftsgerät-rückkanal-zur-queue) | Quittung nur am Herkunftsgerät, Rückkanal zur Queue | 2026-11-30 | gebaut, wirkt mit `queue` bzw. gekoppelten Geräten |
+| [70](#adr-70--kein-step-up-für-den-broker) | Kein Step-up für den Broker | 2026-12-01 | gebaut; ersetzt den Step-up-Teil von 52 |
 
 ## Grundlagen (ADR 1–21)
 
@@ -375,7 +376,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 
 ## Zugang und Rechte (ADR 37–52)
 
-Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Korrekturen am selben Tag. Gültiger Stand in einem Satz: **Im Tailnet reicht die Tailscale-Identität für alles (ADR 45, 47); von außen nur GitHub-OAuth mit 2FA (ADR 45, 50), den Broker nur für den Eigentümer mit eigenem Step-up (ADR 52); kein Passwort, keine Passkeys (ADR 49, 50); H1 erst mit nicht fälschbarer Tailnet-Zone (ADR 48).** Zusammenhängend erklärt in [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte).
+Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Korrekturen am selben Tag. Gültiger Stand in einem Satz: **Im Tailnet reicht die Tailscale-Identität für alles (ADR 45, 47); von außen nur GitHub-OAuth mit 2FA (ADR 45, 50), den Broker nur für den Eigentümer, seit 2026-12-01 ohne Step-up (ADR 52, 70; mit H1 von außen nur ansehen); kein Passwort, keine Passkeys (ADR 49, 50); H1 erst mit nicht fälschbarer Tailnet-Zone (ADR 48).** Zusammenhängend erklärt in [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte).
 
 ### ADR 37 – Rechte-Broker vor OpenBao
 
@@ -514,7 +515,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 52 – Seitenzonen und Broker von außen mit eigenem Step-up
 
-*2026-11-30 · gilt ([Spec 018](../../specs/018-broker-oeffentlich/spec.md)); ändert ADR 47 (Broker nicht mehr nur im Tailnet) und 51*
+*2026-11-30 · gilt ([Spec 018](../../specs/018-broker-oeffentlich/spec.md)); ändert ADR 47 (Broker nicht mehr nur im Tailnet) und 51; **Step-up-Teil in (b) ersetzt durch ADR 70** (2026-12-01)*
 
 - **Kontext:** Der Nutzer will den Broker unterwegs ohne Tailscale nutzen und alle Seiten auf der Startseite sehen. Ein Step-up über pocket-server wäre mit H1 fälschbar (ADR 46).
 - **Entscheidung:**
@@ -682,6 +683,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** Fußzeile weglassen (der Hinweis „+n weitere“ ist bei 3 + 3 häufig); immer 16 px (die übliche Karte würde ohne Grund gedrängter); `now` auch auf der Abendkarte (Rückblick, kein „gerade“); `focus` mit Hinweis ablehnen (alte Karten des Concierge erzeugten Lärm im Prüfbericht).
 - **Preis:** Zwei Zeilenhöhen je nach Inhalt; mehr als 3 Einträge je Liste sieht man nur noch als „+n weitere“.
 
+### ADR 70 – Kein Step-up für den Broker
+
+*2026-12-01 · gebaut ([Spec 034](../../specs/034-broker-ohne-stepup/spec.md)); Entscheidung des Nutzers; ersetzt den Step-up-Teil von ADR 52 (b) und die Regel „frische GitHub-Bestätigung für Änderungen von außen“*
+
+- **Kontext:** Von außen verlangte der Broker für jede Änderung einen eigenen OAuth-Ablauf (ADR 52): Knopf, Sprung zu GitHub, Rückruf über `state=brk.…`, 5 Minuten gültig. GitHub fragt bei einer schon erlaubten App nicht erneut nach dem Passwort; der zweite Durchlauf im selben Browser bewies also wenig und kostete bei jeder Freigabe unterwegs Zeit, Formularentwürfe und eine Kopie des Client-Secrets im Broker.
+- **Entscheidung:** Kein Step-up mehr. Wer die Prüfung der Frontdoor besteht (`owner-only`: GitHub-Sitzung des Eigentümers, Login mit 2FA) bzw. im Tailnet die Tailscale-Identität hat, darf auf `/broker/` direkt ändern und freigeben. CSRF-Token, Broker-Sitzung und Herkunftsprüfung bleiben. Akteur von außen ist `github:<login>` des Eigentümers aus der eigenen Kontenliste des Brokers (sonst `github:eigentuemer`); keine Kopfzeile bestimmt ihn. `/auth/github/callback` gehört wieder allein pocket-server; Code, Weiche und die Kopie `pocket-broker.github-oauth` sind entfernt. **Mit H1** bleibt es von außen beim Ansehen (403 `tailnet_only`).
+- **Begründung:** Ein Klick statt zweier Durchläufe; weniger Code, ein Geheimnis weniger im Broker. Die eigene Kontenliste ist die Quelle, aus der pocket-server die Konten bezieht; durch `owner-only` kommt nur der Eigentümer. Mit H1 stellt pocket-server unter der Kennung der Rollen die Sitzung aus; ohne Step-up wäre sie dort ein fälschbarer einziger Faktor (ADR 48).
+- **Verworfen:** Akteur über eine Kopfzeile `X-PDC-Actor` aus der Antwort von `/auth/check` (per `auth_request_set`, nur in der Broker-location gesetzt): gleich sicher, aber Änderungen an pocket-server, Frontdoor und Broker und eine weitere Kopfzeile, die die Frontdoor leeren muss, ohne anderen Login als die eigene Liste. Step-up nur für rechte-erweiternde Aktionen (wie `/karten/`, ADR 61): vom Nutzer nicht gewollt. Step-up beibehalten und nur bequemer machen.
+- **Preis:** Von außen genügt die Web-Sitzung des Eigentümers (bis 7 Tage) für alles im Broker; wer sie aus dem Browser stiehlt, darf freigeben, ohne dass GitHub noch einmal gefragt wird (Kapitel 11). Gegenmittel: abmelden, `POCKET_FRONTDOOR_BROKER_PUBLIC=0`, Sitzungen widerrufen (`PDC_WEB_SESSIONS_NOT_BEFORE`).
+
 ### ADR 71 – QR-Code des R1 im Browser auf /karten/
 
 *2026-12-01 · gebaut ([Spec 035](../../specs/035-r1-qr-karten/spec.md)); ergänzt ADR 66*
@@ -720,7 +731,7 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Web- bzw. Master-Passwort, auch als lokaler Notzugang | 2026-11-30 | eigenes Geheimnis mit Pflege und Bremse; ersetzt durch Tailscale-Identität, GitHub und Einmal-Link | 45, 50 |
 | Konto-IDs im Dienst-Zugang `github-oauth`; Login als Schlüssel | 2026-11-30 | bräuchte entsperrten Tresor bzw. umbenennbar | 51 |
 | Jede Seite außer der Geräte-API automatisch öffentlich; Tailnet-only-Seiten von außen verstecken | 2026-11-30 | Upstream-Dienste ohne eigene Anmeldung; der Nutzer will die Übersicht | 52 |
-| Eigene Callback-URL `/auth/github/callback/broker` | 2026-11-30 | GitHub nimmt Unterpfade nur mit *wildcard matching*; stattdessen `state=brk.…` | 52 |
+| Eigene Callback-URL `/auth/github/callback/broker` | 2026-11-30 | GitHub nimmt Unterpfade nur mit *wildcard matching*; stattdessen `state=brk.…` (selbst entfallen mit ADR 70) | 52 |
 | Upload aus einer Rolle; Minutentimer; Hook in pocket-server | 2026-11-30 | Rolle dürfte beliebig hochladen; Sperrfristen ungenau | 53 |
 | RGB-PNG und Dithering für den Rahmen | 2026-11-30 | Farben nicht exakt, Text unruhig | 54 |
 | MkDocs Material, Docusaurus für die Architektur-Seite | 2026-11-30 | viele Pakete, Spec-Stand trotzdem eigener Code | 55 |
@@ -740,3 +751,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |
 | Schwerpunkt `day.focus` mit 8 Zeilen; Fußzeile weglassen; `now` auf der Abendkarte | 2026-12-01 | wechselnde Aufteilung; „+n weitere“ ist häufig; Rückblick hat kein „gerade“ | 69 |
 | QR-Bibliothek per CDN; eigener QR-Encoder; QR-Bild vom Server | 2026-12-01 | fremder Dienst und lockere CSP; mehr eigener Code; Schlüssel in weiterer Antwort | 71 |
+| Eigener GitHub-Step-up des Brokers von außen (5 Minuten, Rückruf `state=brk.…`); Akteur über Kopfzeile `X-PDC-Actor` | 2026-12-01 | zweiter Durchlauf im selben Browser ohne neue Passworteingabe; Kontenliste des Brokers reicht für den Akteur | 52, 70 |

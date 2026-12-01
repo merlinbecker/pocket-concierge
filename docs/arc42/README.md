@@ -15,7 +15,7 @@
 
 5. [Kapitel 8, „Zugang und Rechte“](08-querschnittliche-konzepte.md#zugang-und-rechte): das Konzept in fünf Sätzen, Status je Baustein, dann Zonen, Anmeldung, Konten, Broker, GitHub, Ersteinrichtung, H1, Umschalten und Restrisiken.
 6. [Kapitel 6, Abläufe 9–13](06-laufzeitsicht.md#zugang-und-rechte): dieselben Themen als Sequenzen mit dem Warum.
-7. [Kapitel 9, ADR 37–52, 58, 61](09-architekturentscheidungen.md#zugang-und-rechte-adr-3752): wie es zu jeder Entscheidung kam, auch zu den verworfenen (Passwort, Passkeys, Step-up über pocket-server).
+7. [Kapitel 9, ADR 37–52, 58, 61](09-architekturentscheidungen.md#zugang-und-rechte-adr-3752): wie es zu jeder Entscheidung kam, auch zu den verworfenen (Passwort, Passkeys, Step-up über pocket-server); ADR 70 streicht den Step-up des Brokers von außen.
 8. [Kapitel 11, priorisierte Übersicht](11-risiken.md#priorisierte-übersicht): was davon heute noch offen ist.
 
 **Neue Dienste** (Kartenverteiler, Eingangs-Queue): Kapitel 5 (Bausteine), Kapitel 6 (Abläufe 3 und 4), Kapitel 8 (Konzepte), ADR 59–63.

@@ -33,7 +33,7 @@ Die Szenarien sind nach den Qualitätszielen aus [Kapitel 1](01-einfuehrung-und-
 - Frisch installierter Server, noch keine GitHub-Werte: Der Nutzer richtet den Broker im Tailnet ohne weitere Anmeldung ein; der öffentliche Eingang bleibt zu, bis die Datei `github-oauth` ausgeliefert ist.
 - Funnel ist an, GitHub noch nicht eingerichtet: Aus dem Internet ist außer der Anmeldeseite „nicht eingerichtet“ nichts erreichbar (404).
 - Der Broker fällt aus: Alle Rollen laufen weiter, nur `pocket-secret` meldet „Broker nicht erreichbar“ (Exit-Code 69).
-- Ein Angreifer schickt über Funnel Anfragen mit gefälschtem `Tailscale-User-Login` an die Geräte-API: `tailscaled` löscht die Kopfzeile, die Anfrage gilt als öffentlich, Antwort 404. An `/broker/` ohne Sitzung: Weiterleitung zur Anmeldung bzw. 401; mit Gast-Sitzung 403; mit Sitzung des Eigentümers nur Lesen, Ändern 403 bis zum Step-up über GitHub (Spec 018).
+- Ein Angreifer schickt über Funnel Anfragen mit gefälschtem `Tailscale-User-Login` an die Geräte-API: `tailscaled` löscht die Kopfzeile, die Anfrage gilt als öffentlich, Antwort 404. An `/broker/` ohne Sitzung: Weiterleitung zur Anmeldung bzw. 401; mit Gast-Sitzung 403; mit Sitzung des Eigentümers ansehen und ändern (Spec 034), gefälschte Kopfzeilen ändern weder Zone noch Akteur.
 - Jemand ruft von außen ohne Anmeldung eine beliebige Seite oder ein Asset einer Seite ab (`/<seite>/assets/…`, `/concierge/app.js`, `/broker/static/app.js`): 401, Weiterleitung oder 404, nie Inhalt (Integrationstest, Grundsatz aus Kapitel 2).
 - Der Eigentümer entfernt ein Gast-Konto auf `/broker/`: Bei der nächsten Anfrage des Gasts antwortet die Frontdoor mit 401 bzw. leitet zur Anmeldung, ohne Neustart von pocket-server; die Sitzung des Eigentümers bleibt (Spec 017).
 - Ein Gast mit Freigabe nur für eine Seite öffnet `/concierge/`: 403; die Startseite zeigt ihm nur seine Seite.
@@ -42,7 +42,7 @@ Die Szenarien sind nach den Qualitätszielen aus [Kapitel 1](01-einfuehrung-und-
 - Eine Rolle ruft `gh pr merge` auf: Der Broker hält an, legt eine Freigabe-Anfrage an, gebunden an Repo, Operation und Kopf-Commit; nach der Freigabe geht genau dieser Merge, ein neuer Commit braucht eine neue Freigabe (Spec 022, Ablauf 12).
 - Eine Rolle sucht nach der GitHub-Umstellung ein Token: `pocket-github inventur` und eine Suche in Home, Umgebung und Ausgaben finden keins; ohne Broker erreicht sie GitHub nur anonym (Spec 022).
 - Eine vertrauliche Karte und ein Gerät mit Freigabe „offen“: Die Karte wird zurückgehalten, der Grund steht im Verlauf auf `/karten/`; senkt der Nutzer die Freigabe eines Geräts, verschwinden vertrauliche Karten dort sofort (Spec 023).
-- Gestohlene GitHub-Sitzung des Eigentümers von außen: `/karten/` erlaubt nur ansehen und rechte-mindernde Änderungen, koppeln geht nur im Tailnet; im Broker braucht jede Änderung einen frischen Step-up (ADR 52, 61).
+- Gestohlene GitHub-Sitzung des Eigentümers von außen: `/karten/` erlaubt nur ansehen und rechte-mindernde Änderungen, koppeln geht nur im Tailnet; im Broker reicht sie seit ADR 70 für alles (bewusste Entscheidung des Nutzers; Gegenmittel: abmelden, Sitzungen widerrufen, Zugang von außen abschalten; mit H1 von außen nur ansehen) (ADR 61, 70).
 
 ## 4. Anpassbar und robust gegen Fehler
 
