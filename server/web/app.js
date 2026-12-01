@@ -2,6 +2,9 @@
 // Mit ?profile=picpak Vorschau im Profil picpak-400x300 (E-Ink-Bilderrahmen, Spec 014): ohne Aktionen;
 // Farbvariante mit &theme=rot|gelb (Spec 021, ohne Angabe rot).
 // Zeigt Karten, schickt Eingaben (Text, Sprache, Auswahl, Abhaken) und bekommt neue Karten per Push.
+// Eine Ansicht (Spec 033): Es gibt nur die Übersichtskarte (Tageskarte bzw. Abendkarte, layout day/day-summary).
+// Alle anderen Karten (Quittung, Antwort, Frage, Fehler, Auswahl) erscheinen nacheinander im Interaktionsfenster
+// über ihr; B bzw. eine Auswahl schließt das Fenster, danach ist man wieder auf der Übersichtskarte.
 "use strict";
 
 (() => {
@@ -19,6 +22,9 @@
   const THEME = Render.themeName(QUERY.get("theme") || "");
   const fb = document.createElement("canvas");
   fb.width = PROFILE.W; fb.height = PROFILE.H;
+  const fbw = document.createElement("canvas");      // Interaktionsfenster (Spec 033)
+  fbw.width = PROFILE.W; fbw.height = PROFILE.H;
+  const win = $("window");
   let devScale = 1;
 
   const store = {
@@ -46,6 +52,12 @@
     recording: null,
     layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
   };
+  // Spec 033: einmalig den alten Kartenstapel leeren, nur die Übersichtskarte bleibt
+  if (!store.get("pdc.oneview", false)) {
+    state.cards = state.cards.filter(isBase).slice(-1);
+    store.set("pdc.cards", state.cards);
+    store.set("pdc.oneview", true);
+  }
   state.index = state.cards.length;
 
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -53,7 +65,20 @@
 
   // ---------- Anzeige ----------
 
-  function current() { return state.cards[state.index - 1] || null; }
+  function isBase(c) { return !!c && (c.layout === "day" || c.layout === "day-summary"); }
+  function baseCard() { return state.cards.filter(isBase).slice(-1)[0] || null; }
+  function windows() { return state.cards.filter((c) => !isBase(c)); }
+  // Aktive Karte: das älteste offene Interaktionsfenster, sonst die Übersichtskarte
+  function current() { return windows()[0] || baseCard(); }
+
+  // Fenster schließen: Karte raus aus der Ansicht, zurück zur Übersichtskarte bzw. zum nächsten Fenster
+  function dismiss(card) {
+    if (!card || isBase(card)) return;
+    delete state.pending[card.id];
+    state.cards = state.cards.filter((c) => c !== card);
+    store.set("pdc.cards", state.cards);
+    show();
+  }
 
   function footer() {
     if (state.recording) return `● Aufnahme ${((Date.now() - state.recording.t0) / 1000).toFixed(1)} s`;
@@ -63,30 +88,26 @@
   }
 
   function draw() {
-    const card = current();
+    const base = baseCard(), open = windows(), top = open[0] || null;
+    const card = top || base;
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
-    state.layout = Render.draw(fb, card, view, { index: state.index, total: state.cards.length, info: footer() }, PROFILE.name, THEME);
+    if (top) {
+      // Übersichtskarte ohne Fokus darunter, das Fenster obenauf mit eigener Fußzeile
+      Render.draw(fb, base, { scroll: 0, focus: -1, actions: null, pending: {} }, { index: 1, total: 1, info: footer() },
+        PROFILE.name, THEME);
+      const more = open.length > 1 ? `${open.length - 1} weitere · ` : "";
+      state.layout = Render.draw(fbw, top, view, { index: 1, total: 1, info: `${more}B schließen` }, PROFILE.name, THEME);
+    } else {
+      state.layout = Render.draw(fb, base, view, { index: 1, total: 1, info: footer() }, PROFILE.name, THEME);
+    }
     if (state.view.actions && !state.layout.actions.length) state.view.actions = null;
     present();
     $("a").disabled = !state.layout.actions.length;
-    $("b").disabled = !state.view.actions;
-    const list = $("recent");
-    list.textContent = "";
-    state.cards.slice().reverse().forEach((c, i) => {
-      const li = document.createElement("li");
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = `${c.title || "?"}${c.kind === "status" ? " …" : ""}`;
-      if (state.cards.length - i === state.index) b.setAttribute("aria-current", "true");
-      b.addEventListener("click", () => { show(state.cards.length - i); menu(false); });
-      li.appendChild(b);
-      list.appendChild(li);
-    });
+    $("b").disabled = !state.view.actions && !top;
     $("link").textContent = { live: "Push verbunden", poll: "Abfrage alle 3 s", offline: "offline" }[state.link];
   }
 
-  function show(i) {
-    state.index = Math.max(state.cards.length ? 1 : 0, Math.min(i, state.cards.length));
+  function show() {
     state.view = { scroll: 0, focus: 0, actions: null };
     draw();
   }
@@ -113,11 +134,15 @@
       added++;
     }
     if (!added) return;
-    state.cards = state.cards.slice(-MAX_CARDS);
+    // nur die neueste Übersichtskarte behalten, offene Fenster höchstens MAX_CARDS
+    const base = baseCard();
+    state.cards = state.cards.filter((c) => !isBase(c) || c === base);
+    const open = windows();
+    if (open.length > MAX_CARDS) state.cards = state.cards.filter((c) => !open.slice(0, open.length - MAX_CARDS).includes(c));
     store.set("pdc.cards", state.cards);
     store.set("pdc.since", state.since);
     state.info = "";
-    show(state.cards.length);
+    show();
   }
 
   // ---------- Server ----------
@@ -224,11 +249,11 @@
     draw();
   }
 
-  // B bzw. Escape: Overlay schließen
+  // B bzw. Escape: Aktionen schließen, sonst das Interaktionsfenster (Spec 033)
   function back() {
-    if (!state.view.actions) return;
-    state.view.actions = null;
-    draw();
+    if (state.view.actions) { state.view.actions = null; draw(); return; }
+    const top = windows()[0];
+    if (top) dismiss(top);
   }
 
   function confirm(i) {
@@ -237,8 +262,8 @@
     state.view.actions = null;
     if (!card || !a) { draw(); return; }
     if (a.type === "choice") {
-      draw();
       sendInteraction({ card: card.id, action: "choose", value: a.choice.value }, a.choice.label);
+      if (!isBase(card)) dismiss(card); else draw();   // Spec 033: nach der Auswahl zurück zur Übersichtskarte
     } else {
       const marks = state.pending[card.id] || (state.pending[card.id] = {});
       marks[a.item.id] = a.action;     // sofort „vorgemerkt“ (Spec 006, FR-016)
@@ -262,7 +287,7 @@
     draw();
   }
 
-  function page(d) { if (!state.view.actions) show(state.index + d); }
+  function page() { /* Spec 033: kein Blättern mehr, es gibt nur die Übersichtskarte */ }
 
   function scroll(dy) {
     const max = Math.max(0, state.layout.contentHeight - Render.CONTENT + 6);
@@ -553,10 +578,13 @@
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); scroll(e.deltaY > 0 ? 20 : -20); }, { passive: false });
   // Klick und Tippen: offenes Overlay → Eintrag wählen, daneben schließen;
   // sonst Checklistenpunkt fokussieren und Aktionen öffnen (abgehakt wird erst im Overlay).
-  canvas.addEventListener("click", (e) => {
-    const r = canvas.getBoundingClientRect();
-    const x = (e.clientX - r.left - canvas.clientLeft) * (PROFILE.W / canvas.clientWidth);
-    const y = (e.clientY - r.top - canvas.clientTop) * (PROFILE.H / canvas.clientHeight);
+  // Spec 033: Bei offenem Fenster zählen nur Klicks ins Fenster; ein Klick daneben schließt die Aktionen.
+  canvas.addEventListener("click", (e) => { if (windows().length) { if (state.view.actions) back(); } else onClick(e, canvas); });
+  win.addEventListener("click", (e) => onClick(e, win));
+  function onClick(e, el) {
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left - el.clientLeft) * (PROFILE.W / el.clientWidth);
+    const y = (e.clientY - r.top - el.clientTop) * (PROFILE.H / el.clientHeight);
     const hit = state.layout.hits.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
     if (state.view.actions) {
       if (hit && hit.action !== undefined) confirm(hit.action); else back();
@@ -565,7 +593,7 @@
       draw();
       activate();
     }
-  });
+  }
   for (const [id, fn] of [["prev", () => page(-1)], ["next", () => page(1)],
     ["up", () => moveFocus(-1)], ["down", () => moveFocus(1)], ["a", activate], ["b", back]]) {
     $(id).addEventListener("click", fn);
@@ -595,6 +623,20 @@
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
     c.drawImage(fb, 0, 0, canvas.width, canvas.height);
+    const open = windows().length > 0;
+    win.hidden = !open;
+    canvas.classList.toggle("dim", open);
+    if (!open) return;
+    // Fenster etwas kleiner als die Karte, mittig darüber, ebenfalls ohne Glättung
+    const dpr = window.devicePixelRatio || 1;
+    const k = Render.fitScale(canvas.clientWidth * 0.86, canvas.clientHeight * 0.86, dpr, PROFILE.name) || devScale;
+    const w = Math.max(1, Math.floor(PROFILE.W * k)), h = Math.max(1, Math.floor(PROFILE.H * k));
+    if (win.width !== w || win.height !== h) { win.width = w; win.height = h; }
+    win.style.width = w / dpr + "px";
+    win.style.height = h / dpr + "px";
+    const cw = win.getContext("2d");
+    cw.imageSmoothingEnabled = false;
+    cw.drawImage(fbw, 0, 0, w, h);
   }
   if (window.ResizeObserver) new ResizeObserver(fitScreen).observe(wrap);
   window.addEventListener("resize", fitScreen);
