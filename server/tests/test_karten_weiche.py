@@ -154,6 +154,7 @@ def test_bisheriger_weg_ohne_pruefung(server, karten):
     ein Geräteschlüssel prüft bei jedem Abruf."""
     v, sock = karten
     main, c = server(PDC_KARTEN_SOCKET=sock)
+    v.run = lambda cmd, **kw: __import__("subprocess").CompletedProcess(cmd, 0, b"", b"")   # kein echter Concierge
     calls = []
     orig = v.check
     v.check = lambda *a, **kw: calls.append(a) or orig(*a, **kw)

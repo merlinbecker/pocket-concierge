@@ -4,6 +4,7 @@ Von außen nur mit PDC_PUBLIC_DEVICES=1 (sonst 404), Nachweis nur Authorization:
 Antwort des Kartenverteilers unverändert durchgereicht, ohne Kartenverteiler 503."""
 import datetime as dt
 import json
+import subprocess
 
 from conftest import TOKEN, public_client, tailnet_client
 from test_karten_weiche import karten  # noqa: F401  (Fixture)
@@ -11,7 +12,13 @@ from test_karten_weiche import karten  # noqa: F401  (Fixture)
 PATH = "/geraet/v1/picpak/bild"
 
 
+def quiet(v):
+    """Keine Aufträge an einen echten Concierge: pocket-inbox nur als Attrappe."""
+    v.run = lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+
 def frame(v):
+    quiet(v)
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
     return dev, v.issue_pull_key("admin", dev)
 
