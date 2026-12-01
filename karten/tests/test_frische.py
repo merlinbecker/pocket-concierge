@@ -64,8 +64,8 @@ def setup(make, at, types=("heute", "abend")):
     clock = Clock(at)
     v = make(token="", clock=clock)
     dev, key = v.create_device("admin", "Web", "web")
-    for t in types:
-        v.set_matrix("admin", t, dev, True)
+    for t in ("heute", "abend"):                   # Spec 040: neue Geräte haben beide an
+        v.set_matrix("admin", t, dev, t in types)
     return v, dev, clock
 
 

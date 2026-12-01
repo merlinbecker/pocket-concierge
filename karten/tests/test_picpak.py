@@ -32,7 +32,9 @@ def test_schatten_rendert_ohne_upload(make):
     fa.step()
     row = v.store.one("SELECT bild, grund FROM zustellungen WHERE seq=? AND geraet=?", (a["seq"], dev))
     assert row["grund"] == "schatten" and row["bild"]
-    assert v.store.one("SELECT png FROM bilder WHERE sha=?", (row["bild"],))["png"][:4] == b"\x89PNG"
+    # Spec 040: kein PNG in der Datenbank, nur das zuletzt gelieferte im Speicher
+    assert not v.store.one("SELECT 1 FROM sqlite_master WHERE name='bilder'")
+    assert v.last_image[dev][0] == row["bild"] and v.last_image[dev][1][:4] == b"\x89PNG"
     assert uploads(v) == []
 
 
@@ -122,8 +124,8 @@ def test_vorgabe_picpak_heute_und_abschluss(make):
 def test_migration_setzt_bestehende_picpak_auf_heute(make):
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
-    for t in ("abend", "antwort"):
-        v.set_matrix("admin", t, dev, True)
+    v.set_matrix("admin", "abend", dev, True)
+    v.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES ('antwort', ?, 1)", (dev,))   # Altbestand
     v.update_device("admin", dev,
                     aktualisierung={"art": "zeitplan", "zeiten": ["05:30"], "rotation": ["heute", "abend"]})
     v.store.x("DELETE FROM meta WHERE k='picpak_nur_heute'")

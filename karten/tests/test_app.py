@@ -117,18 +117,52 @@ def test_ui_tailnet_darf_alles(make):
     assert "HttpOnly" in r.headers["set-cookie"]
 
 
-def test_ui_oeffentlich_nur_mindernd(make):
+def test_ui_oeffentlich_darf_alles(make):
+    """Spec 040 (ADR 75): Eigentümer von außen wie im Tailnet; CSRF und Herkunft bleiben."""
     v = make(token="")
     dev, _ = v.create_device("admin", "pd", "playdate")
+    v.set_matrix("admin", "heute", dev, False)
     w, h = web_client(v, PUBLIC)
+    over = w.get("/karten/api/uebersicht", headers=PUBLIC).json()
+    assert over["zone"] == "public" and over["erweitern"] is True
+    assert w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=h).status_code == 200
+    r = w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=h)
+    assert r.status_code == 200 and r.json()["schluessel"].startswith("pkd_")
+    assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "gesperrt"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "aktiv"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "offen"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "vertraulich"}, headers=h).status_code == 200
+    assert w.post(f"/karten/api/test/{dev}", headers=h).status_code == 200
+    start = v.pairing_start("playdate", "Playdate")
+    r = w.post("/karten/api/kopplung", json={"code": start["code"], "name": "PD"}, headers=h)
+    assert r.status_code == 200
+    r = w.post("/karten/api/matrix", json={"typ": "antwort", "geraet": dev, "an": False}, headers=h)
+    assert r.status_code == 400 and r.json()["error"] == "typ_fest"
+    proto = w.get("/karten/api/protokoll", headers=PUBLIC).json()
+    assert proto["kette"] == "unverändert"
+    assert any(e["akteur"] == "github:eigentuemer" and e["ereignis"] == "matrix" for e in proto["eintraege"])
+    bad = {k: val for k, val in h.items() if k != "X-PKK-CSRF"}
+    assert w.post("/karten/api/geraete", json={"name": "y", "art": "web"}, headers=bad).status_code == 403
+
+
+def test_ui_oeffentlich_mit_h1_nur_mindernd(make):
+    """Spec 040: mit Härtung H1 von außen nur ansehen und mindern (wie der Broker, Spec 034)."""
+    v = make(token="", hardening=True)
+    dev, _ = v.create_device("admin", "pd", "playdate")
+    v.set_matrix("admin", "heute", dev, False)
+    w, h = web_client(v, PUBLIC)
+    assert w.get("/karten/api/uebersicht", headers=PUBLIC).json()["erweitern"] is False
     r = w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=h)
-    assert r.status_code == 403 and r.json()["error"] == "tailnet"
+    assert r.status_code == 403 and r.json()["error"] == "tailnet_only"
     assert w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=h).status_code == 403
-    assert w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": False}, headers=h).status_code == 200
+    assert w.post("/karten/api/matrix", json={"typ": "abend", "geraet": dev, "an": False}, headers=h).status_code == 200
     assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "gesperrt"}, headers=h).status_code == 200
     assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "aktiv"}, headers=h).status_code == 403
     assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "offen"}, headers=h).status_code == 200
     assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "vertraulich"}, headers=h).status_code == 403
+    t, th = web_client(v, TAILNET)
+    assert t.get("/karten/api/uebersicht", headers=TAILNET).json()["erweitern"] is True
+    assert t.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=th).status_code == 200
 
 
 def test_ui_csrf_und_zone(make):

@@ -285,9 +285,10 @@ def broker_locations(socket_path: str, zone: str = "tailnet") -> list[str]:
 
 
 def karten_locations(socket_path: str, zone: str) -> list[str]:
-    """Kartenverteiler (Spec 023) unter /karten/: Unix-Socket, nur Eigentümer (owner-only). Rechte-erweiternde
-    Änderungen erlaubt der Kartenverteiler nur mit X-PDC-Zone tailnet; Geräte kommen nie hierher (Geräte-Zone)."""
-    out = [f"    # Kartenverteiler (Spec 023): {'Tailnet' if zone == 'tailnet' else 'öffentlich nur Eigentümer, nur Lesen und Rechte mindern'}"]
+    """Kartenverteiler (Spec 023) unter /karten/: Unix-Socket, nur Eigentümer (owner-only). Seit Spec 040 darf der
+    Eigentümer auch von außen alles; nur mit H1 erweitert der Kartenverteiler Rechte allein mit X-PDC-Zone tailnet.
+    Geräte kommen nie hierher (Geräte-Zone)."""
+    out = [f"    # Kartenverteiler (Spec 023, 040): {'Tailnet' if zone == 'tailnet' else 'öffentlich nur Eigentümer'}"]
     out += block("location = /karten", ["return 301 /karten/;"] + security(zone, True))
     out += block("location /karten/", [
         "set $pdc_site karten;", f"set $pdc_site_zone {OWNER_ONLY};", "auth_request /_pdc_auth;",

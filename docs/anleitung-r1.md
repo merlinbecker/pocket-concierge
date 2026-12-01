@@ -26,7 +26,7 @@ Zurück: beide Werte auf `0` (oder Zeilen löschen), `sudo pocket-update`.
 ## 2. Gerät anlegen
 
 1. Auf `/karten/` (im Tailnet) **Gerät mit Schlüssel**: Art **Rabbit R1**, Name z. B. „R1“. Profil `r1-240x282`, interaktiv, Push wie die Web-UI. Der Schlüssel `pkd_…` erscheint genau einmal, darunter gleich der QR-Code (Schritt 3); lass die Seite offen, bis der R1 gekoppelt ist.
-2. **Matrix**: beim R1 mindestens `heute` einschalten, dazu nach Wunsch `antwort`, `frage`, `erinnerung` (`eingang` ist schon an, damit Diktate eine Quittung bekommen). Freigabe `offen` oder `vertraulich`.
+2. **Matrix**: `heute` und `abend` sind beim neuen R1 schon an; Antworten, Fragen, Erinnerungen und Quittungen kommen als Overlays von selbst (Spec 040). Freigabe `offen` oder `vertraulich`.
 
 ## 3. QR-Code erzeugen
 

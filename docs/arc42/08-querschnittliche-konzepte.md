@@ -133,7 +133,7 @@ Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGEN
 | Härtung H1 mit `pocket-privd` und `pocket-update` mit Freigabe | gebaut, aus, derzeit nicht einschaltbar | `POCKET_CONCIERGE_HARDENING` (0) |
 | Nicht fälschbare Tailnet-Zone (`tailscale serve` auf Unix-Socket) | **nicht gebaut** (nur die Prüfung) | – |
 | Eigene Kennung für pocket-server (H1b) | **offen** | – |
-| Step-up von außen für `/karten/` und `/eingang/` | **nicht gebaut** (Karten: rechte-erweiternd nur im Tailnet; Eingang: von außen schreibbar oder nur lesbar) | `PQE_UI_PUBLIC_WRITE` (1) |
+| Step-up von außen für `/karten/` und `/eingang/` | **entfällt** (Spec 040, ADR 75: der Eigentümer darf von außen alles, mit H1 auf `/karten/` nur mindern; Eingang: von außen schreibbar oder nur lesbar) | `PQE_UI_PUBLIC_WRITE` (1) |
 | Broker als MCP-Server, Bestätigung je Aufruf über Karten | **geplant** | – |
 | GitHub App als Token-Quelle | **vertagt** (Spec 022, Phase 7) | – |
 
@@ -354,7 +354,7 @@ root auf dem laufenden Host und der Anbieter bleiben außerhalb jedes Schutzes.
 | Seite | Zone | Im Tailnet | Von außen (GitHub-Login) |
 | --- | --- | --- | --- |
 | `/broker/` | `owner-only` (fest) | alles, Akteur `tailnet:<login>` | nur Eigentümer: alles ohne Step-up (ADR 70; mit H1 nur ansehen), Akteur `github:<login>` |
-| `/karten/` | `owner-only` | alles | ansehen und rechte-mindernd ändern (sperren, ausschalten, Freigabe senken); koppeln, einschalten, Freigabe erhöhen nur im Tailnet (ADR 61) |
+| `/karten/` | `owner-only` | alles | alles wie im Tailnet (ADR 75, Spec 040); mit H1 nur ansehen und rechte-mindernd ändern (sperren, ausschalten, Freigabe senken), Rest im Tailnet |
 | `/eingang/` | `public` (Seitenrecht `eingang`) | alles | Eingriffe (umordnen, parken, zusammenlegen) ohne Step-up, weil umkehrbar und im Verlauf; `PQE_UI_PUBLIC_WRITE=0` macht die Seite von außen nur lesbar |
 | `/architektur/` | `public` | lesen | lesen (Konten mit „alle Seiten“ sehen auch private Repos) |
 | `/concierge/` (Web-UI) | `public` | bedienen | bedienen (Seitenrecht `concierge`) |
@@ -399,13 +399,14 @@ Ausführlich mit Gegenmaßnahmen in [Kapitel 11](11-risiken.md); hier die, die d
 
 - **Karte** = Typ, Quelle (Rolle, aus `SO_PEERCRED` und cgroup), Vertraulichkeit `offen` | `vertraulich`, Thema, Inhalt (Karten-DSL). Wirksam ist das Strengere aus Vorgabe der Quelle und Angabe der Karte; Lockern wird ignoriert und protokolliert. Karten mit Token-Mustern werden abgelehnt.
 - **Gerät** = Name, Art (`web`, `playdate`, `r1`, `picpak`; später `eink`, `g1`), Profil, interaktiv, Zustellweg, maximale Vertraulichkeit, Aktualisierungsprofil (`live` bzw. `zeitplan` mit Zeiten, Rotation, Takt), Schlüssel als Hash bzw. Broker-Zugang.
-- **Matrix** Kartentyp × Gerät; neue Typen und neue Geräte sind zunächst AUS. Senken von Freigabe oder Schalter nimmt aktuelle Karten vom Gerät (`entfernt`). Ausnahme (Spec 025): Typ `eingang` ist bei interaktiven Geräten von Anfang an AN, weil diese Quittungen nur an das Herkunftsgerät gehen und dort die einzige Rückmeldung auf eine Eingabe sind; die Regel „zunächst AUS“ schützt vor ungefragter Verbreitung, die hier nicht droht.
+- **Matrix** (seit Spec 040, ADR 74) nur `heute` und `abend` × Gerät; neue Geräte haben beide an. Alle anderen Typen (`antwort`, `frage`, `eingang`, `erinnerung`, `quota`, `test`, neue Typen) sind **Overlays**: an interaktiven Geräten (Web, Playdate, R1) immer an, als Fenster über der Übersicht (Spec 033), am Bilderrahmen nie. Senken von Freigabe oder Schalter nimmt aktuelle Karten vom Gerät (`entfernt`).
 - **Zielgerät** (Spec 025): Ausgewählte Dienste (`PKK_ZIEL_QUELLEN`) dürfen eine Karte an genau ein Gerät richten (`an_geraet`). Das Ziel schränkt nur ein (Matrix, Sperre und Freigabe gelten dort weiter), hängt an der Karte und gilt für alle weiteren Fassungen; unbekannt bzw. ohne Angabe gilt die Matrix für alle Geräte.
 - **Rückkanal** (Spec 025): Antworten auf Karten von Quellen aus `PKK_ANTWORT_ZIELE` gehen an deren Socket statt an den Concierge; dort gilt „einmal beantwortet“ je Fassung, weil jede Antwort eine neue Fassung mit neuen Knöpfen auslöst.
 - **Präsenz**: SSE offen, letzter Abruf (120 s), bekannter Weckplan (`next_poll_eta` bzw. beim Bild-Abruf `X-Next-Poll-Eta`). Nicht verbundene Geräte bekommen nichts gepusht.
 - **Karte bei Abruf** (Spec 039, ADR 73): Auslöser für alles, was die Tageskarte aktuell hält, ist eine Meldung eines Geräts, nie die Uhr. Bei jeder Meldung rechnet der Kartenverteiler Deterministisches selbst aus (Phase bei `day.phase_auto`, vergangene Termine nach `time` `HH:MM` bzw. `HH:MM-HH:MM`, „Gerade dran“ nach 2 h) und legt bei Änderung eine abgeleitete Fassung an wie beim Abhaken. Nur fehlenden Inhalt fordert er beim Concierge an, je Anlass höchstens einmal (Tageskarte und Abendkarte je Tag, „Termine nachfüllen“ je Stunde). Die Antwort an das Gerät wartet nie darauf; ohne neue Karte zeigt es die letzte vorhandene.
 - **Abgleich**: Abhaken ergibt sofort eine abgeleitete Fassung (`done`, `pending`) für alle Geräte; die nächste Fassung der Quelle gilt.
-- **Protokoll** wie beim Broker verkettet (SHA-256), 90 Tage mit Anker; Verlauf 30 Tage.
+- **Protokoll** wie beim Broker verkettet (SHA-256), 90 Tage mit Anker.
+- **Aufbewahrung** (Spec 040, ADR 76): Fassungen und Zustellungen 7 Tage, beim Start und alle 6 Stunden; es bleibt, was an Geräten hängt (je Gerät die letzte zugestellte Tages- und Abendkarte, das Bild, das ein Rahmen zeigt). Keine PNGs in der Datenbank: Bilder entstehen bei Bedarf, das zuletzt gelieferte je Gerät liegt nur im Speicher. Interaktionen 30 Tage. Ein Archiv der Tageskarten führt der Concierge.
 - **Schlüssel einmal zeigen** (Spec 023, 035): Ein neuer Geräteschlüssel erscheint nur in der Antwort auf das Anlegen und nur auf der Seite. Beim R1 zeichnet die Seite daraus den QR-Code der Creation selbst (Inhalt wie `tools/r1_qr.py`, Adresse aus `location`, im Feld anpassbar), mit lokal ausgelieferter Bibliothek unter der unveränderten CSP `default-src 'self'`. Der Schlüssel geht in keine weitere Anfrage, keine Adresse, keinen Browser-Speicher; „ausblenden“ und Neuladen entfernen ihn. So muss er nie durch ein Terminal oder einen Agenten.
 
 ## Doku und Diagramme (Verfassung Prinzip VIII, Spec 019)

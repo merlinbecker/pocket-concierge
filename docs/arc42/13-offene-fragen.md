@@ -30,7 +30,7 @@
 ## Eingang, Karten und Geräte
 
 - **Eingangs-Queue, weiter offen:** Ziehen die Rollen-Inboxen später in die Queue (Spec 002, FR-023)? Soll die Triage Termine erkennen und an `pocket-remind` vorschlagen? Mit Annahmen entschieden und änderbar (Spec 024): 90 Tage Aufbewahrung, Geparktes nie automatisch; Triage auch im Sparbetrieb, nie bei Pause; kein Schattenbetrieb.
-- **Kartenverteiler, mit Annahmen entschieden und änderbar (Spec 023):** Vorgabe-Vertraulichkeit Concierge `offen`, andere `vertraulich`; Gastkonten sehen keine Karten, außer über ein eigenes Web-Gerät; Antworten an alle Geräte mit Schalter AN, Quittungen nur am Herkunftsgerät (ADR 63).
+- **Kartenverteiler, mit Annahmen entschieden und änderbar (Spec 023):** Vorgabe-Vertraulichkeit Concierge `offen`, andere `vertraulich`; Gastkonten sehen keine Karten, außer über ein eigenes Web-Gerät; Antworten als Overlay an alle interaktiven Geräte (ADR 74), Quittungen nur am Herkunftsgerät (ADR 63); 7 Tage Aufbewahrung ohne Bilder (ADR 76). Offen: ein eigener Schalter, der `/karten/` von außen auch ohne H1 auf „nur mindern“ stellt, falls gewünscht.
 - **Antwortzeit:** Reicht der Weg über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
 - **Geräte-Ausgaben:** Erzeugt der Concierge sie selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25).
 - **MentraOS-Miniapp:** direkt an den Server, und Transkription von MentraOS oder eigenes Audio? Welches E-Ink-Display wird die Referenz für Abruf-Geräte?
@@ -60,4 +60,5 @@
 | Budgets je Rolle? | 2026-11-29 | keine; nur Budget der Nachtwartung (Spec 003, FR-015) |
 | Rechte je Seite für weitere Menschen | 2026-11-30 | für GitHub-Konten gelöst (ADR 51); für Tailnet-Logins weiter offen (oben) |
 | Quittung an alle Geräte | 2026-11-30 | nur am Herkunftsgerät (ADR 63) |
+| Step-up bzw. Tailnet-Pflicht für rechte-erweiternde Änderungen auf `/karten/`? | 2026-12-01 | nein, der Eigentümer darf von außen alles, mit H1 nur mindern (ADR 75) |
 | Geräte ohne Tailscale: eigener Zugang? | 2026-11-30 (teilweise) | eigene Geräteschlüssel (ADR 60); öffentliche Geräte-API weiter offen (oben) |

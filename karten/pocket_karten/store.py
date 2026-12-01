@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS fassungen_karte ON fassungen(karte, seq);
 CREATE TABLE IF NOT EXISTS zustellungen (
   seq INTEGER, geraet TEXT, ergebnis TEXT, grund TEXT, bild TEXT, ts REAL, PRIMARY KEY (seq, geraet));
 CREATE INDEX IF NOT EXISTS zustellungen_geraet ON zustellungen(geraet, seq);
-CREATE TABLE IF NOT EXISTS bilder (sha TEXT PRIMARY KEY, png BLOB, ts REAL);
+-- zustellungen.bild: nur der SHA-256 des gelieferten Bildes; PNGs speichert der Verteiler nicht (Spec 040)
 CREATE TABLE IF NOT EXISTS interaktionen (
   id TEXT PRIMARY KEY, geraet TEXT, seq INTEGER, karte INTEGER, aktion TEXT, eintrag TEXT, wert TEXT, ziel TEXT,
   ergebnis TEXT, ts REAL);

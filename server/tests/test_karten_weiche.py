@@ -56,7 +56,7 @@ def test_parallel_altes_token_wie_bisher_neuer_schluessel_zum_verteiler(server, 
     main.emit("j", {"v": 1, "title": "Alt", "elements": []}, mirror=False)
     assert c.get("/inbox?since=0").json()["cards"][0]["title"] == "Alt"
     dev, key = v.create_device("admin", "pd", "playdate")
-    v.set_matrix("admin", "antwort", dev, True)
+    # Spec 040: antwort ist Overlay, an interaktiven Geräten immer an
     a = card(v)
     r = c.get("/inbox?since=0", headers={"X-Token": key})
     assert r.status_code == 200 and [x["id"] for x in r.json()["cards"]] == [a["seq"]]
@@ -91,7 +91,7 @@ def test_sse_durchgereicht(server, karten):
     v, sock = karten
     main, c = server(PDC_KARTEN_SOCKET=sock)
     dev, key = v.create_device("admin", "web", "web")
-    v.set_matrix("admin", "antwort", dev, True)
+    # Spec 040: antwort ist Overlay, an interaktiven Geräten immer an
     a = card(v)
     r = c.get("/events?since=0&once=1", headers={"X-Token": key})
     assert r.status_code == 200 and f"id: {a['seq']}" in r.text and "event: card" in r.text
@@ -102,7 +102,7 @@ def test_browser_mit_geraetecookie(server, karten):
     main, _c = server(PDC_KARTEN_SOCKET=sock)
     main.emit("j", {"v": 1, "title": "Alt", "elements": []}, mirror=False)
     dev, key = v.create_device("admin", "Laptop", "web")
-    v.set_matrix("admin", "antwort", dev, True)
+    # Spec 040: antwort ist Overlay, an interaktiven Geräten immer an
     a = card(v)
     t = tailnet_client(main)
     assert t.get("/concierge/api/inbox?since=0").json()["cards"][0]["title"] == "Alt"

@@ -186,7 +186,10 @@ def test_web_api_abruf_schluessel(make):
     assert w.post("/karten/api/geraete/gunbekannt/abrufschluessel", headers=h).status_code == 404
     assert w.post(f"/karten/api/geraete/{dev}/abrufschluessel", headers=TAILNET).status_code == 403   # CSRF
     p, ph = client(PUBLIC)
-    assert p.post(f"/karten/api/geraete/{dev}/abrufschluessel", headers=ph).status_code == 403    # nur Tailnet
+    assert p.post(f"/karten/api/geraete/{dev}/abrufschluessel", headers=ph).status_code == 200    # Spec 040: auch von außen
+    v.cfg.hardening = True
+    p, ph = client(PUBLIC)
+    assert p.post(f"/karten/api/geraete/{dev}/abrufschluessel", headers=ph).status_code == 403    # mit H1 nur im Tailnet
 
 
 def test_modus_pull_laedt_nie_hoch(make):
