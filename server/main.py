@@ -117,8 +117,9 @@ def env_number(name: str, default: float) -> float:
 OLD_LOGIN_SETTINGS = [k for k in ("PDC_WEB_LOGIN_MODE", "PDC_WEB_PASSWORD_HASH") if os.environ.get(k, "").strip()]
 # Zugangsdaten der GitHub-Anmeldung (Spec 015): austauschbare Quelle, heute eine Credential-Datei
 GITHUB = ghauth.source_from_env()
-WEB = webauth.WebAuth(q, env_number("PDC_WEB_SESSION_DAYS", 30), env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0),
-                      env_number("PDC_WEB_UNLOCK_AT", 0), github_days=env_number("PDC_WEB_GITHUB_SESSION_DAYS", 7))
+WEB = webauth.WebAuth(q, not_before=env_number("PDC_WEB_SESSIONS_NOT_BEFORE", 0),
+                      unlock_at=env_number("PDC_WEB_UNLOCK_AT", 0),
+                      github_days=env_number("PDC_WEB_GITHUB_SESSION_DAYS", 7))
 
 
 def github_config() -> ghauth.GitHubConfig | None:
@@ -415,10 +416,6 @@ def karten_request(method: str, path: str, headers: dict | None = None, content:
     transport = httpx.HTTPTransport(uds=KARTEN_SOCKET)
     with httpx.Client(transport=transport, base_url="http://karten", timeout=timeout) as c:
         return c.request(method, path, headers=headers or {}, content=content)
-
-
-def karten_key_ok(key: str) -> bool:
-    return karten_key_info(key) is not None
 
 
 def karten_key_info(key: str) -> dict | None:
