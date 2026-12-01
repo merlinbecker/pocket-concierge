@@ -162,7 +162,7 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
 | `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle, „Gerade dran“ als eine Zeile ohne Kopf (Playdate: Rückfall-`elements` mit Zeile „Gerade dran: …“) | Web-Renderer, Playdate |
-| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu 1 Zeile „Gerade dran“ (erster Eintrag von `day.now`) | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
+| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit (Weiß als Leuchtorange `#FF4F00`, Schwarz bleibt) | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu bis 2 Zeilen „Gerade dran“ ohne Abschnittskopf | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
 | `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 3 + 3, dazu bis zu 2 Zeilen „Gerade dran“ | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
 **Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
