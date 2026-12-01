@@ -25,6 +25,7 @@ import threading
 import time
 import uuid
 import wave
+from collections import OrderedDict
 from pathlib import Path
 
 from urllib.parse import unquote, urlencode, urlsplit
@@ -168,6 +169,7 @@ def tailnet_session(login: str) -> tuple[str, dict]:
 
 LOCAL_HOSTS = {"127.0.0.1", "::1"}
 LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/internal/render/picpak-400x300",
+               "/internal/render/playdate-400x240", "/internal/render/r1-240x282",
                "/internal/karten/interaktion"}
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
@@ -467,7 +469,63 @@ def karten_json(method: str, path: str, headers: dict, content: bytes | None = N
         r = karten_request(method, path, {**headers, "Content-Type": "application/json"}, content)
     except Exception:  # noqa: BLE001
         raise HTTPException(503, "Kartenverteiler nicht erreichbar") from None
-    return Response(r.content, status_code=r.status_code, media_type="application/json")
+    fmt = r.headers.get("x-pdc-format")   # Spec 042: Antwortkopf der Formatweiche durchreichen
+    return Response(r.content, status_code=r.status_code, media_type="application/json",
+                    headers={"X-PDC-Format": fmt} if fmt == TILES else None)
+
+
+# ---------- Formatweiche Tile-Raster (Spec 042, contracts/tile-raster.md § 3) ----------
+
+TILES = "tiles-1"
+DEFAULT_TILE_PROFILE = "playdate-400x240"
+_RASTER_CACHE: OrderedDict[tuple[int, str], dict] = OrderedDict()
+_RASTER_LOCK = threading.Lock()
+RASTER_CACHE = 512
+
+
+def wire_format(request: Request) -> str:
+    """``tiles-1``, wenn der Client ``X-PDC-Format: tiles-1`` (bzw. ``?format=tiles-1``) schickt, sonst ``alt``."""
+    value = request.headers.get("x-pdc-format") or request.query_params.get("format") or ""
+    return TILES if value.strip().lower() == TILES else "alt"
+
+
+def tile_headers(request: Request, target: dict) -> dict:
+    """Kopfzeilen für den Kartenverteiler um Format und gewünschtes Profil ergänzen (nur mit ``tiles-1``)."""
+    if wire_format(request) != TILES:
+        return target
+    out = {**target, "X-PDC-Format": TILES}
+    profil = (request.headers.get("x-pdc-profil") or "")[:40]
+    if profil:
+        out["X-PDC-Profil"] = profil
+    return out
+
+
+def tile_profile(request: Request) -> str:
+    import tileraster  # noqa: PLC0415
+    wanted = (request.headers.get("x-pdc-profil") or "").strip()
+    return wanted if wanted in tileraster.PROFILES else DEFAULT_TILE_PROFILE
+
+
+def envelope(row, profil: str) -> dict:
+    """Hülle ``{id, key, job?, ansicht, r}`` einer Karte aus der Datenbank; LRU je ``(seq, profil)``."""
+    tag = (int(row["seq"]), profil)
+    with _RASTER_LOCK:
+        hit = _RASTER_CACHE.get(tag)
+        if hit is not None:
+            _RASTER_CACHE.move_to_end(tag)
+            return dict(hit)
+    import tileraster  # noqa: PLC0415
+    card = json.loads(row["body"])
+    out = {"id": row["seq"], "key": card.get("key") or ""}
+    if row["job"]:
+        out["job"] = row["job"]
+    out["ansicht"] = tileraster.ansicht(card)
+    out["r"] = tileraster.to_wire(tileraster.render(card, profil))
+    with _RASTER_LOCK:
+        _RASTER_CACHE[tag] = out
+        while len(_RASTER_CACHE) > RASTER_CACHE:
+            _RASTER_CACHE.popitem(last=False)
+    return dict(out)
 
 
 def same_origin(request: Request) -> bool:
@@ -1185,11 +1243,17 @@ async def handle_interaction(data: dict, card: dict | None):
 
 @api.get("/inbox")
 def inbox(request: Request, since: int = 0, limit: int = 10):
+    tiles = wire_format(request) == TILES
     target = karten_target(request)
     if target is not None:
-        return karten_json("GET", f"/v1/geraet/inbox?since={int(since)}&limit={int(limit)}", target)
+        query = f"since={int(since)}&limit={int(limit)}" + (f"&format={TILES}" if tiles else "")
+        return karten_json("GET", f"/v1/geraet/inbox?{query}", tile_headers(request, target))
     rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT ?", (since, max(1, min(limit, 20))))
-    return {"cards": [card_out(r) for r in rows], "next": rows[-1]["seq"] if rows else since}
+    nxt = rows[-1]["seq"] if rows else since
+    if not tiles:
+        return {"cards": [card_out(r) for r in rows], "next": nxt}
+    profil = tile_profile(request)
+    return JSONResponse({"cards": [envelope(r, profil) for r in rows], "next": nxt}, headers={"X-PDC-Format": TILES})
 
 
 @api.get("/events")
@@ -1198,9 +1262,11 @@ async def events(request: Request, since: int = 0, once: int = 0,
     """Server-Sent Events: je Karte ein Ereignis mit id = seq; fortsetzbar über since bzw. Last-Event-ID."""
     if last_event_id and last_event_id.isdigit():
         since = max(since, int(last_event_id))
+    tiles = wire_format(request) == TILES
+    profil = tile_profile(request) if tiles else ""
     target = karten_target(request)
     if target is not None:
-        return await karten_events(target, since, once)
+        return await karten_events(tile_headers(request, target), since, once, tiles)
 
     sess = request.scope.get("pdc_session")
     entrance = request.scope.get("pdc_entrance", "")
@@ -1215,7 +1281,8 @@ async def events(request: Request, since: int = 0, once: int = 0,
             rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT 20", (last,))
             for r in rows:
                 last = r["seq"]
-                yield f"id: {last}\nevent: card\ndata: {json.dumps(card_out(r), ensure_ascii=False)}\n\n"
+                out = envelope(r, profil) if tiles else card_out(r)
+                yield f"id: {last}\nevent: card\ndata: {json.dumps(out, ensure_ascii=False)}\n\n"
             if once or await request.is_disconnected():
                 break
             if not rows:
@@ -1223,17 +1290,20 @@ async def events(request: Request, since: int = 0, once: int = 0,
                 if ticks % 30 == 0:
                     yield ": ping\n\n"
 
-    return StreamingResponse(stream(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    if tiles:
+        headers["X-PDC-Format"] = TILES
+    return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
 
 
-async def karten_events(target: dict, since: int, once: int):
+async def karten_events(target: dict, since: int, once: int, tiles: bool = False):
     """SSE vom Kartenverteiler durchreichen (Spec 023); endet, wenn er die Verbindung schließt (z. B. Sperre)."""
     import httpx  # noqa: PLC0415
     client = httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=KARTEN_SOCKET), base_url="http://karten",
                                timeout=httpx.Timeout(10.0, read=None))
     try:
-        req = client.build_request("GET", f"/v1/geraet/events?since={int(since)}&once={int(once)}", headers=target)
+        query = f"since={int(since)}&once={int(once)}" + (f"&format={TILES}" if tiles else "")
+        req = client.build_request("GET", f"/v1/geraet/events?{query}", headers=target)
         upstream = await client.send(req, stream=True)
     except Exception:  # noqa: BLE001
         await client.aclose()
@@ -1252,8 +1322,10 @@ async def karten_events(target: dict, since: int, once: int):
             await upstream.aclose()
             await client.aclose()
 
-    return StreamingResponse(relay(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    if upstream.headers.get("x-pdc-format") == TILES:   # Spec 042: Antwortkopf durchreichen
+        headers["X-PDC-Format"] = TILES
+    return StreamingResponse(relay(), media_type="text/event-stream", headers=headers)
 
 
 @app.post("/geraet/v1/kopplung")
@@ -1315,37 +1387,45 @@ async def internal_cards(req: Request, job: str = "", x_card_token: str | None =
 
 
 @app.get("/internal/render/{profile}")
-def internal_render(profile: str, req: Request, key: str = "", theme: str = "",
+def internal_render(profile: str, req: Request, key: str = "", theme: str = "", variante: str = "",
                     x_card_token: str | None = Header(None)):
-    """Karte als Bild im Profil picpak-400x300 (Spec 014, 021): PNG 400×300, vier Farben. Nur localhost, Card-Token.
+    """Karte als Bild aus dem Tile-Raster (Spec 014, 021, 042): PNG in Bildschirmgröße des Profils. Nur localhost,
+    Card-Token.
 
+    profile = playdate-400x240, r1-240x282 oder picpak-400x300 (``picpak`` = picpak-400x300).
     key = Kartenschlüssel; ohne key die Tageskarte von heute (heute-<Datum>). Neueste Karte mit diesem Schlüssel.
-    theme = Farbvariante (rot, gelb); ohne theme der Standard aus PDC_PICPAK_THEME, sonst rot.
+    theme = rot oder gelb (nur picpak; ohne theme der Standard aus PDC_PICPAK_THEME, sonst rot);
+    variante = Farbvariante aus assets/tilemap/pocket.json (mono, r1, picpak-rot, picpak-gelb), geht vor theme.
     """
     if not CARD_TOKEN or not hmac.compare_digest((x_card_token or "").encode(), CARD_TOKEN.encode()):
         raise HTTPException(403, "card token")
     client = req.client.host if req.client else ""
     if client not in LOCAL_HOSTS or any(h.decode() in req.headers for h in TS_HEADERS + FORWARD_HEADERS):
         raise HTTPException(403, "local only")
-    if profile not in ("picpak", "picpak-400x300"):
+    import tileraster  # noqa: PLC0415
+    profile = "picpak-400x300" if profile == "picpak" else profile
+    if profile not in tileraster.PROFILES:
         raise HTTPException(404, "unknown profile")
     key = key or f"heute-{time.strftime('%Y-%m-%d')}"
     if not cardlib.KEY_RE.fullmatch(key):
         raise HTTPException(400, "bad key")
-    try:
-        import picpak  # Pillow erst hier: ohne Pillow läuft der übrige Server weiter
-    except ImportError:
-        raise HTTPException(503, "Pillow fehlt: server/requirements.txt installieren (sudo pocket-update)") from None
-    if theme and theme not in picpak.THEMES:
+    if theme and theme not in ("rot", "gelb"):
         raise HTTPException(400, "unknown theme")
+    if variante and variante not in tileraster.tilemap().variants:
+        raise HTTPException(400, "unknown variant")
     rows = q("SELECT seq, job, body, ts FROM cards WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1",
              (key,))
     if not rows:
         raise HTTPException(404, "no card")
-    png = picpak.render_png(json.loads(rows[0]["body"]), theme or None)
-    return Response(png, media_type="image/png",
-                    headers={"Cache-Control": "no-store", "X-PDC-Card": str(rows[0]["seq"]),
-                             "X-PDC-Theme": picpak.theme_name(theme or None)})
+    var = variante or tileraster.variant_for(profile, theme or None)
+    try:
+        png = tileraster.to_png(tileraster.render(json.loads(rows[0]["body"]), profile), var)
+    except ImportError:   # Pillow erst hier: ohne Pillow läuft der übrige Server weiter
+        raise HTTPException(503, "Pillow fehlt: server/requirements.txt installieren (sudo pocket-update)") from None
+    headers = {"Cache-Control": "no-store", "X-PDC-Card": str(rows[0]["seq"]), "X-PDC-Variante": var}
+    if var.startswith("picpak-"):
+        headers["X-PDC-Theme"] = var[len("picpak-"):]
+    return Response(png, media_type="image/png", headers=headers)
 
 
 @api.get("/assets/{name}")

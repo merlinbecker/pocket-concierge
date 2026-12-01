@@ -30,11 +30,12 @@
 
 ## Paket C – Auslieferung und Formatweiche (nach B-API, mit Attrappe früher)
 
-- [ ] C001 `karten/pocket_karten/store.py`: Spalte `geraete.format` (Migration idempotent). `core.py`: `card_out(row, dev, fmt)` mit Hülle (Vertrag § 3), LRU über `(seq, profil)`, `inbox(…, fmt)`; `device_view` mit `format`.
-- [ ] C002 `app.py`: `X-PDC-Format` bzw. `?format=` bei `/v1/geraet/inbox` und `/v1/geraet/events`, Antwortkopf, `geraete.format` setzen. Tests `karten/tests/test_raster_weiche.py` (mit und ohne Kopf, Profil r1, Entfernen-Ereignisse unverändert).
-- [ ] C003 `server/main.py`: `/inbox` und `/events` ohne Verteiler mit Weiche und `X-PDC-Profil`; beim Durchreichen an den Verteiler Kopf und Query weitergeben; Antwortkopf durchreichen. Tests `server/tests/test_raster_weiche.py`; alle bestehenden Tests ohne Kopf bleiben grün (SC-004).
-- [ ] C004 PicPak nur noch aus dem Raster: `picpak_adapter.image/stamped`, `server/framepush.py`, `/internal/render/{profile}` (alle Profile, `?variante=`), `karten/pocket_karten/app.py` Vorschau → `to_png(render(…))`. ETag des Abrufs (Spec 039) über das neue PNG. Tests anpassen (`test_picpak_pull.py`, `test_framepush.py`).
-- [ ] C005 `/karten/` (`static/app.js`, `index.html`): Spalte „Format“ (alt bzw. `tiles-1`), Vorschau als `<img>` von der Vorschau-API statt `render.js`.
+- [x] C001 `karten/pocket_karten/store.py`: Spalte `geraete.format` (Migration idempotent). `core.py`: `card_out(row, dev, fmt)` mit Hülle (Vertrag § 3), LRU über `(seq, profil)`, `inbox(…, fmt)`; `device_view` mit `format`.
+- [x] C002 `app.py`: `X-PDC-Format` bzw. `?format=` bei `/v1/geraet/inbox` und `/v1/geraet/events`, Antwortkopf, `geraete.format` setzen. Tests `karten/tests/test_raster_weiche.py` (mit und ohne Kopf, Profil r1, Entfernen-Ereignisse unverändert).
+- [x] C003 `server/main.py`: `/inbox` und `/events` ohne Verteiler mit Weiche und `X-PDC-Profil`; beim Durchreichen an den Verteiler Kopf und Query weitergeben; Antwortkopf durchreichen. Tests `server/tests/test_raster_weiche.py`; alle bestehenden Tests ohne Kopf bleiben grün (SC-004).
+- [x] C004 PicPak nur noch aus dem Raster: `picpak_adapter.image/stamped`, `server/framepush.py`, `/internal/render/{profile}` (alle Profile, `?variante=`), `karten/pocket_karten/app.py` Vorschau → `to_png(render(…))`. ETag des Abrufs (Spec 039) über das neue PNG. Tests anpassen (`test_picpak_pull.py`, `test_framepush.py`).
+- [x] C005 `/karten/` (`static/app.js`, `index.html`): Spalte „Format“ (alt bzw. `tiles-1`), Vorschau als `<img>` von der Vorschau-API statt `render.js`.
+- Umsetzungsnotizen C: `geraete.format` ist `''` (nie abgerufen), `alt` oder `tiles-1`. `X-PDC-Profil` wirkt im Kartenverteiler nur bei Geräten der Art `web` (Web-Vorschau), sonst gilt `geraete.profil`; ohne Kartenverteiler bei jedem Client. LRU je `(seq, profil)` mit 512 Einträgen, in `core.py` und in `server/main.py` getrennt. `/internal/render/{profil}` kennt alle drei Profile, `?variante=` geht vor `?theme=`; Antwortkopf `X-PDC-Variante`, bei PicPak weiter `X-PDC-Theme`. Kein Rückfall-Schalter auf `picpak.render_png` (Vertrag § 6: `to_png` ersetzt es); `server/picpak.py` und seine Paritätstests bleiben bis G.
 
 ## Paket D – Web und R1 als Tile-Zeichner (parallel)
 
