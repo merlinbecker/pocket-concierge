@@ -1,5 +1,8 @@
 # Feature Specification: Bilderrahmen zu drei festen Zeiten
 
+> **Status:** ersetzt durch Spec 030 · Stand 2026-12-01  
+> Auch die stündlichen Zeiten aus Spec 030 sind überholt: Der Rahmen holt sein Bild selbst, wenn er aufwacht ([Spec 039](../039-karte-bei-abruf/spec.md)).
+
 **Feature Branch**: `picpak-feste-zeiten`
 
 **Created**: 2026-12-01

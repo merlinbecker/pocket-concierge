@@ -1,5 +1,8 @@
 # Feature Specification: Playdate-App aus der CI, Kopplung am Gerät
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt; die Kopplung am echten Playdate ist offen.
+
 **Feature Branch**: `037-playdate-build-kopplung`
 
 **Created**: 2026-12-01

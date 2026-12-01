@@ -1,5 +1,8 @@
 # Feature Specification: Kartenverteiler
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 039, 040 und 041 · Stand 2026-12-01  
+> Dienst, Geräteschlüssel und Vertraulichkeit gelten. Die Matrix kennt künftig nur `heute` (Spec 041), geprüft wird bei einer Gerätemeldung statt nach Zeitplan ([Spec 039](../039-karte-bei-abruf/spec.md)), der Eigentümer darf von außen alles, Inhalte bleiben 7 Tage ohne Bilder ([Spec 040](../040-karten-aufraeumen/spec.md)).
+
 **Feature Branch**: `main` (Spec-Ordner `specs/023-kartenverteiler`; gebaut wird erst nach Freigabe des Nutzers)
 
 **Created**: 2026-11-30

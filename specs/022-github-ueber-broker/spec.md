@@ -1,5 +1,8 @@
 # Feature Specification: GitHub über den Broker („Fähigkeit statt Geheimnis“)
 
+> **Status:** teilweise umgesetzt · Stand 2026-12-01  
+> Phasen 0–5 sind gebaut, Standard bleibt „direkt“; Phasen 6 und 7 offen. Freigaben gibt der Eigentümer auch von außen ohne Step-up ([Spec 034](../034-broker-ohne-stepup/spec.md)).
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30
