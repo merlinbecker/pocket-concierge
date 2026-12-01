@@ -100,6 +100,10 @@ Der Server läuft in UTC, der Nutzer denkt in Ortszeit. Alle Zeitangaben des Nut
 - Server: wandelt zu 16-Bit-WAV, Whisper rechnet auf 16 kHz um.
 - Später optional: Tiefpass vor dem Downsampling und IMA-ADPCM in C.
 
+## Eine Ansicht mit Interaktionsfenster (Spec 033)
+
+Interaktive Geräte zeigen nur eine Karte, die Übersichtskarte (neueste Tages- bzw. Abendkarte). Alles andere – Quittungen, Antworten, Fragen, Fehler, Auswahl – erscheint nacheinander in einem Fenster darüber; B bzw. eine Auswahl schließt es, danach ist man wieder auf der Übersichtskarte. Die Regel liegt nur in der Darstellung; Server und Kartenverteiler liefern Karten wie bisher. Web zuerst, Playdate und R1 folgen.
+
 ## Ausgangspuffer der Clients (Spec 031)
 
 Jede Aufnahme bekommt beim Aufnehmen eine ID und landet zuerst im Ausgangspuffer des Clients (Web: IndexedDB; Playdate und R1 mit Spec 028). Ein Hintergrund-Worker sendet sie in Chunks, älteste zuerst, mit Backoff bis 5 Minuten und sofort, sobald wieder Netz da ist; die Bedienung blockiert nie, die Fußzeile zeigt Bytes und wartende Aufnahmen. Der Server erkennt Wiederholungen an der ID (Chunks idempotent, `GET /rec/{id}` mit vorhandenen Chunks, doppeltes `done` → `already`), in beiden Weichen der Eingangs-Queue.

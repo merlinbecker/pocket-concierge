@@ -11,16 +11,17 @@
   <main>
     <section class="device" aria-label="Display">
       <div id="screen-wrap" class="screen-wrap">
-        <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Karte"></canvas>
+        <canvas id="screen" width="400" height="240" tabindex="0" aria-label="Übersichtskarte"></canvas>
+        <canvas id="window" class="window" width="400" height="240" aria-label="Interaktionsfenster" hidden></canvas>
       </div>
     </section>
     <nav class="bar" aria-label="Bedienung">
       <div class="bar-inner">
         <div class="pad" aria-label="Tasten wie am Playdate">
-          <button id="prev" type="button" title="Vorherige Karte (←)" aria-label="Vorherige Karte">◀</button>
+          <button id="prev" type="button" title="Vorherige Karte (←)" aria-label="Vorherige Karte" hidden>◀</button>
           <button id="up" type="button" title="Hoch (↑)" aria-label="Hoch">▲</button>
           <button id="down" type="button" title="Runter (↓)" aria-label="Runter">▼</button>
-          <button id="next" type="button" title="Nächste Karte (→)" aria-label="Nächste Karte">▶</button>
+          <button id="next" type="button" title="Nächste Karte (→)" aria-label="Nächste Karte" hidden>▶</button>
           <button id="a" type="button" class="a" title="Aktionen öffnen bzw. wählen (A, Enter)"><span class="long">Aktionen</span><span class="short" aria-hidden="true">A</span></button>
           <button id="b" type="button" class="b" title="Zurück (B, Esc)" aria-label="Zurück">B</button>
         </div>
@@ -44,9 +45,7 @@
     </div>
     <p class="status"><span id="link" class="link">offline</span> · <span id="profile" class="profile">Kartenprofil 400×240, 1 Bit</span></p>
     <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
-    <h2>Letzte Karten</h2>
-    <ol id="recent" class="recent"></ol>
-    <p class="keys">← → blättern · ↑ ↓ Fokus bzw. Auswahl · A oder Enter: Aktionen · B oder Esc: zurück · T: Text eingeben · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
+    <p class="keys">Eine Ansicht: die Übersichtskarte; Antworten, Fragen und Quittungen erscheinen im Fenster darüber · ↑ ↓ Fokus bzw. Auswahl · A oder Enter: Aktionen · B oder Esc: Aktionen bzw. Fenster schließen · T: Text eingeben · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
     <button id="logout" type="button" class="logout">Abmelden</button>
   </div>
   <script src="render.js"></script>

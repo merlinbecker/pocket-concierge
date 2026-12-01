@@ -121,3 +121,11 @@ body.typing .text-form { display: flex; position: fixed; z-index: 5; left: 8px; 
 .sites .zone { font-size: 12px; margin-left: 8px; opacity: .7; }
 .sites li.off { opacity: .45; }
 .sites li.off .title { font-size: 18px; }
+
+/* Spec 033: Interaktionsfenster über der Übersichtskarte */
+body.app .screen-wrap { position: relative; }
+canvas.window { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;
+  outline: 3px solid var(--fg); box-shadow: 0 6px 28px var(--shadow); }
+canvas.window[hidden] { display: none; }
+canvas.dim { filter: opacity(0.45); }
+.pad button[hidden] { display: none; }
