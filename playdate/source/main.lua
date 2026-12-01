@@ -2,11 +2,15 @@
 -- A halten = sprechen, A tippen = Aktionen öffnen bzw. im Overlay bestätigen, B = Overlay schließen,
 -- ◀ ▶ = Karten blättern, ▲ ▼ und Kurbel = Fokus über die Einträge bzw. Auswahl im Overlay
 -- (ohne Einträge scrollt die Kurbel). Bedienung wie Web (Spec 012), Kurbel mit Rastung (Spec 028 A).
+-- Ohne Schlüssel zuerst die Kopplung am Gerät (Spec 037): Adresse eingeben, Code auf /karten/ bestätigen.
+-- Systemmenü: „Neu koppeln“, „Server ändern“.
 
 import "CoreLibs/graphics"
 import "CoreLibs/timer"
-import "config"
+import "CoreLibs/keyboard"
+import "settings"   -- statt import "config": pdc bricht bei fehlenden Imports ab (Spec 037)
 import "net"
+import "pairing"
 import "recorder"
 import "outbox"
 import "inbox"
@@ -98,6 +102,7 @@ end
 local aInOverlay = false   -- A wurde bei offenem Overlay gedrückt: Loslassen bestätigt, keine Aufnahme
 
 function playdate.AButtonDown()
+  if Pairing.active then return end
   aInOverlay = state.actions ~= nil
   if aInOverlay then return end
   holdTimer = playdate.timer.performAfterDelay(HOLD_MS, function()
@@ -107,6 +112,7 @@ function playdate.AButtonDown()
 end
 
 function playdate.AButtonUp()
+  if Pairing.active then Pairing.onA(); return end
   if aInOverlay then
     aInOverlay = false
     activate()
@@ -120,15 +126,15 @@ function playdate.AButtonUp()
 end
 
 function playdate.BButtonDown() state.actions = nil end
-function playdate.leftButtonDown() if not state.actions then show(index - 1) end end
-function playdate.rightButtonDown() if not state.actions then show(index + 1) end end
-function playdate.upButtonDown() step(-1) end
-function playdate.downButtonDown() step(1) end
+function playdate.leftButtonDown() if not state.actions and not Pairing.active then show(index - 1) end end
+function playdate.rightButtonDown() if not state.actions and not Pairing.active then show(index + 1) end end
+function playdate.upButtonDown() if not Pairing.active then step(-1) end end
+function playdate.downButtonDown() if not Pairing.active then step(1) end end
 
 -- Kurbel: je CRANK_STEP Grad ein Schritt wie ▲ ▼; ohne Einträge und ohne Overlay stufenlos scrollen
 local function crank()
   local change = playdate.getCrankChange()
-  if change == 0 or Recorder.recording then return end
+  if change == 0 or Recorder.recording or Pairing.active then return end
   if not state.actions and #layout.focusables == 0 then
     scrollBy(change)
     return
@@ -156,21 +162,48 @@ local function footer()
     parts[#parts + 1] = waitText or string.format("%d ausstehend", Outbox.pending())
     return table.concat(parts, " · ")
   end
+  if Net.unauthorized then return "Schlüssel ungültig: Menü > Neu koppeln" end
   if not Net.enabled then return "kein Netz" end
   return "bereit"
 end
 
+-- Systemmenü (Spec 037): Kartenspeicher und Schlüssel löschen, bei „Server ändern“ auch die Adresse.
+-- Der Puffer (outbox) bleibt und geht an den neu gekoppelten Server.
+local function repair(changeServer)
+  if Recorder.recording then Recorder.stop() end
+  if changeServer then Settings.forgetServer() else Settings.forgetKey() end
+  Inbox.reset()
+  pendingByCard, index = {}, 0
+  state = { scroll = 0, focus = 1, actions = nil, pending = {} }
+  Net.unauthorized = false
+  Pairing.begin(changeServer)
+end
+
+Pairing.onDone = function()
+  Inbox.nextPoll = 0   -- gleich die Karten des neuen Geräts holen
+end
+
 local function init()
   math.randomseed(playdate.getSecondsSinceEpoch())
+  Settings.load()
   Outbox.load()
   Inbox.load()
   if #Inbox.cards > 0 then show(#Inbox.cards) end
+  local menu = playdate.getSystemMenu()
+  menu:addMenuItem("Neu koppeln", function() repair(false) end)
+  menu:addMenuItem("Server ändern", function() repair(true) end)
   Net.init()
+  if not Settings.paired() then Pairing.begin(false) end
 end
 
 function playdate.update()
   playdate.timer.updateTimers()
   Recorder.update()
+  if Pairing.active then
+    Pairing.update()
+    Pairing.draw()
+    return
+  end
   if not Recorder.recording then
     Outbox.update()
     Inbox.update()

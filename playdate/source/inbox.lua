@@ -14,6 +14,12 @@ local function save()
   playdate.datastore.write({ cards = Inbox.cards, since = Inbox.since }, "inbox")
 end
 
+-- Neu koppeln bzw. Server ändern (Spec 037): Karten und Abrufstand gehören zum alten Gerät
+function Inbox.reset()
+  Inbox.cards, Inbox.since, Inbox.nextPoll = {}, 0, 0
+  playdate.datastore.delete("inbox")
+end
+
 -- Neue Karte einsortieren wie die Web-UI: gleicher Schlüssel ersetzt (neue Fassung, z. B. nach dem
 -- Abhaken), ein Ergebnis ersetzt die Statuskarten seines Jobs. false = schon vorhanden bzw. überholt.
 function Inbox.add(card)
