@@ -1,5 +1,8 @@
 # Feature Specification: Kartenprofil „picpak-400x300“ für einen E-Ink-Bilderrahmen
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 021 und 042 · Stand 2026-12-01  
+> Das Profil `picpak-400x300` gilt. Layout und Farben kommen aus [Spec 021](../021-picpak-farbe/spec.md); das Bild entsteht künftig nur aus der Tilemap (Spec 042).
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 007 bis 013)
 
 **Created**: 2026-11-30

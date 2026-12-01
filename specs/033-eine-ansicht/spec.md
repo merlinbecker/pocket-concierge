@@ -1,5 +1,8 @@
 # Feature Specification: Eine Ansicht mit Interaktionsfenster
 
+> **Status:** teilweise umgesetzt · Stand 2026-12-01  
+> Eine Ansicht mit Fenster gilt und ist im Web gebaut; Playdate und R1 folgen mit dem Tile-Raster (Spec 042).
+
 **Feature Branch**: `eine-ansicht`
 
 **Created**: 2026-12-01

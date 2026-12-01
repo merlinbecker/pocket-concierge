@@ -1,0 +1,58 @@
+# Specs: Übersicht und Stand
+
+Stand 2026-12-01. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
+
+## Was heute gilt
+
+Es gibt nur noch eine Karte, die Tageskarte `heute`, und zwar für alle Geräte. Die Abendkarte und das Layout `day-summary` entfallen; der Abschluss am Abend ist eine Ansicht derselben Karte in der Phase `abend` (Spec 041). Die Tilemap wird das einzige Medium: Der Server rendert jede Karte zu einem Raster aus Tile-IDs, die Geräte zeichnen nur noch Tiles, das Bild für den Bilderrahmen entsteht ebenfalls aus der Tilemap, und das Aktionsmenü fällt weg (Spec 042). Karten werden geprüft, wenn sich ein Gerät meldet, nicht nach einem Timer; der Concierge wird nie von selbst tätig, einen eigenen Wecker für ihn gibt es nicht (Spec 039, Spec 038 verworfen). Zwischen Tailnet und außen gibt es für den Eigentümer keinen Unterschied mehr: Wer als GitHub-Eigentümer angemeldet ist, darf im Broker und im Kartenverteiler alles (Spec 034, 040). Die Eingangs-Queue hat Vorrang vor allem anderen (Spec 024). Karteninhalte bleiben 7 Tage, Bilder werden nicht gespeichert (Spec 040).
+
+Spec 042 ist in Arbeit und liegt noch auf einem eigenen Branch; Spec 041 ist seit dem Abend des 01.12. auf `main`.
+
+## Alle Specs
+
+Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht in der Spalte daneben), **teils ersetzt** (Teile gelten weiter, siehe Statuszeile), **offen** oder **verworfen**.
+
+| Nr. | Titel | Status | Ersetzt durch | Inhalt |
+|---|---|---|---|---|
+| [001](001-wartungsfenster/spec.md) | Nächtliches Wartungsfenster | umgesetzt | – | Nächtliches Wartungsfenster für Updates und Neustarts, verschiebbar. |
+| [002](002-eingangs-queue/spec.md) | Eingangs-Queue | ersetzt | 024 | Erste Fassung der Eingangs-Queue für alle Eingänge. |
+| [003](003-quota-management/spec.md) | Quota-Management | umgesetzt | – | Gemeinsame Quota: Limit erkennen, Reset-Zeit, Vorrang, Statistik. |
+| [004](004-device-gateway-push/spec.md) | Device-Gateway mit Push und Pub/Sub | ersetzt | 023 | Geräte-Gateway mit Push und Pub/Sub für Karten. |
+| [005](005-rechte-broker/spec.md) | Rechte-Broker (Geheimnisse, Freigaben, stellvertretende Nutzung) | umgesetzt, teils ersetzt | 034 | Rechte-Broker mit OpenBao: Geheimnisse, Freigaben, stellvertretende Nutzung. |
+| [006](006-kartenlogik/spec.md) | Kartenlogik | teilweise umgesetzt, teils ersetzt | 023 und 042 | Karten prüfen, reparieren, versionieren; kaputtes JSON wird Textkarte. |
+| [007](007-web-poc/spec.md) | Web-UI als erster Geräte-POC | umgesetzt, teils ersetzt | 033 und 042 | Web-UI als erstes Gerät. |
+| [008](008-zugang-von-aussen/spec.md) | Zugang von außen zur Web-UI | umgesetzt, teils ersetzt | 015 | Web-UI öffentlich über Tailscale Funnel. |
+| [009](009-erinnerungen/spec.md) | Erinnerungen | umgesetzt | – | Erinnerungen mit `pocket-remind` und Rückfallkarte ohne Modell. |
+| [010](010-tilemap-und-schrift/spec.md) | Tilemap und Bitmap-Schrift als Dateien | umgesetzt, erweitert | 042 | Tilemap und Bitmap-Schrift als Dateien. |
+| [011](011-frontdoor/spec.md) | Frontdoor für mehrere Webseiten mit gemeinsamem Login | umgesetzt | – | Frontdoor (nginx) für mehrere Webseiten mit gemeinsamer Anmeldung. |
+| [012](012-kartendarstellung/spec.md) | Kartendarstellung – bildschirmfüllend, dezenter Rahmen, Aktionen statt Knöpfen | umgesetzt, teils ersetzt | 042 | Karten bildschirmfüllend mit dezentem Rahmen, Aktionen statt Knöpfen. |
+| [013](013-karte-heute/spec.md) | Karte „Heute“ als festes Layout (Karten-DSL 1.3) | umgesetzt, teils ersetzt | 032 und 041 | Tageskarte „Heute“ als festes Layout (Karten-DSL 1.3). |
+| [014](014-profil-picpak/spec.md) | Kartenprofil „picpak-400x300“ für einen E-Ink-Bilderrahmen | umgesetzt, teils ersetzt | 021 und 042 | Kartenprofil `picpak-400x300` für den E-Ink-Bilderrahmen. |
+| [015](015-frontdoor-github-login/spec.md) | Frontdoor-Anmeldung über GitHub und ein Eingang auf 443 | umgesetzt | – | Anmeldung über GitHub, ein öffentlicher Eingang auf 443. |
+| [016](016-haertung-h1/spec.md) | Härtung H1 – Agenten ohne allgemeines sudo, privilegierte Aktionen über den Broker | umgesetzt | – | Härtung H1: Agenten ohne allgemeines sudo, privilegierte Aktionen über den Broker. |
+| [017](017-web-konten/spec.md) | Weitere GitHub-Konten für die Webseite | umgesetzt | – | Weitere GitHub-Konten mit Rechten je Seite. |
+| [018](018-broker-oeffentlich/spec.md) | Rechte-Broker öffentlich für den Eigentümer, Zonen der Seiten auf der Startseite | umgesetzt, teils ersetzt | 034 | Broker von außen für den Eigentümer, Zonen der Seiten. |
+| [019](019-architektur-ui/spec.md) | Architektur-UI für die Repos der Bau-Rolle, Diagramme mit PlantUML C4 | teilweise umgesetzt | – | Architektur-Seite aus Specs und arc42, Diagramme als PlantUML C4. |
+| [020](020-bilderrahmen-upload/spec.md) | Automatischer Upload der Karten auf den Bilderrahmen | ersetzt | 039 | Automatischer Upload der Tageskarte auf den Bilderrahmen. |
+| [021](021-picpak-farbe/spec.md) | PicPak mit eigenem Layout, Innenabstand und vier Farben | umgesetzt, teils ersetzt | 032 und 042 | PicPak mit eigenem Layout, Innenabstand und vier Farben. |
+| [022](022-github-ueber-broker/spec.md) | GitHub über den Broker („Fähigkeit statt Geheimnis“) | teilweise umgesetzt | – | GitHub-Zugriff der Rollen über den Broker statt mit eigenem Token. |
+| [023](023-kartenverteiler/spec.md) | Kartenverteiler | umgesetzt, teils ersetzt | 039, 040 und 041 | Kartenverteiler als eigener Dienst: Geräte, Schlüssel, Matrix, Vertraulichkeit. |
+| [024](024-eingangs-queue-triage/spec.md) | Eingangs-Queue mit Triage und Ausgang | umgesetzt | – | Eingangs-Queue als eigener Dienst mit Triage und Ausgang. |
+| [025](025-quittung-am-geraet/spec.md) | Quittung am Herkunftsgerät | umgesetzt | – | Quittung nur am Herkunftsgerät, Antworten über den Rückkanal. |
+| [026](026-picpak-acht-zeilen/spec.md) | PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt | ersetzt | 032 | PicPak-Tageskarte mit 8 Zeilen und wählbarem Schwerpunkt. |
+| [027](027-picpak-feste-zeiten/spec.md) | Bilderrahmen zu drei festen Zeiten | ersetzt | 030, dann 039 | Bilderrahmen-Upload zu drei festen Zeiten. |
+| [028](028-tageskarte-playdate-r1/spec.md) | Tageskarte auf Playdate und Rabbit R1 | umgesetzt, teils ersetzt | 042 | Tageskarte auf Playdate und Rabbit R1. |
+| [029](029-transkription-broker/spec.md) | Transkription über den Rechte-Broker | umgesetzt | – | Transkription mit Voxtral, Schlüssel im Broker. |
+| [030](030-picpak-stuendlich/spec.md) | Bilderrahmen stündlich mit Start und Abschluss | ersetzt | 039 | Bilderrahmen-Upload stündlich mit Start und Abschluss. |
+| [031](031-ausgangspuffer/spec.md) | Ausgangspuffer für Aufnahmen (Web) | umgesetzt | – | Ausgangspuffer für Aufnahmen im Browser. |
+| [032](032-tageskarte-gerade-dran/spec.md) | Tageskarte fest 3 + 3 mit „Gerade dran“ | umgesetzt | – | Tageskarte fest 3 + 3 mit „Gerade dran“. |
+| [033](033-eine-ansicht/spec.md) | Eine Ansicht mit Interaktionsfenster | teilweise umgesetzt | – | Eine Übersichtskarte, alles andere als Fenster darüber. |
+| [034](034-broker-ohne-stepup/spec.md) | Rechte-Broker von außen ohne Step-up | umgesetzt | – | Broker von außen ohne Step-up. |
+| [035](035-r1-qr-karten/spec.md) | QR-Code für den R1 direkt auf /karten/ | umgesetzt | – | QR-Code für den R1 direkt auf `/karten/`. |
+| [036](036-picpak-stand/spec.md) | „Stand HH:MM“ in der Fußzeile des Bilderrahmens | umgesetzt | – | „Stand HH:MM“ in der Fußzeile des Bilderrahmens. |
+| [037](037-playdate-build-kopplung/spec.md) | Playdate-App aus der CI, Kopplung am Gerät | umgesetzt | – | Playdate-App aus der CI, Kopplung per Gerätecode. |
+| 038 | Interne Erinnerung für den Concierge | verworfen | – | Wecker für den Concierge selbst; PR #18 geschlossen, kein Ordner auf `main`. |
+| [039](039-karte-bei-abruf/spec.md) | Karte bei Abruf prüfen | teilweise umgesetzt | – | Karte bei jeder Gerätemeldung prüfen, Bilderrahmen holt sein Bild selbst. |
+| [040](040-karten-aufraeumen/spec.md) | Kartenverteiler aufräumen (Matrix, Rechte von außen, Aufbewahrung) | umgesetzt | – | Kartenverteiler aufräumen: Matrix, Rechte von außen, 7 Tage ohne Bilder. |
+| [041](041-nur-heute/spec.md) | Nur noch die Tageskarte (Abschluss als Phase „abend“) | umgesetzt | – | Nur `heute` für alle Geräte; Abendkarte und `day-summary` entfallen, der Abschluss wird Phase `abend`. |
+| 042 | Karten als Tile-Raster | offen | – | Server rendert ein Raster aus Tile-IDs, Geräte zeichnen nur Tiles, das PicPak-Bild entsteht aus der Tilemap. |

@@ -1,5 +1,8 @@
 # Feature Specification: Architektur-UI für die Repos der Bau-Rolle, Diagramme mit PlantUML C4
 
+> **Status:** teilweise umgesetzt · Stand 2026-12-01  
+> Phasen 0–4 sind gebaut und in Betrieb; Phase 5 (Status aus GitHub, Broker-Route, Unteragenten) ist zurückgestellt.
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30

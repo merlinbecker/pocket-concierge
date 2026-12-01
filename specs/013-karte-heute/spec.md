@@ -1,5 +1,8 @@
 # Feature Specification: Karte „Heute“ als festes Layout (Karten-DSL 1.3)
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 032 und 041 · Stand 2026-12-01  
+> Das feste Layout `day` gilt, heute fest 3 + 3 mit „Gerade dran“ ([Spec 032](../032-tageskarte-gerade-dran/spec.md)). Die Abendkarte `day-summary` entfällt; der Abschluss ist Phase `abend` derselben Karte ([Spec 041](../041-nur-heute/spec.md)).
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 007 bis 012)
 
 **Created**: 2026-11-30

@@ -1,5 +1,8 @@
 # Feature Specification: PicPak mit eigenem Layout, Innenabstand und vier Farben
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 032 und 042 · Stand 2026-12-01  
+> Eigenes Layout, Innenabstand und vier Farben gelten. Die Zeilen folgen [Spec 032](../032-tageskarte-gerade-dran/spec.md); das Bild entsteht künftig nur aus der Tilemap (Spec 042).
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 007 bis 020)
 
 **Created**: 2026-11-30

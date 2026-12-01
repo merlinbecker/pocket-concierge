@@ -1,5 +1,8 @@
 # Feature Specification: QR-Code für den R1 direkt auf /karten/
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt; der Scan am echten R1 ist offen.
+
 **Feature Branch**: `035-r1-qr-karten`
 
 **Created**: 2026-12-01

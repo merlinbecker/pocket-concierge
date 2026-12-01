@@ -1,5 +1,8 @@
 # Feature Specification: PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt
 
+> **Status:** ersetzt durch Spec 032 · Stand 2026-12-01  
+> Fest 3 + 3 mit „Gerade dran“ ([Spec 032](../032-tageskarte-gerade-dran/spec.md)); `day.focus` hat keine Wirkung mehr.
+
 **Feature Branch**: `026-picpak-acht-zeilen`
 
 **Created**: 2026-12-01
