@@ -10,6 +10,7 @@ Dieses Kapitel zeigt vierzehn Abläufe. Jeder erklärt eine Entscheidung: warum 
 | 2 | [Vom Auftrag zur Karte und zurück](#ablauf-2-vom-auftrag-zur-karte-und-zurück) | Der Agent ist entkoppelt, der Server prüft jede Karte | gebaut, heutiger Standardweg |
 | 3 | [Eingabe ablegen, einordnen, im Batch abarbeiten](#ablauf-3-eingabe-ablegen-einordnen-im-batch-abarbeiten) | Ablegen wartet auf kein Modell; Arbeit nach Themen, nur mit Quota | gebaut, wirkt mit `PDC_EINGANG_MODE=queue` |
 | 4 | [Karten verteilen, Präsenz und überall abhaken](#ablauf-4-karten-verteilen-präsenz-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | gebaut, parallel zum Bestand |
+| 4b | [Rabbit R1: koppeln, Tageskarte, Diktat](#ablauf-4b-rabbit-r1-koppeln-tageskarte-diktat) | Ein Gerät ohne Tailnet und Anmeldung, nur mit Geräteschlüssel | gebaut, standardmäßig aus |
 | 5 | [Tageskarte auf den Bilderrahmen](#ablauf-5-tageskarte-auf-den-bilderrahmen) | Ein Dienst lädt hoch, ohne das Token zu kennen | gebaut, standardmäßig aus |
 | 6 | [Quota: Pause und geordnet weitermachen](#ablauf-6-quota-pause-und-geordnet-weitermachen) | Nach dem Limit nicht wecken, danach in der richtigen Reihenfolge | gebaut |
 | 7 | [Erinnerung ohne Modell](#ablauf-7-erinnerung-ohne-modell) | Pünktlich auch bei Quota-Pause | gebaut |
@@ -186,6 +187,34 @@ C -> K : bestätigte Karte
 ```
 
 Einzelheiten: **Präsenz und Aktualisierungsprofile:** Ein Gerät gilt als verbunden bei offenem SSE-Strom, Abruf in den letzten 120 s oder bekanntem Weckplan (`next_poll_eta`). Profil `live` (Web, Playdate): Push sofort, solange verbunden; nicht verbundene bekommen nichts gepusht, nur beim Abruf den Stand. Profil `zeitplan` (PicPak): wenige Zeitpunkte am Tag (Standard 05:30, 12:00, 18:00) mit Rotation der Kartentypen. Wird ein Gerät aktiv, fordert der Kartenverteiler fehlende Karten mit Auffrischregel (Standard `heute=heute-{T}`) höchstens einmal je 30 Minuten bei der Quelle an und liefert nach `PKK_ANFORDERN_FRIST_S` (90 s) die letzte vorhandene. Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
+
+### Ablauf 4b: Rabbit R1: koppeln, Tageskarte, Diktat
+
+**Warum:** Der R1 ist nicht im Tailnet und kann sich nicht anmelden. Deshalb ist der Geräteschlüssel der einzige Nachweis: Er kommt im Fragment des QR-Codes aufs Gerät (nie zum Server als URL, nie ins Protokoll), und von außen gilt nur er, hinter zwei Schaltern des Nutzers (ADR 66). Alles andere läuft wie bei Web und Playdate: Karten vom Kartenverteiler, Eingaben über pocket-server und die Weiche zur Eingangs-Queue ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B; gebaut, nicht am Gerät erprobt).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+actor "Nutzer" as U
+participant "R1\n(Creation)" as R
+participant "Frontdoor\n+ pocket-server" as S
+participant "Karten-\nverteiler" as K
+U -> K : Gerät „R1“ anlegen\n(/karten/, Tailnet)
+U -> R : QR scannen\n(/r1/#k=pkd_…)
+R -> R : Schlüssel speichern,\nFragment entfernen
+R -> S : GET /events\nX-Token: pkd_…
+S -> K : Schlüssel prüfen,\nStrom durchreichen
+K --> R : Tageskarte
+== Abhaken ==
+R -> S : POST /interaction\ncheck t1
+S -> K : weiter wie Ablauf 4
+== Diktat ==
+R -> S : PUT /rec/…/chunk/n,\nPOST …/done (s16le)
+S -> S : submit_input\n(Queue oder Inbox)
+@enduml
+```
 
 ### Ablauf 5: Tageskarte auf den Bilderrahmen
 

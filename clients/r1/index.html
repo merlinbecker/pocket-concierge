@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=240, initial-scale=1, user-scalable=no">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Pocket Concierge R1</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- R1-Creation (Spec 028 B): Karten im Profil r1-240x282, Zugang nur mit Geräteschlüssel pkd_… -->
+  <canvas id="screen" width="240" height="282" tabindex="0" aria-label="Karte"></canvas>
+  <form id="key-form" hidden>
+    <p>Geräteschlüssel von <b>/karten/</b> eingeben oder den QR-Code der Creation erneut scannen.</p>
+    <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="pkd_…" aria-label="Geräteschlüssel">
+    <button type="submit">Speichern</button>
+    <p id="key-msg" class="msg"></p>
+  </form>
+  <script src="render.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

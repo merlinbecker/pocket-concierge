@@ -43,6 +43,10 @@ frontdoor_settings() {
   # Spec 018: /broker/ auch öffentlich, nur für den Eigentümer, Ändern mit GitHub-Step-up; 0 = nur Tailnet
   FRONTDOOR_BROKER_PUBLIC="${POCKET_FRONTDOOR_BROKER_PUBLIC:-1}"
   [[ $FRONTDOOR_BROKER_PUBLIC == 0 ]] || FRONTDOOR_BROKER_PUBLIC=1
+  # Spec 028 B: R1-Seite und Geräte-API von außen (nur Geräteschlüssel); Standard 0 = nur Tailnet.
+  # Wirkt nur zusammen mit PDC_PUBLIC_DEVICES=1 in server.env.
+  FRONTDOOR_DEVICES_PUBLIC="${POCKET_FRONTDOOR_GERAETE_PUBLIC:-0}"
+  [[ $FRONTDOOR_DEVICES_PUBLIC == 1 ]] || FRONTDOOR_DEVICES_PUBLIC=0
   # Eingang (Spec 015): wie in der aktiven Konfiguration, damit pocket-site den Modus nie ändert.
   # Nur setup-host.sh stellt ihn um (FRONTDOOR_ENTRANCE nach frontdoor_settings setzen).
   if frontdoor_conf_shared; then FRONTDOOR_ENTRANCE=shared; else FRONTDOOR_ENTRANCE=separate; fi
@@ -60,7 +64,7 @@ frontdoor_py() {
   "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
     --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
     --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" \
-    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --karten-socket "${FRONTDOOR_KARTEN_SOCKET:-}" --eingang-socket "${FRONTDOOR_EINGANG_SOCKET:-}" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
+    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --karten-socket "${FRONTDOOR_KARTEN_SOCKET:-}" --eingang-socket "${FRONTDOOR_EINGANG_SOCKET:-}" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --devices-public "${FRONTDOOR_DEVICES_PUBLIC:-0}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
 }
 
 # nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).

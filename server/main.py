@@ -71,6 +71,12 @@ ASSETS_DIR = Path(os.path.expanduser(os.environ.get("PDC_ASSETS_DIR") or
                                      str(Path(__file__).resolve().parent.parent / "assets"))).resolve()
 CHUNK_MAX = 64 * 1024
 BODY_MAX = 64 * 1024
+# R1-Creation (Spec 028 B): statische Seite unter /r1/, Standard <repo>/clients/r1
+R1_DIR = Path(os.path.expanduser(os.environ.get("PDC_R1_DIR") or
+                                 str(Path(__file__).resolve().parent.parent / "clients" / "r1"))).resolve()
+# Geräte von außen (Spec 028 B, ADR 66): öffentlich nur /r1/ und die Geräte-API, nur mit Geräteschlüssel pkd_…
+# (nie das gemeinsame Token, nie eine Web-Sitzung). Standard aus; umschalten nur durch den Nutzer.
+PUBLIC_DEVICES = os.environ.get("PDC_PUBLIC_DEVICES", "0") == "1"
 
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "rec").mkdir(exist_ok=True)
@@ -166,6 +172,10 @@ LOCAL_PATHS = {"/health", "/internal/cards", "/internal/render/picpak", "/intern
 TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
+R1_PREFIX = "/r1/"
+# Öffentlich erlaubte Geräte-Pfade mit PDC_PUBLIC_DEVICES=1 (ohne /assets/ und /geraet/: Kopplung bleibt im Tailnet)
+PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"}
+PUBLIC_DEVICE_PREFIXES = ("/rec/", R1_PREFIX)
 UI = "/concierge/"
 API_PREFIX = "/concierge/api"
 GFX_PREFIX = "/concierge/gfx/"
@@ -203,7 +213,7 @@ def zone_of(path: str) -> str:
     if (path == "/" or path in WEB_FILES or path in LEGACY
             or path.startswith(("/auth/", UI, "/web/"))):
         return "web"
-    if path in DEVICE_PATHS or path.startswith(("/rec/", "/assets/", "/geraet/")):
+    if path in DEVICE_PATHS or path == "/r1" or path.startswith(("/rec/", "/assets/", "/geraet/", R1_PREFIX)):
         return "device"
     return "other"
 
@@ -249,6 +259,8 @@ def check_access(path: str, entrance: str, headers: dict[bytes, bytes]) -> tuple
     Sitzung bzw. Geräte-Token prüfen danach die Endpunkte selbst.
     """
     zone = zone_of(path)
+    if entrance == "public" and zone == "device" and public_device_path(path):
+        return None   # nur Geräteschlüssel, geprüft in require_token (Spec 028 B)
     if zone == "other" or (entrance == "public" and zone != "web"):
         return 404, "Not Found"
     if entrance == "public":
@@ -264,6 +276,11 @@ def check_access(path: str, entrance: str, headers: dict[bytes, bytes]) -> tuple
     if entrance == "local" and (path in LOCAL_PATHS or zone == "web" or ALLOW_LOCAL):
         return None
     return 403, "Zugang nur über tailscale serve"
+
+
+def public_device_path(path: str) -> bool:
+    """Spec 028 B (ADR 66): Pfad, den ein Gerät mit PDC_PUBLIC_DEVICES=1 von außen erreichen darf."""
+    return PUBLIC_DEVICES and (path in PUBLIC_DEVICE_PATHS or path.startswith(PUBLIC_DEVICE_PREFIXES))
 
 
 def strip_identity(headers: list) -> list:
@@ -358,8 +375,12 @@ def require_token(request: Request, x_token: str | None = Header(None)):
     """Geräte-API: gemeinsames Token (Spec 007) bzw. eigener Geräteschlüssel (Spec 023, beim Kartenverteiler geprüft).
 
     Im Modus karten zählt auch das gemeinsame Token nur noch als Gerät „Playdate (Bestand)“ (sperrbar).
-    Ist das Gerät beim Kartenverteiler bekannt, stehen Name und ID im Request-Scope (Spec 025, W3)."""
-    if legacy_token(x_token) and KARTEN_MODE != "karten":
+    Ist das Gerät beim Kartenverteiler bekannt, stehen Name und ID im Request-Scope (Spec 025, W3).
+    Von außen (Spec 028 B) gilt nur ein Geräteschlüssel pkd_…, nie das gemeinsame Token."""
+    public = request.scope.get("pdc_entrance") == "public"
+    if public and not (x_token or "").startswith("pkd_"):
+        raise HTTPException(401, "bad token")
+    if legacy_token(x_token) and KARTEN_MODE != "karten" and not public:
         return
     if x_token and (x_token.startswith("pkd_") or KARTEN_MODE == "karten"):
         info = karten_key_info(x_token)
@@ -945,6 +966,11 @@ async def put_chunk(rec_id: str, n: int, req: Request):
     body = await req.body()
     if len(body) > CHUNK_MAX or n < 0 or n > 10000:
         raise HTTPException(413)
+    row = q("SELECT status FROM jobs WHERE id=?", (rec_id,))
+    if row and row[0]["status"] != "uploading":
+        # Spec 028: Aufnahme schon abgeschlossen (z. B. Antwort auf done ging verloren, Client sendet aus dem
+        # Puffer erneut): nichts mehr schreiben, Client kann den Eintrag löschen
+        return {"ok": True, "n": n, "already": row[0]["status"]}
     rdir = DATA / "rec" / rec_id
     rdir.mkdir(exist_ok=True)
     (rdir / f"{n}.chunk").write_bytes(body)  # idempotent: gleicher Chunk überschreibt sich selbst
@@ -1603,6 +1629,43 @@ for _path, _name in WEB_FILES.items():
     app.add_api_route(_path, web_file(_name), methods=["GET", "HEAD"], include_in_schema=False)
 
 
+# ---------- R1-Creation (Spec 028 B) ----------
+# Statische Dateien ohne Anmeldung (derselbe Code wie im öffentlichen Repo, keine Daten); die Seite meldet
+# sich mit dem Geräteschlüssel an der Geräte-API an. Im Tailnet wie die Geräte-API, öffentlich nur mit
+# PDC_PUBLIC_DEVICES=1 (check_access).
+
+R1_FILES = {"index.html": R1_DIR / "index.html", "app.js": R1_DIR / "app.js", "style.css": R1_DIR / "style.css",
+            "render.js": WEB_DIR / "render.js"}
+R1_HEADERS = {
+    "Cache-Control": "no-cache",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+                               "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Permissions-Policy": "microphone=(self), camera=()",
+}
+
+
+@app.get("/r1", include_in_schema=False)
+def r1_redirect():
+    return RedirectResponse(R1_PREFIX, status_code=301)
+
+
+@app.get(R1_PREFIX, include_in_schema=False)
+@app.get(R1_PREFIX + "{name}", include_in_schema=False)
+def r1_file(name: str = "index.html"):
+    p = R1_FILES.get(name)
+    if not p or not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p, media_type=WEB_TYPES[p.suffix], headers=R1_HEADERS)
+
+
+@app.get(R1_PREFIX + "gfx/{folder}/{name}", include_in_schema=False)
+def r1_gfx(folder: str, name: str, request: Request):
+    """Tiles und Schrift für die R1-Creation, dieselben Regeln wie /concierge/gfx/ (ohne Sitzung)."""
+    return gfx_response(folder, name, request)
+
+
 # ---------- Web-UI: Tiles und Schriften (Spec 010) ----------
 
 GFX_FOLDERS = {"tilemap", "fonts"}
@@ -1612,6 +1675,10 @@ GFX_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}\.(png|fnt|json)")
 
 @app.get(GFX_PREFIX + "{folder}/{name}", dependencies=[Depends(require_session)])
 def web_gfx(folder: str, name: str, request: Request):
+    return gfx_response(folder, name, request)
+
+
+def gfx_response(folder: str, name: str, request: Request):
     """Nur Dateien aus assets/tilemap und assets/fonts mit festem Namensmuster; ETag, kein veralteter Cache."""
     if folder not in GFX_FOLDERS or not GFX_NAME.fullmatch(name):
         raise HTTPException(404)

@@ -644,6 +644,15 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Ein Fenster übersteht Neustart, Tresorpause und eine spät kommende Tageskarte, ohne dass zwischen den Zeiten Bilder wechseln. Der Marker unterscheidet eine bewusst gewählte Phase von einer geschätzten.
 - **Verworfen:** Exakter Zeitpunkt ohne Nachholen (bis zu 7 Stunden altes Bild); Phase immer aus der Uploadzeit (überstimmt den Agenten).
 
+### ADR 66 – R1-Creation im Repo, Zugang von außen nur mit Geräteschlüssel
+
+*2026-12-01 · gebaut, Standard aus ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B); beantwortet die offene Frage „Öffentliche Geräte-API?“, präzisiert ADR 60*
+
+- **Kontext:** Der Rabbit R1 soll die Tageskarte zeigen. Seine Apps („Creations“) sind Webseiten in einer WebView, installiert per QR-Code; der R1 ist nicht im Tailnet und kann sich nicht über GitHub anmelden. Die Geräte-API war nur im Tailnet.
+- **Entscheidung:** Die Creation liegt im Repo pocket-concierge unter `clients/r1/` und wird von pocket-server unter `/r1/` ausgeliefert (statisch, ohne Anmeldung, nur Code). Sie nutzt `render.js` (Profil `r1-240x282`), die Assets und die Geräte-API unverändert. Von außen sind `/r1/` und die Geräte-API (`/inbox`, `/events`, `/interaction`, `/task-text`, `/rec/…`) nur erreichbar, wenn der Nutzer beide Schalter setzt: `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` (Frontdoor, gebremst mit `limit_req`) und `PDC_PUBLIC_DEVICES=1` (pocket-server). Dort gilt nur ein Geräteschlüssel `pkd_…`; das gemeinsame Token, Web-Sitzungen, die Kopplung (`/geraet/…`) und `/assets/` bleiben von außen zu. Der Schlüssel kommt im URL-Fragment des QR-Codes auf das Gerät. Eingaben laufen über dieselben Wege wie Web und Playdate (`submit_input`, Weiche `PDC_EINGANG_MODE`).
+- **Begründung:** Seite und API mit derselben Herkunft (kein CORS, CSP `connect-src 'self'`), gleiche Version wie Renderer und Server, ein `pocket-update`. Der Geräteschlüssel ist je Gerät, gehasht und sperrbar und damit der passende einzige Nachweis für ein Gerät ohne Anmeldung; zwei Schalter verhindern, dass ein Fehler an einer Stelle die API öffnet.
+- **Verworfen:** Eigenes Repo bzw. GitHub Pages (zweite Herkunft, CORS, Kopien von Renderer und Assets); Seite per `pocket-site` (immer mit Anmeldung); gemeinsames Token von außen; Gerätecode-Kopplung von außen (anonyme Anfragen); Schlüssel im Query-String (Protokolle).
+
 ### ADR 67 – Voxtral-Key im Rechte-Broker, pocket-server als Dienst-Identität
 
 *2026-12-01 · gebaut ([Spec 029](../../specs/029-transkription-broker/spec.md)), wirkt mit `PDC_VOXTRAL_ZUGANG`; ergänzt ADR 7*
@@ -707,4 +716,5 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Rechte-erweiternde Änderungen auf `/karten/` von außen mit normaler Sitzung | 2026-11-30 | gestohlene Sitzung könnte koppeln und vertrauliche Karten abziehen | 61 |
 | Queue als Tabelle in `pdc.db`; Concierge ordnet selbst ein; Anthropic-API direkt; Schattenbetrieb | 2026-11-30 | keine Identität für CLI-Aufrufe; teuer; eigener Schlüssel; doppelte Karten | 62 |
 | Zielgerät per Name; Zielgerät für Rollen; Knöpfe der Quittung über den Concierge | 2026-11-30 | nicht eindeutig; Rollen verteilen nach Matrix; kostet Quota | 63 |
+| R1-Creation in eigenem Repo oder auf GitHub Pages; gemeinsames Token oder Gerätecode-Kopplung von außen; Schlüssel im Query-String | 2026-12-01 | zweite Herkunft und Kopien; altes Geheimnis bzw. anonyme Anfragen im Internet; Protokolle | 66 |
 | Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |

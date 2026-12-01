@@ -1,0 +1,507 @@
+// R1-Creation von Pocket Concierge (Spec 028 B): dünner Client im Kartenprofil r1-240x282.
+// Zeigt Karten des Kartenverteilers, schickt Auswahl, Abhaken und Diktat über dieselbe Geräte-API wie
+// Playdate und Web (/inbox, /events, /interaction, /rec/…), angemeldet nur mit dem Geräteschlüssel pkd_…
+// in der Kopfzeile X-Token (nie im Query-String). Bedienung über die Ereignisse des R1 (Creations SDK):
+// Rad (scrollUp/scrollDown) = Einträge bzw. Auswahl im Overlay, am Rand der Karte nächste/vorige Karte;
+// Seitentaste kurz (sideClick) = Aktionen öffnen bzw. bestätigen; lang (longPressStart/End) = Diktat.
+// Am Rechner: ↑ ↓ (Rad), Enter (Taste), Leertaste halten (Diktat), Escape (zurück), ← → (blättern).
+"use strict";
+
+(() => {
+  const PROFILE = "r1-240x282";
+  const MAX_CARDS = 30;
+  const MAX_RECORD_MS = 60000;
+  const CHUNK = 32 * 1024;
+  const RATE = 16000;
+  const KEY_RE = /^pkd_[A-Za-z0-9_-]{8,200}$/;
+  const KEY_NAME = "pdc.r1.key";
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $("screen");
+  const size = Render.size(PROFILE);
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* voll oder gesperrt */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (_) { /* egal */ } },
+  };
+
+  // Geräteschlüssel: bevorzugt im verschlüsselten Speicher des R1 (creationStorage.secure, Base64),
+  // sonst localStorage. Nie im Query-String, nie in Logs.
+  const keyStore = {
+    secure() { return window.creationStorage && window.creationStorage.secure; },
+    async get() {
+      try { const s = this.secure(); if (s) { const v = await s.getItem(KEY_NAME); if (v) return atob(v); } } catch (_) { /* weiter */ }
+      return store.get(KEY_NAME, "");
+    },
+    async set(v) {
+      try { const s = this.secure(); if (s) { await s.setItem(KEY_NAME, btoa(v)); store.del(KEY_NAME); return; } } catch (_) { /* weiter */ }
+      store.set(KEY_NAME, v);
+    },
+    async del() {
+      try { const s = this.secure(); if (s) await s.removeItem(KEY_NAME); } catch (_) { /* egal */ }
+      store.del(KEY_NAME);
+    },
+  };
+
+  const state = {
+    key: "",
+    cards: store.get("pdc.r1.cards", []),
+    since: store.get("pdc.r1.since", 0),
+    index: 0,
+    view: { scroll: 0, focus: 0, actions: null },
+    pending: {},
+    info: "",
+    link: "offline",
+    recording: null,
+    upload: null,         // {sent, total} während ein Diktat hochgeladen wird
+    waiting: 0,           // Diktate im Puffer
+    layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
+  };
+  state.index = state.cards.length;
+
+  const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // ---------- Anzeige ----------
+
+  function current() { return state.cards[state.index - 1] || null; }
+
+  function footer() {
+    if (state.recording) return `● Diktat ${((Date.now() - state.recording.t0) / 1000).toFixed(1)} s`;
+    const wait = state.waiting > (state.upload ? 1 : 0) ? `${state.waiting - (state.upload ? 1 : 0)} warten` : "";
+    if (state.upload) return [`sende ${kb(state.upload.sent)}/${kb(state.upload.total)} KB`, wait].filter(Boolean).join(" · ");
+    if (wait) return [state.info, wait].filter(Boolean).join(" · ");
+    return state.info || { live: "bereit", poll: "bereit (Abfrage)", offline: "keine Verbindung" }[state.link];
+  }
+
+  function draw() {
+    const card = current();
+    const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
+    state.layout = Render.draw(canvas, card, view, { index: state.index, total: state.cards.length, info: footer() }, PROFILE);
+    if (state.view.actions && !state.layout.actions.length) state.view.actions = null;
+  }
+
+  function show(i) {
+    state.index = Math.max(state.cards.length ? 1 : 0, Math.min(i, state.cards.length));
+    state.view = { scroll: 0, focus: 0, actions: null };
+    draw();
+  }
+
+  function setInfo(text, ms) {
+    state.info = text;
+    draw();
+    if (ms) setTimeout(() => { if (state.info === text) { state.info = ""; draw(); } }, ms);
+  }
+
+  // Wie die Web-UI: gleicher Schlüssel ersetzt (neue Fassung), Ergebnis ersetzt Statuskarten des Jobs.
+  // Ersetzt die neue Fassung die gerade gezeigte Karte, bleibt der Fokus.
+  function addCards(list) {
+    let added = 0;
+    const shown = current(), focus = state.view.focus;
+    for (const card of list) {
+      if (!card || typeof card.id !== "number") continue;
+      state.since = Math.max(state.since, card.id);
+      if (state.cards.some((c) => c.id === card.id)) continue;
+      if (card.kind === "status" && state.cards.some((c) => c.job === card.job && c.kind !== "status")) continue;
+      const drop = (c) => (card.kind !== "status" && c.job === card.job && c.kind === "status") ||
+        (card.key && c.key === card.key);
+      for (const c of state.cards.filter(drop)) delete state.pending[c.id];
+      state.cards = state.cards.filter((c) => !drop(c));
+      state.cards.push(card);
+      added++;
+    }
+    if (!added) return;
+    state.cards = state.cards.slice(-MAX_CARDS);
+    store.set("pdc.r1.cards", state.cards);
+    store.set("pdc.r1.since", state.since);
+    state.info = "";
+    show(state.cards.length);
+    const now = current();
+    if (shown && now && shown.key && now.key === shown.key) { state.view.focus = focus; draw(); }
+  }
+
+  // ---------- Server ----------
+
+  async function api(method, path, body, extra) {
+    const headers = Object.assign({ "X-Token": state.key }, extra || {});
+    const r = await fetch(path, { method, headers, body, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+    if (r.status === 401) { askKey("Schlüssel gesperrt oder ungültig."); throw new Error("401"); }
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  async function withRetry(fn, tries) {
+    let delay = 1000;
+    for (let i = 1; ; i++) {
+      try { return await fn(); } catch (e) {
+        if (i >= tries || /^(401|403)$/.test(e.message) || /^HTTP 4/.test(e.message)) throw e;
+        setInfo(`Netzfehler, Versuch ${i}/${tries - 1}`);
+        await sleep(delay);
+        delay = Math.min(delay * 2, 8000);
+      }
+    }
+  }
+
+  // Push per Server-Sent Events über fetch (Kopfzeile X-Token geht mit EventSource nicht), Rückfall auf Abfrage
+  let streamFails = 0, streamGen = 0;
+  async function stream() {
+    if (!state.key) return;
+    const gen = ++streamGen;
+    try {
+      const r = await fetch(`/events?since=${state.since}`, { headers: { "X-Token": state.key }, credentials: "omit", cache: "no-store" });
+      if (r.status === 401) { askKey("Schlüssel gesperrt oder ungültig."); return; }
+      if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+      state.link = "live"; streamFails = 0; draw();
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done || gen !== streamGen) break;
+        buf += dec.decode(value, { stream: true });
+        let cut;
+        while ((cut = buf.indexOf("\n\n")) >= 0) {
+          const block = buf.slice(0, cut);
+          buf = buf.slice(cut + 2);
+          let event = "", data = "";
+          for (const ln of block.split("\n")) {
+            if (ln.startsWith("event: ")) event = ln.slice(7);
+            else if (ln.startsWith("data: ")) data += ln.slice(6);
+          }
+          if (event === "card" && data) { try { addCards([JSON.parse(data)]); } catch (_) { /* kaputtes Ereignis */ } }
+        }
+      }
+      throw new Error("Strom beendet");
+    } catch (_) {
+      if (gen !== streamGen || !state.key) return;
+      streamFails++;
+      if (streamFails >= 3) { state.link = "poll"; draw(); poll(); setTimeout(stream, 60000); return; }
+      state.link = "offline"; draw();
+      setTimeout(stream, 1000 * streamFails);
+    }
+  }
+
+  let polling = false;
+  async function poll() {
+    if (polling) return;
+    polling = true;
+    while (state.link === "poll" && state.key) {
+      try {
+        for (;;) {
+          const res = await api("GET", `/inbox?since=${state.since}&limit=20`);
+          addCards(res.cards);
+          if (res.cards.length < 20) break;
+        }
+      } catch (_) { /* nächster Versuch */ }
+      await sleep(3000);
+    }
+    polling = false;
+  }
+
+  // ---------- Eingaben ----------
+
+  async function sendInteraction(payload, label) {
+    payload.id = rid();              // gleiche Kennung bei jeder Wiederholung: idempotent
+    setInfo(`sende: ${label}`);
+    try {
+      await withRetry(() => api("POST", "/interaction", JSON.stringify(payload), { "Content-Type": "application/json" }), 6);
+      setInfo(`gesendet: ${label}`, 5000);
+    } catch (e) { setInfo(`nicht gesendet (${e.message})`); }
+  }
+
+  // Seitentaste kurz: Aktionen öffnen bzw. im Overlay bestätigen (Spec 012)
+  function activate() {
+    if (state.view.actions) { confirm(state.view.actions.focus); return; }
+    if (!current() || !state.layout.actions.length) return;
+    state.view.actions = { focus: 0 };
+    draw();
+  }
+
+  function back() {
+    if (!state.view.actions) return;
+    state.view.actions = null;
+    draw();
+  }
+
+  function confirm(i) {
+    const card = current();
+    const a = state.layout.actions[i];
+    state.view.actions = null;
+    if (!card || !a || a.type === "back") { draw(); return; }
+    if (a.type === "choice") {
+      draw();
+      sendInteraction({ card: card.id, action: "choose", value: a.choice.value }, a.choice.label);
+    } else {
+      const marks = state.pending[card.id] || (state.pending[card.id] = {});
+      marks[a.item.id] = a.action;     // sofort „vorgemerkt“ (Spec 006, FR-016)
+      draw();
+      sendInteraction({ card: card.id, action: a.action, item: a.item.id }, a.action === "check" ? "vorgemerkt" : "wieder offen");
+    }
+  }
+
+  function maxScroll() { return Math.max(0, state.layout.contentHeight - (size.H - Render.HEADER - Render.FOOTER) + 6); }
+
+  // Rad: im Overlay die Auswahl; sonst Fokus über die Einträge, dann den Rest der Karte scrollen,
+  // am Rand die nächste (unten, neuere) bzw. vorige (oben, ältere) Karte.
+  function wheel(d) {
+    if (state.view.actions) {
+      const n = state.layout.actions.length;
+      state.view.actions.focus = Math.max(0, Math.min(n - 1, state.view.actions.focus + d));
+      draw();
+      return;
+    }
+    const n = state.layout.focusables.length, f = state.view.focus + d;
+    if (n && f >= 0 && f < n) { state.view.focus = f; draw(); return; }
+    const s = Math.max(0, Math.min(maxScroll(), state.view.scroll + d * 20));
+    if (s !== state.view.scroll) { state.view.scroll = s; draw(); return; }
+    page(d);
+  }
+
+  function page(d) {
+    if (state.view.actions) return;
+    const i = state.index + d;
+    if (i < 1 || i > state.cards.length) return;
+    show(i);
+    if (d < 0) { state.view.focus = Math.max(0, state.layout.focusables.length - 1); draw(); }
+  }
+
+  // ---------- Diktat ----------
+  // Mikrofon per getUserMedia (laut Creations SDK „standard mobile web technologies“), PCM direkt aus
+  // dem AudioContext (ohne MediaRecorder/Codec), auf 16 kHz mono 16 Bit (s16le) heruntergerechnet.
+
+  async function startRecording() {
+    if (state.recording || !state.key) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setInfo("Kein Mikrofon (HTTPS?)", 4000); return; }
+    const rec = { t0: Date.now(), parts: [], stopRequested: false };
+    state.recording = rec;
+    draw();
+    try {
+      rec.media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = rec.ctx.createMediaStreamSource(rec.media);
+      rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
+      rec.proc.onaudioprocess = (e) => { if (state.recording === rec) rec.parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      src.connect(rec.proc);
+      rec.proc.connect(rec.ctx.destination);
+      rec.timer = setInterval(() => { draw(); if (Date.now() - rec.t0 > MAX_RECORD_MS) stopRecording(); }, 250);
+      if (rec.stopRequested) stopRecording();
+    } catch (_) {
+      state.recording = null;
+      setInfo("Kein Zugriff aufs Mikrofon", 5000);
+    }
+  }
+
+  function stopRecording() {
+    const rec = state.recording;
+    if (!rec) return;
+    if (!rec.ctx) { rec.stopRequested = true; return; }   // getUserMedia läuft noch
+    state.recording = null;
+    clearInterval(rec.timer);
+    try { rec.proc.disconnect(); } catch (_) { /* egal */ }
+    rec.media.getTracks().forEach((t) => t.stop());
+    const rate = rec.ctx.sampleRate;
+    rec.ctx.close();
+    if (Date.now() - rec.t0 < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
+    const pcm = toPcm16k(rec.parts, rate);
+    outboxAdd(pcm).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
+  }
+
+  // Float32-Stücke mit beliebiger Rate → 16 kHz s16le (Mittelwert je Ausgabe-Sample als einfacher Tiefpass)
+  function toPcm16k(parts, rate) {
+    let total = 0;
+    for (const p of parts) total += p.length;
+    const all = new Float32Array(total);
+    let o = 0;
+    for (const p of parts) { all.set(p, o); o += p.length; }
+    const ratio = rate / RATE, n = Math.floor(total / ratio);
+    const out = new DataView(new ArrayBuffer(n * 2));
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * ratio), b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      for (let j = a; j < b && j < total; j++) sum += all[j];
+      const s = Math.max(-1, Math.min(1, sum / (b - a)));
+      out.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+    }
+    return new Uint8Array(out.buffer);
+  }
+
+  // Store-and-forward: Aufnahmen liegen in IndexedDB, bis der Server sie hat (Verfassung III).
+  // Ohne IndexedDB nur im Speicher, solange die Creation offen ist.
+  const memory = [];
+  function db() {
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open("pdc-r1", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("outbox", { keyPath: "id" });
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+  async function tx(mode, fn) {
+    const d = await db();
+    if (!d) return fn(null);
+    return new Promise((resolve, reject) => {
+      const t = d.transaction("outbox", mode);
+      const out = fn(t.objectStore("outbox"));
+      t.oncomplete = () => { d.close(); resolve(out && out.result !== undefined ? out.result : out); };
+      t.onerror = () => { d.close(); reject(t.error); };
+    });
+  }
+  async function outboxAdd(pcm) {
+    const item = { id: rid(), pcm: pcm.buffer, ts: Date.now() };
+    const done = await tx("readwrite", (s) => (s ? s.put(item) : memory.push(item)));
+    return done;
+  }
+  async function outboxAll() { const r = await tx("readonly", (s) => (s ? s.getAll() : null)); return r || memory.slice(); }
+  async function outboxDel(id) {
+    await tx("readwrite", (s) => {
+      if (s) return s.delete(id);
+      const i = memory.findIndex((m) => m.id === id);
+      return i >= 0 ? memory.splice(i, 1) : null;
+    });
+  }
+
+  // Puffer im Hintergrund leeren (Wunsch des Nutzers 01.12.): nie blockierend; ohne Netz bleibt die Aufnahme
+  // im Puffer, Neuversuch mit Backoff (2 s bis 5 min) und sofort bei „online“. Fußzeile: „sende 12/48 KB ·
+  // 2 warten“. Doppelte Uploads erkennt der Server an der ID (GET /rec/{id}: have, status; done idempotent).
+  let flushing = false, backoff = 2000, retryTimer = 0;
+  const kb = (b) => Math.ceil(b / 1024);
+  async function flushOutbox() {
+    if (flushing || !state.key) return;
+    flushing = true;
+    clearTimeout(retryTimer);
+    try {
+      let items = await outboxAll();
+      state.waiting = items.length;
+      for (const item of items) {
+        const pcm = new Uint8Array(item.pcm);
+        const n = Math.max(1, Math.ceil(pcm.length / CHUNK));
+        const rec = await api("GET", `/rec/${item.id}`);
+        if (!rec.status || rec.status === "uploading") {
+          const have = new Set(rec.have || []);
+          for (let i = 0; i < n; i++) {
+            state.upload = { sent: Math.min(pcm.length, i * CHUNK), total: pcm.length };
+            draw();
+            if (have.has(i)) continue;
+            await api("PUT", `/rec/${item.id}/chunk/${i}`, pcm.slice(i * CHUNK, (i + 1) * CHUNK), { "Content-Type": "application/octet-stream" });
+          }
+          state.upload = { sent: pcm.length, total: pcm.length };
+          await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }), { "Content-Type": "application/json" });
+        }
+        await outboxDel(item.id);   // fertig oder schon beim Server (doppelt erkannt)
+        state.upload = null;
+        state.waiting = Math.max(0, state.waiting - 1);
+        backoff = 2000;
+        setInfo("Diktat abgelegt", 4000);
+      }
+      items = await outboxAll();     // während des Sendens neu aufgenommen?
+      if (items.length) setTimeout(flushOutbox, 0);
+    } catch (e) {
+      state.upload = null;
+      if (e.message !== "401") {
+        setInfo(`offline, neuer Versuch in ${Math.round(backoff / 1000)} s`);
+        retryTimer = setTimeout(flushOutbox, backoff);
+        backoff = Math.min(backoff * 2, 300000);
+      }
+    } finally { flushing = false; draw(); }
+  }
+
+  // ---------- Schlüssel ----------
+
+  function askKey(msg) {
+    state.key = "";
+    streamGen++;
+    $("key-msg").textContent = msg || "";
+    $("key-form").hidden = false;
+  }
+
+  async function useKey(k) {
+    state.key = k;
+    $("key-form").hidden = true;
+    streamFails = 0;
+    stream();
+    flushOutbox();
+  }
+
+  $("key-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const k = $("key").value.trim();
+    $("key").value = "";
+    if (!KEY_RE.test(k)) { $("key-msg").textContent = "Das ist kein Geräteschlüssel (pkd_…)."; return; }
+    await keyStore.set(k);
+    useKey(k);
+  });
+
+  // Schlüssel aus dem URL-Fragment (#k=pkd_…, aus dem QR-Code) übernehmen und sofort aus der Adresse entfernen.
+  // Das Fragment geht nie an den Server und in kein Protokoll.
+  async function keyFromFragment() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const k = params.get("k") || "";
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    if (KEY_RE.test(k)) { await keyStore.set(k); return k; }
+    return "";
+  }
+
+  // ---------- Bedienung ----------
+
+  // R1: Doppelklick löst zwei sideClick im Abstand von ~50 ms aus; nach einem langen Druck kein Klick
+  let lastClick = 0, lastLong = 0;
+  window.addEventListener("sideClick", () => {
+    const now = Date.now();
+    if (now - lastClick < 250 || now - lastLong < 500) return;
+    lastClick = now;
+    activate();
+  });
+  window.addEventListener("scrollUp", () => wheel(-1));
+  window.addEventListener("scrollDown", () => wheel(1));
+  window.addEventListener("longPressStart", () => { lastLong = Date.now(); startRecording(); });
+  window.addEventListener("longPressEnd", () => { lastLong = Date.now(); stopRecording(); });
+
+  const typing = () => document.activeElement && document.activeElement.tagName === "INPUT";
+  document.addEventListener("keydown", (e) => {
+    if (typing() || e.ctrlKey || e.metaKey || e.altKey) return;
+    const keys = {
+      ArrowUp: () => wheel(-1), ArrowDown: () => wheel(1),
+      ArrowLeft: () => page(-1), ArrowRight: () => page(1),
+      Enter: activate, Escape: back, Backspace: back,
+      " ": () => { if (!e.repeat) startRecording(); },
+    };
+    if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
+  });
+  document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) stopRecording(); });
+
+  // Touch: Overlay-Eintrag wählen bzw. daneben schließen; Eintrag fokussieren und Aktionen öffnen
+  canvas.addEventListener("click", (e) => {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) * (size.W / r.width), y = (e.clientY - r.top) * (size.H / r.height);
+    const hit = state.layout.hits.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + h.h);
+    if (state.view.actions) {
+      if (hit && hit.action !== undefined) confirm(hit.action); else back();
+    } else if (hit && hit.focus !== undefined) {
+      state.view.focus = hit.focus;
+      draw();
+      activate();
+    }
+  });
+
+  // Auf dem R1 1:1, am Rechner ganzzahlig vergrößert (Spec 012)
+  function fit() {
+    const k = Math.max(1, Math.floor(Math.min(window.innerWidth / size.W, window.innerHeight / size.H)));
+    canvas.style.width = `${size.W * k}px`;
+    canvas.style.height = `${size.H * k}px`;
+  }
+  window.addEventListener("resize", fit);
+
+  // ---------- Start ----------
+
+  fit();
+  draw();
+  (function loadAssets() { Render.load("gfx/").then(draw, () => { draw(); setTimeout(loadAssets, 5000); }); })();
+  (async () => {
+    const k = (await keyFromFragment()) || (await keyStore.get());
+    if (KEY_RE.test(k)) useKey(k); else askKey("");
+  })();
+  window.addEventListener("online", () => { flushOutbox(); });
+})();

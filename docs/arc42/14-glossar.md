@@ -20,6 +20,7 @@
 | Callback-URL | Die eine Rückruf-Adresse der OAuth App, `<PDC_WEB_ORIGIN>/auth/github/callback`. Login und Step-up des Brokers teilen sie; die Frontdoor leitet Rückrufe mit `state=brk.…` an den Broker. |
 | cgroup | Gruppe, in die systemd jeden Prozess einer Unit steckt; Broker, Kartenverteiler und Eingangs-Queue lesen daraus, welche Rolle oder welcher Dienst ruft. |
 | Concierge | Rolle, mit der der Nutzer spricht: nimmt an, ordnet, verteilt, pflegt Lagebild und To-dos und schickt Karten an die Geräte. |
+| Creation | App des Rabbit R1: eine Webseite, die rabbitOS in einer WebView öffnet (240×282, Rad und Seitentaste); hier `clients/r1/` unter `/r1/`, installiert per QR-Code (Spec 028 B). |
 | Credential-Datei | Datei mit Zugangsdaten für genau einen Systemdienst (0600), vom root-Spool aus einem Dienst-Zugang des Brokers geschrieben, z. B. `github-oauth` für pocket-server. |
 | Dienst-Zugang | Geheimnis für einen Systemdienst (z. B. `github-oauth` für pocket-server), das der Broker als Credential-Datei 0600 nur an diesen Dienst ausliefert. Einziger Weg, auf dem Klartext den Broker verlässt. |
 | Eigentümer | Das eine GitHub-Konto mit allen Seiten und `/broker/`; nicht entfernbar, übertragbar (Spec 017). |
@@ -42,7 +43,7 @@
 | Identität | Wer einen Dienst über einen Unix-Socket aufruft: `rolle:<name>` oder `dienst:<unit>`, erkannt an `SO_PEERCRED` und der cgroup des Prozesses, nie an einer Angabe des Aufrufers. Gilt für Broker, Kartenverteiler und Eingangs-Queue. |
 | Kanonische Aktion | Normalform eines GitHub-Aufrufs im Broker: Repo, Operation, Klasse und Bindung (SHA-256); daran hängen Regeln und Freigaben. |
 | Karten-DSL | JSON-Format der Karten, die der Concierge an Geräte schickt ([`karten-dsl.md`](../karten-dsl.md)). |
-| Kartenprofil | Darstellung einer Karte für eine Geräteklasse, z. B. `playdate-400x240` oder `picpak-400x300` (Spec 014). |
+| Kartenprofil | Darstellung einer Karte für eine Geräteklasse, z. B. `playdate-400x240`, `picpak-400x300` oder `r1-240x282` (Spec 014, 028). |
 | Kartenverteiler | Dienst `pocket-karten` (Spec 023) zwischen Rollen und Geräten: Auswahl je Gerät (Matrix, Vertraulichkeit), Rendern je Profil, Zustellen, Abgleich beim Abhaken, Präsenz. Gebaut, parallel zum Bestand. |
 | Kontenliste | Liste der GitHub-Konten mit Zugang zur Webseite, verwaltet im Broker, ausgeliefert als Datei `github-accounts` (Spec 017). |
 | Layout-Karte | Karte mit festem Layout (`day`, `day-summary`), für die der Agent nur Daten liefert (Spec 013). |
@@ -62,6 +63,7 @@
 | Probe-Anmeldung | Erste erfolgreiche GitHub-Anmeldung über die öffentliche Adresse; dauerhaft vermerkt (`/health` `web.github.probed`), Bedingung für den gemeinsamen Eingang auf 443. |
 | Quarantäne (Push) | Ablage neben dem Spiegel des Brokers, in die ein Push zuerst kommt; erst nach der Entscheidung geht er zu GitHub. |
 | Quota-Pause | Zustand nach einem Limit der Abo-Quota: kein Wecken bis zur Reset-Zeit (Spec 003). |
+| R1 (Rabbit R1) | Kleines Gerät mit Bildschirm 240×282, Scrollrad, Seitentaste und Mikrofon; hier Kartengerät der Art `r1` mit eigenem Geräteschlüssel, erreichbar über die öffentliche Geräte-API (ADR 66). |
 | Rahmentag | Tag des Bilderrahmens mit Wechsel um 05:30 Ortszeit; es gilt die neueste Karte `heute-T` (seit 2026-12-01 keine Abendkarte). |
 | Uploadzeit, Zeitfenster | Feste Zeiten, zu denen der Bilderrahmen ein neues Bild bekommt (Standard: Start 05:30, stündlich 06:00–18:00, Abschluss 19:00); das Fenster reicht bis zur nächsten Zeit, darin höchstens ein Upload (Spec 027, 030). |
 | Ansicht, Abschluss | Ansicht einer Uploadzeit des Bilderrahmens: erste Zeit `morgen`, letzte `abend` (Abschluss mit der Abendkarte), sonst `mittag` (Spec 030). |

@@ -48,6 +48,8 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Chunk-Ingest und Transkription auf dem Server; `tools/fake_playdate.py` für Tests ohne Hardware
 - [x] Playdate-Client mit Aktionen-Overlay, Checkliste, Abhaken und Kurbel-Rastung, eigener Geräteschlüssel über den Kartenverteiler ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) A, ohne Hardware geprüft)
 - [ ] Playdate auf echter Hardware: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry, Bedienung aus Spec 028 A
+- [x] Rabbit R1: Creation unter `/r1/`, Profil `r1-240x282`, Diktat, Zugang von außen nur mit Geräteschlüssel ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B, ohne Hardware geprüft)
+- [ ] Rabbit R1 am Gerät: Mikrofon, Rad, Seitentaste, Push
 - [ ] Inbox-Abruf und Renderer mit Tileset und Schrift aus `assets/`; Aktionen-Overlay (DSL 1.2); Layout-Karten (DSL 1.3, bis dahin Rückfall-Elemente)
 - [ ] Kopplung mit eigenem Geräteschlüssel (Spec 023)
 - [ ] Messung: Zeit vom Loslassen bis zur ersten Karte

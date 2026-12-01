@@ -158,6 +158,7 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
 | `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle | Web-Renderer, Playdate |
+| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 7 zusammen, je höchstens 5, Schwerpunkt `day.focus` bekommt 4 | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
 | `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 8 zusammen, je höchstens 7, Schwerpunkt `day.focus` | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
 **Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
@@ -287,3 +288,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.5 | 2026-11-30 | Abwärtskompatibel: Feld `pending` an Checklisten-Einträgen und Tages-To-dos (Vormerkung auf allen Geräten), Kartentyp und Vertraulichkeit beim Einliefern (Kartenverteiler, Spec 023) |
 | 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026); vom Server gesetztes `day.phase_auto` (Spec 027) |
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Playdate-Client mit Aktionen-Overlay, `checklist` und Abhaken, Kurbel schaltet den Fokus mit Rastung (Spec 028 A) |
+| 1.6 | 2026-12-01 | Ohne Formatänderung: Kartenprofil `r1-240x282` für den Rabbit R1 (Spec 028 B) |
