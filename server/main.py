@@ -173,8 +173,11 @@ TS_HEADERS = (b"tailscale-user-login", b"tailscale-user-name")
 FORWARD_HEADERS = (b"x-forwarded-for", b"forwarded", b"x-pdc-zone")
 DEVICE_PATHS = {"/task-text", "/interaction", "/inbox", "/events"}
 R1_PREFIX = "/r1/"
-# Öffentlich erlaubte Geräte-Pfade mit PDC_PUBLIC_DEVICES=1 (ohne /assets/ und /geraet/: Kopplung bleibt im Tailnet)
-PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"}
+# Öffentlich erlaubte Geräte-Pfade mit PDC_PUBLIC_DEVICES=1 (ohne /assets/). Von /geraet/ nur die zwei
+# Kopplungs-Pfade (Spec 037, ADR 72): Der Playdate kann kein Tailscale; bestätigen kann nur der Eigentümer
+# auf /karten/, Bremsen im Kartenverteiler und in der Frontdoor.
+PAIRING_PATHS = {"/geraet/v1/kopplung", "/geraet/v1/kopplung/abholen"}
+PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"} | PAIRING_PATHS
 PUBLIC_DEVICE_PREFIXES = ("/rec/", R1_PREFIX)
 UI = "/concierge/"
 API_PREFIX = "/concierge/api"
@@ -1235,7 +1238,8 @@ async def karten_events(target: dict, since: int, once: int):
 
 @app.post("/geraet/v1/kopplung")
 async def geraet_kopplung(req: Request):
-    """Gerätecode-Kopplung (Spec 023): ohne Nachweis, nur Tailnet (Geräte-Zone), weiter an den Kartenverteiler."""
+    """Gerätecode-Kopplung (Spec 023): ohne Nachweis, im Tailnet (Geräte-Zone) und mit PDC_PUBLIC_DEVICES=1
+    auch von außen (Spec 037); weiter an den Kartenverteiler, der bremst und nur nach Bestätigung ausgibt."""
     return await run_in_threadpool(karten_json, "POST", "/v1/geraet/kopplung", {}, (await req.body())[:4096])
 
 

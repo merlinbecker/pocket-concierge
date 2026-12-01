@@ -425,7 +425,8 @@ def test_shared_entry(tmp_path, home):
     assert "proxy_set_header X-PDC-Zone public;" in public
 
 
-def test_shared_nginx_accepts_config(tmp_path, home):
+@pytest.mark.parametrize("devices", ["0", "1"])   # 1: Geräte und Kopplung von außen (Spec 028 B, 037)
+def test_shared_nginx_accepts_config(tmp_path, home, devices):
     import tempfile
     nginx = os.environ.get("FRONTDOOR_NGINX") or shutil.which("nginx")
     if not nginx:
@@ -433,7 +434,7 @@ def test_shared_nginx_accepts_config(tmp_path, home):
     mime = os.environ.get("MIME_TYPES", "/etc/nginx/mime.types")
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
     rt = tempfile.mkdtemp(prefix="fd-")   # kurzer Pfad für Unix-Sockets
-    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", "shared")
+    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", "shared", "--devices-public", devices)
     args[args.index("--runtime-dir") + 1] = rt
     assert fd.main(args) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
@@ -485,3 +486,34 @@ def test_devices_public_switch_on(tmp_path, home):
     assert "location ~ ^/(assets|geraet)(/|$) {\n        return 404;" in pub
     assert "location = /r1 {" in pub
     assert "limit_req" not in tail
+
+
+def test_devices_public_pairing(tmp_path, home):
+    """Spec 037 (ADR 72): mit dem Schalter genau die zwei Kopplungs-Pfade, Start mit eigener Bremse."""
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--devices-public", "1")) == 0
+    conf = conf_of(tmp_path)
+    tail, pub = blocks(conf)
+    assert "limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;" in conf
+
+    def loc(head):
+        part = pub[pub.index(head):]
+        return part[:part.index("\n    }")]
+
+    start = loc("location = /geraet/v1/kopplung {")
+    assert "limit_req zone=pdc_kopplung burst=3 nodelay;" in start
+    assert "client_max_body_size 4k;" in start and "proxy_pass http://127.0.0.1:8001;" in start
+    assert "proxy_set_header X-PDC-Zone public;" in start
+    fetch = loc("location = /geraet/v1/kopplung/abholen {")
+    assert "limit_req zone=pdc_geraete" in fetch and "client_max_body_size 4k;" in fetch
+    # exakte Treffer stehen vor der Regex-Sperre für den Rest von /geraet/
+    assert pub.index("location = /geraet/v1/kopplung {") < pub.index("location ~ ^/(assets|geraet)(/|$)")
+    assert pub.count("location = /geraet/") == 2
+    assert "/geraet/v1/kopplung" not in tail   # Tailnet unverändert über die allgemeine Weiterleitung
+    # ohne Schalter: keine Kopplung von außen, keine Bremse
+    d2 = tmp_path / "aus"
+    d2.mkdir()
+    s2 = site(d2, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(d2, home, s2)) == 0
+    conf2 = conf_of(d2)
+    assert "kopplung" not in conf2 and "pdc_kopplung" not in conf2
