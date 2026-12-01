@@ -66,7 +66,7 @@ Keine Verletzung; „Complexity Tracking“ entfällt.
 
 ## ADR-Skizzen (für Kapitel 9, nach Freigabe)
 
-*Nummern bei der Übernahme: 53 und 54 haben inzwischen Spec 020 und 021 belegt. Endgültig gelten ADR 55 (Architektur-Seite), ADR 56 (Diagramme) und ADR 57 (Status ohne Token), siehe [Kapitel 9](../../docs/arc42/09-architekturentscheidungen.md#nummerierung). Die Überschriften unten tragen die Arbeitsnummern.*
+*Nummern bei der Übernahme: 53 und 54 haben inzwischen Spec 020 und 021 belegt. Endgültig gelten ADR 55 (Architektur-Seite), ADR 56 (Diagramme) und ADR 57 (Status ohne Token), siehe [Kapitel 9](../../docs/arc42/15-anhang.md#b-alle-architekturentscheidungen). Die Überschriften unten tragen die Arbeitsnummern.*
 
 **ADR 53 (heute ADR 55) – Architektur-UI als statische Seite aus eigenem Generator.** Eigener Python-Generator mit `markdown-it-py`, Ausgabe über `pocket-site --static` unter `/architektur/`, Status als `status.json` von einem Sammler. *Alternativen*: MkDocs Material (fertige Suche und Navigation, aber rund 25 pip-Pakete im venv, ein Projekt je Repo, Spec-Phasen und Status ohnehin selbst zu bauen, rohes HTML schwer abzuschalten, Zukunft von MkDocs 1.x unsicher); Docusaurus (Node mit Hunderten Paketen, schwerer Build auf dem Server); dynamisch in pocket-server (mehr Code an der Anmeldestelle der Frontdoor, kein Vorteil, weil sich Inhalte nur mit Commits ändern). *Begründung*: ein Distributionspaket, volle Kontrolle über Sicherheit und Datenschutz, gleicher Stil wie die Web-UI ohne Build. *Preis*: Suche und Navigation sind schlichter als bei Material und selbst zu pflegen.
 
