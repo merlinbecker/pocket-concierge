@@ -12,11 +12,15 @@ Auswahlregel: Rahmentag T = Datum von „jetzt minus 05:30“ in der Zeitzone de
 (höchste ``seq``) mit Schlüssel ``heute-T``; gibt es keine, bleibt das Bild auf dem Rahmen. Abendkarten gehen
 nicht auf den Rahmen (Vorgabe des Nutzers 2026-12-01, Nachtrag Spec 020: nur die Tageskarte, keine Rotation).
 
-Feste Zeiten (Spec 027): Hochgeladen wird nur in Zeitfenstern, die an den Uploadzeiten beginnen (Standard
-05:30, 12:00, 17:00, ``POCKET_CONCIERGE_FRAME_PUSH_TIMES``) und an der nächsten enden; je Fenster höchstens ein
+Feste Zeiten (Spec 027, Takt Spec 030): Hochgeladen wird nur in Zeitfenstern, die an den Uploadzeiten beginnen
+(``POCKET_CONCIERGE_FRAME_PUSH_TIMES``, Standard ``05:30,06:00-18:00/60,19:00``: Start, stündlich, Abschluss) und an
+der nächsten enden; je Fenster höchstens ein
 erfolgreicher Upload. Gibt es zur Uploadzeit noch keine Tageskarte oder scheitert der Upload, holt der Dienst ihn
 im selben Fenster nach (Backoff wie bisher, höchstens bis zur nächsten Uploadzeit); dazwischen kein Upload.
-Hat die Karte keine eigene Tagesphase, kommt sie aus der Uploadzeit (``cards.phase_at``).
+Ansicht je Uploadzeit (Spec 030): die erste Zeit des Tages ist „morgen“ (Start), die letzte „abend“ (Abschluss:
+neueste Abendkarte ``abend-T``, sonst die Tageskarte), alle dazwischen „mittag“. Hat die Tageskarte keine eigene
+Tagesphase, bekommt sie die Phase der Ansicht (``cards.phase_at``). Über Nacht (nach dem Abschluss bis zum Start)
+kein weiterer Upload.
 Nur bei geändertem SHA-256 des PNG, je Rahmen höchstens ein Upload in 60 s.
 
 Wartezeiten: Beim Start verwirft der Dienst jeden gespeicherten Backoff (fehlende Freigabe, versiegelter Tresor,
@@ -26,7 +30,7 @@ nach (``pocket-secret list`` bzw. ``status``) und lädt sofort hoch, sobald es g
 
 Konfiguration (``/etc/pocket-concierge/pocket-concierge.env``, Vertrag: specs/020-bilderrahmen-upload/contracts):
 ``POCKET_CONCIERGE_FRAME_PUSH`` (Liste ``zugang[:profil]``, leer = aus), ``…_PROFILE``, ``…_PATH``, ``…_MORNING``,
-``…_TIMES`` (Uploadzeiten, Standard ``05:30,12:00,17:00``),
+``…_TIMES`` (Uploadzeiten ``HH:MM`` oder Reihen ``HH:MM-HH:MM/Minuten``, Standard ``05:30,06:00-18:00/60,19:00``),
 ``POCKET_CONCIERGE_TZ``. Im Journal stehen Zugang, Kartenschlüssel, Hash-Anfang und Ergebnis, nie Token oder Kartentext.
 """
 from __future__ import annotations
@@ -55,8 +59,9 @@ DEFAULT_PROFILE = "picpak-400x300"
 DEFAULT_PATH = "/api/push/v1/frames/{frame_id}/image?dither=none"
 DEFAULT_TZ = "Europe/Berlin"
 DEFAULT_MORNING = "05:30"
-DEFAULT_TIMES = "05:30,12:00,17:00"      # Spec 027: Uploadzeiten (Vorgabe des Nutzers)
+DEFAULT_TIMES = "05:30,06:00-18:00/60,19:00"   # Spec 030: Start, stündlich, Abschluss (Annahme, konfigurierbar)
 TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+RANGE_RE = re.compile(r"(\d{1,2}:\d{2})-(\d{1,2}:\d{2})/(\d{1,4})")
 NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")          # wie SECRET_NAME im Broker
 MIN_INTERVAL = 60          # Sekunden zwischen zwei erfolgreichen Uploads je Rahmen
 POLL = 5                   # Sekunden zwischen zwei Blicken in die Datenbank
@@ -115,19 +120,10 @@ def load_config(env=None) -> Config:
     if not m:
         problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_MORNING „{morning_raw[:20]}“ ist keine Uhrzeit, nehme 05:30")
         m = re.fullmatch(r"(\d+):(\d+)", DEFAULT_MORNING)
-    times = []
-    for t in re.split(r"[\s,]+", (env.get("POCKET_CONCIERGE_FRAME_PUSH_TIMES") or DEFAULT_TIMES).strip()):
-        if not t:
-            continue
-        tm = TIME_RE.fullmatch(t)
-        if tm:
-            times.append(dt.time(int(tm.group(1)), int(tm.group(2))))
-        else:
-            problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_TIMES: „{t[:20]}“ ist keine Uhrzeit, übersprungen")
+    times = parse_times(env.get("POCKET_CONCIERGE_FRAME_PUSH_TIMES") or DEFAULT_TIMES, problems)
     if not times:
         problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_TIMES ohne gültige Zeit, nehme {DEFAULT_TIMES}")
-        times = [dt.time(int(a), int(b)) for a, b in (x.split(":") for x in DEFAULT_TIMES.split(","))]
-    times = sorted(set(times))
+        times = parse_times(DEFAULT_TIMES, [])
     path = (env.get("POCKET_CONCIERGE_FRAME_PUSH_PATH") or DEFAULT_PATH).strip()
     if not path.startswith("/") or any(c.isspace() for c in path):
         problems.append("POCKET_CONCIERGE_FRAME_PUSH_PATH muss mit / beginnen, nehme den Standard")
@@ -144,6 +140,39 @@ def load_config(env=None) -> Config:
 
 
 # ---------- Zeit ----------
+
+def parse_times(raw: str, problems: list[str]) -> list[dt.time]:
+    """Uploadzeiten: ``HH:MM`` oder Reihe ``HH:MM-HH:MM/Minuten`` (beide Enden eingeschlossen), Komma getrennt."""
+    out = set()
+
+    def clock(s):
+        m = TIME_RE.fullmatch(s)
+        return dt.time(int(m.group(1)), int(m.group(2))) if m else None
+
+    for t in re.split(r"[\s,]+", raw.strip()):
+        if not t:
+            continue
+        r = RANGE_RE.fullmatch(t)
+        if r and clock(r.group(1)) and clock(r.group(2)) and 5 <= int(r.group(3)) <= 1440:
+            a, b, step = clock(r.group(1)), clock(r.group(2)), int(r.group(3))
+            m, end = a.hour * 60 + a.minute, b.hour * 60 + b.minute
+            while m <= end:
+                out.add(dt.time(m // 60, m % 60))
+                m += step
+        elif clock(t):
+            out.add(clock(t))
+        else:
+            problems.append(f"POCKET_CONCIERGE_FRAME_PUSH_TIMES: „{t[:20]}“ ist keine Uhrzeit, übersprungen")
+    return sorted(out)
+
+
+def slot_view(start: float, tz: ZoneInfo, times: list[dt.time]) -> str:
+    """Spec 030: Ansicht eines Zeitfensters: erste Uploadzeit „morgen“, letzte „abend“ (Abschluss), sonst „mittag“."""
+    t = dt.datetime.fromtimestamp(start, tz).time().replace(second=0, microsecond=0)
+    if len(times) > 1 and t == times[-1]:
+        return "abend"
+    return "morgen" if t == times[0] else "mittag"
+
 
 def frame_day(now: float, tz: ZoneInfo, morning: dt.time) -> dt.date:
     """Rahmentag: Datum von „jetzt minus Wechselzeit“ (Ortszeit). Vor 05:30 gilt noch der Vortag."""
@@ -180,26 +209,29 @@ class Card:
     body: str
 
 
-def select_card(db: Path, day: dt.date) -> Card | None:
-    """Neueste Karte heute-<T> (nur lesend; Nachtrag Spec 020: keine Abendkarte)."""
-    key = f"heute-{day.isoformat()}"
+def select_card(db: Path, day: dt.date, closing: bool = False) -> Card | None:
+    """Neueste Karte heute-<T> (nur lesend). Beim Abschluss (Spec 030) zuerst die neueste Abendkarte abend-<T>."""
+    keys = ([f"abend-{day.isoformat()}"] if closing else []) + [f"heute-{day.isoformat()}"]
     con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     try:
-        row = con.execute("SELECT seq, json_extract(body, '$.key'), body FROM cards "
-                          "WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1", (key,)).fetchone()
+        for key in keys:
+            row = con.execute("SELECT seq, json_extract(body, '$.key'), body FROM cards "
+                              "WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1", (key,)).fetchone()
+            if row:
+                return Card(int(row[0]), str(row[1]), row[2])
     finally:
         con.close()
-    return Card(int(row[0]), str(row[1]), row[2]) if row else None
+    return None
 
 
-def render(card: Card, profile: str, at: dt.datetime | None = None) -> bytes:
-    """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase die Phase dieser Zeit."""
+def render(card: Card, profile: str, at: dt.datetime | None = None, phase: str | None = None) -> bytes:
+    """PNG der Karte; eine Karte ohne eigene Tagesphase bekommt ``phase`` (Ansicht) bzw. die Phase der Zeit ``at``."""
     if profile != DEFAULT_PROFILE:
         raise ValueError(f"Profil {profile} unbekannt")
     import cards as cardlib  # noqa: PLC0415
     import picpak  # Pillow erst hier: status kommt ohne aus
     body = json.loads(card.body)
-    return picpak.render_png(cardlib.phase_at(body, at) if at else body)
+    return picpak.render_png(cardlib.phase_at(body, at, phase) if at or phase else body)
 
 
 # ---------- Ergebnis von pocket-secret ----------
@@ -334,8 +366,9 @@ class Pusher:
         now = self.clock() if now is None else now
         day = frame_day(now, self.cfg.tz, self.cfg.morning)
         start, end = slot_bounds(now, self.cfg.tz, self.cfg.times)
+        view = slot_view(start, self.cfg.tz, self.cfg.times)
         try:
-            card = select_card(self.cfg.db, day)
+            card = select_card(self.cfg.db, day, closing=view == "abend")
         except sqlite3.Error as e:
             self._error(f"Karten nicht lesbar ({type(e).__name__}: {str(e)[:80]}), neuer Versuch gleich")
             card = None
@@ -347,7 +380,7 @@ class Pusher:
             if fs["slot"] >= start:              # Fenster erledigt: bis zur nächsten Uploadzeit nichts
                 fs["next"] = end
                 continue
-            image = self._image(card, profile, start) if card else None
+            image = self._image(card, profile, start, view) if card else None
             if not image:                        # noch keine Tageskarte: im Fenster weiter nachsehen
                 fs["next"] = fs["not_before"] if fs["not_before"] > now else end
                 continue
@@ -369,13 +402,13 @@ class Pusher:
         self._save()
         return max(0.5, min(wake, now + POLL) - now)
 
-    def _image(self, card: Card, profile: str, slot: float):
-        tag = (card.seq, slot)
+    def _image(self, card: Card, profile: str, slot: float, view: str | None = None):
+        tag = (card.seq, slot, view)
         cached = self.rendered.get(profile)
         if cached and cached[0] == tag:
             return cached if cached[2] is not None else None
         try:
-            png = render(card, profile, dt.datetime.fromtimestamp(slot, self.cfg.tz))
+            png = render(card, profile, dt.datetime.fromtimestamp(slot, self.cfg.tz), view)
         except Exception as e:  # kaputte Karte: nicht jede 5 s neu versuchen
             self.log(f"Karte {card.key} (#{card.seq}) nicht darstellbar: {type(e).__name__}")
             self.rendered[profile] = (tag, "", None)

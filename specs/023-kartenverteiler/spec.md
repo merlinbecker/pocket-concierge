@@ -47,7 +47,7 @@ Verbindliche Entscheidungen des Nutzers (siehe Input). Zusätzlich hält die Bau
 ### Nachtrag 2026-12-01 (Nutzer, über den Concierge)
 
 - Der PicPak-Rahmen bekommt nur die Tageskarte: Vorgabe in der Matrix für PicPak-Geräte ist **nur `heute` an** (Bestandsgerät, neues Gerät ohne Vorlage), Aktualisierungsprofil ohne Rotation (`rotation: ["heute"]`). Vorhandene PicPak-Geräte stellt der Dienst einmalig so um (Meta `picpak_nur_heute`, Protokoll `matrix-vorgabe`); spätere Änderungen auf `/karten/` bleiben dem Nutzer überlassen. Gilt sinngemäß für `pocket-frame-push` (Spec 020, FR-014).
-- Klarstellung am selben Tag: Aktualisierungsprofil des PicPak langsam mit drei festen Zeiten (05:30, 12:00, 17:00), dazwischen kein Upload: [Spec 027](../027-picpak-feste-zeiten/spec.md).
+- Klarstellung am selben Tag: Aktualisierungsprofil des PicPak langsam mit drei festen Zeiten (05:30, 12:00, 17:00), dazwischen kein Upload: [Spec 027](../027-picpak-feste-zeiten/spec.md); ersetzt durch stündlich mit Start und Abschluss (Abendkarte nur zur letzten Zeit, Profilfeld `abschluss`): [Spec 030](../030-picpak-stuendlich/spec.md).
 
 ## User Scenarios & Testing *(mandatory)*
 

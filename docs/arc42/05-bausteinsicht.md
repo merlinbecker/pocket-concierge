@@ -59,7 +59,7 @@ Externe Partner (GitHub, Anthropic, Mistral, Rahmen-Dienst) stehen in Kapitel 3;
 | Rechte-Broker | `pocket-broker.service` (`broker/`) | Geheimnisse nur benutzen, nie sehen: Anfragen, Freigaben, stellvertretende Requests, Dienst-Zugänge, Konten der Webseite, GitHub als Fähigkeit, privilegierte Aktionen, Protokoll mit Hash-Kette (Spec 005, 017, 018, 022) | gebaut, an; GitHub-Weg erst nach `pocket-github-mode broker` |
 | OpenBao | `openbao.service` | Tresor für Werte, nur Unix-Socket, versiegelt nach jedem Start (ADR 37, 38) | gebaut, an |
 | pocket-privd | `pocket-privd.socket` (`host/lib/pocket_privd.py`) | root-Helfer mit Katalog, baut und führt freigegebene Befehle aus (Spec 016) | gebaut, wirkt nur mit H1 (Standard aus) |
-| pocket-frame-push | `pocket-frame-push.service` (`server/framepush.py`) | Tageskarte (nur diese) zu drei festen Zeiten als PNG auf den Bilderrahmen, über den Broker (Spec 020) | gebaut, Standard aus; abgelöst durch den PicPak-Adapter nach `KARTEN_PICPAK=upload` |
+| pocket-frame-push | `pocket-frame-push.service` (`server/framepush.py`) | Tageskarte zu festen Zeiten (Start, stündlich, Abschluss mit der Abendkarte) als PNG auf den Bilderrahmen, über den Broker (Spec 020) | gebaut, Standard aus; abgelöst durch den PicPak-Adapter nach `KARTEN_PICPAK=upload` |
 | Architektur-Seite | `pocket-architektur.timer` (`host/lib/archsite/`) | Statische Seite `/architektur/` aus dem committeten Stand aller Bau-Repos (Spec 019) | gebaut, an |
 
 **Begriffe der Vision und was heute gebaut ist** (die Vision in [`vision.md`](../vision.md) nennt die Bausteine nach ihrer Aufgabe):
@@ -284,7 +284,7 @@ Quellen: [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), [plan.md](../.
 
 | Baustein | Aufgabe |
 | --- | --- |
-| `pocket-frame-push.service` (`server/framepush.py`, Pocket-Benutzer, Python der Server-Venv) | Dauerläufer: alle 5 s neueste gültige Karte aus `pdc.db` (nur lesend; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, neueste von `heute-T`, keine Abendkarte; nur in Zeitfenstern ab den Uploadzeiten 05:30, 12:00, 17:00, Spec 027), rendert sie bei neuer `seq` mit `picpak.render_png`, vergleicht SHA-256 je Rahmen, lädt höchstens einmal je 60 s per `pocket-secret http <zugang> PUT …?dither=none -v` hoch; Sperrfristen aus `Retry-After` bzw. Backoff; bei 75/77 ein Hinweis per `pocket-inbox`, bei `no_grant` einmal eigene Anfrage. Broker-Identität `dienst:pocket-frame-push`. Zustand `~/.local/state/pocket-concierge/frame-push.json`; `framepush.py status` für `pocket-status` |
+| `pocket-frame-push.service` (`server/framepush.py`, Pocket-Benutzer, Python der Server-Venv) | Dauerläufer: alle 5 s neueste gültige Karte aus `pdc.db` (nur lesend; Rahmentag mit Wechsel 05:30 in `POCKET_CONCIERGE_TZ`, neueste von `heute-T`, Abendkarte nur zum Abschluss; nur in Zeitfenstern ab den Uploadzeiten 05:30, 06:00–18:00, 19:00, Spec 027, 030), rendert sie bei neuer `seq` mit `picpak.render_png`, vergleicht SHA-256 je Rahmen, lädt höchstens einmal je 60 s per `pocket-secret http <zugang> PUT …?dither=none -v` hoch; Sperrfristen aus `Retry-After` bzw. Backoff; bei 75/77 ein Hinweis per `pocket-inbox`, bei `no_grant` einmal eigene Anfrage. Broker-Identität `dienst:pocket-frame-push`. Zustand `~/.local/state/pocket-concierge/frame-push.json`; `framepush.py status` für `pocket-status` |
 | `host/lib/framepush.sh` | `frame_push_apply` (setup-host.sh: ein nur mit `POCKET_CONCIERGE_FRAME_PUSH`, sonst `disable --now`), `frame_push_status` (pocket-status) |
 
 ### Kartenverteiler (Spec 023, gebaut, parallel zum Bestand)
