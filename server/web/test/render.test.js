@@ -449,26 +449,29 @@ test("Zeilenregel der Layout-Karten: fest 3 + 3 (Spec 032)", async () => {
   assert.deepEqual(rows(2, 2), [2, 2]);
 });
 
-test("Gerade dran (Spec 032): picpak 2, R1 1, Web 400×240 keine; day.focus ohne Wirkung", async () => {
+test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 2, Web 400×240 eine Zeile; day.focus ohne Wirkung", async () => {
   const { Render } = await loadRender();
   const now = { ...day, day: { ...day.day, focus: "todos", now: [{ s: "Erstes Thema" }, { s: "Zweites Thema" }, { s: "Drittes" }] } };
   const texts = (log) => log.filter((l) => l[0] === "drawImage" && l[3] !== 16).length;
   const nowTiles = (log) => tileDraws(log).filter((t) => t.cell === Render.TILE.NOW);
-  // Profil 400×240: kein Abschnitt, gleiche Zeichenschritte wie ohne now
+  // Profil 400×240 (Web): ohne Abschnittskopf, alle Einträge in einer Zeile über der Fußzeile
   const a = [], b = [];
-  Render.draw(fakeCanvas(a), now, { scroll: 0, focus: 0, actions: null }, nav);
+  const outA = Render.draw(fakeCanvas(a), now, { scroll: 0, focus: 0, actions: null }, nav);
   Render.draw(fakeCanvas(b), day, { scroll: 0, focus: 0, actions: null }, nav);
-  assert.equal(nowTiles(a).length, 0);
-  assert.deepEqual(local(a), local(b));
-  // R1: ein Eintrag, Icon unter TO-DO, alles über der Fußzeile; To-dos bleiben die einzigen Fokusziele
+  assert.deepEqual(local(nowTiles(a)), [{ cell: Render.TILE.NOW, dx: 4, dy: 202 }]);
+  assert.ok(202 + 16 <= Render.H - Render.FOOTER, "Zeile über der Fußzeile");
+  assert.ok(texts(a) > texts(b), "Text von Gerade dran gezeichnet");
+  assert.equal(outA.focusables.length, 3, "nicht fokussierbar");
+  // R1: zwei Einträge ohne Kopf, Symbol vor der ersten Zeile, alles über der Fußzeile
   const r = [];
   const out = Render.draw(fakeCanvas(r), now, { scroll: 0, focus: 0, actions: null }, nav, "r1");
   inR1(r);
   assert.deepEqual(local(nowTiles(r)), [{ cell: Render.TILE.NOW, dx: 4, dy: 224 }]);
+  assert.ok(224 + 2 * 16 <= 282 - Render.FOOTER, "zwei Zeilen über der Fußzeile");
   assert.equal(out.focusables.length, 3);
   const r0 = [];
   Render.draw(fakeCanvas(r0), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
-  assert.equal(texts(r) - texts(r0), "GERADE DRAN".length + "Erstes Thema".length - 2, "nur der erste Eintrag");
+  assert.equal(texts(r) - texts(r0), "Erstes Thema".length + "Zweites Thema".length - 2, "zwei Einträge, kein Kopf");
   // picpak: zwei Einträge, Icon bei y 213
   const p = [];
   Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");

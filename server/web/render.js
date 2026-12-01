@@ -22,10 +22,13 @@ const Render = (() => {
   // back: eigener Eintrag „Zurück“ im Overlay (Gerät ohne Zurück-Taste); idle: Text ohne Karte.
   const IDLE = ["Leertaste halten und sprechen", "oder Text eingeben"];
   const PROFILES = {
-    "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, now: 0, fixed: true },
+    // nowInline (Nachtrag 01.12.): „Gerade dran“ ohne Abschnittskopf, Symbol vor der ersten Zeile; join: alle
+    // Einträge in einer Zeile. So passt es auch auf 400×240 (Web) und mit 2 Zeilen auf den R1.
+    "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, now: 1, fixed: true,
+      nowInline: true, nowJoin: true },
     "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, now: 2, fixed: false },
     // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
-    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 1, fixed: false,
+    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 2, fixed: false, nowInline: true,
       compact: true, hint: "Taste: Aktionen", open: "Rad wählen · Taste ok", back: true,
       idle: ["Taste halten und sprechen", "Rad: Karten und Einträge"] },
   };
@@ -281,7 +284,9 @@ const Render = (() => {
   // Einträge von day.now (Spec 032), höchstens p.now; die Abendkarte hat keine
   function nowRows(day, p, summary) {
     if (summary || !p.now || !Array.isArray(day.now)) return [];
-    return day.now.filter((r) => r && typeof r === "object" && !Array.isArray(r) && r.s).slice(0, p.now);
+    const rows = day.now.filter((r) => r && typeof r === "object" && !Array.isArray(r) && r.s);
+    if (p.nowJoin && rows.length > 1) return [{ s: rows.map((r) => r.s).join(" · ") }];
+    return rows.slice(0, p.now);
   }
   const WEEK_LETTERS = "MDMDFSS";
 
@@ -474,10 +479,11 @@ const Render = (() => {
     });
     if (now.length) {   // Gerade dran (Spec 032): Lage, kein To-do, nicht fokussierbar
       const SEC3 = nextSec(SEC2, ny, prof, row);
-      daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
+      if (!prof.nowInline) daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
       now.forEach((r, i) => {
-        const y = rowY(SEC3, i, row);
-        c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4);
+        const y = prof.nowInline ? SEC3 + i * row : rowY(SEC3, i, row);
+        if (prof.nowInline && i === 0) tile(c, TILE.NOW, 4, y, "#000");
+        else { c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4); }
         txt(c, fit(r.s, W - 8 - ROW_X, false), ROW_X, y, "#000", false);
       });
     }
