@@ -102,6 +102,7 @@
     for (const card of list) {
       if (!card || typeof card.id !== "number") continue;
       state.since = Math.max(state.since, card.id);
+      if (card.key && card.key.startsWith("eingang-")) { delete acks[card.key.slice(8)]; }
       if (state.cards.some((c) => c.id === card.id)) continue;
       if (card.kind === "status" && state.cards.some((c) => c.job === card.job && c.kind !== "status")) continue;
       const drop = (c) => (card.kind !== "status" && c.job === card.job && c.kind === "status") ||
@@ -219,6 +220,7 @@
   }
 
   function back() {
+    if (cancelRecording()) return;   // Zurück bricht ein laufendes Diktat immer ab
     if (!state.view.actions) return;
     state.view.actions = null;
     draw();
@@ -266,6 +268,18 @@
     if (d < 0) { state.view.focus = Math.max(0, state.layout.focusables.length - 1); draw(); }
   }
 
+  // Quittung abwarten (Nachtrag 01.12.): kommt binnen ACK_MS keine Karte eingang-<id>, nur ein Hinweis;
+  // die Aufnahme liegt dann schon beim Server, die Ansicht bleibt bedienbar.
+  const ACK_MS = 20000;
+  const acks = {};
+  function awaitAck(id) {
+    acks[id] = setTimeout(() => {
+      if (!(id in acks)) return;
+      delete acks[id];
+      setInfo("Keine Quittung. Diktat liegt beim Server.", 6000);
+    }, ACK_MS);
+  }
+
   // ---------- Diktat ----------
   // Mikrofon per getUserMedia (laut Creations SDK „standard mobile web technologies“), PCM direkt aus
   // dem AudioContext (ohne MediaRecorder/Codec), auf 16 kHz mono 16 Bit (s16le) heruntergerechnet.
@@ -276,9 +290,15 @@
     const rec = { t0: Date.now(), parts: [], stopRequested: false };
     state.recording = rec;
     draw();
+    // Hängt getUserMedia (z. B. Freigabe-Dialog), nach 5 s abbrechen statt im Diktat festzustecken
+    rec.guard = setTimeout(() => { if (state.recording === rec && !rec.ctx) cancelRecording("Mikrofon antwortet nicht"); }, 5000);
     try {
       rec.media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      if (state.recording !== rec) { rec.media.getTracks().forEach((t) => t.stop()); return; }   // inzwischen abgebrochen
       rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      // Die Seitentaste ist keine Nutzergeste im Sinn des Browsers: ohne resume() bleibt der AudioContext
+      // „suspended“ und liefert kaum Blöcke (Fund 01.12.: 0,6 s statt der gehaltenen Zeit).
+      if (rec.ctx.state === "suspended" && rec.ctx.resume) { try { await rec.ctx.resume(); } catch (_) { /* weiter */ } }
       const src = rec.ctx.createMediaStreamSource(rec.media);
       rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
       rec.proc.onaudioprocess = (e) => { if (state.recording === rec) rec.parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
@@ -292,19 +312,44 @@
     }
   }
 
+  // Abbrechen ohne Senden (Zurück); Mikrofon und Zeitgeber freigeben
+  function cancelRecording(msg) {
+    const rec = state.recording;
+    if (!rec) return false;
+    state.recording = null;
+    clearTimeout(rec.guard);
+    clearInterval(rec.timer);
+    try { if (rec.proc) rec.proc.disconnect(); } catch (_) { /* egal */ }
+    if (rec.media) rec.media.getTracks().forEach((t) => t.stop());
+    if (rec.ctx) rec.ctx.close();
+    setInfo(msg || "Diktat abgebrochen", 4000);
+    draw();
+    return true;
+  }
+
   function stopRecording() {
     const rec = state.recording;
     if (!rec) return;
     if (!rec.ctx) { rec.stopRequested = true; return; }   // getUserMedia läuft noch
     state.recording = null;
+    clearTimeout(rec.guard);
     clearInterval(rec.timer);
     try { rec.proc.disconnect(); } catch (_) { /* egal */ }
     rec.media.getTracks().forEach((t) => t.stop());
-    const rate = rec.ctx.sampleRate;
+    const rate = rec.ctx.sampleRate, ctxState = rec.ctx.state;
     rec.ctx.close();
-    if (Date.now() - rec.t0 < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
+    const held = Date.now() - rec.t0;
+    if (held < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
+    let samples = 0;
+    for (const p of rec.parts) samples += p.length;
+    const got = Math.round(samples / rate * 1000);
+    // Diagnose für den Server (meta.json): Abtastrate, Zustand des AudioContext, gehaltene und erhaltene Zeit
+    const diag = { rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got };
+    const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
+    if (got < 400) { setInfo(`Mikrofon lieferte kaum Ton (${sec(got)} von ${sec(held)} s)`, 6000); return; }
+    if (held > 1500 && got < held / 2) setInfo(`Nur ${sec(got)} von ${sec(held)} s aufgenommen`, 6000);
     const pcm = toPcm16k(rec.parts, rate);
-    outboxAdd(pcm).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
+    outboxAdd(pcm, diag).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
   }
 
   // Float32-Stücke mit beliebiger Rate → 16 kHz s16le (Mittelwert je Ausgabe-Sample als einfacher Tiefpass)
@@ -349,8 +394,8 @@
       t.onerror = () => { d.close(); reject(t.error); };
     });
   }
-  async function outboxAdd(pcm) {
-    const item = { id: rid(), pcm: pcm.buffer, ts: Date.now() };
+  async function outboxAdd(pcm, diag) {
+    const item = { id: rid(), pcm: pcm.buffer, ts: Date.now(), diag };
     const done = await tx("readwrite", (s) => (s ? s.put(item) : memory.push(item)));
     return done;
   }
@@ -388,9 +433,10 @@
             await api("PUT", `/rec/${item.id}/chunk/${i}`, pcm.slice(i * CHUNK, (i + 1) * CHUNK), { "Content-Type": "application/octet-stream" });
           }
           state.upload = { sent: pcm.length, total: pcm.length };
-          await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }), { "Content-Type": "application/json" });
+          await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le", ...(item.diag ? { client: item.diag } : {}) }), { "Content-Type": "application/json" });
         }
         await outboxDel(item.id);   // fertig oder schon beim Server (doppelt erkannt)
+        awaitAck(item.id);
         state.upload = null;
         state.waiting = Math.max(0, state.waiting - 1);
         backoff = 2000;
@@ -452,6 +498,7 @@
     const now = Date.now();
     if (now - lastClick < 250 || now - lastLong < 500) return;
     lastClick = now;
+    if (state.recording) { stopRecording(); return; }   // kommt longPressEnd nicht an, beendet ein Klick das Diktat
     activate();
   });
   window.addEventListener("scrollUp", () => wheel(-1));
