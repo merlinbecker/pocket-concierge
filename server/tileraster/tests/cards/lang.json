@@ -1,0 +1,61 @@
+{
+ "v": 1,
+ "title": "Lange Antwort",
+ "kind": "result",
+ "elements": [
+  {
+   "t": "text",
+   "s": "Absatz 1: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 2: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 3: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 4: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 5: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 6: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 7: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 8: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 9: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 10: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 11: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  },
+  {
+   "t": "text",
+   "s": "Absatz 12: ein paar Wörter mehr, damit die Zeile umbricht und das Fenster wächst."
+  }
+ ],
+ "choices": [
+  {
+   "label": "OK",
+   "value": "ok"
+  }
+ ]
+}

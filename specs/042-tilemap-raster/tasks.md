@@ -19,13 +19,13 @@
 
 ## Paket B – Renderer `server/tileraster/` (parallel)
 
-- [ ] B001 `tilemap.py`: `pocket.json` laden (Pfad wie `picpak.ASSETS_DIR`), `glyph(ch, bold)`, NFD- und `U+FFFD`-Rückfall, `runs` für `*fett*` (`_kursiv_` normal), `fit` und `wrap` mit „…“.
-- [ ] B002 `grid.py` (`Raster`: `put`, `pair`, `fill`, `invert`, `style`, `text`, `focus`, `to_wire`) und `profiles.py` (Vertrag § 4).
-- [ ] B003 `window.py`: Elementkarten (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `checklist`) im Fenster mit Rahmen, Titelzeile und Icon der Art. `choices` als Fokusziele `choose`, Checklisten als Fokusziele mit `p`. `fix = [2, 2]`, höchstens 64 Zeilen. PicPak ohne Fenster: Elementkarte ganzflächig mit Kopf wie heute (Spec 021).
-- [ ] B004 `day.py`: Tageskarte je Profil nach plan.md (Entscheidung 3): Kopf (Datum zweistellig), Woche, Schraffur, Abschnitte, 3 + 3, „Gerade dran“ mit Überschrift und einer Zeile, `+n weitere`, Statusfeld `st`, To-dos als Fokusziele mit `p` (Kästchen vorgemerkt, Uhr rechts). Stile 2/3/5/7 nur für PicPak. Abschluss-Ansicht für `day-summary` und für `day` in der Phase `abend` mit `done`/`postponed` (Spec 041).
-- [ ] B005 Leerlauf `render(None, profil)` und `ansicht(card)`.
-- [ ] B006 `image.py`: `to_png(raster, variant)` mit Versatz und Rand nach § 4, Palette der Variante, PNG mit Palette (4 bzw. 2 Farben). CLI `python -m tileraster --card karte.json --profile … --variant … -o x.png` und `--dump` (Textansicht des Rasters).
-- [ ] B007 Tests `server/tileraster/tests/`: Golden-Rasters (`golden/*.json` und `*.txt`) für Tageskarte, Abschluss, Antwort, Frage mit Auswahl, lange Antwort (Scrollen), Leerlauf je Profil. Eigenschaften: `len(t) == w·h`, keine IDs außerhalb des Vertrags, Profile mit zwei Farben nur Stil 0/1, kaputte Karte wirft nicht. `--update-golden`.
+- [x] B001 `tilemap.py`: `pocket.json` laden (Pfad wie `picpak.ASSETS_DIR`), `glyph(ch, bold)`, NFD- und `U+FFFD`-Rückfall, `runs` für `*fett*` (`_kursiv_` normal), `fit` und `wrap` mit „…“.
+- [x] B002 `grid.py` (`Raster`: `put`, `pair`, `fill`, `invert`, `style`, `text`, `focus`, `to_wire`) und `profiles.py` (Vertrag § 4).
+- [x] B003 `window.py`: Elementkarten (`text`, `list`, `icon`, `bar`, `kv`, `sep`, `checklist`) im Fenster mit Rahmen, Titelzeile und Icon der Art. `choices` als Fokusziele `choose`, Checklisten als Fokusziele mit `p`. `fix = [2, 2]`, höchstens 64 Zeilen. PicPak ohne Fenster: Elementkarte ganzflächig mit Kopf wie heute (Spec 021).
+- [x] B004 `day.py`: Tageskarte je Profil nach plan.md (Entscheidung 3): Kopf (Datum zweistellig), Woche, Schraffur, Abschnitte, 3 + 3, „Gerade dran“ mit Überschrift und einer Zeile, `+n weitere`, Statusfeld `st`, To-dos als Fokusziele mit `p` (Kästchen vorgemerkt, Uhr rechts). Stile 2/3/5/7 nur für PicPak. Abschluss-Ansicht für `day-summary` und für `day` in der Phase `abend` mit `done`/`postponed` (Spec 041).
+- [x] B005 Leerlauf `render(None, profil)` und `ansicht(card)`.
+- [x] B006 `image.py`: `to_png(raster, variant)` mit Versatz und Rand nach § 4, Palette der Variante, PNG mit Palette (4 bzw. 2 Farben). CLI `python -m tileraster --card karte.json --profile … --variant … -o x.png` und `--dump` (Textansicht des Rasters).
+- [x] B007 Tests `server/tileraster/tests/`: Golden-Rasters (`golden/*.json` und `*.txt`) für Tageskarte, Abschluss, Antwort, Frage mit Auswahl, lange Antwort (Scrollen), Leerlauf je Profil. Eigenschaften: `len(t) == w·h`, keine IDs außerhalb des Vertrags, Profile mit zwei Farben nur Stil 0/1, kaputte Karte wirft nicht. `--update-golden`.
 - [ ] B008 PNG-Referenzen `server/tileraster/tests/fixtures/picpak/<karte>-<theme>.png` (nach A).
 
 ## Paket C – Auslieferung und Formatweiche (nach B-API, mit Attrappe früher)

@@ -28,6 +28,8 @@ jobs:
         run: pip install -r server/requirements.txt -r server/requirements-dev.txt
       - name: pytest
         run: python -m pytest -q server/tests
+      - name: Tile-Raster (Spec 042)
+        run: python -m pytest -q server/tileraster/tests
       - name: Tilemap-Werkzeuge
         run: python -m pytest -q tools/tilemap/tests
       - name: Tiles und Schriften prüfen

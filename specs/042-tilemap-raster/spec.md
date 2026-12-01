@@ -55,7 +55,7 @@ JSON `{v, w, h, t}`, `t` als Zahlenliste, dazu optional `f` (Fokusziele), `st` (
 
 - Jedes Fokusziel trägt die fertige Interaktion (`a`), die der Client unverändert an `POST /interaction` schickt. Der Endpunkt bleibt gleich.
 - **Fokus lokal**: Ein Server-Rundweg je Kurbelrast wäre zu langsam und würde offline nicht gehen.
-- **Abhaken direkt**: A bzw. die Taste auf einem fokussierten To-do schickt `check` bzw. `uncheck`. Das **Aktionen-Overlay aus Spec 012 entfällt** (Entscheidung des Nutzers). Vertippt sich jemand, macht ein zweiter Druck `uncheck`. Auf dem R1 ohne Zurück-Taste schließt ein eigenes Fokusziel „Zurück“ (`x`) das Fenster.
+- **Abhaken direkt**: A bzw. die Taste auf einem fokussierten To-do schickt `check` bzw. `uncheck`. Das **Aktionen-Overlay aus Spec 012 entfällt** (Entscheidung des Nutzers). Vertippt sich jemand, macht ein zweiter Druck `uncheck`. Auf dem R1 ohne Zurück-Taste schließt ein eigenes Fokusziel „Zurück“ (`close`) das Fenster.
 - **Vormerkung (pending)**: `p` im Fokusziel sind die Zellen, die der Client nach dem Senden sofort setzt (Kästchen „vorgemerkt“, Uhr rechts). So gibt es auch offline eine Rückmeldung. Die abgeleitete Fassung des Kartenverteilers (`mark_item`, `pending`) ersetzt sie, sobald sie ankommt.
 - **Fenster (Spec 033)**: Jede Karte außer der Tageskarte kommt als eigenes Raster mit `ansicht: "fenster"`, vom Server in Fenstergröße gerendert, mit Rahmen und Titel. `choices` sind Zeilen im Fenster und Fokusziele mit `choose`. Der Client legt das Fenster über das Basisraster. B schließt das Fenster lokal, eine Auswahl sendet und schließt.
 - **Scrollen**: Ist ein Fenster höher als der sichtbare Bereich, scrollt der Client zeilenweise. Die Zeilen aus `fix` (Titel, Fußzeile) bleiben stehen.
