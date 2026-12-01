@@ -62,7 +62,7 @@
 | Probe-Anmeldung | Erste erfolgreiche GitHub-Anmeldung über die öffentliche Adresse; dauerhaft vermerkt (`/health` `web.github.probed`), Bedingung für den gemeinsamen Eingang auf 443. |
 | Quarantäne (Push) | Ablage neben dem Spiegel des Brokers, in die ein Push zuerst kommt; erst nach der Entscheidung geht er zu GitHub. |
 | Quota-Pause | Zustand nach einem Limit der Abo-Quota: kein Wecken bis zur Reset-Zeit (Spec 003). |
-| Rahmentag | Tag des Bilderrahmens mit Wechsel um 05:30 Ortszeit; es gilt die neueste Karte `heute-T` oder `abend-T`. |
+| Rahmentag | Tag des Bilderrahmens mit Wechsel um 05:30 Ortszeit; es gilt die neueste Karte `heute-T` (seit 2026-12-01 keine Abendkarte). |
 | Rolle | Claude-Code-Sitzung mit eigenem Arbeitsverzeichnis, eigener `CLAUDE.md` und Inbox (Concierge, Bauen, Wissen, Allgemein). |
 | Rotation | Nach der GitHub-Umstellung: neues PAT im Broker, altes bei GitHub widerrufen, `pocket-github-mode bestaetige-rotation` löscht die Sicherung. |
 | Rückkanal | Antworten auf Karten bestimmter Quellen (z. B. Eingangs-Queue) gehen an deren Socket statt an den Concierge (Spec 025). |

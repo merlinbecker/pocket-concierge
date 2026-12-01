@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pocket-frame-push: Tages- und Abendkarte automatisch auf den Bilderrahmen laden (Spec 020).
+"""pocket-frame-push: Tageskarte automatisch auf den Bilderrahmen laden (Spec 020).
 
 Läuft als eigene Unit ``pocket-frame-push.service``; der Rechte-Broker erkennt den Dienst an seiner cgroup als
 ``dienst:pocket-frame-push`` (Spec 005) und setzt beim Upload das Token ein. Der Dienst sieht nie ein Token.
@@ -9,7 +9,8 @@ Läuft als eigene Unit ``pocket-frame-push.service``; der Rechte-Broker erkennt 
     framepush.py status    Zeilen für pocket-status
 
 Auswahlregel: Rahmentag T = Datum von „jetzt minus 05:30“ in der Zeitzone der Instanz. Es gilt die neueste Karte
-(höchste ``seq``) mit Schlüssel ``heute-T`` oder ``abend-T``; gibt es keine, bleibt das Bild auf dem Rahmen.
+(höchste ``seq``) mit Schlüssel ``heute-T``; gibt es keine, bleibt das Bild auf dem Rahmen. Abendkarten gehen
+nicht auf den Rahmen (Vorgabe des Nutzers 2026-12-01, Nachtrag Spec 020: nur die Tageskarte, keine Rotation).
 Je Rahmen höchstens ein Upload in 60 s, nur bei geändertem SHA-256 des PNG.
 
 Wartezeiten: Beim Start verwirft der Dienst jeden gespeicherten Backoff (fehlende Freigabe, versiegelter Tresor,
@@ -147,12 +148,12 @@ class Card:
 
 
 def select_card(db: Path, day: dt.date) -> Card | None:
-    """Neueste Karte heute-<T> oder abend-<T> (nur lesend)."""
-    keys = (f"heute-{day.isoformat()}", f"abend-{day.isoformat()}")
+    """Neueste Karte heute-<T> (nur lesend; Nachtrag Spec 020: keine Abendkarte)."""
+    key = f"heute-{day.isoformat()}"
     con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     try:
         row = con.execute("SELECT seq, json_extract(body, '$.key'), body FROM cards "
-                          "WHERE json_extract(body, '$.key') IN (?, ?) ORDER BY seq DESC LIMIT 1", keys).fetchone()
+                          "WHERE json_extract(body, '$.key') = ? ORDER BY seq DESC LIMIT 1", (key,)).fetchone()
     finally:
         con.close()
     return Card(int(row[0]), str(row[1]), row[2]) if row else None

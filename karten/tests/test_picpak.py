@@ -106,3 +106,28 @@ def test_zeitplan_mit_rotation(make):
     clock.t = dt.datetime(2025, 12, 1, 11, 31, tzinfo=dt.timezone.utc).timestamp()
     fa.step()
     assert len(uploads(v)) == 2                   # 12:30: nächste Karte der Rotation
+
+
+def test_vorgabe_picpak_nur_heute(make):
+    """Nachtrag Spec 023 (Vorgabe des Nutzers 2026-12-01): neues PicPak-Gerät nur mit Typ heute, ohne Rotation."""
+    from pocket_karten.core import ARTS, PICPAK_TYPES
+    assert PICPAK_TYPES == ("heute",) and ARTS["picpak"][3]["rotation"] == ["heute"]
+    v = make(token="", picpak="schatten")
+    dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
+    on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
+    assert on == {"heute"}
+
+
+def test_migration_setzt_bestehende_picpak_auf_heute(make):
+    v = make(token="", picpak="schatten")
+    dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
+    for t in ("abend", "antwort"):
+        v.set_matrix("admin", t, dev, True)
+    v.update_device("admin", dev,
+                    aktualisierung={"art": "zeitplan", "zeiten": ["05:30"], "rotation": ["heute", "abend"]})
+    v.store.x("DELETE FROM meta WHERE k='picpak_nur_heute'")
+    v._picpak_only_today()
+    on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
+    assert on == {"heute"}
+    assert json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])["rotation"] == ["heute"]
+    assert v.store.meta("picpak_nur_heute")

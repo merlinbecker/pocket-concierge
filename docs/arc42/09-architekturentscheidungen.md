@@ -594,6 +594,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 *2026-11-30 · gebaut ([Spec 023](../../specs/023-kartenverteiler/spec.md))*
 
 - **Entscheidung:** Schalter je (Kartentyp, Gerät), neue Typen und Geräte zunächst AUS; Vertraulichkeit `offen`/`vertraulich` mit Vorgabe je Quelle (Concierge `offen`, sonst `vertraulich`), die Karte verschärft nur; maximale Vertraulichkeit je Gerät. Schlüssel `pkd_<id>_<256 Bit>` nur als SHA-256, sperrbar; Kopplung per Gerätecode (nach RFC 8628), Browser per `HttpOnly`-Cookie; das gemeinsame `PDC_TOKEN` lebt als sperrbares Gerät „Playdate (Bestand)“ weiter. Abhaken wird sofort auf allen Geräten vorgemerkt, die Quell-Rolle bestätigt.
+- **Nachtrag 2026-12-01 (Vorgabe des Nutzers):** PicPak-Geräte bekommen nur den Typ `heute` (keine anderen Karten, keine Rotation); vorhandene Geräte einmalig umgestellt. `pocket-frame-push` lädt ebenso nur die Tageskarte (Spec 020, FR-014).
 - **Begründung:** Vertrauliches erreicht nie ein Gerät über seiner Freigabe; Geräte einzeln sperrbar.
 - **Verworfen:** Themen-Abos (kein Begriff von Vertraulichkeit); Schwärzen statt Zurückhalten; harter Schnitt beim gemeinsamen Token; nur lokales „vorgemerkt“.
 

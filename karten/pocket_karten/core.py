@@ -36,9 +36,11 @@ ARTS = {
     "web": ("playdate-400x240", 1, "push-sse", {"art": "live"}),
     "playdate": ("playdate-400x240", 1, "pull", {"art": "live"}),
     "picpak": ("picpak-400x300", 0, "push-broker",
-               {"art": "zeitplan", "zeiten": ["05:30", "12:00", "18:00"], "rotation": ["heute", "abend"],
+               {"art": "zeitplan", "zeiten": ["05:30", "12:00", "18:00"], "rotation": ["heute"],
                 "takt_min": 0, "sofort_bei_abhaken": True}),
 }
+# Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
+PICPAK_TYPES = ("heute",)
 DEFAULT_TYPES = ("heute", "abend", "erinnerung", "quota", "antwort", "frage", "test", "eingang")
 # Spec 025: Typen, die bei interaktiven Geräten von Anfang an AN sind (Ausnahme von „neue Typen zunächst aus“):
 # Quittungen der Eingangs-Queue gehen nur an das Herkunftsgerät und sind dessen einzige Rückmeldung.
@@ -154,7 +156,35 @@ class Verteiler:
             self.migrate()
         if not self.store.meta("typ_eingang_an"):
             self._interactive_defaults()
+        if not self.store.meta("picpak_nur_heute"):
+            self._picpak_only_today()
         self.floor_seq()
+
+    def _picpak_only_today(self) -> None:
+        """Nachtrag Spec 023, einmalig: vorhandene PicPak-Geräte auf PICPAK_TYPES setzen (Vorgabe des Nutzers:
+        nur die Tageskarte, keine anderen Karten, keine Rotation). Spätere Änderungen auf /karten/ bleiben."""
+        n = 0
+        with self.store.tx():
+            for dev in self.store.q("SELECT id, aktualisierung FROM geraete WHERE art='picpak'"):
+                for r in self.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev["id"],)):
+                    if r["typ"] not in PICPAK_TYPES:
+                        self.store.x("UPDATE matrix SET an=0 WHERE typ=? AND geraet=?", (r["typ"], dev["id"]))
+                        n += 1
+                for t in PICPAK_TYPES:
+                    self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev["id"]))
+                try:
+                    prof = json.loads(dev["aktualisierung"] or "{}")
+                except ValueError:
+                    prof = {}
+                if isinstance(prof, dict) and isinstance(prof.get("rotation"), list):
+                    rot = [t for t in prof["rotation"] if t in PICPAK_TYPES] or list(PICPAK_TYPES)
+                    if rot != prof["rotation"]:
+                        prof["rotation"] = rot
+                        self.store.x("UPDATE geraete SET aktualisierung=? WHERE id=?", (json.dumps(prof), dev["id"]))
+                        n += 1
+            self.store.set_meta("picpak_nur_heute", str(self.clock()))
+        if n:
+            self.store.audit("karten", "matrix-vorgabe", typen=list(PICPAK_TYPES), art="picpak", eintraege=n)
 
     def _interactive_defaults(self) -> None:
         """Spec 025, einmalig: Typen aus INTERACTIVE_ON bei vorhandenen interaktiven Geräten AN, sofern dort
@@ -185,7 +215,7 @@ class Verteiler:
                                                 aktualisierung={"art": "live"}))
             for dev in made:
                 picpak = self.store.one("SELECT art FROM geraete WHERE id=?", (dev,))["art"] == "picpak"
-                for t in (("heute", "abend") if picpak else on_types):
+                for t in (PICPAK_TYPES if picpak else on_types):
                     self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
             imported = self._import_legacy_cards(made)
             self.store.set_meta("bestand_uebernommen", str(now))
@@ -296,6 +326,9 @@ class Verteiler:
                     for r in self.store.q("SELECT typ, an FROM matrix WHERE geraet=?", (vorlage,)):
                         self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,?)",
                                      (r["typ"], dev, r["an"]))
+            if art == "picpak" and not vorlage:   # Vorgabe des Nutzers: nur die Tageskarte
+                for t in PICPAK_TYPES:
+                    self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
             if ARTS[art][1]:   # interaktiv: Quittungen von Anfang an (Spec 025), Vorlage hat Vorrang
                 for t in INTERACTIVE_ON:
                     self.store.x("INSERT OR IGNORE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))

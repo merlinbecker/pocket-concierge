@@ -78,7 +78,7 @@
     const zeiten = prompt("Zeiten (HH:MM, mit Komma; leer = live, jede Änderung)", (upd.zeiten || ["05:30", "12:00", "18:00"]).join(", "));
     if (zeiten === null) return;
     if (!zeiten.trim()) return act(() => api("POST", `geraete/${g.id}`, { aktualisierung: { art: "live" } }));
-    const rotation = prompt("Rotation (Kartentypen in Reihenfolge, mit Komma)", (upd.rotation || ["heute", "abend"]).join(", "));
+    const rotation = prompt("Rotation (Kartentypen in Reihenfolge, mit Komma)", (upd.rotation || ["heute"]).join(", "));
     if (rotation === null) return;
     const takt = prompt("Takt in Minuten zwischen den Zeiten (0 = nur zu den Zeiten)", String(upd.takt_min || 0));
     const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
