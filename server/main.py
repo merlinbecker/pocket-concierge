@@ -177,7 +177,9 @@ R1_PREFIX = "/r1/"
 # Kopplungs-Pfade (Spec 037, ADR 72): Der Playdate kann kein Tailscale; bestätigen kann nur der Eigentümer
 # auf /karten/, Bremsen im Kartenverteiler und in der Frontdoor.
 PAIRING_PATHS = {"/geraet/v1/kopplung", "/geraet/v1/kopplung/abholen"}
-PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"} | PAIRING_PATHS
+# Spec 039 (ADR 73): Bild-Abruf des Bilderrahmens durch den PikPakFeeder, nur GET mit Abruf-Schlüssel pkd_…
+PICPAK_PATH = "/geraet/v1/picpak/bild"
+PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"} | PAIRING_PATHS | {PICPAK_PATH}
 PUBLIC_DEVICE_PREFIXES = ("/rec/", R1_PREFIX)
 UI = "/concierge/"
 API_PREFIX = "/concierge/api"
@@ -1246,6 +1248,32 @@ async def geraet_kopplung(req: Request):
 @app.post("/geraet/v1/kopplung/abholen")
 async def geraet_kopplung_abholen(req: Request):
     return await run_in_threadpool(karten_json, "POST", "/v1/geraet/kopplung/abholen", {}, (await req.body())[:4096])
+
+
+PICPAK_PASS = ("etag", "cache-control", "x-pkk-ansicht", "www-authenticate", "retry-after")
+
+
+@app.get(PICPAK_PATH)
+def geraet_picpak_bild(req: Request):
+    """Spec 039 (contracts/picpak-pull.md): Bild für den Bilderrahmen. Nachweis ``Authorization: Bearer pkd_…``
+    (Abruf-Schlüssel eines PicPak-Geräts), geprüft im Kartenverteiler; ``If-None-Match`` und ``X-Next-Poll-Eta``
+    gehen mit, die Antwort (PNG, 304, 204, 401) kommt unverändert zurück. Ohne Kartenverteiler 503."""
+    auth_header = req.headers.get("authorization", "")
+    key = auth_header[7:].strip() if auth_header[:7].lower() == "bearer " else ""
+    if not key.startswith("pkd_") or len(key) > 200:
+        return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    headers = {"X-PKK-Schluessel": key}
+    for name in ("if-none-match", "x-next-poll-eta"):
+        if req.headers.get(name):
+            headers[name] = req.headers[name][:300]
+    try:
+        r = karten_request("GET", "/v1/geraet/picpak/bild", headers, timeout=10)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "unavailable"}, status_code=503)
+    out = {k: r.headers[k] for k in PICPAK_PASS if k in r.headers}
+    if r.status_code in (204, 304):
+        return Response(status_code=r.status_code, headers=out)
+    return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type"), headers=out)
 
 
 @app.post("/internal/cards")

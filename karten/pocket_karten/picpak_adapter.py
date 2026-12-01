@@ -191,7 +191,7 @@ class FrameAdapter:
         Gerät und 30 s; dazwischen dieselbe Antwort. Ergebnis im Zustand ``<gerät>#abruf`` (``abgeholt``)."""
         with self.lock:
             memo = self.pulled.get(dev["id"])
-        if memo and 0 <= now - memo[0] < PULL_MEMORY:
+        if memo and memo[2] and 0 <= now - memo[0] < PULL_MEMORY:   # „keine Karte“ nicht merken
             _, seq, etag, png, view = memo
         else:
             prof = json.loads(dev["aktualisierung"] or "{}")

@@ -147,3 +147,20 @@ def test_eigene_karten_des_servers_gehen_mit(server, karten):
             headers={"X-Card-Token": CARD_TOKEN})
     time.sleep(0.2)
     assert v.store.one("SELECT 1 FROM karten WHERE job='j8'") is None    # pocket-card liefert selbst
+
+
+def test_bisheriger_weg_ohne_pruefung(server, karten):
+    """Spec 039 (FR-007): gemeinsames Token im Modus parallel bleibt beim Bestand, ohne Prüfung im Verteiler;
+    ein Geräteschlüssel prüft bei jedem Abruf."""
+    v, sock = karten
+    main, c = server(PDC_KARTEN_SOCKET=sock)
+    calls = []
+    orig = v.check
+    v.check = lambda *a, **kw: calls.append(a) or orig(*a, **kw)
+    main.emit("j", {"v": 1, "title": "Alt", "elements": []}, mirror=False)
+    for _ in range(3):
+        assert c.get("/inbox?since=0").json()["cards"][0]["title"] == "Alt"
+    assert calls == []
+    dev, key = v.create_device("admin", "pd", "playdate")
+    assert c.get("/inbox?since=0", headers={"X-Token": key}).status_code == 200
+    assert len(calls) == 1
