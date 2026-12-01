@@ -219,6 +219,8 @@ class FrameAdapter:
         if now < due:
             self.save(dev["id"], fs)
             return
+        png = self.stamped(card, fs["slot_at"] if strict else 0, self.view(prof, fs["slot_at"]) if strict else None,
+                           now) or png    # Spec 036: mit „Stand HH:MM“, Hash ohne
         self.deliver(dev, fs, card, digest, png, now, fs["next_slot"] if strict else 0)
         if fs["hash"] == digest:
             fs["slot_open"] = 0
@@ -247,6 +249,18 @@ class FrameAdapter:
             self.cache.clear()
         self.cache[tag] = (digest, png)
         return digest, png
+
+    def stamped(self, card, at: float, view: str | None, now: float) -> bytes | None:
+        """Spec 036: PNG für den Upload mit „Stand HH:MM“ (Ortszeit) rechts in der Fußzeile, ohne Cache."""
+        try:
+            import cards as cardlib  # noqa: PLC0415
+            import picpak  # noqa: PLC0415
+            body = json.loads(card["body"])
+            if at:
+                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view)
+            return picpak.render_png(body, stamp=self.fp.stamp_text(now, self.v.tz))
+        except Exception:  # noqa: BLE001
+            return None
 
     def record(self, dev: str, seq: int, digest: str, png: bytes, result: str, now: float) -> None:
         self.v.store.x("INSERT OR IGNORE INTO bilder (sha, png, ts) VALUES (?,?,?)", (digest, png, now))

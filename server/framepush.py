@@ -21,7 +21,9 @@ Ansicht je Uploadzeit (Spec 030): die erste Zeit des Tages ist „morgen“ (Sta
 neueste Abendkarte ``abend-T``, sonst die Tageskarte), alle dazwischen „mittag“. Hat die Tageskarte keine eigene
 Tagesphase, bekommt sie die Phase der Ansicht (``cards.phase_at``). Über Nacht (nach dem Abschluss bis zum Start)
 kein weiterer Upload.
-Nur bei geändertem SHA-256 des PNG, je Rahmen höchstens ein Upload in 60 s.
+Nur bei geändertem SHA-256 des PNG, je Rahmen höchstens ein Upload in 60 s. Hochgeladen wird das Bild mit
+„Stand HH:MM“ (Ortszeit des Uploads) rechts in der Fußzeile (Spec 036); der Hash für die Änderungsprüfung kommt
+vom Bild ohne diesen Stempel, damit die Uhrzeit allein keinen Upload auslöst.
 
 Wartezeiten: Beim Start verwirft der Dienst jeden gespeicherten Backoff (fehlende Freigabe, versiegelter Tresor,
 Netz- und Zielfehler) und versucht sofort; nur ein ``Retry-After`` des Rahmendienstes (HTTP 429) gilt weiter.
@@ -224,14 +226,20 @@ def select_card(db: Path, day: dt.date, closing: bool = False) -> Card | None:
     return None
 
 
-def render(card: Card, profile: str, at: dt.datetime | None = None, phase: str | None = None) -> bytes:
+def stamp_text(now: float, tz: ZoneInfo) -> str:
+    """Spec 036: „Stand HH:MM“ für die Fußzeile des hochgeladenen Bildes (Ortszeit)."""
+    return "Stand " + dt.datetime.fromtimestamp(now, tz).strftime("%H:%M")
+
+
+def render(card: Card, profile: str, at: dt.datetime | None = None, phase: str | None = None,
+           stamp: str = "") -> bytes:
     """PNG der Karte; eine Karte ohne eigene Tagesphase bekommt ``phase`` (Ansicht) bzw. die Phase der Zeit ``at``."""
     if profile != DEFAULT_PROFILE:
         raise ValueError(f"Profil {profile} unbekannt")
     import cards as cardlib  # noqa: PLC0415
     import picpak  # Pillow erst hier: status kommt ohne aus
     body = json.loads(card.body)
-    return picpak.render_png(cardlib.phase_at(body, at, phase) if at or phase else body)
+    return picpak.render_png(cardlib.phase_at(body, at, phase) if at or phase else body, stamp=stamp)
 
 
 # ---------- Ergebnis von pocket-secret ----------
@@ -394,7 +402,12 @@ class Pusher:
                 fs["next"] = due
                 wake = min(wake, due)
                 continue
-            self._upload(name, fs, card, image[1], image[2], now, end)
+            try:   # Spec 036: hochgeladen wird das Bild mit „Stand HH:MM“, verglichen wird ohne
+                png = render(card, profile, dt.datetime.fromtimestamp(start, self.cfg.tz), view,
+                             stamp_text(now, self.cfg.tz))
+            except Exception:  # noqa: BLE001  ohne Stempel ist besser als gar nicht
+                png = image[2]
+            self._upload(name, fs, card, image[1], png, now, end)
             if fs["hash"] == image[1]:
                 fs["slot"], fs["next"] = start, end
             else:
