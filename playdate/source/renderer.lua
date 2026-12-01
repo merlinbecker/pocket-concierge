@@ -210,3 +210,42 @@ function Renderer.draw(card, state, nav)
   end
   return out
 end
+
+-- Rückfall ohne Tilemap: Bildschirm aus Textblöcken mit der Systemschrift (Kopplung, Spec 037).
+-- spec = {title, cols, blocks = {{s, bold} | {big}}} wie Tiles.screen; entfällt mit Paket G.
+local bigCache = { text = nil, img = nil, scale = 1 }
+
+local function drawBig(text, cy)
+  if bigCache.text ~= text then
+    local font = gfx.getSystemFont(gfx.font.kVariantBold)
+    local w, h = font:getTextWidth(text), font:getHeight()
+    local img = gfx.image.new(w, h)
+    gfx.pushContext(img)
+    font:drawText(text, 0, 0)
+    gfx.popContext()
+    bigCache = { text = text, img = img, scale = math.max(1, math.min(3, math.floor((W - 2 * PAD) / w))) }
+  end
+  local img, s = bigCache.img, bigCache.scale
+  local w, h = img:getSize()
+  img:drawScaled(math.floor((W - w * s) / 2), math.floor(cy - h * s / 2), s)
+end
+
+function Renderer.screen(spec)
+  gfx.clear(gfx.kColorWhite)
+  gfx.fillRect(0, 0, W, HEADER)
+  gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
+  gfx.drawText("*" .. (spec.title or "") .. "*", PAD, 4)
+  gfx.setImageDrawMode(gfx.kDrawModeCopy)
+  local width = spec.cols and spec.cols * 8 or W - 2 * PAD
+  local y = HEADER + 10
+  for _, b in ipairs(spec.blocks or {}) do
+    if b.big then
+      drawBig(b.big, y + 30)
+      y = y + 64
+    elseif b.s and b.s ~= "" then
+      local s = b.bold and ("*" .. b.s .. "*") or b.s
+      local _, h = gfx.drawTextInRect(s, PAD, y, width, 80)
+      y = y + math.max(h, 18) + 4
+    end
+  end
+end

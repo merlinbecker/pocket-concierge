@@ -45,12 +45,12 @@
 
 ## Paket E – Playdate als Tile-Zeichner (parallel)
 
-- [ ] E001 `playdate/source/tiles.lua`: `imagetable` laden, invertierte zweite Hälfte, `Tiles.draw(raster, ox, oy, focus, scroll)` mit `gfx.tilemap`, `Tiles.text(str, bold) → ids`.
-- [ ] E002 `inbox.lua` (Hüllen speichern, `key`/`job`-Regeln wie bisher, Datastore-Version hochzählen und alten Stapel verwerfen), `net.lua` (Kopf `X-PDC-Format`, Antwortkopf prüfen → „Server zu alt“).
-- [ ] E003 `main.lua`: Basis plus Fenster (Spec 033), Fokus mit ▲▼/Kurbel, A tippen = aktivieren (`Outbox.addCheck`/`addChoice` aus `a`) und `p` anwenden, A halten = Aufnahme, B = Fenster schließen bzw. Diktat beenden, Scrollen bei hohen Fenstern. Zeichnen nur bei Änderung.
-- [ ] E004 `pairing.lua`, Statuszeile und Leerlauf über `Tiles.text`; `renderer.lua` aus dem Build nehmen (Datei bleibt bis G).
-- [ ] E005 CI `pdx-build.yml`: `assets/tilemap/pocket-table-8-16.png` nach `images/pocket-table-8-16.png` kopieren. `tools/fake_playdate.py --format tiles-1` (prüft Hülle und Raster).
-- [ ] E006 Grep-Prüfung (SC-002) für `playdate/source/*.lua` ohne `renderer.lua`: keine `drawText*`, `fillRect`, `drawLine`, `drawRect`, `fillRoundRect`. Hand-Probe auf echtem Gerät (SC-005).
+- [x] E001 `playdate/source/tiles.lua`: `imagetable` laden, invertierte zweite Hälfte, `Tiles.draw(raster, ox, oy, focus, scroll)` mit `gfx.tilemap`, `Tiles.text(str, bold) → ids`.
+- [x] E002 `inbox.lua` (Hüllen speichern, `key`/`job`-Regeln wie bisher, Datastore-Version hochzählen und alten Stapel verwerfen), `net.lua` (Kopf `X-PDC-Format`, Antwortkopf prüfen → „Server zu alt“).
+- [x] E003 `main.lua`: Basis plus Fenster (Spec 033), Fokus mit ▲▼/Kurbel, A tippen = aktivieren (`Outbox.addCheck`/`addChoice` aus `a`) und `p` anwenden, A halten = Aufnahme, B = Fenster schließen bzw. Diktat beenden, Scrollen bei hohen Fenstern. Zeichnen nur bei Änderung.
+- [x] E004 `pairing.lua`, Statuszeile und Leerlauf über `Tiles.text`. Abweichung: `renderer.lua` bleibt bis G im Build, als Rückfall für Server ohne `tiles-1` (statt „Server zu alt“) und für die Kopplung, falls die Tilemap nicht lädt.
+- [x] E005 CI `pdx-build.yml`: `assets/tilemap/pocket-table-8-16.png` nach `images/pocket-table-8-16.png` kopieren. `tools/fake_playdate.py --format tiles-1` (prüft Hülle und Raster).
+- [ ] E006 Grep-Prüfung (SC-002) für `playdate/source/*.lua` ohne `renderer.lua`: keine `drawText*`, `fillRect`, `drawLine`, `drawRect`, `fillRoundRect` (erledigt in `playdate/tests/test_tiles.py`). Offen: Hand-Probe auf echtem Gerät (SC-005).
 
 ## Paket F – Doku (Beginn parallel, Abschluss zuletzt)
 
