@@ -205,8 +205,10 @@ test("Tageskarte: festes Layout mit Kopf, Ziffern, Schraffur und Phase", async (
   const at = (cell) => tiles.filter((t) => t.cell === cell);
   // einstellige Tageszahl „2“ zentriert bei (18, 6): Meta-Tile 2×3
   const two = Render.TILE.DIGIT(2);
-  assert.deepEqual(local(at(two)), [{ cell: two, dx: 18, dy: 6 }]);
-  assert.deepEqual(local(at(two + 17)), [{ cell: two + 17, dx: 34, dy: 38 }]);
+  // Nachtrag 01.12.: immer zweistellig, „2“ → „02“
+  assert.deepEqual(local(at(Render.TILE.DIGIT(0))), [{ cell: Render.TILE.DIGIT(0), dx: 6, dy: 6 }]);
+  assert.deepEqual(local(at(two)), [{ cell: two, dx: 30, dy: 6 }]);
+  assert.deepEqual(local(at(two + 17)), [{ cell: two + 17, dx: 46, dy: 38 }]);
   assert.equal(at(Render.TILE.HATCH).length, 25, "Schraffur über die ganze Breite");
   assert.ok(at(Render.TILE.HATCH).every((t) => t.dy === 60));
   assert.deepEqual(local(at(Render.TILE.PHASE.mittag)), [{ cell: 15, dx: 382, dy: 3 }]);
@@ -449,7 +451,7 @@ test("Zeilenregel der Layout-Karten: fest 3 + 3 (Spec 032)", async () => {
   assert.deepEqual(rows(2, 2), [2, 2]);
 });
 
-test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 2, Web 400×240 eine Zeile; day.focus ohne Wirkung", async () => {
+test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 Kopf + 1, Web 400×240 eine Zeile; day.focus ohne Wirkung", async () => {
   const { Render } = await loadRender();
   const now = { ...day, day: { ...day.day, focus: "todos", now: [{ s: "Erstes Thema" }, { s: "Zweites Thema" }, { s: "Drittes" }] } };
   const texts = (log) => log.filter((l) => l[0] === "drawImage" && l[3] !== 16).length;
@@ -462,24 +464,59 @@ test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 2, Web 400×240 eine
   assert.ok(202 + 16 <= Render.H - Render.FOOTER, "Zeile über der Fußzeile");
   assert.ok(texts(a) > texts(b), "Text von Gerade dran gezeichnet");
   assert.equal(outA.focusables.length, 3, "nicht fokussierbar");
-  // R1: zwei Einträge ohne Kopf, Symbol vor der ersten Zeile, alles über der Fußzeile
+  // R1: Abschnittskopf wie Termine und To-dos, darunter eine Zeile, über der Fußzeile
   const r = [];
   const out = Render.draw(fakeCanvas(r), now, { scroll: 0, focus: 0, actions: null }, nav, "r1");
   inR1(r);
   assert.deepEqual(local(nowTiles(r)), [{ cell: Render.TILE.NOW, dx: 4, dy: 224 }]);
-  assert.ok(224 + 2 * 16 <= 282 - Render.FOOTER, "zwei Zeilen über der Fußzeile");
+  assert.ok(224 + 2 * 16 <= 282 - Render.FOOTER, "Kopf und Zeile über der Fußzeile");
   assert.equal(out.focusables.length, 3);
   const r0 = [];
   Render.draw(fakeCanvas(r0), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
-  assert.equal(texts(r) - texts(r0), "Erstes Thema".length + "Zweites Thema".length - 2, "zwei Einträge, kein Kopf");
+  assert.equal(texts(r) - texts(r0), "GERADE DRAN".length + "Erstes Thema".length - 2, "Kopf und erster Eintrag");
   // picpak: zwei Einträge, Icon bei y 213
   const p = [];
   Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
   assert.deepEqual(local(nowTiles(p)), [{ cell: Render.TILE.NOW, dx: 20, dy: 213 }]);
-  // Abendkarte: nie
-  const s = [];
-  Render.draw(fakeCanvas(s), { ...now, layout: "day-summary" }, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
-  assert.equal(nowTiles(s).length, 0);
+  // Abschluss (Spec 041): Gerade dran bleibt, in allen Profilen über der Fußzeile
+  const closing = { ...now, day: { ...now.day, phase: "abend", done: [{ s: "a" }, { s: "b" }, { s: "c" }],
+    postponed: [{ s: "d", to: "Do" }, { s: "e" }, { s: "f" }] } };
+  for (const [profile, foot] of [[undefined, Render.H - Render.FOOTER], ["r1", 282 - Render.FOOTER], ["picpak", 264]]) {
+    const s = [];
+    Render.draw(fakeCanvas(s), closing, { scroll: 0, focus: 0, actions: null }, nav, profile);
+    const t = local(nowTiles(s));
+    assert.equal(t.length, 1, `Gerade dran im Abschluss (${profile || "web"})`);
+    const rows = profile === "picpak" ? 3 : profile === "r1" ? 2 : 1;
+    assert.ok(t[0].dy + rows * 16 <= foot, `über der Fußzeile (${profile || "web"}): ${t[0].dy}`);
+  }
+});
+
+test("Abschluss (Spec 041): Tageskarte in Phase abend mit done/postponed statt To-dos", async () => {
+  const { Render } = await loadRender();
+  const evening = { ...day, day: { ...day.day, phase: "abend" } };
+  const tiles = (card, profile) => {
+    const log = [];
+    const out = Render.draw(fakeCanvas(log), card, { scroll: 0, focus: 0, actions: null }, nav, profile);
+    return [out, tileDraws(log)];
+  };
+  // ohne done/postponed: Tagesansicht mit abhakbaren To-dos
+  let [out] = tiles(evening);
+  assert.equal(out.focusables.length, 3);
+  // mit done (auch leer): Abschluss, keine To-dos, nächster Termin als eine Zeile mit Symbol
+  const closing = { ...evening, day: { ...evening.day, done: [{ s: "a" }, { s: "b" }, { s: "c" }], postponed: [] } };
+  let t;
+  [out, t] = tiles(closing);
+  assert.equal(out.focusables.length, 0);
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_DONE).length, 2, "2 Erledigt (mit Termin)");
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_OPEN).length, 0, "Nichts verschoben");
+  // mittags zählt done nicht
+  [out] = tiles({ ...closing, day: { ...closing.day, phase: "mittag" } });
+  assert.equal(out.focusables.length, 3);
+  // ohne Termine: kein Termin, je 3
+  [out, t] = tiles({ ...closing, day: { ...closing.day, events: [] } });
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_DONE).length, 3);
+  assert.equal(JSON.stringify(local(Render.closingRows(5, 5, 5))), JSON.stringify([1, 2, 2]));
+  assert.equal(JSON.stringify(local(Render.closingRows(0, 5, 1))), JSON.stringify([0, 3, 1]));
 });
 
 test("picpak: Web-Renderer trifft die Referenzbilder des Servers Pixel für Pixel (RGB, je Theme)", async () => {
@@ -592,4 +629,26 @@ test("r1: Overlay schmal, modal, mit Zurück; generische Karten passen", async (
   // Standardprofil danach unverändert: kein Zurück-Eintrag
   const out = Render.draw(fakeCanvas([]), question, { scroll: 0, focus: 0, actions: null }, nav);
   assert.deepEqual(local(out.actions.map((a) => a.type)), ["choice", "choice"]);
+});
+
+test("R1-Farbe (Nachtrag 01.12.): Flächen Leuchtorange, Schrift darauf Schwarz, Papier Weiß; andere Profile 1 Bit", async () => {
+  const { Render } = await loadRender();
+  const run = (profile) => {
+    const log = [], ctx = fakeContext(log);
+    let out = null;
+    ctx.getImageData = (x, y, w, h) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      data.set([255, 255, 255, 255, 0, 0, 0, 255, 250, 80, 10, 255]);   // weiß, schwarz, fast orange
+      return { data };
+    };
+    ctx.putImageData = (img) => { out = img.data; };
+    Render.draw({ width: 300, height: 150, getContext: () => ctx }, null, {}, nav, profile);
+    return Array.from(out.slice(0, 12));
+  };
+  assert.deepEqual(run("r1"), [255, 255, 255, 255, 0, 0, 0, 255, 255, 79, 0, 255]);
+  assert.deepEqual(run(undefined), [255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+  // Kopfzeile einer gewöhnlichen Karte: Fläche in Orange
+  const log = [];
+  Render.draw(fakeCanvas(log), { id: 1, v: 1, title: "T", kind: "info", elements: [] }, {}, nav, "r1");
+  assert.ok(log.some((l) => l[0] === "fillRect" && l[3] === 240 && l[4] === Render.HEADER), "Kopfzeile gezeichnet");
 });

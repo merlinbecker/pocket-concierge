@@ -1,5 +1,8 @@
 # Feature Specification: Rechte-Broker von außen ohne Step-up
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt: Der GitHub-Eigentümer darf im Broker von außen alles, wie im Tailnet.
+
 **Feature Branch**: `034-broker-ohne-stepup`
 
 **Created**: 2026-12-01

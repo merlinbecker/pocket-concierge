@@ -1,5 +1,8 @@
 # Feature Specification: Weitere GitHub-Konten für die Webseite
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Weitere GitHub-Konten gelten. Der Step-up beim Ändern im Broker entfällt ([Spec 034](../034-broker-ohne-stepup/spec.md)).
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30

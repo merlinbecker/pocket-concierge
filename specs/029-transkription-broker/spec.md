@@ -1,5 +1,8 @@
 # Feature Specification: Transkription über den Rechte-Broker
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt, sobald der Nutzer den Zugang anlegt und `PDC_VOXTRAL_ZUGANG` setzt.
+
 **Feature Branch**: `029-transkription-broker`
 
 **Created**: 2026-12-01

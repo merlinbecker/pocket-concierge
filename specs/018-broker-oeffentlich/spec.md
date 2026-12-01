@@ -1,5 +1,8 @@
 # Feature Specification: Rechte-Broker öffentlich für den Eigentümer, Zonen der Seiten auf der Startseite
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 034 · Stand 2026-12-01  
+> Broker von außen und Seitenzonen gelten. Der eigene Step-up entfällt: Der Eigentümer darf von außen alles ([Spec 034](../034-broker-ohne-stepup/spec.md)).
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30

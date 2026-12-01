@@ -1,5 +1,8 @@
 # Feature Specification: Rechte-Broker (Geheimnisse, Freigaben, stellvertretende Nutzung)
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 034 · Stand 2026-12-01  
+> OpenBao, eigener Dienst und stellvertretende Nutzung gelten. Passkeys (ADR 49) und Step-up entfallen: Der GitHub-Eigentümer darf von außen alles wie im Tailnet ([Spec 034](../034-broker-ohne-stepup/spec.md)).
+
 **Feature Branch**: `005-broker-design`
 
 **Created**: 2026-11-28 · **Neufassung**: 2026-11-30

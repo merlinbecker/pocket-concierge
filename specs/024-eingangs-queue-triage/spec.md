@@ -1,5 +1,8 @@
 # Feature Specification: Eingangs-Queue mit Triage und Ausgang
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt und hat Vorrang: Eingänge gehen zuerst in die Queue. Das Umschalten der Geräte-Eingänge auf `queue` macht der Nutzer; Rollen-Inboxen (T025) sind offen.
+
 **Feature Branch**: `main` (Spec-Ordner `specs/024-eingangs-queue-triage`, gebaut im Worktree, gepusht nach `main`)
 
 **Created**: 2026-11-30

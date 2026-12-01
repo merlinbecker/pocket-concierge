@@ -1,5 +1,8 @@
 # Feature Specification: Quittung am Herkunftsgerät
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt: Quittung nur am Herkunftsgerät, Antworten über den Rückkanal zur Queue.
+
 **Feature Branch**: `main` (Spec-Ordner `specs/025-quittung-am-geraet`)
 
 **Created**: 2026-11-30

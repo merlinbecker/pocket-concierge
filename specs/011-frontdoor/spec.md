@@ -1,5 +1,8 @@
 # Feature Specification: Frontdoor für mehrere Webseiten mit gemeinsamem Login
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Die Frontdoor mit Unterpfaden und gemeinsamer Anmeldung gilt. Angemeldet wird nur über GitHub ([Spec 015](../015-frontdoor-github-login/spec.md)), das Passwort entfällt (ADR 50); Zonen aus Spec 018.
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 007 bis 010)
 
 **Created**: 2026-11-29

@@ -1,5 +1,8 @@
 # Feature Specification: Karte bei Abruf prüfen
 
+> **Status:** teilweise umgesetzt · Stand 2026-12-01  
+> Teil A (Prüfung bei jeder Gerätemeldung statt Timer, Bild-Abruf des Rahmens) ist gebaut; Teil B im Repo des Feeders ist offen. Statt `abend-T` gilt der Abschluss von `heute-T` ([Spec 041](../041-nur-heute/spec.md)).
+
 **Feature Branch**: `039-karte-bei-abruf`
 
 **Created**: 2026-12-01

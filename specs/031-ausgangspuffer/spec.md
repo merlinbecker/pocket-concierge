@@ -1,5 +1,8 @@
 # Feature Specification: Ausgangspuffer für Aufnahmen (Web)
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Der Ausgangspuffer im Web gilt; Playdate und R1 haben ihn mit Spec 028.
+
 **Feature Branch**: `web-ausgangspuffer`
 
 **Created**: 2026-12-01
