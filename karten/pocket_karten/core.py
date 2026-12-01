@@ -23,7 +23,7 @@ import time
 import urllib.request
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import secrets_scan
+from . import aufbewahrung, secrets_scan, typen
 from .config import Config, server_modules
 from .store import Store
 
@@ -143,6 +143,7 @@ class Verteiler:
         self.streams: dict[str, int] = {}
         self.removals: dict[str, list[dict]] = {}
         self.listeners: list = []          # Rückrufe bei neuen Fassungen (PicPak-Adapter)
+        self.last_image: dict[str, tuple[str, bytes]] = {}   # Spec 040: zuletzt geliefertes Bild je Gerät, nur RAM
         try:
             self.tz = ZoneInfo(cfg.tz)
         except (ZoneInfoNotFoundError, ValueError):
@@ -164,6 +165,8 @@ class Verteiler:
             self._picpak_only_today()
         if not self.store.meta("picpak_stuendlich"):
             self._picpak_fixed_times()
+        typen.migrate_matrix(self)          # Spec 040: Matrix nur heute/abend, Overlays nach Art des Geräts
+        aufbewahrung.drop_images(self)      # Spec 040: keine PNGs mehr in der Datenbank
         self.floor_seq()
 
     def _picpak_only_today(self) -> None:
@@ -343,18 +346,13 @@ class Verteiler:
             if art != "picpak":
                 key = new_key(dev)
                 self.store.x("UPDATE geraete SET schluessel_hash=? WHERE id=?", (sha(key), dev))
-            if vorlage:
-                src = self.device(vorlage)
-                if src:
-                    for r in self.store.q("SELECT typ, an FROM matrix WHERE geraet=?", (vorlage,)):
-                        self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,?)",
-                                     (r["typ"], dev, r["an"]))
-            if art == "picpak" and not vorlage:   # Vorgabe des Nutzers: nur die Tageskarte
-                for t in PICPAK_TYPES:
-                    self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
-            if ARTS[art][1]:   # interaktiv: Quittungen von Anfang an (Spec 025), Vorlage hat Vorrang
-                for t in INTERACTIVE_ON:
-                    self.store.x("INSERT OR IGNORE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
+            # Spec 040: heute und abend an, eine Vorlage überträgt nur diese Schalter; Overlays folgen der Art
+            for t in typen.MATRIX_TYPES:
+                self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
+            if vorlage and self.device(vorlage):
+                for t in typen.MATRIX_TYPES:
+                    self.store.x("UPDATE matrix SET an=? WHERE typ=? AND geraet=?",
+                                 (int(self.is_on(t, vorlage)), t, dev))
         self.store.audit(actor, "geraet-angelegt", geraet=dev, art=art, name=name, freigabe=freigabe,
                          vorlage=vorlage or "", zugang=zugang or "")
         return dev, key
@@ -423,6 +421,8 @@ class Verteiler:
     def set_matrix(self, actor: str, typ: str, dev: str, on: bool) -> None:
         if not TYPE_RE.fullmatch(typ or "") or not self.device(dev):
             raise KartenError(404, "matrix")
+        if typen.is_overlay(typ):   # Spec 040: nur heute und abend sind schaltbar
+            raise KartenError(400, "typ_fest", "Nur heute und abend sind schaltbar; Overlays folgen der Art des Geräts")
         old = self.store.one("SELECT an FROM matrix WHERE typ=? AND geraet=?", (typ, dev))
         with self.store.tx():
             self.store.x("INSERT OR IGNORE INTO typen (name, quelle, erstmals) VALUES (?,?,?)",
@@ -446,6 +446,9 @@ class Verteiler:
         return row["vorgabe"] if row else "vertraulich"
 
     def is_on(self, typ: str, dev: str) -> bool:
+        if typen.is_overlay(typ):   # Spec 040: Overlays an interaktiven Geräten immer an, sonst immer aus
+            row = self.store.one("SELECT interaktiv FROM geraete WHERE id=?", (dev,))
+            return bool(row and row["interaktiv"])
         row = self.store.one("SELECT an FROM matrix WHERE typ=? AND geraet=?", (typ, dev))
         return bool(row and row["an"])
 
@@ -578,9 +581,7 @@ class Verteiler:
         if dev["zustand"] != "aktiv":
             return "gesperrt"
         if not self.is_on(typ, dev["id"]):
-            first = self.store.one("SELECT quelle FROM typen WHERE name=?", (typ,))
-            return "neuer-typ" if first and not self.store.one("SELECT 1 FROM matrix WHERE typ=? AND an=1",
-                                                                 (typ,)) else "typ-aus"
+            return "typ-aus"
         if RANK[eff] > RANK.get(dev["freigabe"], 0):
             return "vertraulichkeit"
         return ""
@@ -936,9 +937,12 @@ class Verteiler:
         devices = [self.device_view(d) for d in self.store.q("SELECT * FROM geraete ORDER BY angelegt")]
         matrix: dict[str, dict[str, bool]] = {}
         for r in self.store.q("SELECT typ, geraet, an FROM matrix WHERE an=1"):
-            matrix.setdefault(r["typ"], {})[r["geraet"]] = True
+            if not typen.is_overlay(r["typ"]):
+                matrix.setdefault(r["typ"], {})[r["geraet"]] = True
+        rows = [dict(r) for r in self.store.q("SELECT name, quelle, erstmals FROM typen ORDER BY name")]
         return {"geraete": devices,
-                "typen": [dict(r) for r in self.store.q("SELECT name, quelle, erstmals FROM typen ORDER BY name")],
+                "typen": [r for r in rows if not typen.is_overlay(r["name"])],
+                "overlays": [r for r in rows if typen.is_overlay(r["name"])],   # Spec 040: nur zur Anzeige
                 "quellen": [dict(r) for r in self.store.q("SELECT id, vorgabe FROM quellen ORDER BY id")],
                 "matrix": matrix,
                 "kopplungen": self.store.one("SELECT COUNT(*) n FROM kopplungen WHERE zustand='offen' AND ablauf>?",
@@ -970,18 +974,6 @@ class Verteiler:
 
     # ================= Aufräumen =================
 
-    def cleanup(self) -> None:
-        now = self.clock()
-        cut = now - RETENTION
-        with self.store.tx():
-            self.store.x("DELETE FROM zustellungen WHERE ts<?", (cut,))
-            self.store.x("DELETE FROM interaktionen WHERE ts<?", (cut,))
-            self.store.x("DELETE FROM kopplungen WHERE ts<?", (now - 86400,))
-            self.store.x("DELETE FROM anforderungen WHERE ts<?", (now - 86400,))
-            self.store.x("DELETE FROM fassungen WHERE ts<? AND seq NOT IN (SELECT seq FROM zustellungen) "
-                         "AND seq NOT IN (SELECT aktuell FROM karten WHERE aktuell IS NOT NULL)", (cut,))
-            self.store.x("DELETE FROM karten WHERE id NOT IN (SELECT karte FROM fassungen)")
-            self.store.x("DELETE FROM bilder WHERE sha NOT IN (SELECT bild FROM zustellungen WHERE bild IS NOT NULL) "
-                         "AND ts<?", (cut,))
-        self.store.prune_audit(now - AUDIT_RETENTION)
-        self.store.set_meta("aufgeraeumt", str(now))
+    def cleanup(self) -> dict:
+        """Spec 040: Fassungen und Zustellungen 7 Tage (``aufbewahrung.cleanup``), Protokoll 90 Tage."""
+        return aufbewahrung.cleanup(self, RETENTION, AUDIT_RETENTION)

@@ -81,11 +81,14 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [58](#adr-58--github-nur-über-den-broker) | GitHub nur über den Broker | 2026-11-30 | gebaut, Umstellung durch den Nutzer |
 | [59](#adr-59--kartenverteiler-als-eigener-dienst) | Kartenverteiler als eigener Dienst | 2026-11-30 | gebaut, parallel zum Bestand |
 | [60](#adr-60--matrix-vertraulichkeit-und-geräteschlüssel) | Matrix, Vertraulichkeit und Geräteschlüssel | 2026-11-30 | gebaut; Ausnahme Typ `eingang` durch 63 |
-| [61](#adr-61--rechte-auf-karten) | Rechte auf `/karten/` | 2026-11-30 | gebaut |
+| [61](#adr-61--rechte-auf-karten) | Rechte auf `/karten/` | 2026-11-30 | gebaut; Teil „von außen nur mindern“ ersetzt durch 75 (gilt nur noch mit H1) |
 | [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer; ergänzt durch 63 |
 | [63](#adr-63--quittung-nur-am-herkunftsgerät-rückkanal-zur-queue) | Quittung nur am Herkunftsgerät, Rückkanal zur Queue | 2026-11-30 | gebaut, wirkt mit `queue` bzw. gekoppelten Geräten |
 | [70](#adr-70--kein-step-up-für-den-broker) | Kein Step-up für den Broker | 2026-12-01 | gebaut; ersetzt den Step-up-Teil von 52 |
 | [72](#adr-72--playdate-app-aus-der-ci-kopplung-am-gerät) | Playdate-App aus der CI, Kopplung am Gerät | 2026-12-01 | gebaut; Kopplung von außen nur mit Schaltern, ändert 66 |
+| [74](#adr-74--matrix-nur-für-die-tageskarten-alles-andere-overlay) | Matrix nur für die Tageskarten, alles andere Overlay | 2026-12-01 | gebaut |
+| [75](#adr-75--eigentümer-darf-auf-karten-auch-von-außen-alles) | Eigentümer darf auf `/karten/` auch von außen alles | 2026-12-01 | gebaut; ersetzt Teil von 61 |
+| [76](#adr-76--karteninhalte-7-tage-keine-bilder) | Karteninhalte 7 Tage, keine Bilder | 2026-12-01 | gebaut |
 
 ## Grundlagen (ADR 1–21)
 
@@ -602,7 +605,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 61 – Rechte auf `/karten/`
 
-*2026-11-30 · gebaut ([Spec 023](../../specs/023-kartenverteiler/spec.md))*
+*2026-11-30 · gebaut ([Spec 023](../../specs/023-kartenverteiler/spec.md)); der Teil „von außen nur ansehen und mindern“ gilt seit ADR 75 nur noch mit H1*
 
 - **Entscheidung:** Seite `owner-only`; im Tailnet alles (Akteur `tailnet:<login>`); von außen nur ansehen und rechte-mindernd ändern (sperren, ausschalten, Freigabe senken); rechte-erweiternde Änderungen (koppeln, einschalten, Freigabe erhöhen) nur im Tailnet. Jede Änderung im verketteten Protokoll.
 - **Begründung:** Eine gestohlene Sitzung darf kein Gerät koppeln und keine vertraulichen Karten abziehen.
@@ -713,6 +716,36 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Ein Geheimnis im Build wäre öffentlich; ein Build je Nutzer bräuchte SDK oder private Secrets. Der Gerätecode ist der vorhandene, geprüfte Weg für Geräte ohne Anmeldung, und der Playdate kann weder QR-Codes lesen noch lange Schlüssel bequem tippen. Die Kopplung von außen gibt keinen Zugang ohne den Eigentümer: Einen Schlüssel gibt es nur, wenn er den Code auf `/karten/` (owner-only) bestätigt, und nur mit dem 32-Byte-Geheimnis der Kopplung, nie mit dem Code. Anonyme Anfragen können höchstens Kopplungen einer Stunde aufbrauchen (Verfügbarkeit, keine Rechte). Derselbe Schalter, weil jeder Playdate im Netz beides zugleich braucht.
 - **Verworfen:** Schlüssel oder Adresse als GitHub-Secret in den Build (öffentliches Artefakt); privater Build je Nutzer (SDK-Lizenz, Aufwand); Schlüssel am Gerät eintippen (64 Zeichen mit der Kurbel); eigener dritter Schalter nur für die Kopplung (immer gemeinsam nötig, mehr Zustände); `import "config"` mit leerer Platzhalterdatei im Repo (verführt zum Einchecken echter Werte).
 - **Preis:** Kopplung ist von außen anonym erreichbar, sobald der Nutzer Geräte von außen erlaubt; ein Angreifer kann sie bis zu einer Stunde blockieren. Der Schlüssel liegt im Klartext im Spielspeicher des Playdate (wie vorher in `config.lua`); Gegenmittel ist das Sperren auf `/karten/`.
+
+### ADR 74 – Matrix nur für die Tageskarten, alles andere Overlay
+
+*2026-12-01 · gebaut ([Spec 040](../../specs/040-karten-aufraeumen/spec.md)); Entscheidung des Nutzers; ersetzt die Regel „neue Typen zunächst AUS“ aus ADR 61 bzw. Spec 023 und die Ausnahme für `eingang` (Spec 025)*
+
+- **Kontext:** Die Matrix hatte acht Typen und wuchs mit jedem neuen Typ einer Rolle. Seit Spec 033 zeigen Web, Playdate und R1 eine Übersicht (Tages- oder Abendkarte) und alles andere als Fenster darüber; ob eine Antwort erscheint, war damit faktisch keine Einstellung mehr, ein vergessener Schalter verschluckte sie aber still.
+- **Entscheidung:** Schaltbar sind nur `heute` und `abend` (neue Geräte: beide an, Vorlage überträgt nur sie). Jeder andere Typ ist Overlay: an interaktiven Geräten immer an, an nicht-interaktiven (Bilderrahmen) immer aus; `is_on` fragt dafür nur die Art des Geräts, `set_matrix` lehnt mit 400 `typ_fest` ab. Bestand einmalig per Meta `matrix_nur_tageskarten`: interaktive Geräte bekommen `heute`, `abend` und die Overlays an, PicPak nur `heute` und `abend`. Vertraulichkeit, Sperre und Zielgerät gelten unverändert.
+- **Begründung:** Die Matrix beschreibt, was die Geräte tatsächlich unterscheidet: welche Übersicht sie zeigen. Eine Rolle konnte schon bisher über `antwort` jede Karte an alle interaktiven Geräte geben; die Sperre für neue Typen schützte also wenig.
+- **Verworfen:** Overlays als eingeklappte Schalter weiter schaltbar (Nutzer will es nicht); neue Typen weiter zunächst aus (ohne Schalter nie sichtbar); `quota` und `test` gar nicht mehr zustellen (die Quota-Karte ist eine Antwort, die Testkarte kommt ohnehin an der Matrix vorbei).
+- **Preis:** Ein interaktives Gerät lässt sich nicht mehr von einzelnen Arten ausnehmen, nur sperren oder über die Freigabe begrenzen.
+
+### ADR 75 – Eigentümer darf auf /karten/ auch von außen alles
+
+*2026-12-01 · gebaut ([Spec 040](../../specs/040-karten-aufraeumen/spec.md)); Entscheidung des Nutzers; Vorbild ADR 70; ersetzt den Teil „von außen nur mindern“ von ADR 61*
+
+- **Kontext:** Auf `/karten/` durfte der Eigentümer von außen nur ansehen und Rechte mindern; koppeln, einschalten, Freigabe erhöhen, entsperren und Testkarten gingen nur im Tailnet. Der Playdate koppelt sich seit Spec 037 aber gerade von außen, und den Broker darf der Eigentümer seit ADR 70 von außen ganz bedienen.
+- **Entscheidung:** Kein Unterschied mehr nach Zone: Wer die Prüfung `owner-only` der Frontdoor besteht, darf alles, Akteur `github:eigentuemer`. CSRF und Herkunft bleiben. **Mit H1** bleibt es von außen bei „ansehen und mindern“ (403 `tailnet_only`), der Verteiler liest dazu `POCKET_CONCIERGE_HARDENING`. Geräteschlüssel-Endpunkte bleiben hinter ihren Schaltern (ADR 66, 72). Eingangs-Queue und Web-UI unterschieden für den Eigentümer schon vorher nicht; dort ändert sich nichts.
+- **Begründung:** Ein Faktor je Zone gilt seit ADR 70 ohnehin für den Broker, der mehr schützt als die Karten; eine strengere Regel nur hier brachte Umwege (Koppeln am Rechner im Tailnet) ohne echten Gewinn. Mit H1 wäre die Sitzung, die pocket-server unter der Kennung der Rollen ausstellt, ein fälschbarer einziger Faktor (ADR 48).
+- **Verworfen:** Step-up für rechte-erweiternde Aktionen (wie ADR 70 abgelehnt); eigener Abschalter (bei Bedarf später, Kapitel 13).
+- **Preis:** Wer die GitHub-Anmeldung übernimmt, kann ein eigenes Gerät koppeln und vertrauliche Karten mitlesen (Kapitel 11). Gegenmittel: 2FA mit Hardware-Schlüssel, Sitzungen widerrufen, Gerät sperren, H1.
+
+### ADR 76 – Karteninhalte 7 Tage, keine Bilder
+
+*2026-12-01 · gebaut ([Spec 040](../../specs/040-karten-aufraeumen/spec.md)); Entscheidung des Nutzers; ersetzt die 30 Tage für Fassungen und Zustellungen aus Spec 023*
+
+- **Kontext:** Der Verteiler bewahrte jede Fassung, jede Zustellung und jedes gerenderte PNG des Bilderrahmens 30 Tage auf. Die Bilder lassen sich jederzeit aus der Fassung neu rendern; die Karteninhalte braucht nach einer Woche niemand mehr, ein Archiv der Tageskarten führt der Concierge.
+- **Entscheidung:** Keine PNGs in der Datenbank: Tabelle `bilder` einmalig entfernt (`VACUUM`), `zustellungen.bild` hält nur den Hash, das zuletzt gelieferte Bild je Gerät liegt im Speicher (Vorschau auf `/karten/`), alles andere wird bei Bedarf gerendert. Fassungen und Zustellungen werden nach 7 Tagen gelöscht, beim Start und alle 6 Stunden; es bleibt, was an Geräten hängt (je Gerät die letzte zugestellte Tages- und Abendkarte, die Fassung, die ein Rahmen zeigt). Karten ohne Fassung fallen weg. Das Protokoll kürzt weiter nur `prune_audit` mit Anker (90 Tage), jeder Lauf mit Löschungen schreibt `aufgeraeumt` mit Zahlen.
+- **Begründung:** Weniger personenbezogene Inhalte auf der Platte, die Datenbank wächst nicht mehr mit Bildern. Der Takt beim Start und alle 6 Stunden gibt es schon; ein Nachttermin wäre eine zweite Uhr ohne Gewinn, und nach dem Einspielen wirkt die Regel sofort.
+- **Verworfen:** Nachtwartung als Auslöser (zweite Uhr); letztes Bild je Gerät in der Datenbank (Vorgabe: keine Bilder dauerhaft); Archiv im Verteiler (führt der Concierge).
+- **Preis:** Verlauf und Vorschau reichen nur 7 Tage zurück; nach einem Neustart zeigt die Vorschau des Rahmens das neu gerenderte Bild ohne „Stand HH:MM“.
 
 ## Verworfene Ansätze im Überblick
 

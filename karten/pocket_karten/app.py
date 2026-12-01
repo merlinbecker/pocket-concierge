@@ -3,6 +3,8 @@
 Rollen-Socket: Die Identität des Aufrufers steht in ``scope["pkk_peer"]`` (gesetzt von serve.py je Verbindung
 aus SO_PEERCRED und cgroup), nie aus einer Angabe des Aufrufers. Geräte-Pfade nur für pocket-server.
 Web-Socket: Zone und Login aus den Kopfzeilen der Frontdoor (wie beim Broker); Rechte nach contracts/ui-api.md.
+Seit Spec 040 (ADR 75) darf der Eigentümer auch von außen alles; nur mit Härtung H1 bleibt es dort beim Ansehen
+und Mindern (403 ``tailnet_only``), wie beim Broker (Spec 034).
 """
 from __future__ import annotations
 
@@ -211,8 +213,8 @@ def create_web_app(v: Verteiler) -> FastAPI:
         sent = request.headers.get("x-pkk-csrf", "")
         if not token or not hmac.compare_digest(token, sent) or not same_origin(request):
             raise KartenError(403, "csrf")
-        if zone != "tailnet" and kind in RAISING:
-            raise KartenError(403, "tailnet", "Rechte erweitern nur im Tailnet")
+        if zone != "tailnet" and kind in RAISING and v.cfg.hardening:
+            raise KartenError(403, "tailnet_only", "Mit Härtung H1 von außen nur ansehen und mindern; Rest im Tailnet")
         return actor
 
     async def body(request: Request) -> dict:
@@ -258,7 +260,7 @@ def create_web_app(v: Verteiler) -> FastAPI:
     def uebersicht(request: Request):
         zone, actor = who(request)
         data = v.overview()
-        data.update({"zone": zone, "akteur": actor})
+        data.update({"zone": zone, "akteur": actor, "erweitern": zone == "tailnet" or not v.cfg.hardening})
         return with_csrf(JSONResponse(data), request)
 
     @app.post("/karten/api/geraete")
@@ -339,10 +341,11 @@ def create_web_app(v: Verteiler) -> FastAPI:
         who(request)
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise KartenError(404, "bild")
-        row = v.store.one("SELECT png FROM bilder WHERE sha=?", (sha,))
-        if not row:
+        # Spec 040: nur das zuletzt gelieferte Bild je Gerät (Speicher); sonst rendert die Seite die Fassung
+        png = next((p for d, p in list(v.last_image.values()) if d == sha), None)
+        if png is None:
             raise KartenError(404, "bild")
-        return Response(row["png"], media_type="image/png", headers=SECURITY)
+        return Response(png, media_type="image/png", headers=SECURITY)
 
     @app.get("/karten/api/vorschau/{seq}")
     def vorschau(seq: int, request: Request, theme: str = ""):

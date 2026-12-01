@@ -263,7 +263,8 @@ class FrameAdapter:
             return None
 
     def record(self, dev: str, seq: int, digest: str, png: bytes, result: str, now: float) -> None:
-        self.v.store.x("INSERT OR IGNORE INTO bilder (sha, png, ts) VALUES (?,?,?)", (digest, png, now))
+        # Spec 040: kein PNG in der Datenbank, nur das zuletzt gelieferte je Gerät im Speicher (Vorschau /karten/)
+        self.v.last_image[dev] = (digest, png)
         self.v.store.x("UPDATE zustellungen SET bild=?, grund=?, ts=? WHERE seq=? AND geraet=?",
                        (digest, result[:60], now, seq, dev))
         self.v.store.x("UPDATE geraete SET letzte_zustellung=? WHERE id=?", (now, dev))
