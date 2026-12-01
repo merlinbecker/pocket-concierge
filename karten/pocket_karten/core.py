@@ -355,6 +355,7 @@ class Verteiler:
                                  (int(self.is_on(t, vorlage)), t, dev))
         self.store.audit(actor, "geraet-angelegt", geraet=dev, art=art, name=name, freigabe=freigabe,
                          vorlage=vorlage or "", zugang=zugang or "")
+        self._backfill(dev)
         return dev, key
 
     def update_device(self, actor: str, dev: str, **fields) -> dict:
@@ -386,6 +387,8 @@ class Verteiler:
                                                     for k, v in changes.items()})
         if "freigabe" in changes or changes.get("zustand") == "gesperrt":
             self._withdraw(dev)
+        if "freigabe" in changes or changes.get("zustand") == "aktiv":
+            self._backfill(dev)
         self.bump(dev)
         return {"ok": True}
 
@@ -431,6 +434,8 @@ class Verteiler:
         self.store.audit(actor, "matrix", typ=typ, geraet=dev, alt=bool(old and old["an"]), neu=bool(on))
         if not on:
             self._withdraw(dev)
+        else:
+            self._backfill(dev)
         self.bump(dev)
 
     def set_source(self, actor: str, source: str, vorgabe: str) -> None:
@@ -596,6 +601,8 @@ class Verteiler:
                 continue
             # Spec 025: Karte an genau ein Gerät; die Matrix gilt dort trotzdem (Sperre, Schalter, Freigabe)
             why = "anderes-geraet" if target and dev["id"] != target else self.allowed(dev, typ, eff)
+            if why == "vertraulichkeit" and target and dev["id"] == target:
+                why = ""   # Nachtrag 01.12.: die eigene Quittung (Zielgerät, nur Dienste) geht immer an dieses Gerät
             if not why:
                 self.store.x("INSERT OR REPLACE INTO zustellungen (seq, geraet, ergebnis, grund, ts) "
                              "VALUES (?,?,?,?,?)", (seq, dev["id"], "zugestellt", "", now))
@@ -629,6 +636,24 @@ class Verteiler:
                 self.store.x("UPDATE zustellungen SET ergebnis='entfernt', grund=? WHERE seq=? AND geraet=?",
                              (why, r["seq"], dev_id))
                 self.removals.setdefault(dev_id, []).append({"key": r["schluessel"], "id": r["seq"]})
+
+    def _backfill(self, dev_id: str) -> None:
+        """Neues oder erweitertes Gerät: die aktuelle Tages- und Abendkarte nachliefern (Nachtrag 01.12.).
+
+        Zugestellt wird sonst nur beim Einliefern; ein danach angelegtes Gerät sah bis zur nächsten Fassung nichts."""
+        dev = self.device(dev_id)
+        if not dev or dev["zustand"] != "aktiv":
+            return
+        for typ in typen.MATRIX_TYPES:
+            row = self.store.one("SELECT k.id kid, k.aktuell seq, f.vertraulichkeit eff FROM karten k "
+                                 "JOIN fassungen f ON f.seq=k.aktuell WHERE k.typ=? ORDER BY k.aktuell DESC LIMIT 1",
+                                 (typ,))
+            if not row or self.store.one("SELECT 1 FROM zustellungen WHERE seq=? AND geraet=? AND ergebnis='zugestellt'",
+                                         (row["seq"], dev_id)):
+                continue
+            with self.store.tx():
+                result = self._distribute(row["seq"], row["kid"], typ, row["eff"], only={dev_id})
+            self._notify(result["zugestellt"], row["seq"])
 
     # ================= Benachrichtigen =================
 

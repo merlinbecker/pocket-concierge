@@ -66,7 +66,9 @@
         el("td", {}, ART[g.art] || g.art, g.zugang ? el("div", { class: "leise" }, g.zugang) : null),
         el("td", {}, el("span", { class: g.online ? "punkt an" : "punkt" }), g.online ? "online" : "offline"),
         el("td", {}, fmt(g.zuletzt)), el("td", {}, fmt(g.naechstes_wecken)), el("td", {}, fmt(g.letzte_zustellung)),
-        el("td", {}, freigabe), el("td", { class: "leise" }, updText), knoepfe));
+        el("td", {}, freigabe, g.art !== "picpak" && g.freigabe === "offen"
+          ? el("div", { class: "warn" }, "offen: vertrauliche Karten (Antworten, Tageskarte) kommen hier nicht an") : null),
+        el("td", { class: "leise" }, updText), knoepfe));
     }
     for (const sel of document.querySelectorAll("select.vorlage")) {
       sel.replaceChildren(el("option", { value: "" }, "alle Typen aus"), d.geraete.map((g) => el("option", { value: g.id }, `wie ${g.name}`)));
