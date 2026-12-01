@@ -224,18 +224,20 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 
 | Datei | Inhalt | Wer pflegt |
 | --- | --- | --- |
-| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `MISTRAL_API_KEY`; `PDC_WEB_SESSIONS_NOT_BEFORE` (pflegt `pocket-web-login logout-all`), optional `PDC_WEB_GITHUB_SESSION_DAYS`; alte Einträge `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert | Nutzer |
+| `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `PDC_VOXTRAL_ZUGANG` (Name des Zugangs im Rechte-Broker, Spec 029; `MISTRAL_API_KEY` nur noch als veralteter Weg); `PDC_WEB_SESSIONS_NOT_BEFORE` (pflegt `pocket-web-login logout-all`), optional `PDC_WEB_GITHUB_SESSION_DAYS`; alte Einträge `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert | Nutzer |
 | `/etc/pocket-concierge/web-origin.env` (root, 0644) | `PDC_WEB_ORIGIN`: Adresse für den Rückruf von GitHub, aus dem Tailscale-Namen und dem öffentlichen Eingang | `setup-host.sh` |
 | `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (0600, Dienstnutzer) | Client-ID, Client-Secret, erlaubte Konto-ID der OAuth App (daneben `github-accounts`, Kontenliste aus [Spec 017](../specs/017-web-konten/spec.md)) | Rechte-Broker |
 | `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
 | `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443, 10000 oder 443 für den gemeinsamen Eingang, nur nach Probe-Anmeldung über GitHub), optional `POCKET_CONCIERGE_WEB_ORIGIN` (Rückruf-Adresse von Hand) | Nutzer |
 
-Spracherkennung mit Voxtral einschalten:
+Spracherkennung mit Voxtral einschalten: Key auf `/broker/` eintragen (Vorlage „Mistral“, Freigabe für `dienst:pocket-server`), dann:
 
 ```bash
-sudoedit /etc/pocket-concierge/server.env   # PDC_ALLOWED_LOGINS=…, PDC_STT=voxtral, MISTRAL_API_KEY=…
+sudoedit /etc/pocket-concierge/server.env   # PDC_ALLOWED_LOGINS=…, PDC_STT=voxtral, PDC_VOXTRAL_ZUGANG=mistral
 sudo systemctl restart pocket-server
 ```
+
+Schritt für Schritt: [anleitung-transkription.md](anleitung-transkription.md).
 
 Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist. Das Mikrofon erlaubt der Browser nur über HTTPS: In der Tailscale-Admin-Konsole unter DNS die HTTPS-Zertifikate aktivieren, dann `sudo pocket-update`. Bis dahin geht die Texteingabe.
 

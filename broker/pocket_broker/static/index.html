@@ -136,6 +136,7 @@
     <details id="details-http">
       <summary>HTTP-Zugang anlegen oder ersetzen</summary>
       <form id="form-http" data-change autocomplete="off">
+        <label>Vorlage <select id="http-preset"><option value="">frei</option><option value="mistral">Mistral (Voxtral-Transkription für pocket-server)</option></select></label>
         <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
         <label>Basis-URL <input id="http-base" placeholder="https://dienst.example" required></label>
         <label>Methoden <input id="http-methods" value="PUT" placeholder="GET, PUT"></label>
@@ -145,6 +146,7 @@
         <label>Token-Präfix für die Bereinigung (optional) <input id="http-prefix" maxlength="12"></label>
         <label>Wert (Token) <input id="http-value" type="password" autocomplete="new-password" spellcheck="false"></label>
         <label class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
+        <label id="http-grant-row" class="inline" hidden><input id="http-grant" type="checkbox"> gleich freigeben für <code id="http-grant-who"></code> (bis Widerruf)</label>
         <button type="submit">Speichern</button>
       </form>
     </details>
