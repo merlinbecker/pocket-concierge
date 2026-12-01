@@ -16,7 +16,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000
 # oder mit öffentlichem Eingang wie hinter Funnel: PDC_PORT=8000 PDC_PUBLIC_PORT=8001 python serve.py
 ```
 
-Web-UI: `http://localhost:8000/concierge/` (localhost gilt dem Browser als sicher, das Mikrofon und das Secure-Cookie gehen). Ein Web-Passwort gibt es nicht mehr. Lokal ohne Sitzung leitet sie auf `/login`; eine Sitzung gibt der Notzugang: `python webauth.py emergency --db data/pdc.db` und `http://localhost:8000/auth/emergency?t=<wert>` öffnen. Danach zeigt `/` die Liste der Seiten. Auf `localhost:8001` verhält sie sich wie über Funnel: nur Web-UI mit GitHub-Anmeldung, alles andere 404 (ohne GitHub-Werte ist der Eingang ganz zu). Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral.
+Web-UI: `http://localhost:8000/concierge/` (localhost gilt dem Browser als sicher, das Mikrofon und das Secure-Cookie gehen). Ein Web-Passwort gibt es nicht mehr. Lokal ohne Sitzung leitet sie auf `/login`; eine Sitzung gibt der Notzugang: `python webauth.py emergency --db data/pdc.db` und `http://localhost:8000/auth/emergency?t=<wert>` öffnen. Danach zeigt `/` die Liste der Seiten. Auf `localhost:8001` verhält sie sich wie über Funnel: nur Web-UI mit GitHub-Anmeldung, alles andere 404 (ohne GitHub-Werte ist der Eingang ganz zu). Beim ersten Transkribieren mit faster-whisper lädt es das Modell herunter (`small` ca. 500 MB). Mit `PDC_STT=voxtral` und `MISTRAL_API_KEY` geht das Audio an Mistral (lokal zum Ausprobieren; auf dem Host liegt der Key im Rechte-Broker, `PDC_VOXTRAL_ZUGANG`, [anleitung-transkription.md](anleitung-transkription.md)).
 
 Tests ohne echte Dienste:
 

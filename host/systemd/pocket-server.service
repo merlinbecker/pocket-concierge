@@ -2,7 +2,7 @@
 # Lauscht nur an 127.0.0.1: privater Port für `tailscale serve` (Tailnet), auf Wunsch ein
 # öffentlicher Port nur für `tailscale funnel` (Web-UI, Spec 008); davor steht die Frontdoor
 # (pocket-frontdoor.service, Spec 011). Beides richtet setup-host.sh ein.
-# Konfiguration: /etc/pocket-concierge/server.env (Token, Allowlist, Passwort-Hash, Provider, Key),
+# Konfiguration: /etc/pocket-concierge/server.env (Token, Allowlist, Provider, Zugang im Broker, Spec 029),
 # /etc/pocket-concierge/card.env (Karten-Token für pocket-card, von setup-host.sh erzeugt).
 
 [Unit]

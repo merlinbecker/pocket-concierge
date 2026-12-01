@@ -90,6 +90,28 @@ def test_secret_value_never_in_answers_or_db(ui, broker, cfg):
     assert TOKEN.encode() not in files_text(cfg.data_dir)
 
 
+def test_mistral_preset(ui, broker):
+    """Spec 029: Vorlage „Mistral (Voxtral)“ – Bindung aus app.js wird angenommen, Freigabe für pocket-server."""
+    import re
+    from pathlib import Path
+    static = Path(web.__file__).resolve().parent / "static"
+    js = (static / "app.js").read_text()
+    m = re.search(r"mistral: \{ name: \"(.+?)\", base: \"(.+?)\", methods: \"(.+?)\", paths: \"(.+?)\",\s*"
+                  r"header: \"(.+?)\", attrs: \"\", prefix: \"\", grant: \"(.+?)\" \}", js)
+    assert m, "Vorlage mistral fehlt in app.js"
+    name, base, methods, paths, header, grant = m.groups()
+    assert (base, methods, paths, grant) == ("https://api.mistral.ai", "POST", "/v1/audio/transcriptions",
+                                             "dienst:pocket-server")
+    assert "value" not in m.group(0)                      # die Vorlage enthält nie einen Wert
+    assert 'id="http-preset"' in (static / "index.html").read_text()
+    body = {"kind": "http", "name": name, "base_url": base, "methods": [methods], "paths": [paths],
+            "header": header, "attributes": {}, "redact_prefix": "", "value": TOKEN, "replace": False}
+    assert post(ui, "secrets", body).status_code == 200
+    assert post(ui, "grants", {"identity": grant, "secret": name, "duration": "unbefristet"}).status_code == 200
+    g = broker.grants("dienst:pocket-server")
+    assert len(g) == 1 and g[0]["secret"] == "mistral" and g[0]["expires"] is None
+
+
 def test_first_setup_flow(cfg, vault, clock):
     """Ersteinrichtung im Tailnet: OpenBao einrichten, Schlüssel einmal zeigen, GitHub-Werte eintragen."""
     vault.initialized, vault.sealed = False, True

@@ -450,9 +450,10 @@ PDC_TOKEN=$(random_token)
 PDC_ALLOWED_LOGINS=
 PDC_AGENT=concierge
 # Spracherkennung: none | voxtral | faster-whisper | whisper-cli
-# Für Voxtral PDC_STT=voxtral setzen und den Key von Mistral eintragen. Nur dann geht Audio an Mistral.
+# Für Voxtral PDC_STT=voxtral setzen; nur dann geht Audio an Mistral. Den Key nicht hier eintragen, sondern im
+# Rechte-Broker (/broker/, Vorlage Mistral) und hier nur den Namen des Zugangs (docs/anleitung-transkription.md).
 PDC_STT=none
-#MISTRAL_API_KEY=
+#PDC_VOXTRAL_ZUGANG=mistral
 PDC_LANG=de
 EOF
 }
@@ -565,6 +566,14 @@ else
     warn "pocket-server: PDC_ALLOWED_LOGINS in $SERVER_ENV ist leer, im Tailnet ist alles gesperrt (403)."
   grep -qs '^PDC_WEB_PASSWORD_HASH=..*\|^PDC_WEB_LOGIN_MODE=' "$SERVER_ENV" &&
     log "pocket-server: PDC_WEB_PASSWORD_HASH und PDC_WEB_LOGIN_MODE in $SERVER_ENV werden nicht mehr genutzt (Web-Passwort entfällt)."
+  # Spec 029: Mistral-Key im Klartext in server.env? Nur Hinweis, nichts wird geändert.
+  if grep -qs '^MISTRAL_API_KEY=..*' "$SERVER_ENV"; then
+    if grep -qs '^PDC_VOXTRAL_ZUGANG=..*' "$SERVER_ENV"; then
+      log "pocket-server: MISTRAL_API_KEY in $SERVER_ENV wird ignoriert (Zugang im Rechte-Broker), bitte die Zeile löschen."
+    else
+      log "pocket-server: MISTRAL_API_KEY steht im Klartext in $SERVER_ENV; besser über den Rechte-Broker (docs/anleitung-transkription.md)."
+    fi
+  fi
   github_cred_ok ||
     log "pocket-server: öffentlicher Eingang zu, bis die GitHub-Werte im Rechte-Broker eingetragen sind (docs/anleitung-github-login.md)."
   # Rückweg vom gemeinsamen Eingang: Funnel auf die Frontdoor abschalten, bevor 8080 wieder der Tailnet-Block ist
