@@ -30,6 +30,8 @@ sudo pocket-eingang-mode inbox    # Rückweg, startet pocket-server neu
 - **Rückweg:** Neue Eingaben gehen wieder als Job an den Concierge. Was schon in der Queue liegt, bleibt dort, bis der Concierge es abarbeitet (`pocket-queue list`).
 - `pocket-update` stellt den Schalter nie um.
 
+Komplette Prüfung nach dem Umschalten: [Prüfliste Durchstich über die Web-Ansicht](pruefliste-durchstich.md).
+
 ## 3. Die Seite `/eingang/`
 
 - **Eingang:** Einträge nach Thema, mit Platz, Zustand (abgelegt → transkribiert → eingeordnet → wartet → in Arbeit → erledigt, geparkt oder Fehler), Gerät, Zeit, Text bzw. Transkript und Einordnung der Triage. Umordnen per Ziehen (auch in ein anderes Thema) oder mit ↑ ↓; Themen mit den Pfeilen im Kopf. Knöpfe: dringend, parken, einreihen, erledigt, zusammenlegen (andere Einträge anhaken, dann beim Ziel „zusammenlegen“), Verlauf.
