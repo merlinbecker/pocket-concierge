@@ -34,9 +34,13 @@ SAFE_PATH = re.compile(r"/[A-Za-z0-9._/@+-]*")
 UPSTREAM = re.compile(r"http://(127\.0\.0\.1|\[::1\]):([0-9]{2,5})/?")
 KEYS = {"NAME", "TITLE", "TYPE", "TARGET", "ZONE", "SPA", "STRIP"}
 DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets", "geraet", "r1")
-# Geräte von außen (Spec 028 B, ADR 66, Standard aus): nur die R1-Seite und die Geräte-API, nie Kopplung und Assets.
+# Geräte von außen (Spec 028 B, ADR 66, Standard aus): nur die R1-Seite und die Geräte-API, nie Assets.
 # pocket-server lässt sie öffentlich nur mit PDC_PUBLIC_DEVICES=1 und nur mit Geräteschlüssel pkd_… zu.
 PUBLIC_DEVICE = ("r1", "rec", "task-text", "interaction", "inbox", "events")
+# Gerätecode-Kopplung von außen (Spec 037, ADR 72) mit demselben Schalter: genau diese zwei Pfade, der Start
+# mit eigener, enger Bremse (hinter Funnel kommt alles von 127.0.0.1, gilt also für alle zusammen).
+PAIRING_START = "/geraet/v1/kopplung"
+PAIRING_FETCH = "/geraet/v1/kopplung/abholen"
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
@@ -342,6 +346,13 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
             out += block(f"location ~ ^/({'|'.join(PUBLIC_DEVICE)})(/|$)", [
                 "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
                 "client_max_body_size 64k;"] + to_server)
+            out += ["    # Kopplung per Gerätecode (Spec 037): bestätigen kann nur der Eigentümer auf /karten/"]
+            out += block(f"location = {PAIRING_START}", [
+                "limit_req zone=pdc_kopplung burst=3 nodelay;", "limit_req_status 429;",
+                "client_max_body_size 4k;"] + to_server)
+            out += block(f"location = {PAIRING_FETCH}", [
+                "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
+                "client_max_body_size 4k;"] + to_server)
             rest = [d for d in DEVICE if d not in PUBLIC_DEVICE]
             out += block(f"location ~ ^/({'|'.join(rest)})(/|$)", ["return 404;"])
         else:
@@ -418,7 +429,8 @@ def render(sites: list[Site], a) -> str:
         prev = var
     if devices_public(a):
         # Spec 028 B: Bremse für die Geräte-API von außen (hinter Funnel kommt alles von 127.0.0.1, also gesamt)
-        lines += ["  limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;"]
+        lines += ["  limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;",
+                  "  limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;"]   # Spec 037
     if a.entrance == "shared":
         lines += entry_block(a.port, rt)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",

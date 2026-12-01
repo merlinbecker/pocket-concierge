@@ -5,7 +5,7 @@
 ## Entscheidungen, die nur der Nutzer treffen kann
 
 - **Wann umschalten?** Geräte neu koppeln und `PDC_KARTEN_MODE=karten`; PicPak-Upload (`POCKET_CONCIERGE_KARTEN_PICPAK=upload`); Geräte-Eingänge in die Queue (`pocket-eingang-mode queue`); GitHub über den Broker (`pocket-github-mode broker`); 443 statt 8443. Alles ist gebaut und hat einen Rückweg (Kapitel 8).
-- **Öffentliche Geräte-API einschalten?** Seit Spec 028 B gebaut (ADR 66): `/r1/` und die Geräte-API von außen nur mit Geräteschlüssel, hinter `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` und `PDC_PUBLIC_DEVICES=1` (Standard aus). Nötig für den Rabbit R1, später auch für G1 über die Mentra-Cloud und den Playdate im fremden WLAN. Empfehlung: nach dem Koppeln des R1 einschalten.
+- **Öffentliche Geräte-API einschalten?** Seit Spec 028 B gebaut (ADR 66): `/r1/` und die Geräte-API von außen nur mit Geräteschlüssel, hinter `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` und `PDC_PUBLIC_DEVICES=1` (Standard aus). Nötig für den Rabbit R1, später auch für G1 über die Mentra-Cloud, und für den Playdate (kein Tailscale), sobald der Server im Netz steht; seit Spec 037 (ADR 72) öffnen dieselben Schalter auch die Gerätecode-Kopplung, damit die App aus der CI sich am Gerät koppeln kann. Empfehlung: einschalten, sobald R1 oder Playdate genutzt werden; danach die Kopplung am Gerät auf echter Hardware prüfen.
 - **Seitenrechte auch für Tailnet-Logins?** Heute darf jeder Login aus `PDC_ALLOWED_LOGINS` alles, auch `/broker/`. Mehrere Menschen im Tailnet bräuchten Rechte je Login.
 - **Gastkonten und Architektur-Seite:** Konten mit „alle Seiten“ sehen auch private Repos auf `/architektur/`. Reicht die Seitenauswahl, oder braucht es „alle außer …“?
 - **sudo-Passwort für die Admin-Kennung** als Standard bei H1?

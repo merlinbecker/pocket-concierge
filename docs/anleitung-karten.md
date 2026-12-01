@@ -14,7 +14,7 @@ Der Kartenverteiler ([Spec 023](../specs/023-kartenverteiler/spec.md)) entscheid
 
 Nur für den Eigentümer. Im Tailnet darfst du alles; von außen nur ansehen und Rechte mindern (Gerät sperren, Schalter aus, Freigabe senken).
 
-- **Gerät anmelden**: (a) Das Gerät zeigt einen Code (Gerätecode-Kopplung, z. B. später der Playdate), du gibst ihn ein. (b) „Dieser Browser“: der Browser wird ein eigenes Web-Gerät (Schlüssel im Cookie). (c) Gerät mit Schlüssel: Der Schlüssel erscheint genau einmal, z. B. für `playdate/source/config.lua` (`token = "pkd_…"`). Ein PicPak braucht statt Schlüssel den Namen seines Broker-Zugangs. Für den Rabbit R1 gibt es die Art „Rabbit R1“ (Profil `r1-240x282`); beim Anlegen zeigt die Seite gleich den QR-Code für die Creation, im Browser erzeugt (Spec 035); Koppeln steht in der [Anleitung R1](anleitung-r1.md).
+- **Gerät anmelden**: (a) Das Gerät zeigt einen Code (Gerätecode-Kopplung, z. B. der Playdate, Abschnitt 6), du gibst ihn ein. (b) „Dieser Browser“: der Browser wird ein eigenes Web-Gerät (Schlüssel im Cookie). (c) Gerät mit Schlüssel: Der Schlüssel erscheint genau einmal, z. B. für eine Entwickler-`config.lua` des Playdate (`token = "pkd_…"`, `playdate/README.md`). Ein PicPak braucht statt Schlüssel den Namen seines Broker-Zugangs. Für den Rabbit R1 gibt es die Art „Rabbit R1“ (Profil `r1-240x282`); beim Anlegen zeigt die Seite gleich den QR-Code für die Creation, im Browser erzeugt (Spec 035); Koppeln steht in der [Anleitung R1](anleitung-r1.md).
 - **Matrix**: Kartentyp × Gerät. Neue Typen sind überall aus, neue Geräte auch (außer mit Vorlage „wie Gerät X“). Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe. Ausnahme: Der Typ `eingang` (Quittungen der Eingangs-Queue) ist bei interaktiven Geräten (Web, Playdate) von Anfang an an, weil die Quittung nur an das Gerät geht, von dem die Eingabe kam, und dort die einzige Rückmeldung ist ([Spec 025](../specs/025-quittung-am-geraet/spec.md)). Schaltest du ihn bei einem Gerät aus, bekommt es keine Quittungen mehr.
 - **Verlauf**: 30 Tage je Gerät mit Vorschau, auch zurückgehaltene Karten mit Grund.
 - **Testkarte** an ein einzelnes Gerät.
@@ -51,14 +51,26 @@ cd ~/pocket-concierge/karten   # bzw. das Repo-Verzeichnis
 ../server/.venv/bin/python -m pocket_karten.cli pruefen       # Protokollkette
 ```
 
-## 6. Playdate mit eigenem Schlüssel (Spec 028 A)
+## 6. Playdate installieren und koppeln (Spec 037)
 
-Vorbereitete Schritte; erst ausführen, wenn du den Playdate neu koppeln willst. Server und Kartenverteiler können das schon, es ändert sich nur `config.lua` auf dem Gerät.
+Die App „Pocket Concierge“ baut eine GitHub Action ([`pdx-build.yml`](../.github/workflows/pdx-build.yml)); du brauchst kein SDK. Im Build stehen weder Serveradresse noch Schlüssel, beides gibst bzw. holst du am Gerät.
 
-1. Auf `/karten/` (im Tailnet) **Gerät anmelden → Gerät mit Schlüssel**, Art `playdate`, Name z. B. „Playdate“. Der Schlüssel `pkd_…` erscheint genau einmal: sofort in `playdate/source/config.lua` eintragen (`token = "pkd_…"`; die Datei wird nicht eingecheckt). Server, Port und `ssl` bleiben wie bisher.
-2. In der **Matrix** beim neuen Gerät mindestens `heute` einschalten (dazu z. B. `antwort`, `frage`, `erinnerung`; `eingang` ist bei interaktiven Geräten schon an). Freigabe je nach Wunsch `offen` oder `vertraulich`.
-3. **Neu bauen und aufspielen**: `pdc playdate/source PocketConcierge.pdx` mit dem Playdate-SDK, dann per Sideload (Konto auf der Playdate-Webseite) oder per USB aus dem Simulator aufs Gerät. Die App heißt seit Spec 028 A „Pocket Concierge“ (`bundleID` `io.github.pocketconcierge.playdate`) und ist damit auf dem Gerät eine neue App: Die alte „Claude Client“ danach löschen; nicht hochgeladene Aufnahmen der alten App gehen dabei verloren, also vorher einmal mit Netz öffnen. Der Kartenverteiler liefert beim ersten Abruf die aktuellen Karten des Geräts.
-4. **Prüfen**: Auf `/karten/` steht das Gerät nach dem ersten Abruf als online; die Tageskarte erscheint (auf dem Playdate als Rückfall-Ansicht: Datum und Phase, 3 Termine, 3 To-dos). ▲ ▼ oder die Kurbel (je gut 40° ein Schritt) wandern durch die To-dos, A öffnet „Aktionen“, A hakt ab, B schließt. Eine **Testkarte** an das Gerät zeigt, ob die Zustellung klappt.
-5. **Gemeinsames Token sperren**, wenn kein anderes Gerät es mehr nutzt: erst `PDC_KARTEN_MODE=karten` (Abschnitt 3), dann auf `/karten/` „Playdate (Bestand)“ sperren. Im Modus `parallel` gilt `PDC_TOKEN` am Server weiter, unabhängig vom Bestandsgerät.
+**Vorher**: Der Playdate kann kein Tailscale. Steht dein Server im Netz, erreicht der Playdate ihn nur über den öffentlichen Eingang: `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` in `/etc/pocket-concierge/pocket-concierge.env` und `PDC_PUBLIC_DEVICES=1` in `/etc/pocket-concierge/server.env`, dann `sudo pocket-update`. Damit sind von außen die Geräte-API (nur mit Geräteschlüssel) und die Gerätecode-Kopplung erreichbar ([ADR 66 und 72](arc42/09-architekturentscheidungen.md)); bestätigen kannst nur du auf `/karten/`.
 
-Sperren des neuen Geräts auf `/karten/` wirkt binnen 5 s (`401` am Playdate).
+1. **ZIP laden**: Auf GitHub unter *Actions → Playdate build* den neuesten Lauf öffnen und unter *Artifacts* `PocketConcierge-<sha7>.pdx.zip` herunterladen, oder beim Release `playdate-v…` den Anhang.
+2. **Hochladen**: Auf [play.date/account/sideload](https://play.date/account/sideload/) mit deinem Playdate-Konto anmelden und das ZIP hochladen (nicht entpacken).
+3. **Installieren und koppeln**: Am Playdate unter *Einstellungen → Spiele* die App installieren und öffnen. Sie fragt nach der **Serveradresse**: A drücken, `host` oder `host:port` eingeben (https ist Standard, z. B. Port 8443 des öffentlichen Eingangs; im LAN `http://192.168.1.20:8000`). Beim ersten Zugriff fragt der Playdate, ob die App ins Netz darf: erlauben. Dann zeigt die App groß einen **Code**. Auf `/karten/` **Gerät anmelden → Gerät zeigt einen Code**, Code eingeben, Name z. B. „Playdate“. Binnen weniger Sekunden holt die App ihren Schlüssel und zeigt die Karten. Abgelaufene Codes ersetzt sie selbst.
+
+Danach:
+
+4. In der **Matrix** beim neuen Gerät mindestens `heute` einschalten (dazu z. B. `antwort`, `frage`, `erinnerung`; `eingang` ist bei interaktiven Geräten schon an). Freigabe je nach Wunsch `offen` oder `vertraulich`.
+5. **Prüfen**: Auf `/karten/` steht das Gerät nach dem ersten Abruf als online; die Tageskarte erscheint (auf dem Playdate als Rückfall-Ansicht: Datum und Phase, 3 Termine, 3 To-dos). ▲ ▼ oder die Kurbel (je gut 40° ein Schritt) wandern durch die To-dos, A öffnet „Aktionen“, A hakt ab, B schließt. Eine **Testkarte** an das Gerät zeigt, ob die Zustellung klappt.
+6. **Gemeinsames Token sperren**, wenn kein anderes Gerät es mehr nutzt: erst `PDC_KARTEN_MODE=karten` (Abschnitt 3), dann auf `/karten/` „Playdate (Bestand)“ sperren. Im Modus `parallel` gilt `PDC_TOKEN` am Server weiter, unabhängig vom Bestandsgerät.
+
+Sperren des Geräts auf `/karten/` wirkt binnen 5 s (`401`; der Playdate zeigt „Schlüssel ungültig“). Im **Systemmenü** der App (Menü-Taste) gibt es „Neu koppeln“ (neuer Code, Adresse bleibt) und „Server ändern“ (Adresse neu eingeben). Beides löscht Schlüssel und Karten auf dem Gerät; nicht gesendete Aufnahmen bleiben im Puffer.
+
+| Anzeige am Playdate | Ursache |
+| --- | --- |
+| „Server kennt die Kopplung nicht (404)“ | Kopplung von außen nicht freigeschaltet (Schalter oben) oder falsche Adresse |
+| „Zu viele Kopplungen (429)“ | Bremse: höchstens 5 offene bzw. 10 Kopplungen je Stunde; später erneut |
+| „Keine Verbindung: …“ | Kein WLAN, Netzwerk nicht erlaubt (Einstellungen des Playdate) oder Server nicht erreichbar |

@@ -1,5 +1,5 @@
 """R1-Creation und Geräte von außen (Spec 028 B, ADR 66): /r1/ statisch, öffentlich nur mit PDC_PUBLIC_DEVICES=1
-und nur mit Geräteschlüssel pkd_… (nie das gemeinsame Token, nie die Kopplung)."""
+und nur mit Geräteschlüssel pkd_… (nie das gemeinsame Token); seit Spec 037 (ADR 72) dazu die Gerätecode-Kopplung."""
 import json
 
 from conftest import TOKEN, public_client, tailnet_client
@@ -28,6 +28,8 @@ def test_oeffentlich_standard_aus(server):
     p = public_client(main)
     for path in ("/r1/", "/r1/app.js", "/inbox", "/events?once=1", "/rec/abc", "/geraet/v1/kopplung"):
         assert p.get(path, headers={"X-Token": "pkd_x_abcdefgh"}).status_code == 404, path
+    for path in ("/geraet/v1/kopplung", "/geraet/v1/kopplung/abholen"):
+        assert p.post(path, content=b"{}").status_code == 404, path
 
 
 def test_oeffentlich_nur_mit_geraeteschluessel(server, karten):  # noqa: F811
@@ -41,8 +43,9 @@ def test_oeffentlich_nur_mit_geraeteschluessel(server, karten):  # noqa: F811
     assert p.get("/inbox", headers={"X-Token": TOKEN}).status_code == 401
     assert p.get("/inbox").status_code == 401
     assert p.get("/inbox", headers={"X-Token": "pkd_falsch_abcdefgh"}).status_code == 401
-    # Kopplung, Assets und interne Pfade bleiben zu
-    assert p.post("/geraet/v1/kopplung", content=b"{}").status_code == 404
+    # Assets, übrige /geraet/-Pfade und interne Pfade bleiben zu (Kopplung: Spec 037, eigener Test)
+    assert p.post("/geraet/v1/andere", content=b"{}").status_code == 404
+    assert p.post("/geraet/v1/kopplung/x", content=b"{}").status_code == 404
     assert p.get("/assets/x.png").status_code == 404
     assert p.get("/health").status_code == 404
     # eigener Schlüssel: Karten vom Kartenverteiler, Abhaken über ihn
@@ -105,3 +108,40 @@ def test_aufnahme_doppelt_aus_dem_puffer(server):
     assert r["ok"] and r["already"]
     assert not (main.DATA / "rec" / "puffer1" / "1.chunk").exists()
     assert c.post("/rec/puffer1/done", content=json.dumps({"rate": 8820, "chunks": 1})).json()["ok"]
+
+
+def test_kopplung_von_aussen_mit_schalter(server, karten):  # noqa: F811
+    """Spec 037 (ADR 72): Gerätecode-Kopplung von außen nur mit PDC_PUBLIC_DEVICES=1; bestätigen kann nur
+    der Eigentümer (hier direkt im Kartenverteiler), abholen nur mit dem Geheimnis der Kopplung."""
+    v, sock = karten
+    main, _ = server(PDC_KARTEN_SOCKET=sock, PDC_PUBLIC_DEVICES="1")
+    p = public_client(main)
+    r = p.post("/geraet/v1/kopplung", content=json.dumps({"art": "playdate", "name": "Playdate"}))
+    assert r.status_code == 200, r.text
+    start = r.json()
+    assert set(start) == {"kopplung", "code", "ablauf", "intervall"}
+    # offen, bis der Eigentümer bestätigt; falsches Geheimnis: abgelaufen
+    assert p.post("/geraet/v1/kopplung/abholen", content=json.dumps({"kopplung": start["kopplung"]})).status_code == 202
+    assert p.post("/geraet/v1/kopplung/abholen", content=json.dumps({"kopplung": "falsch"})).status_code == 410
+    # mit dem Code allein gibt es keinen Schlüssel
+    assert p.post("/geraet/v1/kopplung/abholen", content=json.dumps({"kopplung": start["code"]})).status_code == 410
+    dev = v.pairing_confirm("admin", start["code"])
+    r = p.post("/geraet/v1/kopplung/abholen", content=json.dumps({"kopplung": start["kopplung"]}))
+    assert r.status_code == 200
+    got = r.json()
+    assert got["geraet"] == dev and got["schluessel"].startswith("pkd_") and got["name"] == "Playdate"
+    # genau einmal abholbar
+    assert p.post("/geraet/v1/kopplung/abholen", content=json.dumps({"kopplung": start["kopplung"]})).status_code == 410
+    # der Schlüssel gilt dann an der Geräte-API von außen
+    assert p.get("/inbox?since=0", headers={"X-Token": got["schluessel"]}).status_code == 200
+    # nur POST; GET bleibt ohne Route
+    assert p.get("/geraet/v1/kopplung").status_code in (404, 405)
+
+
+def test_kopplung_von_aussen_gebremst(server, karten):  # noqa: F811
+    """Bremse des Kartenverteilers gilt auch von außen: höchstens 5 offene Kopplungen."""
+    _, sock = karten
+    main, _ = server(PDC_KARTEN_SOCKET=sock, PDC_PUBLIC_DEVICES="1")
+    p = public_client(main)
+    codes = [p.post("/geraet/v1/kopplung", content=b"{}").status_code for _ in range(6)]
+    assert codes == [200] * 5 + [429]

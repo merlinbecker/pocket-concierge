@@ -181,7 +181,7 @@ Rel_L(br, ps, "Spool")
 | Zone | Weg | Erreichbar |
 | --- | --- | --- |
 | **tailnet** | `tailscale serve` 443 → Frontdoor `127.0.0.1:8080` → pocket-server `127.0.0.1:8000` | Web-UI, alle Seiten (auch „nur Tailnet“), `/broker/`, Geräte-API (Gerätetoken) |
-| **public** | `tailscale funnel` 8443 → Frontdoor `127.0.0.1:8081` → pocket-server `127.0.0.1:8001` (gemeinsamer Eingang: Funnel 443, siehe unten) | immer erst nach GitHub-Login: Startseite, `/concierge/`, Seiten der Zonen `public` und `owner-only`, `/broker/` (nur Eigentümer, Spec 018); offen nur `/login`, `/auth/*` der Anmeldung und der Rückruf von GitHub. Sonst 404: Seiten `tailnet-only`, Geräte-API, `/internal`, `/health`, `/inbox` |
+| **public** | `tailscale funnel` 8443 → Frontdoor `127.0.0.1:8081` → pocket-server `127.0.0.1:8001` (gemeinsamer Eingang: Funnel 443, siehe unten) | immer erst nach GitHub-Login: Startseite, `/concierge/`, Seiten der Zonen `public` und `owner-only`, `/broker/` (nur Eigentümer, Spec 018); offen nur `/login`, `/auth/*` der Anmeldung und der Rückruf von GitHub. Sonst 404: Seiten `tailnet-only`, Geräte-API (außer mit beiden Schaltern für Geräte von außen: dann mit Geräteschlüssel, dazu die Gerätecode-Kopplung, ADR 66, 72), `/internal`, `/health`, `/inbox` |
 | **lokal** | direkt an pocket-server über `127.0.0.1` (SSH-Tunnel) | `/internal/*`, `/health`, Notzugang `/auth/emergency`; die Frontdoor gibt diese Pfade nie weiter (404) |
 
 Jede Stufe darf eine Anfrage nur **herabstufen**, nie hochstufen. Im Zweifel gilt „öffentlich“.
@@ -386,7 +386,7 @@ Ausführlich mit Gegenmaßnahmen in [Kapitel 11](11-risiken.md); hier die, die d
 
 ### Weitere Regeln
 
-- Gerätetoken im Header `X-Token`; seit Spec 023 eigener Schlüssel je Gerät (`pkd_…`, nur SHA-256 beim Kartenverteiler, sperrbar), das gemeinsame `PDC_TOKEN` gilt im Modus `parallel` weiter bzw. im Modus `karten` als sperrbares Gerät „Playdate (Bestand)“; Geräte-API nur im Tailnet.
+- Gerätetoken im Header `X-Token`; seit Spec 023 eigener Schlüssel je Gerät (`pkd_…`, nur SHA-256 beim Kartenverteiler, sperrbar), das gemeinsame `PDC_TOKEN` gilt im Modus `parallel` weiter bzw. im Modus `karten` als sperrbares Gerät „Playdate (Bestand)“; Geräte-API im Tailnet, von außen nur mit beiden Schaltern und nur mit `pkd_…` (ADR 66). Neue Geräte ohne Tailscale (Playdate) koppeln sich per Gerätecode: Start und Abholen sind dann auch von außen erreichbar, mit eigener Bremse (6 Starts/min in der Frontdoor, höchstens 5 offene und 10 je Stunde im Kartenverteiler); einen Schlüssel gibt es nur nach Bestätigung des Codes durch den Eigentümer auf `/karten/` und nur mit dem Geheimnis der Kopplung, nie mit dem Code (Spec 037, ADR 72).
 - Karten des Concierge kommen über `pocket-card` mit eigenem Karten-Token, nur von localhost.
 - Erinnerungstexte stehen nur in den Zustandsdateien, im Auftrag an den Concierge und auf Karten, nie im Systemjournal (dort nur Kennung und Zeitpunkte) und nie im Repo. Werte `remind:…` aus Interaktionen prüft der Server per regulärem Ausdruck und übergibt sie ohne Shell an `pocket-remind`.
 - Keys von Drittanbietern (Mistral) nur im Rechte-Broker (Spec 029, `PDC_VOXTRAL_ZUGANG`); der alte Weg über `MISTRAL_API_KEY` in `/etc/pocket-concierge/server.env` (root) ist veraltet und wird bei gesetztem Zugang ignoriert. Nie in Logs, Karten oder Fehlermeldungen; Karten zeigen nur eigene Texte und Statuscodes. Audio geht nur an Mistral, wenn `PDC_STT=voxtral` gesetzt ist.

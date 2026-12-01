@@ -16,7 +16,7 @@ Standard ist aus: Von außen gibt es weder `/r1/` noch die Geräte-API. Für den
 
 | Schalter | Datei | Wirkung |
 | --- | --- | --- |
-| `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` | `/etc/pocket-concierge/pocket-concierge.env` | Frontdoor reicht `/r1/` und `/inbox`, `/events`, `/interaction`, `/task-text`, `/rec/…` von außen an pocket-server durch, gebremst (20 Anfragen/s); `/geraet/…` (Kopplung) und `/assets/…` bleiben 404 |
+| `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` | `/etc/pocket-concierge/pocket-concierge.env` | Frontdoor reicht `/r1/` und `/inbox`, `/events`, `/interaction`, `/task-text`, `/rec/…` von außen an pocket-server durch, gebremst (20 Anfragen/s); dazu seit Spec 037 die Gerätecode-Kopplung (`/geraet/v1/kopplung` mit 6 Anfragen/min, `/geraet/v1/kopplung/abholen`) für den Playdate ([ADR 72](arc42/09-architekturentscheidungen.md)); übrige `/geraet/…` und `/assets/…` bleiben 404 |
 | `PDC_PUBLIC_DEVICES=1` | `/etc/pocket-concierge/server.env` | pocket-server nimmt diese Pfade von außen an, die Geräte-API **nur mit Geräteschlüssel `pkd_…`**; das gemeinsame Token (`PDC_TOKEN`) und Web-Sitzungen gelten dort nie |
 
 Danach `sudo pocket-update` und `pocket-status`. Prüfen von einem Rechner außerhalb des Tailnets: `https://<maschine>.<tailnet>.ts.net[:8443]/r1/` zeigt die Schlüsseleingabe; `curl -s -o /dev/null -w '%{http_code}' https://…/inbox` liefert `401`.

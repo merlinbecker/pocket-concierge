@@ -118,10 +118,13 @@ Die Abschnitte folgen dem Weg einer Eingabe: Geräte, pocket-server, Host-Werkze
 
 ### Playdate-Client (Lua, nicht auf echter Hardware erprobt)
 
-App „Pocket Concierge“ (`playdate/source/pdxinfo`, `bundleID` `io.github.pocketconcierge.playdate`, seit Spec 028 A).
+App „Pocket Concierge“ (`playdate/source/pdxinfo`, `bundleID` `io.github.pocketconcierge.playdate`, seit Spec 028 A). Gebaut nur in der CI (`pdx-build.yml`, Spec 037); im Build stehen weder Serveradresse noch Schlüssel ([ADR 72](09-architekturentscheidungen.md#adr-72--playdate-app-aus-der-ci-kopplung-am-gerät)).
 
 | Baustein | Aufgabe |
 | --- | --- |
+| Settings | Vorgaben im Code, Serveradresse und Geräteschlüssel im Datastore `settings`; Adresse `[http://]host[:port]` prüfen (Standard https); optionale `config.pdz` eines Entwicklers geht vor (`playdate.file.run` in eigener Umgebung, `pcall`) (Spec 037) |
+| Pairing | Adresse per Bildschirmtastatur, Gerätecode-Kopplung (`/geraet/v1/kopplung`, Abholen im Intervall, neuer Code bei 410), Code groß als skalierte Systemschrift; Systemmenü „Neu koppeln“ und „Server ändern“ (Spec 037) |
+| Net | Eine HTTP-Anfrage gleichzeitig; Netzwerk-Erlaubnis des Geräts (abgelehnt → Fehlertext statt Absturz), `X-Token` nur mit Schlüssel, `401` → „Schlüssel ungültig“ |
 | Recorder | Mikrofon → Sample → WAV; Downsampling auf ca. 8,8 kHz / 8 Bit |
 | Outbox | Offene Aufnahmen und Interaktionen als dauerhafter Puffer (datastore); Chunking, Retry mit Backoff 2–60 s ohne Netz, Fortschritt in der Fußzeile „sende 12/48 KB · 2 warten“ (Spec 028 A) |
 | Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht; gleicher `key` ersetzt die alte Fassung (Spec 028 A) |
