@@ -31,7 +31,7 @@ log = logging.getLogger("pkk.picpak")
 DEBOUNCE = 5.0
 MIN_INTERVAL = 60.0
 SECRET_TIMEOUT = 180
-DATE_KEY = re.compile(r"^(heute|abend)-(\d{4}-\d{2}-\d{2})$")
+DATE_KEY = re.compile(r"^(heute|abend)-(\d{4}-\d{2}-\d{2})$")   # abend: Altbestand (Spec 041)
 PURPOSE = "Karten auf den Bilderrahmen laden (Kartenverteiler, Spec 023)"
 IDENTITY = "dienst:pocket-karten"
 PULL_MEMORY = 30.0        # Spec 039: höchstens ein Rendern je Rahmen und 30 s, sonst dieselbe Antwort
@@ -141,14 +141,8 @@ class FrameAdapter:
         """Karte, die der Rahmen jetzt zeigen soll (Zeile aus candidates) oder None. ``view`` (Spec 039, Abruf)
         ersetzt die Ansicht aus dem Zeitfenster."""
         prof = json.loads(dev["aktualisierung"] or "{}")
-        cands = self.candidates(dev["id"], now)
-        closing_type = prof.get("abschluss") if prof.get("art") == "zeitplan" else None
-        if closing_type and cands:            # Spec 030: Abendkarte nur als Abschluss, sonst nie
-            if (view or self.view(prof, fs.get("slot_at") or now)) == "abend":
-                hit = next((c for c in cands if c["typ"] == closing_type), None)
-                if hit:
-                    return hit
-            cands = [c for c in cands if c["typ"] != closing_type]
+        # Spec 041: keine Abendkarte mehr; der Abschluss ist die Tageskarte in Phase abend (image/stamped)
+        cands = [c for c in self.candidates(dev["id"], now) if c["typ"] != "abend"]
         if not cands:
             return None
         if prof.get("art") != "zeitplan" or not prof.get("rotation"):
@@ -289,7 +283,7 @@ class FrameAdapter:
 
     def image(self, card, at: float = 0, view: str | None = None) -> tuple[str, bytes] | None:
         """PNG der Karte; mit ``at`` (Uploadzeit) bekommt eine Karte ohne eigene Tagesphase die Phase der Ansicht
-        ``view`` bzw. der Uhrzeit."""
+        ``view`` bzw. der Uhrzeit, im Abschluss (``view == "abend"``, Spec 041) jede Tageskarte die Phase abend."""
         tag = (card["seq"], f"picpak@{int(at)}:{view or ''}")
         cached = self.cache.get(tag)
         if cached:
@@ -299,7 +293,7 @@ class FrameAdapter:
             import picpak  # noqa: PLC0415
             body = json.loads(card["body"])
             if at:
-                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view)
+                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view, force=view == "abend")
             png = picpak.render_png(body)
         except Exception as e:  # noqa: BLE001  kaputte Karte: nicht jede Sekunde neu versuchen
             log.warning("Karte %s (#%s) nicht darstellbar: %s", card["schluessel"], card["seq"], type(e).__name__)
@@ -318,7 +312,7 @@ class FrameAdapter:
             import picpak  # noqa: PLC0415
             body = json.loads(card["body"])
             if at:
-                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view)
+                body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view, force=view == "abend")
             return picpak.render_png(body, stamp=self.fp.stamp_text(now, self.v.tz))
         except Exception:  # noqa: BLE001
             return None

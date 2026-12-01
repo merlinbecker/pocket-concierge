@@ -128,20 +128,18 @@ def test_hoechstens_ein_rendern_je_30_s(make, monkeypatch):
 def test_abschluss_per_weckzeit(make):
     v, dev, key, c, clock, _ = setup(make, local(18, 35))
     deliver(v)
-    deliver(v, "day-summary")
     # 18:35, nächste Weckzeit 19:35: noch kein Abschluss
     r = get(c, key, X_Next_Poll_Eta=iso(local(19, 35)))
     assert r.headers["x-pkk-ansicht"] == "mittag"
-    # 18:35, nächste Weckzeit morgen früh (Rahmen schläft danach): Abschluss mit Abendkarte
+    # 18:35, nächste Weckzeit morgen früh (Rahmen schläft danach): Abschluss = Tageskarte in Phase abend
     clock.tick(31)
     r = get(c, key, X_Next_Poll_Eta=iso(local(5, 35, day=2)))
     assert r.headers["x-pkk-ansicht"] == "abend"
     assert v.store.one("SELECT k.schluessel FROM karten k WHERE k.aktuell=?", (v.pull_state(dev)["seq"],))[
-        "schluessel"].startswith("abend-")
-    # 12:35 pausiert bis morgen: keine Abendkarte am Mittag
+        "schluessel"].startswith("heute-")
+    # 12:35 pausiert bis morgen: kein Abschluss am Mittag
     v2, dev2, key2, c2, clock2, _ = setup(make, local(12, 35))
     deliver(v2)
-    deliver(v2, "day-summary")
     assert get(c2, key2, X_Next_Poll_Eta=iso(local(5, 35, day=2))).headers["x-pkk-ansicht"] == "mittag"
     # ab der letzten Profilzeit (19:00) immer Abschluss, auch ohne Weckzeit
     clock2.t = local(19, 5)

@@ -155,7 +155,7 @@ def test_ui_oeffentlich_mit_h1_nur_mindernd(make):
     r = w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": True}, headers=h)
     assert r.status_code == 403 and r.json()["error"] == "tailnet_only"
     assert w.post("/karten/api/geraete", json={"name": "x", "art": "web"}, headers=h).status_code == 403
-    assert w.post("/karten/api/matrix", json={"typ": "abend", "geraet": dev, "an": False}, headers=h).status_code == 200
+    assert w.post("/karten/api/matrix", json={"typ": "heute", "geraet": dev, "an": False}, headers=h).status_code == 200
     assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "gesperrt"}, headers=h).status_code == 200
     assert w.post(f"/karten/api/geraete/{dev}", json={"zustand": "aktiv"}, headers=h).status_code == 403
     assert w.post(f"/karten/api/geraete/{dev}", json={"freigabe": "offen"}, headers=h).status_code == 200
