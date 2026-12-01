@@ -48,6 +48,7 @@ Zwei Teile, zwei PRs:
 7. **Bedienung**: Rad = ▲ ▼ (Fokus über die To-dos, im Overlay die Auswahl); ist kein weiterer Eintrag da, scrollt es den Rest der Karte und blättert am Rand zur vorigen (oben, älter) bzw. nächsten Karte (unten, neuer). Seitentaste kurz = A; „Zurück“ als letzter Eintrag im Overlay; Seitentaste lang = Diktat. Am Rechner: ↑ ↓, ← →, Enter, Escape, Leertaste halten. Touch: Eintrag antippen = Fokus und Aktionen.
 8. **Profil `r1-240x282`**: Kopf wie 400×240 (Datumsblock, Schrägkante), rechts daneben Stempel, Phase, Thema; die Woche als eine Zeile darunter (Buchstabe und Tag, heute invertiert, Termine als Punkte); Schraffur; Listen mit zusammen 7 Zeilen, je bis zu 5, freie Zeilen zuerst an die obere bzw. an `day.focus` (4 Zeilen), wie die Regel aus Spec 026. Andere Karten generisch auf 240 px Breite. Fußzeile „Taste: Aktionen“ bzw. „Rad wählen · Taste ok“.
 9. **QR-Code**: Inhalt wie der Generator des Creations SDK (JSON mit `title`, `url`, `description`, `iconUrl`, `themeColor`), erzeugt lokal mit `tools/r1_qr.py` und `qrencode`; persönliche URL und Schlüssel nur zur Laufzeit, nie im Repo.
+10. **Diktat offline puffern** (Wunsch des Nutzers, 01.12.): Jede Aufnahme kommt zuerst in den Puffer (IndexedDB, ID je Aufnahme) und wird im Hintergrund gesendet; scheitert ein Versuch (kein Netz lässt sich in der WebView nicht sicher vorab prüfen), bleibt sie dort, Neuversuch mit Backoff 2 s bis 5 min und sofort beim Ereignis `online`. Die Fußzeile zeigt „sende 12/48 KB · 2 warten“. Doppelte Uploads erkennt der Server an der ID: `GET /rec/{id}` liefert `have` und `status`; ist die Aufnahme schon abgeschlossen, löscht die Creation sie aus dem Puffer; Chunks zu einer abgeschlossenen Aufnahme schreibt der Server nicht mehr (`already`), `done` ist idempotent.
 
 ### Offene Fragen an den Nutzer (Teil B)
 
@@ -109,6 +110,7 @@ Zwei Teile, zwei PRs:
 - **FR-B05**: Frontdoor mit `POCKET_FRONTDOOR_GERAETE_PUBLIC=1`: öffentlich `/r1/` und Geräte-API an pocket-server, gebremst; Kopplung und Assets 404; `r1` als Seitenname reserviert.
 - **FR-B06**: Kartenverteiler kennt die Art `r1` (Profil `r1-240x282`, interaktiv, `push-sse`).
 - **FR-B07**: `tools/r1_qr.py` erzeugt den QR-Inhalt im Format des Creations SDK; Anleitung `docs/anleitung-r1.md`.
+- **FR-B08**: Diktate offline puffern, Hintergrund-Upload mit Backoff, Fußzeile mit KB und wartenden Aufnahmen; Server ignoriert Chunks abgeschlossener Aufnahmen.
 
 ## Success Criteria
 

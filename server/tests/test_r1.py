@@ -91,3 +91,17 @@ def test_qr_inhalt_wie_creations_sdk():
             mod.payload(url, key)
     with pytest.raises(ValueError):
         mod.payload("https://host.example.invalid/r1/", "geraet-test")
+
+
+def test_aufnahme_doppelt_aus_dem_puffer(server):
+    """Spec 028 (Puffer): Client sendet eine schon abgeschlossene Aufnahme erneut → nichts geschrieben,
+    done erneut ignoriert, GET /rec liefert den Zustand (der Client löscht den Eintrag)."""
+    main, c = server()
+    assert c.put("/rec/puffer1/chunk/0", content=b"\x80" * 100).json() == {"ok": True, "n": 0}
+    assert c.post("/rec/puffer1/done", content=json.dumps({"rate": 8820, "chunks": 1})).json()["ok"]
+    status = c.get("/rec/puffer1").json()["status"]
+    assert status and status != "uploading"
+    r = c.put("/rec/puffer1/chunk/1", content=b"\x80" * 100).json()
+    assert r["ok"] and r["already"]
+    assert not (main.DATA / "rec" / "puffer1" / "1.chunk").exists()
+    assert c.post("/rec/puffer1/done", content=json.dumps({"rate": 8820, "chunks": 1})).json()["ok"]

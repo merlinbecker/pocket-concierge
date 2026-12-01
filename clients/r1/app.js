@@ -54,6 +54,8 @@
     info: "",
     link: "offline",
     recording: null,
+    upload: null,         // {sent, total} während ein Diktat hochgeladen wird
+    waiting: 0,           // Diktate im Puffer
     layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
   };
   state.index = state.cards.length;
@@ -67,6 +69,9 @@
 
   function footer() {
     if (state.recording) return `● Diktat ${((Date.now() - state.recording.t0) / 1000).toFixed(1)} s`;
+    const wait = state.waiting > (state.upload ? 1 : 0) ? `${state.waiting - (state.upload ? 1 : 0)} warten` : "";
+    if (state.upload) return [`sende ${kb(state.upload.sent)}/${kb(state.upload.total)} KB`, wait].filter(Boolean).join(" · ");
+    if (wait) return [state.info, wait].filter(Boolean).join(" · ");
     return state.info || { live: "bereit", poll: "bereit (Abfrage)", offline: "keine Verbindung" }[state.link];
   }
 
@@ -299,7 +304,7 @@
     rec.ctx.close();
     if (Date.now() - rec.t0 < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
     const pcm = toPcm16k(rec.parts, rate);
-    outboxAdd(pcm).then(flushOutbox).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
+    outboxAdd(pcm).then(() => { state.waiting++; draw(); backoff = 2000; flushOutbox(); }).catch(() => setInfo("Aufnahme nicht gespeichert", 5000));
   }
 
   // Float32-Stücke mit beliebiger Rate → 16 kHz s16le (Mittelwert je Ausgabe-Sample als einfacher Tiefpass)
@@ -358,30 +363,49 @@
     });
   }
 
-  let flushing = false;
+  // Puffer im Hintergrund leeren (Wunsch des Nutzers 01.12.): nie blockierend; ohne Netz bleibt die Aufnahme
+  // im Puffer, Neuversuch mit Backoff (2 s bis 5 min) und sofort bei „online“. Fußzeile: „sende 12/48 KB ·
+  // 2 warten“. Doppelte Uploads erkennt der Server an der ID (GET /rec/{id}: have, status; done idempotent).
+  let flushing = false, backoff = 2000, retryTimer = 0;
+  const kb = (b) => Math.ceil(b / 1024);
   async function flushOutbox() {
     if (flushing || !state.key) return;
     flushing = true;
+    clearTimeout(retryTimer);
     try {
-      for (const item of await outboxAll()) {
+      let items = await outboxAll();
+      state.waiting = items.length;
+      for (const item of items) {
         const pcm = new Uint8Array(item.pcm);
         const n = Math.max(1, Math.ceil(pcm.length / CHUNK));
-        await withRetry(async () => {
-          const have = new Set((await api("GET", `/rec/${item.id}`)).have);
+        const rec = await api("GET", `/rec/${item.id}`);
+        if (!rec.status || rec.status === "uploading") {
+          const have = new Set(rec.have || []);
           for (let i = 0; i < n; i++) {
+            state.upload = { sent: Math.min(pcm.length, i * CHUNK), total: pcm.length };
+            draw();
             if (have.has(i)) continue;
-            setInfo(`sende Diktat ${i + 1}/${n}`);
             await api("PUT", `/rec/${item.id}/chunk/${i}`, pcm.slice(i * CHUNK, (i + 1) * CHUNK), { "Content-Type": "application/octet-stream" });
           }
+          state.upload = { sent: pcm.length, total: pcm.length };
           await api("POST", `/rec/${item.id}/done`, JSON.stringify({ rate: RATE, chunks: n, format: "s16le" }), { "Content-Type": "application/json" });
-        }, 5);
-        await outboxDel(item.id);
+        }
+        await outboxDel(item.id);   // fertig oder schon beim Server (doppelt erkannt)
+        state.upload = null;
+        state.waiting = Math.max(0, state.waiting - 1);
+        backoff = 2000;
         setInfo("Diktat abgelegt", 4000);
       }
+      items = await outboxAll();     // während des Sendens neu aufgenommen?
+      if (items.length) setTimeout(flushOutbox, 0);
     } catch (e) {
-      setInfo(`Diktat wartet (${e.message})`);
-      setTimeout(flushOutbox, 30000);
-    } finally { flushing = false; }
+      state.upload = null;
+      if (e.message !== "401") {
+        setInfo(`offline, neuer Versuch in ${Math.round(backoff / 1000)} s`);
+        retryTimer = setTimeout(flushOutbox, backoff);
+        backoff = Math.min(backoff * 2, 300000);
+      }
+    } finally { flushing = false; draw(); }
   }
 
   // ---------- Schlüssel ----------

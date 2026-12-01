@@ -966,6 +966,11 @@ async def put_chunk(rec_id: str, n: int, req: Request):
     body = await req.body()
     if len(body) > CHUNK_MAX or n < 0 or n > 10000:
         raise HTTPException(413)
+    row = q("SELECT status FROM jobs WHERE id=?", (rec_id,))
+    if row and row[0]["status"] != "uploading":
+        # Spec 028: Aufnahme schon abgeschlossen (z. B. Antwort auf done ging verloren, Client sendet aus dem
+        # Puffer erneut): nichts mehr schreiben, Client kann den Eintrag löschen
+        return {"ok": True, "n": n, "already": row[0]["status"]}
     rdir = DATA / "rec" / rec_id
     rdir.mkdir(exist_ok=True)
     (rdir / f"{n}.chunk").write_bytes(body)  # idempotent: gleicher Chunk überschreibt sich selbst

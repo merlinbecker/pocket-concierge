@@ -41,7 +41,7 @@ const day = {
   elements: [{ t: "text", s: "Rückfall" }],
 };
 
-async function start({ hash = "", stored = "", events = [day], status = {} } = {}) {
+async function start({ hash = "", stored = "", events = [day], status = {}, net = { offline: false } } = {}) {
   const calls = [];
   const winListeners = {}, docListeners = {};
   const els = {
@@ -57,7 +57,7 @@ async function start({ hash = "", stored = "", events = [day], status = {} } = {
   const sandbox = {
     console, URLSearchParams, TextDecoder, Uint8Array, Float32Array, DataView, ArrayBuffer, Math, JSON, Promise,
     Date: FakeDate,
-    setTimeout: (fn, ms) => (ms && ms >= 1000 ? 0 : setTimeout(fn, ms)), setInterval: () => 0, clearInterval: () => {},
+    setTimeout: (fn, ms) => (ms && ms >= 1000 ? 0 : setTimeout(fn, ms)), setInterval: () => 0, clearInterval: () => {}, clearTimeout: () => {},
     crypto: { getRandomValues: (a) => { for (let i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255; return a; } },
     atob: (s) => Buffer.from(s, "base64").toString("binary"), btoa: (s) => Buffer.from(s, "binary").toString("base64"),
     localStorage: {
@@ -82,6 +82,7 @@ async function start({ hash = "", stored = "", events = [day], status = {} } = {
         return { ok: true, status: 200, text: async () => fs.readFileSync(file, "utf8"), blob: async () => ({ file }) };
       }
       calls.push(["fetch", url, opts]);
+      if (net.offline && url.startsWith("/rec/")) throw new TypeError("Failed to fetch");
       const st = status[url.split("?")[0]] || 200;
       if (url.startsWith("/events")) {
         let sent = false;
@@ -91,6 +92,15 @@ async function start({ hash = "", stored = "", events = [day], status = {} } = {
       return { ok: st === 200, status: st, json: async () => ({ ok: true, have: [], job: "j" }) };
     },
   };
+  // Mikrofon-Attrappe: 48 kHz, jeder Block 4096 Samples
+  const audio = { proc: null };
+  sandbox.navigator = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } };
+  sandbox.AudioContext = class {
+    constructor() { this.sampleRate = 48000; this.destination = {}; }
+    createMediaStreamSource() { return { connect() {} }; }
+    createScriptProcessor() { audio.proc = { connect() {}, disconnect() {} }; return audio.proc; }
+    close() {}
+  };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "server", "web", "render.js"), "utf8"), sandbox);
@@ -99,7 +109,8 @@ async function start({ hash = "", stored = "", events = [day], status = {} } = {
   await settle();
   const fire = async (ev) => { now += 1000; for (const fn of winListeners[ev] || []) fn(); await settle(); };
   const key = async (k) => { now += 1000; for (const fn of docListeners.keydown || []) fn({ key: k, preventDefault() {} }); await settle(); };
-  return { calls, els, storage, fire, key, settle, fetches: () => calls.filter((c) => c[0] === "fetch") };
+  const speak = (blocks) => { for (let i = 0; i < blocks; i++) audio.proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.25) } }); };
+  return { calls, els, storage, fire, key, settle, speak, net, fetches: () => calls.filter((c) => c[0] === "fetch") };
 }
 
 test("Schlüssel aus dem Fragment: gespeichert, aus der Adresse entfernt, nur als Kopfzeile gesendet", async () => {
@@ -169,4 +180,24 @@ test("gesperrter Schlüssel (401): Eingabe erscheint wieder", async () => {
   const app = await start({ stored: KEY, status: { "/events": 401 } });
   assert.equal(app.els["key-form"].hidden, false);
   assert.match(app.els["key-msg"].textContent, /gesperrt/);
+});
+
+test("Diktat offline: bleibt im Puffer, geht bei „online“ raus (16 kHz s16le, Chunks, done)", async () => {
+  const net = { offline: true };
+  const app = await start({ stored: KEY, net });
+  await app.fire("longPressStart");
+  app.speak(24);                       // 24 × 4096 Samples bei 48 kHz ≈ 2 s → 32768 Samples bei 16 kHz
+  await app.fire("longPressEnd");
+  // erster Versuch scheitert (kein Netz): Aufnahme bleibt im Puffer, kein Chunk ging raus
+  assert.equal(app.fetches().filter((c) => c[1].startsWith("/rec/") && c[2].method === "PUT").length, 0);
+  net.offline = false;
+  await app.fire("online");
+  const rec = app.fetches().filter((c) => c[1].startsWith("/rec/"));
+  const puts = rec.filter((c) => c[2].method === "PUT");
+  assert.equal(puts.length, 2, "65536 Byte in zwei Chunks zu 32 KiB");
+  assert.ok(puts.every((c) => c[2].headers["X-Token"] === KEY));
+  const done = rec.find((c) => c[1].endsWith("/done"));
+  assert.deepEqual(JSON.parse(done[2].body), { rate: 16000, chunks: 2, format: "s16le" });
+  const ids = new Set(rec.map((c) => c[1].split("/")[2]));
+  assert.equal(ids.size, 1, "eine Aufnahme-ID für alle Versuche");
 });

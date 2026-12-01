@@ -24,5 +24,6 @@
 - [x] T016 [US5] Kartenverteiler: Art `r1` (Kern, `/karten/`)
 - [x] T017 [US5] `tools/r1_qr.py` (JSON wie Creations SDK, `qrencode`), Test
 - [x] T018 CI: `clients/**` im Workflow Server, node-Tests der Creation
+- [x] T021 [US4] Diktat offline puffern: Hintergrund-Upload mit Backoff und `online`, Fußzeile KB und „n warten“, Server ignoriert Chunks abgeschlossener Aufnahmen (`already`); Tests
 - [x] T019 Doku: `docs/anleitung-r1.md`, `docs/anleitung-karten.md`, `docs/karten-dsl.md`, `CLAUDE.md`, arc42 5–9, 11–14, Devlog
 - [ ] T020 Auf echtem R1 prüfen (Nutzer): Mikrofon, Ereignisse, SSE, `creationStorage`, Darstellung

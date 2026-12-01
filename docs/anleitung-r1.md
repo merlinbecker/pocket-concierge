@@ -57,7 +57,7 @@ Ohne QR-Code geht es auch: `/r1/` am R1 öffnen und den Schlüssel einmal eintip
 | Eintrag antippen | Klick | Fokus und Aktionen |
 | – | ← → | blättern |
 
-Diktate warten auf dem Gerät (IndexedDB), bis der Server sie hat, und werden beim nächsten Start fortgesetzt.
+Diktate gehen nie verloren, wenn das Netz fehlt: Sie warten auf dem Gerät (IndexedDB), bis der Server sie hat, und gehen im Hintergrund raus, sobald es wieder geht (Neuversuch mit wachsender Pause bis 5 Minuten, sofort wenn das Gerät wieder online meldet, beim nächsten Start ebenfalls). Die Fußzeile zeigt dabei z. B. „sende 12/48 KB · 2 warten“. Doppelt gesendete Aufnahmen erkennt der Server an ihrer ID.
 
 ## 6. Sperren
 
