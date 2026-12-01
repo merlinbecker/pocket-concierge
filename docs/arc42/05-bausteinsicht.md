@@ -118,6 +118,8 @@ Die Abschnitte folgen dem Weg einer Eingabe: Geräte, pocket-server, Host-Werkze
 
 ### Playdate-Client (Lua, nicht auf echter Hardware erprobt)
 
+App „Pocket Concierge“ (`playdate/source/pdxinfo`, `bundleID` `io.github.pocketconcierge.playdate`, seit Spec 028 A).
+
 | Baustein | Aufgabe |
 | --- | --- |
 | Recorder | Mikrofon → Sample → WAV; Downsampling auf ca. 8,8 kHz / 8 Bit |

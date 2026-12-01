@@ -33,7 +33,8 @@ Zwei Teile, zwei PRs:
 5. **Neue Fassungen ersetzen** wie in der Web-UI: gleicher `key` ersetzt, ein Ergebnis ersetzt die Statuskarten seines Jobs.
 6. **Zeichensatz**: Hinweise in der Fußzeile nur mit Zeichen aus Latin-1 (Systemschrift des Playdate), Kürzung mit „...“. Der Hinweis im offenen Overlay lautet „Kreuz/Kurbel wählen · A ok · B zurück“.
 7. **Zugang**: Die Geräte-API ist weiterhin nur im Tailnet erreichbar (Spec 023, Annahme 4). Der Playdate braucht also wie bisher einen Weg ins Tailnet bzw. ins LAN des Servers; an diesem Weg ändert Teil A nichts.
-8. **Kein Serverteil**: Server und Kartenverteiler nehmen `pkd_…` am Playdate schon an (`server/main.py`, `require_token`, `karten_target`); Teil A ändert nur den Client und die Doku.
+8. **Kein Serverteil, kein eigener Eingangsweg**: Server und Kartenverteiler nehmen `pkd_…` am Playdate schon an (`server/main.py`, `require_token`, `karten_target`); Teil A ändert nur den Client und die Doku. Aufnahmen (`/rec/…/done`) und Interaktionen laufen wie bei der Web-UI über pocket-server und damit über `submit_input` und die Weiche `PDC_EINGANG_MODE` in die Eingangs-Queue (Spec 024); Interaktionen mit Geräteschlüssel über den Kartenverteiler, der sie an `/internal/karten/interaktion` und damit an denselben Weg zurückgibt.
+9. **App-Name** (Nachtrag des Nutzers, 01.12.): Die Playdate-App heißt „Pocket Concierge“ statt „Claude Client“. `bundleID` `io.github.pocketconcierge.playdate`: umgekehrte Domain wie bisher (`io.github.…`), ohne Konto- oder Personennamen, mit Gerätesuffix, damit spätere Clients eigene IDs bekommen. Eine neue `bundleID` ist auf dem Gerät eine neue App: gespeicherte Karten und die Outbox der alten App werden nicht übernommen; die alte App danach löschen. Version 0.2.
 
 ## User Scenarios & Testing *(mandatory)*
 
