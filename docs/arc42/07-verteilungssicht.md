@@ -99,8 +99,8 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um; `pocket-up
 | `POCKET_CONCIERGE_HARDENING` | `pocket-concierge.env` | `0` (H0) | `1`: Härtung H1; derzeit nicht einschaltbar, weil die Tailnet-Zone noch fälschbar ist (ADR 48) | Nutzer mit `pocket-hardening` |
 | `POCKET_CONCIERGE_KARTEN` | `pocket-concierge.env` | `1` | `0`: kein Kartenverteiler | Nutzer |
 | `PDC_KARTEN_MODE` | `server.env` | `parallel` | `karten`: alle Geräte über den Kartenverteiler, gemeinsames Token nur noch als Bestandsgerät | Nutzer nach Neukoppeln |
-| `POCKET_FRONTDOOR_GERAETE_PUBLIC` | `pocket-concierge.env` | `0` | `1`: Frontdoor reicht `/r1/` und die Geräte-API von außen durch, gebremst (Spec 028 B, ADR 66) | Nutzer, nur zusammen mit `PDC_PUBLIC_DEVICES` |
-| `PDC_PUBLIC_DEVICES` | `server.env` | `0` | `1`: pocket-server nimmt `/r1/` und die Geräte-API von außen an, nur mit Geräteschlüssel (Spec 028 B) | Nutzer, für den Rabbit R1 |
+| `POCKET_FRONTDOOR_GERAETE_PUBLIC` | `pocket-concierge.env` | `0` | `1`: Frontdoor reicht `/r1/`, die Geräte-API und die Gerätecode-Kopplung von außen durch, gebremst (Spec 028 B, 037, ADR 66, 72) | Nutzer, nur zusammen mit `PDC_PUBLIC_DEVICES` |
+| `PDC_PUBLIC_DEVICES` | `server.env` | `0` | `1`: pocket-server nimmt `/r1/` und die Geräte-API von außen an, nur mit Geräteschlüssel (Spec 028 B), dazu `POST /geraet/v1/kopplung[/abholen]` (Spec 037) | Nutzer, für Rabbit R1 und Playdate |
 | `POCKET_CONCIERGE_KARTEN_PICPAK` | `pocket-concierge.env` | `schatten` (rendern ohne Upload) | `upload`: PicPak-Adapter lädt hoch, `pocket-frame-push` wird abgeschaltet | Nutzer |
 | `POCKET_CONCIERGE_FRAME_PUSH` | `pocket-concierge.env` | leer (aus) | Liste von Zugängen: `pocket-frame-push` lädt hoch (Spec 020) | Nutzer |
 | `POCKET_CONCIERGE_EINGANG` | `pocket-concierge.env` | `1` | `0`: keine Eingangs-Queue | Nutzer |
@@ -189,6 +189,20 @@ Kartenprofil `picpak-400x300` (Spec 014): Das PNG zeichnet `pocket-server` selbs
 Alle Befehle der Allowlist zeigen über `/usr/local/bin` in den root-eigenen Klon `/opt/pocket-concierge`; Vorbedingung von H1 ist, dass darin nichts für die Agenten-Kennung schreibbar ist.
 
 Mit H1 (ADR 48, **nicht gebaut**) soll `tailscale serve` statt auf `127.0.0.1:8080` auf einen Unix-Socket der Frontdoor zeigen, den nur `tailscaled` und nginx öffnen dürfen; dann können lokale Prozesse die Tailnet-Zone nicht mehr nachahmen.
+
+## Playdate-App aus der CI (Spec 037)
+
+Die App für den Playdate wird nicht auf dem Server und nicht beim Nutzer gebaut, sondern in GitHub Actions (`.github/workflows/pdx-build.yml`, ADR 72). Der Server hat damit nichts zu tun; er sieht die App erst, wenn sie sich koppelt.
+
+| Teil | Ort | Hinweis |
+| --- | --- | --- |
+| Auslöser | Push und PR mit Änderungen unter `playdate/**` oder am Workflow; Tag `playdate-v*`; von Hand | PRs aus Forks bauen nicht (kein SDK-Download für fremden Code) |
+| Playdate SDK 3.1.2 | je Lauf von `download.panic.com`, SHA-256 im Workflow, nur in `$RUNNER_TEMP` | kein `actions/cache`, nie im Artefakt (SDK-Lizenz: Nutzen ja, Weitergabe nein) |
+| Artefakt `PocketConcierge-<sha7>.pdx.zip` | Actions, 30 Tage | nur `Pocket Concierge.pdx/`; Prüfjob sucht SDK-Pfade und `config.pdz`/`config.lua` |
+| Release-Anhang | Release zum Tag `playdate-v*` | einziger Job mit `contents: write` |
+| Weg aufs Gerät | play.date/account/sideload → am Gerät Einstellungen → Spiele | Adresse und Schlüssel erst am Gerät (Ablauf 4c) |
+
+Das Tag-Präfix `playdate-` lässt Platz für Tags anderer Teile. Actions sind per Commit-SHA gepinnt, der Checkout behält keine Zugangsdaten.
 
 ## Architektur-Seite (Spec 019)
 

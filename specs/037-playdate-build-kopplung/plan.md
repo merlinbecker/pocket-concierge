@@ -33,7 +33,7 @@ Lua (Playdate SDK 3.1.2, Lua 5.4 mit `<const>`), Python 3.11 (FastAPI, nginx-Gen
 ## Betroffene Dateien
 
 - `.github/workflows/pdx-build.yml` (neu)
-- `playdate/source/main.lua`, `net.lua`, `inbox.lua`, `outbox.lua`, `recorder.lua` (Zugriff auf `Config` bleibt), `settings.lua` (neu), `pairing.lua` (neu), `config.example.lua`, `pdxinfo` (Version 0.3)
+- `playdate/source/main.lua`, `net.lua`, `inbox.lua`, `outbox.lua`, `recorder.lua` (Zugriff auf `Config` bleibt), `settings.lua` (neu), `pairing.lua` (neu), `pdxinfo` (Version 0.3); `config.example.lua` verschoben nach `playdate/config.example.lua`, weil `pdc` jede `.lua` im Quellordner kompiliert und sie sonst als `config.example.pdz` im Artefakt läge
 - `playdate/README.md` (neu)
 - `server/main.py`, `server/tests/test_r1.py`
 - `host/lib/frontdoor.py`, `host/tests/test_frontdoor_generator.py`

@@ -25,7 +25,7 @@ Priorität aus Auswirkung und Wahrscheinlichkeit, für den heutigen Betrieb (H0,
 1. **Doppelte Wege bis zum Umschalten:** Inbox und Eingangs-Queue, `pocket-frame-push` und PicPak-Adapter, PAT im Home und GitHub über den Broker, gemeinsames Token und Geräteschlüssel. Jeder Weg ist getestet, aber zwei Wege kosten Pflege; nach dem Umschalten den alten Weg zurückbauen.
 2. **Ältere Spec-Abschnitte** in Spec 005, 015, 016, 017 (Passkey, Step-up über pocket-server, einfache Bestätigung, Anmeldemodi) und ältere Ablauf-Nummern in Specs vor diesem Durchgang (Kapitel 6 hat eine Zuordnung).
 3. **Altlasten im Code:** `PDC_WEB_PASSWORD_HASH`, `PDC_WEB_LOGIN_MODE`, Tabellen `web_stepup` und `passkeys` werden nur ignoriert bzw. gelöscht; `pocket-web-password` steht noch in der H1-Allowlist.
-4. **Playdate-Client** kennt Aktionen-Overlay (DSL 1.2), Layout-Karten (1.3) und Geräteschlüssel noch nicht.
+4. **Playdate-Client** kennt Layout-Karten (1.3) nur über die Rückfall-`elements`; Aktionen-Overlay, Geräteschlüssel und Kopplung am Gerät (Spec 028 A, 037) sind gebaut, aber nicht auf echter Hardware erprobt.
 
 ## Alle Risiken nach Bereich
 
@@ -38,7 +38,10 @@ Priorität aus Auswirkung und Wahrscheinlichkeit, für den heutigen Betrieb (H0,
 | Format des Limit-Eintrags im Verlauf oder Wortlaut der Meldung ändert sich (nicht dokumentiert) | Limit unerkannt, wiederholte Weckversuche | Drei Stufen (Verlauf, Terminal, pauschal); Muster einstellbar; Verdacht „geweckt, aber keine Reaktion“ geht an den Concierge; Tests mit mehreren Wortlauten |
 | Keine Statuszeilen-Daten (eigene Statuszeile, kein Abo-Konto, Format geändert) | Keine Stufen, keine Warnung vor dem Wochenlimit | „nicht verfügbar“ statt geschätzter Prozente; Pause und Weitermachen funktionieren allein mit der Limit-Meldung |
 | Schätzung aus Token-Zahlen weicht von der Abo-Rechnung ab | Falsche Schlüsse beim Optimieren | Nur Anteile, überall als Schätzung gekennzeichnet; Gewichte einstellbar |
-| Öffentliche Geräte-API für den R1 (Spec 028 B, nach zwei Schaltern) | Geräteschlüssel aus dem Internet; falsche Schlüssel belasten den Kartenverteiler | nur `pkd_…` (256 Bit, gehasht, sperrbar), nie das gemeinsame Token, keine Kopplung von außen; Bremse in der Frontdoor (20/s); beide Schalter Standard aus |
+| Öffentliche Geräte-API für den R1 (Spec 028 B, nach zwei Schaltern) | Geräteschlüssel aus dem Internet; falsche Schlüssel belasten den Kartenverteiler | nur `pkd_…` (256 Bit, gehasht, sperrbar), nie das gemeinsame Token; Bremse in der Frontdoor (20/s); beide Schalter Standard aus |
+| Gerätecode-Kopplung von außen (Spec 037, mit denselben Schaltern) | Anonyme Starts brauchen die Kopplungen einer Stunde auf; Playdate kann sich dann bis zu einer Stunde nicht koppeln | Schlüssel nur nach Bestätigung durch den Eigentümer auf `/karten/` und nur mit dem Geheimnis der Kopplung; Bremsen: Frontdoor 6 Starts/min, Kartenverteiler 5 offen und 10 je Stunde; 4 KB Körper |
+| Playdate-App aus öffentlicher CI (Spec 037) | Geheimnis oder Adresse landet im Artefakt; SDK landet im Artefakt (Lizenz) | Build ohne `config.lua`, Prüfjob sucht `config.pdz`/`config.lua` und SDK-Pfade; SDK nur in `$RUNNER_TEMP`, kein Cache; Fork-PRs bauen nicht |
+| Schlüssel im Spielspeicher des Playdate | Wer das Gerät per USB ausliest, hat den Schlüssel | je Gerät, sperrbar auf `/karten/` (wirkt binnen 5 s) |
 | Geräteschlüssel im QR-Code der R1-Creation | Wer das Bild sieht, kann das Gerät nachahmen | Schlüssel nur im Fragment, QR nur lokal (`qrencode`), nie Online-Generator; Bild löschen; Sperre auf `/karten/` |
 | Mikrofon, Ereignisse und SSE in der WebView des R1 ungeprüft | Diktat oder Push gehen nicht | Rückfall auf Abfrage; Test am Gerät (Spec 028 B, T020) |
 | Gemeinsames Geräte-Token bleibt aktiv (Spec 023, Modus `parallel`) | Wer es kennt, sieht alle Karten des Bestandsstroms | Warnung in `pocket-status` und auf `/karten/`; neu koppeln, Bestandsgerät sperren, dann `PDC_KARTEN_MODE=karten` |

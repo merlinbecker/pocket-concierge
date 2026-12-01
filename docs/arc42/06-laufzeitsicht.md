@@ -216,6 +216,39 @@ S -> S : submit_input\n(Queue oder Inbox)
 @enduml
 ```
 
+### Ablauf 4c: Playdate koppeln per Gerätecode
+
+**Warum:** Die App kommt aus der CI eines öffentlichen Repos, also darf im Build weder Serveradresse noch Schlüssel stehen. Der Playdate kann kein Tailscale und hat keine Kamera für einen QR-Code. Deshalb gibt der Nutzer am Gerät nur die Adresse ein; den Schlüssel holt sich die App selbst, sobald der Eigentümer den angezeigten Code auf `/karten/` bestätigt hat. Wer von außen eine Kopplung startet, bekommt ohne diese Bestätigung nichts; der Code allein reicht nicht zum Abholen ([Spec 037](../../specs/037-playdate-build-kopplung/spec.md), ADR 72; nicht am Gerät erprobt).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+actor "Nutzer" as U
+participant "Playdate\n(App)" as PD
+participant "Frontdoor\n+ pocket-server" as S
+participant "Karten-\nverteiler" as K
+U -> PD : Serveradresse eingeben\n(Tastatur)
+PD -> S : POST /geraet/v1/kopplung\n{art: playdate, name}
+S -> K : weiter (Bremse:\n6/min, 5 offen, 10/h)
+K --> PD : kopplung (Geheimnis),\ncode, ablauf, intervall
+PD -> PD : Code groß zeigen
+loop alle intervall Sekunden
+  PD -> S : POST …/abholen {kopplung}
+  S -> K : weiter
+  K --> PD : 202 offen
+end
+U -> K : Code bestätigen\n(/karten/, nur Eigentümer)
+PD -> S : POST …/abholen {kopplung}
+K --> PD : 200 schluessel pkd_…\n(genau einmal)
+PD -> PD : Adresse und Schlüssel\nim Datastore
+PD -> S : GET /inbox\nX-Token: pkd_…
+@enduml
+```
+
+Läuft der Code ab (410), holt die App einen neuen. „Neu koppeln“ im Systemmenü löscht Schlüssel und Karten, „Server ändern“ auch die Adresse. Ein gesperrtes Gerät bekommt `401` und zeigt „Schlüssel ungültig“.
+
 ### Ablauf 5: Tageskarte auf den Bilderrahmen
 
 **Warum:** Der E-Ink-Rahmen holt sein Bild selbst bei einem fremden Dienst ab. Hochladen braucht dort ein Token, und das soll kein Prozess auf dem Server außer dem Broker kennen. Deshalb lädt ein eigener Dienst mit eigener Identität über den Broker hoch, nur wenn sich das Bild geändert hat und höchstens einmal pro Minute, und meldet einen dauerhaften Fehler nur einmal ([Spec 014](../../specs/014-profil-picpak/spec.md), [Spec 020](../../specs/020-bilderrahmen-upload/spec.md), standardmäßig aus). Gezeigt ist `pocket-frame-push`; nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload` macht dasselbe der PicPak-Adapter des Kartenverteilers mit Identität `dienst:pocket-karten` und denselben Regeln (Ablauf 4).

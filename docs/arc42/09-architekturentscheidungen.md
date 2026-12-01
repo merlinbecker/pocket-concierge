@@ -85,6 +85,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [62](#adr-62--eingangs-queue-als-eigener-dienst-mit-triage) | Eingangs-Queue als eigener Dienst mit Triage | 2026-11-30 | gebaut, Umleiten durch den Nutzer; ergänzt durch 63 |
 | [63](#adr-63--quittung-nur-am-herkunftsgerät-rückkanal-zur-queue) | Quittung nur am Herkunftsgerät, Rückkanal zur Queue | 2026-11-30 | gebaut, wirkt mit `queue` bzw. gekoppelten Geräten |
 | [70](#adr-70--kein-step-up-für-den-broker) | Kein Step-up für den Broker | 2026-12-01 | gebaut; ersetzt den Step-up-Teil von 52 |
+| [72](#adr-72--playdate-app-aus-der-ci-kopplung-am-gerät) | Playdate-App aus der CI, Kopplung am Gerät | 2026-12-01 | gebaut; Kopplung von außen nur mit Schaltern, ändert 66 |
 
 ## Grundlagen (ADR 1–21)
 
@@ -647,7 +648,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 66 – R1-Creation im Repo, Zugang von außen nur mit Geräteschlüssel
 
-*2026-12-01 · gebaut, Standard aus ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B); beantwortet die offene Frage „Öffentliche Geräte-API?“, präzisiert ADR 60*
+*2026-12-01 · gebaut, Standard aus ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B); beantwortet die offene Frage „Öffentliche Geräte-API?“, präzisiert ADR 60; Kopplung von außen seit ADR 72 mit denselben Schaltern*
 
 - **Kontext:** Der Rabbit R1 soll die Tageskarte zeigen. Seine Apps („Creations“) sind Webseiten in einer WebView, installiert per QR-Code; der R1 ist nicht im Tailnet und kann sich nicht über GitHub anmelden. Die Geräte-API war nur im Tailnet.
 - **Entscheidung:** Die Creation liegt im Repo pocket-concierge unter `clients/r1/` und wird von pocket-server unter `/r1/` ausgeliefert (statisch, ohne Anmeldung, nur Code). Sie nutzt `render.js` (Profil `r1-240x282`), die Assets und die Geräte-API unverändert. Von außen sind `/r1/` und die Geräte-API (`/inbox`, `/events`, `/interaction`, `/task-text`, `/rec/…`) nur erreichbar, wenn der Nutzer beide Schalter setzt: `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` (Frontdoor, gebremst mit `limit_req`) und `PDC_PUBLIC_DEVICES=1` (pocket-server). Dort gilt nur ein Geräteschlüssel `pkd_…`; das gemeinsame Token, Web-Sitzungen, die Kopplung (`/geraet/…`) und `/assets/` bleiben von außen zu. Der Schlüssel kommt im URL-Fragment des QR-Codes auf das Gerät. Eingaben laufen über dieselben Wege wie Web und Playdate (`submit_input`, Weiche `PDC_EINGANG_MODE`).
@@ -703,6 +704,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** Bibliothek per CDN (fremder Dienst, CSP lockern); Online-Generator (Schlüssel bei Dritten); eigener Encoder (mehr Code); QR-Bild vom Server (Schlüssel in einer weiteren Antwort, kein Gewinn); Adresse fest aus `location` (Tailnet-Adresse passt nicht, solange der öffentliche Eingang auf `:8443` liegt).
 - **Preis:** 56 KB Fremdcode im Repo, Aktualisierung von Hand nach `vendor/README.md`.
 
+### ADR 72 – Playdate-App aus der CI, Kopplung am Gerät
+
+*2026-12-01 · gebaut ([Spec 037](../../specs/037-playdate-build-kopplung/spec.md)), Kopplung von außen nur mit den Schaltern aus ADR 66; ändert den Punkt „keine Kopplung von außen“ von ADR 66*
+
+- **Kontext:** Der Nutzer soll die Playdate-App nicht selbst mit dem SDK bauen. Das Repo ist öffentlich, also auch alle Artefakte einer Action; bisher standen Serveradresse und Schlüssel aber in einer `config.lua`, die beim Bauen dabei sein musste. Der Playdate kann kein Tailscale; ein Server im Netz ist für ihn nur über den öffentlichen Eingang erreichbar, und dort war die Gerätecode-Kopplung bewusst zu (ADR 66).
+- **Entscheidung:** (1) Workflow `pdx-build.yml` baut die App je Push unter `playdate/**` (SDK 3.1.2 je Lauf mit SHA-256, kein Cache, Fork-Sperre, Actions per SHA), Artefakt `PocketConcierge-<sha7>.pdx.zip`, Release-Anhang bei Tags `playdate-v*`. (2) Der Build enthält weder Adresse noch Schlüssel: Die App fragt beim ersten Start nach der Adresse (`[http://]host[:port]`, Standard https), koppelt sich per Gerätecode (Spec 023) und speichert beides im Datastore; Systemmenü „Neu koppeln“, „Server ändern“. `config.lua` bleibt nur als optionales Overlay für Entwickler (eigene `config.pdz`, mit `pcall` geladen; `import` entfällt, weil `pdc` bei fehlenden Imports abbricht). (3) Mit `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` und `PDC_PUBLIC_DEVICES=1` sind von außen zusätzlich genau `POST /geraet/v1/kopplung` (Frontdoor-Bremse 6/min) und `/geraet/v1/kopplung/abholen` (Geräte-Bremse) erreichbar, beide mit 4 KB Körper; übrige `/geraet/…` und `/assets/…` bleiben 404.
+- **Begründung:** Ein Geheimnis im Build wäre öffentlich; ein Build je Nutzer bräuchte SDK oder private Secrets. Der Gerätecode ist der vorhandene, geprüfte Weg für Geräte ohne Anmeldung, und der Playdate kann weder QR-Codes lesen noch lange Schlüssel bequem tippen. Die Kopplung von außen gibt keinen Zugang ohne den Eigentümer: Einen Schlüssel gibt es nur, wenn er den Code auf `/karten/` (owner-only) bestätigt, und nur mit dem 32-Byte-Geheimnis der Kopplung, nie mit dem Code. Anonyme Anfragen können höchstens Kopplungen einer Stunde aufbrauchen (Verfügbarkeit, keine Rechte). Derselbe Schalter, weil jeder Playdate im Netz beides zugleich braucht.
+- **Verworfen:** Schlüssel oder Adresse als GitHub-Secret in den Build (öffentliches Artefakt); privater Build je Nutzer (SDK-Lizenz, Aufwand); Schlüssel am Gerät eintippen (64 Zeichen mit der Kurbel); eigener dritter Schalter nur für die Kopplung (immer gemeinsam nötig, mehr Zustände); `import "config"` mit leerer Platzhalterdatei im Repo (verführt zum Einchecken echter Werte).
+- **Preis:** Kopplung ist von außen anonym erreichbar, sobald der Nutzer Geräte von außen erlaubt; ein Angreifer kann sie bis zu einer Stunde blockieren. Der Schlüssel liegt im Klartext im Spielspeicher des Playdate (wie vorher in `config.lua`); Gegenmittel ist das Sperren auf `/karten/`.
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
@@ -748,6 +759,7 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Queue als Tabelle in `pdc.db`; Concierge ordnet selbst ein; Anthropic-API direkt; Schattenbetrieb | 2026-11-30 | keine Identität für CLI-Aufrufe; teuer; eigener Schlüssel; doppelte Karten | 62 |
 | Zielgerät per Name; Zielgerät für Rollen; Knöpfe der Quittung über den Concierge | 2026-11-30 | nicht eindeutig; Rollen verteilen nach Matrix; kostet Quota | 63 |
 | R1-Creation in eigenem Repo oder auf GitHub Pages; gemeinsames Token oder Gerätecode-Kopplung von außen; Schlüssel im Query-String | 2026-12-01 | zweite Herkunft und Kopien; altes Geheimnis bzw. anonyme Anfragen im Internet; Protokolle | 66 |
+| Adresse oder Schlüssel als Secret im Playdate-Build; Schlüssel am Gerät tippen; eigener Schalter nur für die Kopplung | 2026-12-01 | öffentliches Artefakt; 64 Zeichen mit der Kurbel; immer gemeinsam nötig | 72 |
 | Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |
 | Schwerpunkt `day.focus` mit 8 Zeilen; Fußzeile weglassen; `now` auf der Abendkarte | 2026-12-01 | wechselnde Aufteilung; „+n weitere“ ist häufig; Rückblick hat kein „gerade“ | 69 |
 | QR-Bibliothek per CDN; eigener QR-Encoder; QR-Bild vom Server | 2026-12-01 | fremder Dienst und lockere CSP; mehr eigener Code; Schlüssel in weiterer Antwort | 71 |

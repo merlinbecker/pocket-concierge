@@ -14,7 +14,7 @@ Das Repo ist öffentlich, also auch das ZIP: Es enthält **keine Serveradresse u
 
 ## Aufs Gerät und koppeln
 
-Kurz: ZIP auf play.date/account/sideload hochladen, am Playdate unter Einstellungen → Spiele installieren, öffnen, Serveradresse eingeben, Code auf `/karten/` bestätigen. Ausführlich: [Anleitung Kartenverteiler, Abschnitt 6](../docs/anleitung-karten.md#6-playdate-installieren-und-koppeln).
+Kurz: ZIP auf play.date/account/sideload hochladen, am Playdate unter Einstellungen → Spiele installieren, öffnen, Serveradresse eingeben, Code auf `/karten/` bestätigen. Ausführlich: [Anleitung Kartenverteiler, Abschnitt 6](../docs/anleitung-karten.md#6-playdate-installieren-und-koppeln-spec-037).
 
 - **Serveradresse**: `host` oder `host:port`, Standard https (Port 443). Für den POC im LAN `http://` davor, z. B. `http://192.168.1.20:8000`. Ohne Pfad.
 - **Kopplung**: Die App holt einen Code (`POST /geraet/v1/kopplung`), zeigt ihn groß und fragt im genannten Abstand nach (`/geraet/v1/kopplung/abholen`), bis du ihn auf `/karten/` bestätigt hast. Läuft der Code ab, kommt ein neuer.

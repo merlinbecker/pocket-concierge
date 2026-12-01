@@ -54,9 +54,11 @@ Erinnerungen (Spec 009) lokal ausprobieren: `PDC_REMIND_CMD=$PWD/../host/bin/poc
 
 > Seit Spec 007 nimmt der Server Geräte ohne Tailscale-Identität nur noch von localhost an (`PDC_ALLOW_LOCAL=1`). Ein Playdate im WLAN kann ihn deshalb nicht direkt erreichen; der Zugang für Geräte ohne Tailscale kommt mit dem Device-Gateway (Spec 004). Bis dahin den Playdate-Simulator auf demselben Rechner verwenden.
 
-1. `playdate/source/config.example.lua` nach `config.lua` kopieren, IP des Rechners und Token eintragen.
-2. Bauen: `pdc playdate/source build/ClaudeClient.pdx`
-3. Im Simulator testen, dann per Sideload auf das Gerät.
+Für das echte Gerät baut die CI die App, gekoppelt wird am Gerät ([Anleitung Karten, Abschnitt 6](anleitung-karten.md#6-playdate-installieren-und-koppeln-spec-037)). Für den Simulator:
+
+1. `playdate/config.example.lua` nach `playdate/source/config.lua` kopieren, IP des Rechners und Token eintragen (optional; ohne `token` koppelt die App per Code, ohne Datei fragt sie nach der Adresse).
+2. Bauen: `pdc playdate/source "build/Pocket Concierge.pdx"`
+3. Im Simulator testen.
 4. Beim ersten Start fragt der Playdate, ob die App den Server kontaktieren darf.
 
 Bedienung: A halten = sprechen, A tippen = Auswahl bestätigen, ◀ ▶ = Karten, ▲ ▼ = Auswahl, Kurbel = scrollen.
