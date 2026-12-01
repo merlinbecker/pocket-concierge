@@ -261,7 +261,7 @@ def _fallback_elements(layout: str, day: dict) -> list[dict]:
     """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate: je Liste 3 Einträge, am Ende
     „Gerade dran: …“ (Spec 032)."""
     cal = day["cal"]
-    head = f"*{cal['wd']} {cal['d']}. {cal['mon']}* · {PHASE_LABEL[day['phase']]}"
+    head = f"*{cal['wd']} {cal['d']:02d}. {cal['mon']}* · {PHASE_LABEL[day['phase']]}"
     if day.get("daytype"):
         head += f" · {day['daytype'].upper()}"
     out = [{"t": "text", "s": head}]
