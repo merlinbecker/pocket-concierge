@@ -71,7 +71,6 @@ class Config:
     event_minutes: int = 60                # Spec 039 (FR-004): Dauer eines Termins ohne Ende
     secret_cmd: list[str] = field(default_factory=lambda: ["pocket-secret"])
     inbox_cmd: list[str] = field(default_factory=lambda: ["pocket-inbox"])
-    remind_cmd: list[str] = field(default_factory=lambda: ["pocket-remind"])
     web_peer: str = ""                     # mit H1: nur diese Identität am Web-Socket
     # Spec 040: mit Härtung H1 (POCKET_CONCIERGE_HARDENING=1) von außen nur ansehen und Rechte mindern
     hardening: bool = False
@@ -119,7 +118,6 @@ class Config:
             event_minutes=_int(env.get("PKK_TERMIN_DAUER_MIN"), 60, 0, 24 * 60),
             secret_cmd=shlex.split(env.get("PKK_SECRET_CMD") or "pocket-secret"),
             inbox_cmd=shlex.split(env.get("PKK_INBOX_CMD") or "pocket-inbox"),
-            remind_cmd=shlex.split(env.get("PKK_REMIND_CMD") or "pocket-remind"),
             web_peer=env.get("PKK_WEB_PEER") or "",
             hardening=(env.get("POCKET_CONCIERGE_HARDENING") or "0").strip() == "1",
             target_sources=tuple(x for x in _list(env.get("PKK_ZIEL_QUELLEN",

@@ -6,6 +6,7 @@ import time
 
 import httpx
 import pytest
+from conftest import make_wav
 
 import stt
 
@@ -65,17 +66,6 @@ def broker_env(tmp_path, monkeypatch):
     monkeypatch.setenv("PDC_INBOX_CMD", str(fake_inbox))
     monkeypatch.setenv("PDC_DATA", str(tmp_path / "data"))
     return calls, inbox
-
-
-def make_wav(tmp_path):
-    import wave
-    p = tmp_path / "a.wav"
-    with wave.open(str(p), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(16000)
-        w.writeframes(b"\x01\x02" * 1600)
-    return p
 
 
 def args(calls):
