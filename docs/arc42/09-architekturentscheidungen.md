@@ -540,7 +540,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 *2026-11-30 · gilt ([Spec 021](../../specs/021-picpak-farbe/spec.md)); präzisiert ADR 36*
 
 - **Kontext:** Auf dem echten Rahmen schnitt die Blende Wochentage, Stempel und „+n weitere“ ab, und der Rahmen kann Farbe.
-- **Entscheidung:** Eigenes Layout mit 16 px weißem Rand (Nutzfläche 368×268), Listen 7 Zeilen (seit ADR 64: 8); genau Schwarz, Weiß, Rot, Gelb als Paletten-PNG (`dither=none`); Schrift nur in lesbaren Kombinationen (geprüft); Themes `rot` (Standard) und `gelb` (`PDC_PICPAK_THEME`); eigener Zeichenweg `drawPicpak` in `render.js`, Parität über Referenzbilder je Theme.
+- **Entscheidung:** Eigenes Layout mit 16 px weißem Rand (Nutzfläche 368×268), Listen 7 Zeilen (ADR 64: 8, seit ADR 69 fest 3 + 3 und „Gerade dran“); genau Schwarz, Weiß, Rot, Gelb als Paletten-PNG (`dither=none`); Schrift nur in lesbaren Kombinationen (geprüft); Themes `rot` (Standard) und `gelb` (`PDC_PICPAK_THEME`); eigener Zeichenweg `drawPicpak` in `render.js`, Parität über Referenzbilder je Theme.
 - **Begründung:** Eigenes Layout hält Playdate und Web unverändert.
 - **Verworfen:** Layout 400×240 verschieben und verkleinern; RGB-PNG; Farben per Dithering; nur ein Farbschema.
 
@@ -628,7 +628,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 64 – PicPak mit 8 Listenzeilen und Schwerpunkt
 
-*2026-12-01 · gilt ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md)); präzisiert ADR 54*
+*2026-12-01 · ersetzt durch ADR 69 ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md)); präzisierte ADR 54*
 
 - **Kontext:** Auf dem Rahmen blieben unter der 7. Zeile 16 px frei; der Nutzer will an manchen Tagen mehr Termine, an anderen mehr To-dos sehen.
 - **Entscheidung:** 8 Zeilen zusammen. Optionales Feld `day.focus` (`termine`/`todos`, abends `erledigt`/`verschoben`): die gewählte Liste zuerst bis zu 5, die andere bis zu 3, freie Zeilen zuerst an die gewählte, je höchstens 7; ohne Feld je 3 und Vorrang oben. Platz: erster Abschnitt 1 px höher (y 81), Abstand zwischen den Listen 2 statt 4 px. Server behält 7 je Liste.
@@ -671,6 +671,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Entscheidung:** Uploadzeiten Start 05:30, stündlich 06:00–18:00, Abschluss 19:00 (`POCKET_CONCIERGE_FRAME_PUSH_TIMES` mit Reihen, Profil im Kartenverteiler). Ansicht aus der Position in der Zeitliste (erste morgen, letzte abend, sonst mittag); zur letzten Zeit die Abendkarte (Profilfeld `abschluss`), sonst nie. Fensterregel und Hash-Regel aus ADR 65 bleiben.
 - **Begründung:** Stündlich reicht für einen Rahmen an der Wand, der Hash verhindert Uploads ohne neues Bild; die Position macht den Abschluss unabhängig von der Uhrzeit.
 - **Verworfen:** Ansicht aus der Uhrzeit; Rotation heute/abend; Upload bei jeder Änderung.
+
+### ADR 69 – Tageskarte fest 3 + 3 mit „Gerade dran“
+
+*2026-12-01 · gebaut ([Spec 032](../../specs/032-tageskarte-gerade-dran/spec.md)); ersetzt ADR 64*
+
+- **Kontext:** Die Verteilung von 8 Zeilen nach Anzahl und Schwerpunkt (ADR 64) ließ das Bild auf dem Rahmen ständig seine Aufteilung ändern. Der Nutzer will einen festen Überblick und in den freien Zeilen sehen, was er mit dem Concierge gerade tut oder bespricht.
+- **Entscheidung:** Alle Profile zeigen je Liste fest bis zu 3 Einträge (Tages- und Abendkarte). Neues Feld `day.now` (höchstens 2 × 40 Zeichen, nur Tageskarte) erscheint als dritter Abschnitt GERADE DRAN mit eigenem Icon (Tile 23, Sprechblase): Bilderrahmen bis zu 2 Zeilen, R1 1, Web 400×240 keine, Playdate als letzte Zeile der Rückfall-`elements`. Mit diesem Abschnitt rücken die Zeilen von 18 auf 16 px zusammen, sonst bleibt die Karte wie bisher. `day.focus` wird angenommen und still verworfen. Der Server behält weiter 7 Einträge je Liste.
+- **Begründung:** Ein fester Aufbau ist auf einen Blick lesbar und für den Concierge einfacher. „Gerade dran“ ist eine Lage, kein To-do, und gehört deshalb in einen eigenen Abschnitt ohne Kästchen. Drei Köpfe und 8 Zeilen à 18 px passen nicht über die Fußzeile (202 statt 183 px); 16 px entspricht der Höhe der Schrift.
+- **Verworfen:** Fußzeile weglassen (der Hinweis „+n weitere“ ist bei 3 + 3 häufig); immer 16 px (die übliche Karte würde ohne Grund gedrängter); `now` auch auf der Abendkarte (Rückblick, kein „gerade“); `focus` mit Hinweis ablehnen (alte Karten des Concierge erzeugten Lärm im Prüfbericht).
+- **Preis:** Zwei Zeilenhöhen je nach Inhalt; mehr als 3 Einträge je Liste sieht man nur noch als „+n weitere“.
 
 ## Verworfene Ansätze im Überblick
 
@@ -718,3 +728,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Zielgerät per Name; Zielgerät für Rollen; Knöpfe der Quittung über den Concierge | 2026-11-30 | nicht eindeutig; Rollen verteilen nach Matrix; kostet Quota | 63 |
 | R1-Creation in eigenem Repo oder auf GitHub Pages; gemeinsames Token oder Gerätecode-Kopplung von außen; Schlüssel im Query-String | 2026-12-01 | zweite Herkunft und Kopien; altes Geheimnis bzw. anonyme Anfragen im Internet; Protokolle | 66 |
 | Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |
+| Schwerpunkt `day.focus` mit 8 Zeilen; Fußzeile weglassen; `now` auf der Abendkarte | 2026-12-01 | wechselnde Aufteilung; „+n weitere“ ist häufig; Rückblick hat kein „gerade“ | 69 |

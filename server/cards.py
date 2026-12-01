@@ -37,10 +37,10 @@ DAYTYPES = {"urlaub": "urlaub", "arbeit": "arbeit", "frei": "frei",
             "vacation": "urlaub", "holiday": "urlaub", "work": "arbeit", "off": "frei", "free": "frei"}
 WEEKDAYS = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
 MONTHS = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"]
-MAX_DAY_ROWS = 3    # Einträge je Liste im Profil 400×240 und in den Rückfall-elements
-MAX_DAY_KEEP = 7    # Einträge je Liste, die der Server behält (Profil picpak-400x300 zeigt bis zu 7, Spec 026)
-# Schwerpunkt der Listen im Profil picpak-400x300 (Spec 026): erlaubte Werte je Layout
-FOCUS = {"day": ("termine", "todos"), "day-summary": ("erledigt", "verschoben")}
+MAX_DAY_ROWS = 3    # gezeigte Einträge je Liste in allen Profilen und in den Rückfall-elements (Spec 032)
+MAX_DAY_KEEP = 7    # Einträge je Liste, die der Server behält (Rest zählt in „+n weitere“, Spec 026)
+MAX_NOW = 2         # day.now „Gerade dran“: höchstens 2 Einträge (Spec 032)
+MAX_NOW_LEN = 40    # … je höchstens 40 Zeichen
 MAX_THEME = 24
 MAX_THEME_WORDS = 3
 MAX_TIME = 8
@@ -169,6 +169,22 @@ def _rows(raw, report: Report, name: str, extra: tuple = ()) -> tuple[list[dict]
     return out[:MAX_DAY_KEEP], max(0, len(out) - MAX_DAY_KEEP)
 
 
+def _now(raw, report: Report) -> list[dict]:
+    """day.now „Gerade dran“ (Spec 032): Text oder {"s"} → höchstens MAX_NOW Einträge à MAX_NOW_LEN Zeichen."""
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for it in _items(raw, report, "day.now"):
+        s = clean(it.get("s") if isinstance(it, dict) else it if isinstance(it, str) else None, MAX_NOW_LEN)
+        if s:
+            out.append({"s": s})
+    if len(out) > MAX_NOW:
+        report.add(f"day.now gekürzt ({len(out)} Einträge)")
+    return out[:MAX_NOW]
+
+
 def _phase_now(now: dt.datetime) -> str:
     h = now.hour
     return "morgen" if 5 <= h < 11 else "mittag" if 11 <= h < 17 else "abend" if 17 <= h < 22 else "nacht"
@@ -218,12 +234,12 @@ def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None)
     if isinstance(week, list):
         counts = [w if isinstance(w, int) and not isinstance(w, bool) else 0 for w in week[:7]]
         day["week"] = [max(0, min(3, w)) for w in counts + [0] * (7 - len(counts))]
-    if src.get("focus") is not None:
-        focus = str(src.get("focus")).strip().lower()
-        if focus in FOCUS.get(layout, ()):
-            day["focus"] = focus
-        else:
-            report.add("day.focus unbekannt oder unpassend, ignoriert")
+    # day.focus (Spec 026) hat seit Spec 032 keine Wirkung mehr: angenommen und still verworfen
+    now = _now(src.get("now"), report)
+    if now and layout == "day":
+        day["now"] = now
+    elif now:
+        report.add("day.now nur in der Tageskarte, ignoriert")
     more = src.get("more", 0)
     more = more if isinstance(more, int) and not isinstance(more, bool) and more > 0 else 0
     if layout == "day":
@@ -242,7 +258,8 @@ def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None)
 
 
 def _fallback_elements(layout: str, day: dict) -> list[dict]:
-    """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate: je Liste 3 Einträge."""
+    """Gewöhnliche Elemente (DSL 1.1) für Clients ohne Layout, z. B. den Playdate: je Liste 3 Einträge, am Ende
+    „Gerade dran: …“ (Spec 032)."""
     cal = day["cal"]
     head = f"*{cal['wd']} {cal['d']}. {cal['mon']}* · {PHASE_LABEL[day['phase']]}"
     if day.get("daytype"):
@@ -270,6 +287,8 @@ def _fallback_elements(layout: str, day: dict) -> list[dict]:
     more = day["more"] + hidden
     if more:
         out.append({"t": "text", "s": f"_+{more} weitere_"})
+    if day.get("now"):
+        out.append({"t": "text", "s": clean("Gerade dran: " + " · ".join(r["s"] for r in day["now"]), MAX_TEXT)})
     return out
 
 

@@ -191,26 +191,36 @@ def test_pocket_card_route_and_echo_check(server):
     assert [e for e in new["elements"] if e["t"] == "checklist"][0]["items"][0]["done"] is True
 
 
-def test_focus_is_checked_per_layout():
-    """Spec 026: day.focus termine|todos bzw. erledigt|verschoben, sonst ignoriert mit Hinweis."""
+def test_focus_is_accepted_without_effect():
+    """Spec 032: day.focus (Spec 026) wird angenommen und verworfen, ohne Hinweis im Prüfbericht."""
     c = json.loads(json.dumps(DAY))
-    c["day"]["focus"] = " ToDos "
-    card, rep = check(c)
-    assert card["day"]["focus"] == "todos" and rep == []
-    for bad in ("verschoben", "irgendwas", 3):
-        c["day"]["focus"] = bad
+    without, _ = check(c)
+    for value in (" ToDos ", "verschoben", "irgendwas", 3):
+        c["day"]["focus"] = value
         card, rep = check(c)
-        assert "focus" not in card["day"] and any("day.focus" in r for r in rep)
+        assert "focus" not in card["day"] and not any("focus" in r for r in rep), value
+        assert card["elements"] == without["elements"]
     s = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": ["a"], "postponed": ["b"],
                                                   "focus": "verschoben"}}
     card, rep = check(s)
-    assert card["day"]["focus"] == "verschoben"
-    s["day"]["focus"] = "todos"
+    assert "focus" not in card["day"] and rep == []
+
+
+def test_now_is_checked():
+    """Spec 032: day.now höchstens 2 Einträge à 40 Zeichen, Text oder {"s"}; Rückfall-elements am Ende."""
+    c = json.loads(json.dumps(DAY))
+    c["day"]["now"] = ["Spec bauen", {"s": "x" * 60}, "", "Dritter"]
+    card, rep = check(c)
+    assert card["day"]["now"] == [{"s": "Spec bauen"}, {"s": "x" * 39 + "…"}]
+    assert any("day.now gekürzt" in r for r in rep)
+    assert card["elements"][-1] == {"t": "text", "s": "Gerade dran: Spec bauen · " + "x" * 39 + "…"}
+    c["day"]["now"] = "Nur ein Text"
+    card, rep = check(c)
+    assert card["day"]["now"] == [{"s": "Nur ein Text"}] and rep == []
+    for empty in ([], [""], None):
+        c["day"]["now"] = empty
+        card, _ = check(c)
+        assert "now" not in card["day"] and not card["elements"][-1]["s"].startswith("Gerade dran")
+    s = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": ["a"], "now": ["x"]}}
     card, rep = check(s)
-    assert "focus" not in card["day"]
-    # Profil 400×240 und Rückfall-elements unverändert
-    c["day"]["focus"] = "todos"
-    with_focus, _ = check(c)
-    del c["day"]["focus"]
-    without, _ = check(c)
-    assert with_focus["elements"] == without["elements"]
+    assert "now" not in card["day"] and any("day.now" in r for r in rep)

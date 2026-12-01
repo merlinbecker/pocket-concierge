@@ -1,4 +1,4 @@
-# Karten-DSL (Version 1, Stand 1.6)
+# Karten-DSL (Version 1, Stand 1.7)
 
 Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
@@ -113,10 +113,11 @@ Für Karten mit fester Gestalt liefert der Agent nur Daten, der Renderer gestalt
          "todos": [{"id": "t1", "s": "Kartons besorgen", "done": false},
                    {"id": "t2", "s": "Zählerstand ablesen", "done": true},
                    {"id": "t3", "s": "Nachsendeauftrag stellen", "done": false}],
+         "now": ["Umzugskartons zählen", "Urlaub besprechen"],
          "more": 4}}
 ```
 
-Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab).
+Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab). Ab 1.7 (Spec 032) zeigen Bilderrahmen und R1 unter den To-dos den Abschnitt „GERADE DRAN“ (Sprechblase, Zelle 23) mit `day.now`: was Nutzer und Concierge gerade tun oder besprechen, ohne Kästchen und nicht abhakbar.
 
 ### Ergebniskarte `day-summary`
 
@@ -145,9 +146,10 @@ Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten K
 | `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 7, Rest in `more` |
 | `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 7, Rest in `more`; `to` 8 Zeichen |
 | `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 7 |
-| `focus` | Schwerpunkt der Listen auf dem Bilderrahmen (ab 1.6): `day` `termine` oder `todos`, `day-summary` `erledigt` oder `verschoben` | unbekannt oder unpassend → ignoriert (Hinweis); nur Profil `picpak-400x300` wertet es aus |
+| `now` | `day` (ab 1.7): „Gerade dran“, was Nutzer und Concierge gerade tun oder besprechen; Text oder `{"s"}` (auch ein einzelner Text) | höchstens 2 Einträge, je 40 Zeichen (länger → gekürzt mit „…“, mehr → verworfen, Hinweis); leer → kein Abschnitt; `day-summary` → ignoriert (Hinweis) |
+| `focus` | 1.6: Schwerpunkt der Listen auf dem Bilderrahmen (Spec 026) | ab 1.7 ohne Wirkung: angenommen und verworfen, ohne Hinweis |
 
-Wie viele Einträge eine Karte zeigt, entscheidet das Profil: 400×240 (Web, Playdate, Rückfall-`elements`) zeigt je Liste die ersten 3, der Bilderrahmen zusammen 8, je Liste bis zu 7 (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Einträge, die das Profil nicht zeigt.
+Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigen der Bilderrahmen (bis zu 2) und der R1 (den ersten); Web 400×240 nicht, der Playdate am Ende seiner Rückfall-`elements` als Textzeile „Gerade dran: a · b“ (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (bzw. Erledigt und Verschoben), die das Profil nicht zeigt.
 
 Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“ bzw. „Abend“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>` bzw. `abend-<date>`; die Ergebniskarte ersetzt die Tageskarte also nicht. Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
 
@@ -157,16 +159,16 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
-| `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle | Web-Renderer, Playdate |
-| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 7 zusammen, je höchstens 5, Schwerpunkt `day.focus` bekommt 4 | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
-| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 8 zusammen, je höchstens 7, Schwerpunkt `day.focus` | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
+| `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle, ohne „Gerade dran“ (Playdate: Rückfall-`elements` mit Zeile „Gerade dran: …“) | Web-Renderer, Playdate |
+| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu 1 Zeile „Gerade dran“ (erster Eintrag von `day.now`) | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
+| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 3 + 3, dazu bis zu 2 Zeilen „Gerade dran“ | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
 **Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
 
 - **Rand**: Rundum 16 px (1 Tile) weiß, weil die Blende des Rahmens den Bildrand verdeckt. Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16).
 - **Farben**: Genau die vier Ankerfarben des Rahmens, (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering (der Bilderrahmen-Dienst rendert mit `dither=none`). PNG mit Palette aus genau diesen vier Einträgen, 2 Bit je Pixel. Schrift nur **schwarz auf Weiß oder Gelb** und **weiß auf Rot oder Schwarz**; nie gelbe oder rote Schrift (ein Test prüft jede Textstelle).
 - **Themes** (Farbvarianten): `rot` („kräftig“, Standard): Datumsblock, heutiger Tag der Wochenleiste, Stempel, Schraffur, Abschnitts-Icons, Tagesphase und Kopf der Elementkarten rot mit weißer Schrift, nächster Termin gelb hinterlegt, Spiegelstriche und Balken rot. `gelb` („dezent“): Grundton schwarz-weiß wie bisher, gelb hinterlegt nur der heutige Tag und der nächste Termin (schwarze Schrift), rot nur der Stempel. Standard über `PDC_PICPAK_THEME` (Umgebung des Servers bzw. des Upload-Dienstes), sonst `rot`.
-- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen haben zusammen **8 Zeilen** (ab 1.6, Spec 026): Ohne `day.focus` zeigt jede Liste zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 7. Mit `focus` zeigt die gewählte Liste zuerst bis zu 5, die andere bis zu 3, und freie Zeilen gehen zuerst an die gewählte (`termine`/`erledigt` = oben, `todos`/`verschoben` = unten). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 5 + 3, mit `focus: "todos"` 3 + 5; 1 Termin und 8 To-dos → 1 + 7; 7 Termine und 1 To-do mit `todos` → 7 + 1. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
+- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen zeigen fest **3 + 3** Einträge (ab 1.7, Spec 032; die Verteilung auf 8 Zeilen mit `day.focus` aus Spec 026 entfällt). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Darunter folgt auf der Tageskarte, wenn `day.now` nicht leer ist, der Abschnitt **GERADE DRAN** mit bis zu 2 Zeilen (Punkt statt Kästchen); dann rücken alle Zeilen von 18 auf 16 px zusammen (Abschnitte bei y 81, 147, 213, letzte Zeile endet bei y 261). Ohne `now` bleiben die Zeilen 18 px hoch und unten frei. Die Abendkarte zeigt fest 3 + 3, nie `now`. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
 - **Andere Karten**: Kopf in der Theme-Farbe mit Kind-Icon und fettem weißem Titel, ohne Seitenzahl; Elemente untereinander, Inhalt bis zum unteren Rand der Nutzfläche (y 284), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
 - **Ohne Karte**: „Keine Karte“ mittig.
 
@@ -203,7 +205,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
-- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Bis zu sechs Termine bzw. To-dos, die wichtigsten zuerst (kleine Displays zeigen nur die ersten drei), den Rest als `more` zählen.
+- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
 
 ## Erinnerungskarten (Spec 009)
 
@@ -254,6 +256,7 @@ Tiles der Layout-Karten (Spec 013, erzeugt mit `tools/tilemap/day_tiles.py`):
 | 14, 15, 16, 17 | Tagesphase morgen (Sonnenaufgang), mittag (Sonne), abend (Sonnenuntergang), nacht (Mond) |
 | 18 | Schraffur (obere 4 Zeilen, nahtlos kachelbar) |
 | 19–22 | Schrägkante des Datumsblocks (Meta-Tile 1×4, von oben nach unten) |
+| 23 | Abschnitt GERADE DRAN: Sprechblase mit drei Punkten (ab 1.7, Spec 032) |
 | 25, 27, 29, 31, 49, 51, 53, 55, 73, 75 | große Ziffern 0–9 (Meta-Tile 2×3 ab dieser Zelle: n, n+1, n+8, n+9, n+16, n+17; Glyph 24×48 aus der fetten Schrift) |
 
 Invertierte Darstellung (heutiger Tag, nächster Termin, Datumsblock, Stempel, Fokus) entsteht immer durch Umfärben beim Zeichnen; eine invertierte Schrift oder invertierte Tiles gibt es nicht. Unbekannte Tile-Nummern zeigen das Info-Icon. Bearbeiten: [`assets/README.md`](../assets/README.md).
@@ -289,3 +292,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026); vom Server gesetztes `day.phase_auto` (Spec 027) |
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Playdate-Client mit Aktionen-Overlay, `checklist` und Abhaken, Kurbel schaltet den Fokus mit Rastung (Spec 028 A) |
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Kartenprofil `r1-240x282` für den Rabbit R1 (Spec 028 B) |
+| 1.7 | 2026-12-01 | Abwärtskompatibel: Layout-Karten fest 3 + 3 in allen Profilen; neues Feld `day.now` („Gerade dran“, höchstens 2 × 40 Zeichen) mit Abschnitt GERADE DRAN auf Bilderrahmen (2) und R1 (1), im Playdate als letzte Zeile der Rückfall-`elements`; `day.focus` ohne Wirkung; Tile 23 (Spec 032) |
