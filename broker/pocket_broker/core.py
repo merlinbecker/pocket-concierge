@@ -39,7 +39,7 @@ MODE_LABEL = {"use": "benutzen", "deliver": "ausliefern"}
 # HTTP-Status der Fehler an Webseite und Rollen-Schnittstelle
 ERROR_STATUS = {"sealed": 503, "unavailable": 503, "uninitialized": 503, "locked": 403, "no_grant": 403,
                 "binding": 403, "not_found": 404, "bad_request": 400, "too_large": 413, "rate_limited": 429,
-                "upstream": 502, "timeout": 504, "stepup": 401, "forbidden": 403, "conflict": 409,
+                "upstream": 502, "timeout": 504, "forbidden": 403, "conflict": 409,
                 "bad_key": 400, "paused": 429, "too_many": 429, "priv_off": 403}
 
 
@@ -104,8 +104,6 @@ class Broker:
         self.priv = Priv(self)
         from .webaccounts import WebAccounts
         self.web_accounts = WebAccounts(self)
-        from .stepup import StepUp
-        self.stepup = StepUp(self)          # Spec 018: GitHub-Step-up für den öffentlichen Zugang
         from .github.service import GitHub
         self.github = GitHub(self)          # Spec 022: GitHub über den Broker
         self.drop_passkeys()
@@ -127,8 +125,6 @@ class Broker:
             self._atomic(self.cfg.outbox / (name + ".delete"), b"")
         else:
             self._atomic(self.cfg.outbox / name, content)
-        if service != "pocket-broker" and getattr(self, "stepup", None):
-            self.stepup.on_delivered(service, credential, content)   # eigene Kopie der OAuth-Werte (Spec 018)
 
     @staticmethod
     def _atomic(path: Path, data: bytes) -> None:

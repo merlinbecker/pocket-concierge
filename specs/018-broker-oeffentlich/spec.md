@@ -6,6 +6,8 @@
 
 **Status**: Gebaut (2026-11-30). Plan: [plan.md](plan.md), Aufgaben: [tasks.md](tasks.md), Schnittstellen: [contracts/](contracts/).
 
+> **Nachtrag 2026-12-01 ([Spec 034](../034-broker-ohne-stepup/spec.md), ADR 70):** Der Step-up (User Story 3, `contracts/stepup.md`, Rückruf mit `state=brk.…`, Formularentwurf) ist auf Entscheidung des Nutzers entfernt. Von außen ändert der Eigentümer direkt; mit H1 nur ansehen. Seitenzonen und `owner-only` gelten unverändert.
+
 **Input**: Wunsch des Nutzers vom 2026-11-30: „Auf der Startseite der Frontdoor erscheint (nach der Anmeldung) auch der Rechte-Broker und weitere Seiten, die heute nur im Tailnet gehen; heute zeigt sie öffentlich nur die öffentlichen Seiten. `/broker/` wird über den öffentlichen Eingang hinter dem GitHub-Login erreichbar, aber nur für das Eigentümerkonto; Gastkonten aus Spec 017 sehen den Broker nie. Ansehen mit gültiger GitHub-Sitzung; Ändern braucht öffentlich eine frische GitHub-Anmeldung (höchstens 5 Minuten, Konto-ID des Eigentümers, `two_factor_authentication`). Akteur im Audit `github:<login>`. Im Tailnet bleibt alles wie jetzt. Tailnet-only-Seiten: entscheiden, ob freigeben oder grau „nur im Tailnet“. Geräte-API, `/internal`, `/health` und `/inbox` bleiben öffentlich 404; gefälschte Tailscale-Kopfzeilen bewirken nichts. Der Step-up soll gegen die bekannte H1-Schwäche abgesichert sein, am besten tauscht der Broker den OAuth-Code selbst.“
 
 Baut auf: Spec 005 (Rechte-Broker), Spec 011 (Frontdoor), Spec 015 (GitHub-Login, gemeinsamer Eingang), Spec 016 (H1), Spec 017 (Konten mit Seitenrechten, `X-PDC-Site`).

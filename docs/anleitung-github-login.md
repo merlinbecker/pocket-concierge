@@ -17,7 +17,7 @@ Platzhalter in spitzen Klammern ersetzt du durch deine Werte. Trage deine Werte 
 
 - **Eine Adresse für alles (später):** `https://<maschine>.<tailnet>.ts.net/`, ohne Port, im Tailnet und aus dem Internet. Der bisherige öffentliche Eingang mit `:8443` entfällt, aber erst nach einer erfolgreichen Probe-Anmeldung.
 - **Aus dem Internet nur mit GitHub**, im Tailnet ohne Anmeldung. Zugelassen ist dein Konto, erkannt an seiner Nummer (Konto-ID), nicht am Namen; weitere Konten siehe „Weitere Konten“. Jedes Konto muss die Zwei-Faktor-Anmeldung eingeschaltet haben.
-- **Der Broker** (`/broker/`): im Tailnet reicht die Tailscale-Identität, auch für Änderungen. Aus dem Internet ([Spec 018](../specs/018-broker-oeffentlich/spec.md)) nur für das Eigentümerkonto; ansehen mit der GitHub-Sitzung, ändern nur nach **Mit GitHub bestätigen** (höchstens 5 Minuten alt, mit Zwei-Faktor-Anmeldung). Gastkonten sehen den Broker nie. Passkeys gibt es nicht mehr.
+- **Der Broker** (`/broker/`): im Tailnet reicht die Tailscale-Identität, auch für Änderungen. Aus dem Internet ([Spec 018](../specs/018-broker-oeffentlich/spec.md)) nur für das Eigentümerkonto; mit der GitHub-Sitzung ansehen und seit 2026-12-01 auch direkt ändern, ohne zusätzliche Bestätigung ([Spec 034](../specs/034-broker-ohne-stepup/spec.md); mit Härtung H1 von außen nur ansehen). Gastkonten sehen den Broker nie. Passkeys gibt es nicht mehr.
 - **Keine Seite ist je ohne Anmeldung erreichbar**, auch keine Bilder oder Skripte einer Seite: im Tailnet zählt die Tailscale-Identität, aus dem Internet der GitHub-Login. Die Startseite nennt das so: „auch von außen (GitHub-Login)“, „auch von außen (nur Eigentümer)“ und grau „nur im Tailnet“ (ohne Link).
 
 ### Kurz zu Ports bei Tailscale Funnel
@@ -40,7 +40,7 @@ Funnel macht eine Adresse aus dem Internet erreichbar, aber nur auf den Ports **
 | **Application name** | `Pocket Concierge <maschine>` (frei wählbar, sehen nur du und GitHub) |
 | **Homepage URL** | `https://<maschine>.<tailnet>.ts.net/` |
 | **Application description** | leer lassen oder „Anmeldung an meinem Pocket Concierge“ |
-| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende, genau **eine** URL. Auch die Bestätigung im Rechte-Broker kommt über diese URL zurück (erkennbar am `state` mit `brk.`); einen Unterpfad oder eine zweite URL brauchst du nicht. |
+| **Authorization callback URL** | `https://<maschine>.<tailnet>.ts.net:8443/auth/github/callback`, solange der öffentliche Eingang auf 8443 läuft (Standard); nach der Umstellung auf 443 `https://<maschine>.<tailnet>.ts.net/auth/github/callback`. Genau so, ohne Schrägstrich am Ende, genau **eine** URL. Einen Unterpfad oder eine zweite URL brauchst du nicht; der Rechte-Broker hat keinen eigenen Rückruf mehr. |
 | **Enable Device Flow** | **aus** (kein Häkchen) |
 | **Expire user access tokens** (falls angezeigt) | **an** lassen |
 
@@ -145,7 +145,7 @@ Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo
 
 ## Weitere Konten
 
-Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker (im Tailnet oder von außen nach **Mit GitHub bestätigen**):
+Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker (im Tailnet oder von außen mit deinem Eigentümerkonto):
 
 1. `https://<maschine>.<tailnet>.ts.net/broker/` öffnen, Abschnitt **Webseite: GitHub-Konten**. Beim ersten Öffnen übernimmt der Broker dein Konto aus `PDC_GITHUB_ALLOWED_ID` als **Eigentümer** (Tresor muss entsperrt sein).
 2. Bei **GitHub-Login oder ID** den Login der Person eintragen und **Auflösen** klicken. Die Seite zeigt „<login> → ID <zahl>“; entscheidend ist die Zahl.

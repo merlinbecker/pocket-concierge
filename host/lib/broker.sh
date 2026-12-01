@@ -230,6 +230,11 @@ setup_broker() {
   install -d -m 0755 "$BROKER_CREDSTORE" "$BROKER_CREDSTORE_PLAIN"
   chmod 0700 "$BROKER_CREDSTORE" "$BROKER_CREDSTORE_PLAIN"
   install -d -m 0755 "$BROKER_CRED_ROOT"
+  # Spec 034: Kopie der OAuth-Werte für den früheren GitHub-Step-up entfernen (enthielt das Client-Secret)
+  if [[ -e $BROKER_CREDSTORE/pocket-broker.github-oauth || -e $BROKER_CREDSTORE_PLAIN/pocket-broker.github-oauth ]]; then
+    rm -f "$BROKER_CREDSTORE/pocket-broker.github-oauth" "$BROKER_CREDSTORE_PLAIN/pocket-broker.github-oauth"
+    log "Broker: OAuth-Kopie des früheren Step-ups entfernt (Spec 034)"
+  fi
   (umask 027; broker_env > "$BROKER_ENV.tmp")
   chown "root:$BROKER_USER" "$BROKER_ENV.tmp"
   chmod 0640 "$BROKER_ENV.tmp"
@@ -251,7 +256,7 @@ setup_broker() {
   systemctl enable pocket-broker.service pocket-broker-spool.path >/dev/null 2>&1 || true
   systemctl restart pocket-broker.service || warn "Broker: Dienst startet nicht (journalctl -u pocket-broker)"
   systemctl restart pocket-broker-spool.path || true
-  log "Broker: läuft (Seite /broker/: Tailnet, von außen nur Eigentümer mit GitHub-Step-up; Rollen: pocket-secret). Status: pocket-broker status"
+  log "Broker: läuft (Seite /broker/: Tailnet, von außen nur Eigentümer; Rollen: pocket-secret). Status: pocket-broker status"
 }
 
 # Für pocket-status: eine Zeile ohne Namen von Geheimnissen.

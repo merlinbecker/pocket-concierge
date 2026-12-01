@@ -129,10 +129,11 @@ for d in "User=openbao" "MemorySwapMax=0" "LimitCORE=0" "ProtectSystem=strict" "
   check "openbao.service: $d" 'grep -qx "$d" "$u/openbao.service"'
 done
 for d in "User=pocket-broker" "MemorySwapMax=0" "LimitCORE=0" "ProtectSystem=strict" "NoNewPrivileges=true" \
-         "ImportCredential=pocket-broker.openbao-approle" "ImportCredential=pocket-broker.github-oauth" \
-         "EnvironmentFile=-/etc/pocket-concierge/web-origin.env" "StateDirectoryMode=0700" "UMask=0077"; do
+         "ImportCredential=pocket-broker.openbao-approle" "StateDirectoryMode=0700" "UMask=0077"; do
   check "pocket-broker.service: $d" 'grep -qx "$d" "$u/pocket-broker.service"'
 done
+check "pocket-broker.service: keine OAuth-Kopie, kein web-origin (Spec 034)" \
+  '! grep -q "github-oauth\|web-origin" "$u/pocket-broker.service"'
 check "openbao.service: kein TCP" '! grep -q "AF_INET" "$u/openbao.service"'
 check "pocket-broker.service: AF_NETLINK für sock_diag (Spec 022)" 'grep -qx "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK" "$u/pocket-broker.service"'
 check "Spool: path-Unit beobachtet outbox und notify" \
@@ -175,6 +176,7 @@ cat >> "$D/inbox.body"
 EOF
 chmod 755 "$W/bin/"* "$W/inbox"
 printf '{"role_id":"r","secret_id":"s"}' > "$D/data/outbox/pocket-broker--openbao-approle"
+mkdir -p "$D/credstore" && printf 'ENC:alt' > "$D/credstore/pocket-broker.github-oauth"   # Rest des Step-ups
 printf 'PDC_GITHUB_CLIENT_ID=id\nPDC_GITHUB_CLIENT_SECRET=geheim-test\n' > "$D/data/outbox/pocket-server--github-oauth"
 printf 'PDC_GITHUB_CLIENT_ID=id\nPDC_GITHUB_CLIENT_SECRET=geheim-test\n' > "$D/data/outbox/pocket-broker--github-oauth"
 printf 'x' > "$D/data/outbox/pocket-broker--sonstwas"
@@ -190,7 +192,8 @@ run_spool() {
 }
 run_spool >"$W/spool.out" 2>&1
 check "Spool: Broker-Zugang verschlüsselt abgelegt" '[[ $(head -1 "$D/credstore/pocket-broker.openbao-approle") == ENC:pocket-broker.openbao-approle ]]'
-check "Spool: OAuth-Kopie des Brokers verschlüsselt (Spec 018)" '[[ $(head -1 "$D/credstore/pocket-broker.github-oauth") == ENC:pocket-broker.github-oauth ]]'
+check "Spool: keine OAuth-Kopie mehr für den Broker, Rest entfernt (Spec 034)" \
+  '[[ ! -e $D/credstore/pocket-broker.github-oauth && ! -e $D/credplain/pocket-broker.github-oauth ]] && grep -q "Spec 034" "$W/spool.out"'
 check "Spool: unbekanntes Broker-Credential verworfen" '[[ ! -e $D/credstore/pocket-broker.sonstwas && ! -e $D/cred/pocket-broker ]]'
 check "Spool: Credential für pocket-server mit 0600" \
   '[[ $(stat -c %a "$D/cred/pocket-server/github-oauth") == 600 && $(stat -c %a "$D/cred/pocket-server") == 700 ]] && grep -q "CLIENT_SECRET=geheim-test" "$D/cred/pocket-server/github-oauth"'
@@ -202,9 +205,6 @@ check "Spool: Geheimnis nicht in der Ausgabe" '! grep -q geheim-test "$W/spool.o
 : > "$D/data/outbox/pocket-server--github-oauth.delete"
 run_spool >/dev/null 2>&1
 check "Spool: Entfernen-Marke löscht Credential" '[[ ! -e $D/cred/pocket-server/github-oauth ]]'
-: > "$D/data/outbox/pocket-broker--github-oauth.delete"
-run_spool >/dev/null 2>&1
-check "Spool: Entfernen-Marke löscht OAuth-Kopie des Brokers" '[[ ! -e $D/credstore/pocket-broker.github-oauth ]]'
 printf '{}' > "$D/data/outbox/pocket-broker--openbao-approle"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin/systemd-creds"
 run_spool >"$W/spool.out" 2>&1

@@ -5,7 +5,7 @@
 | Begriff | Bedeutung |
 | --- | --- |
 | Admin-Kennung | Mit H1: eigene Unix-Kennung des Menschen mit sudo; Voraussetzung und Rückweg der Härtung. |
-| Akteur | Wer im Protokoll des Brokers etwas getan hat: `tailnet:<login>` (Nutzer im Tailnet), `github:<login>` (Eigentümer von außen nach Step-up, Spec 018), `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`. |
+| Akteur | Wer im Protokoll des Brokers etwas getan hat: `tailnet:<login>` (Nutzer im Tailnet), `github:<login>` (Eigentümer von außen, Login aus der Kontenliste des Brokers, Spec 018, 034), `rolle:<name>`, `dienst:<unit>`, `admin`, `broker`. |
 | Aktualisierungsprofil | Wie oft ein Gerät neue Karten bekommt (Spec 023): `live` (Push, solange verbunden; Web, Playdate) oder `zeitplan` (feste Zeiten mit Rotation der Kartentypen; PicPak). |
 | Allowlist (sudo) | Mit H1: wenige Befehle mit festen Argumenten, die die Agenten-Kennung ohne Rückfrage per sudo ausführen darf (`/etc/sudoers.d/60-pocket-agent`). |
 | AppRole | Anmeldeverfahren von OpenBao für Dienste: `role_id` plus `secret_id` ergeben ein kurzlebiges Token mit fester Policy. Der Broker nutzt es nach dem Entsperren. |
@@ -17,7 +17,7 @@
 | Bilderrahmen-Dienst | Externer Dienst, an den der Broker das Bild für einen E-Ink-Bilderrahmen hochlädt (Bearer-Token je Rahmen). |
 | Broker (Rechte-Broker) | Dienst `pocket-broker` unter eigener Kennung: einzige Stelle, über die Rollen Geheimnisse externer Dienste nutzen. Verwaltet Anfragen, Freigaben, Dienst-Zugänge, Konten der Webseite und Protokoll; führt Requests stellvertretend aus; GitHub als Fähigkeit (Spec 022); mit H1 auch privilegierte Aktionen. |
 | C4 | Modell für Architekturbilder in vier Ebenen (Kontext, Container, Komponente, Code); hier mit C4-PlantUML gezeichnet. |
-| Callback-URL | Die eine Rückruf-Adresse der OAuth App, `<PDC_WEB_ORIGIN>/auth/github/callback`. Login und Step-up des Brokers teilen sie; die Frontdoor leitet Rückrufe mit `state=brk.…` an den Broker. |
+| Callback-URL | Die eine Rückruf-Adresse der OAuth App, `<PDC_WEB_ORIGIN>/auth/github/callback`. Sie gehört allein dem Login bei pocket-server (bis Spec 034 teilte sie der Step-up des Brokers). |
 | cgroup | Gruppe, in die systemd jeden Prozess einer Unit steckt; Broker, Kartenverteiler und Eingangs-Queue lesen daraus, welche Rolle oder welcher Dienst ruft. |
 | Concierge | Rolle, mit der der Nutzer spricht: nimmt an, ordnet, verteilt, pflegt Lagebild und To-dos und schickt Karten an die Geräte. |
 | Creation | App des Rabbit R1: eine Webseite, die rabbitOS in einer WebView öffnet (240×282, Rad und Seitentaste); hier `clients/r1/` unter `/r1/`, installiert per QR-Code (Spec 028 B). |
@@ -26,11 +26,11 @@
 | Eigentümer | Das eine GitHub-Konto mit allen Seiten und `/broker/`; nicht entfernbar, übertragbar (Spec 017). |
 | Eingangs-Queue | Dienst `pocket-eingang` (Spec 024): legt jede Eingabe sofort ab und quittiert, ordnet sie per Triage ein und gibt sie dem Concierge in Themen-Batches. Gebaut; Geräte erst nach `pocket-eingang-mode queue`. |
 | Einmal-Link | Kurz gültiger, nur einmal nutzbarer Link, den root am Terminal erzeugt (`pocket-web-login emergency`): Notzugang zur Web-UI, nur lokal über einen SSH-Tunnel, Sitzung 12 h. |
-| Entsperren (Unseal) | OpenBao nach dem Start den Unseal-Schlüssel geben, damit es seine Daten entschlüsseln kann. Auf `/broker/` im Tailnet, von außen nach Step-up über GitHub, oder am Terminal. |
+| Entsperren (Unseal) | OpenBao nach dem Start den Unseal-Schlüssel geben, damit es seine Daten entschlüsseln kann. Auf `/broker/` im Tailnet oder von außen mit dem Eigentümerkonto, oder am Terminal. |
 | Fähigkeit statt Geheimnis | Grundsatz von Spec 022: Rollen dürfen GitHub benutzen, besitzen aber kein Token; `gh` und `git` enden im Broker, der jede Aktion prüft. |
 | Fassung | Stand einer Karte mit gleichem Schlüssel im Kartenverteiler; eine neue Fassung ersetzt die alte auf allen Geräten, Abhaken erzeugt eine abgeleitete Fassung. |
 | Freigabe | Erlaubnis des Nutzers für genau eine Identität, ein Geheimnis, eine Nutzungsart und eine Dauer; jederzeit entziehbar. Bei privilegierten Aktionen: einmalig oder Zeitspanne für denselben Hash. |
-| Frische-Grenze | Wie alt ein Nachweis höchstens sein darf: Anmeldeversuch 10 Minuten, GitHub-Sitzung 7 Tage, Step-up 5 Minuten, Notzugang-Link 10 Minuten. |
+| Frische-Grenze | Wie alt ein Nachweis höchstens sein darf: Anmeldeversuch 10 Minuten, GitHub-Sitzung 7 Tage, Notzugang-Link 10 Minuten. |
 | Frontdoor | Eigene nginx-Instanz vor allen Webseiten; fragt vor jeder Seite `/auth/check` (Spec 011). |
 | Funnel | Tailscale-Funktion, die einen Port des Servers aus dem Internet erreichbar macht (nur 443, 8443, 10000, nur HTTPS). |
 | Gemeinsamer Eingang | Serve und Funnel teilen sich Port 443; ein Verteiler der Frontdoor bestimmt die Zone aus den Kopfzeilen von `tailscaled` (Spec 015 Teil B, hinter Schalter). |
@@ -79,7 +79,7 @@
 | Sparbetrieb | Quota-Stufe ab 95 % der Woche: nur noch Rollen mit dringenden Aufträgen werden geweckt (Spec 003). |
 | Spiegel | Kopie eines Repos beim Broker (`/var/lib/pocket-broker/git/`), gegen die Pushes geprüft werden. |
 | Spool | Ordner, in den der Broker Hinweise und auszuliefernde Dateien schreibt; ein root-Helfer stellt sie zu. |
-| Step-up | Zusätzliche Bestätigung für ändernde Aktionen. Im Tailnet entfallen (ADR 47). Von außen (Spec 018, ADR 52): frische Zustimmung des Eigentümerkontos mit 2FA bei GitHub, die der Broker selbst prüft, 5 Minuten gültig. |
+| Step-up | Zusätzliche Bestätigung für ändernde Aktionen. Im Tailnet entfallen (ADR 47). Von außen für den Broker entfallen seit 2026-12-01 (ADR 70; vorher Spec 018, ADR 52: frische Zustimmung bei GitHub, 5 Minuten). |
 | Tailnet | Privates Netz der eigenen Geräte über Tailscale; im Tailnet reicht die Tailscale-Identität aus der Allowlist als Anmeldung. |
 | Tailscale Serve | Tailscale-Funktion, die einen lokalen Dienst im Tailnet unter HTTPS anbietet und die Identitäts-Kopfzeilen setzt. |
 | Triage | Einordnung einer Eingabe durch ein kleines Modell (Haiku, `claude -p` ohne Werkzeuge): Thema, Art, Dringlichkeit, Ziel-Rolle; mit Rückfall nach Regeln (Spec 024). |

@@ -16,7 +16,7 @@
 - **H1b: eigene Kennung für pocket-server?** Damit wären Sitzungen, Kontenliste und das Client-Secret der OAuth App nicht mehr für Rollen lesbar bzw. fälschbar. Gleiches gilt für Kartenverteiler und Eingangs-Queue (heute Agenten-Kennung).
 - **Härtung H1, weitere Fragen:** weitere Aktionen im Katalog (Netzwerk, Logs ohne Unit, Dateien als Eingaben mit Hash); eigene AppRole für Dienste, sobald die Agenten-Kennung kein root mehr ist.
 - **GitHub-Login:** Liefert `GET /user` mit `read:user` im Betrieb wirklich `two_factor_authentication`? Ohne das Feld wird abgelehnt; die Probe-Anmeldung auf dem Server steht aus.
-- **Step-up von außen:** Bietet GitHub für OAuth Apps künftig ein „erneut anmelden“ (wie `max_age`/`prompt=login` bei OpenID Connect)? Dann den Step-up auf eine echte Neuanmeldung umstellen. Braucht es einen Step-up auch für `/karten/` (vorbereitet) und `/eingang/`?
+- **Step-up von außen:** Für den Broker entfallen (ADR 70). Braucht es einen Step-up für `/karten/` und `/eingang/`? Bietet GitHub für OAuth Apps künftig ein „erneut anmelden“ (wie `max_age`/`prompt=login` bei OpenID Connect), wäre das die Grundlage.
 - **Absenderadresse bei Funnel:** laut Quellcode verlässlich (`X-Forwarded-For` vom Relay), aber nicht dokumentiert; Rückfall siehe [Spec 008, research.md](../../specs/008-zugang-von-aussen/research.md) Punkt 4.
 - **Eigene Subdomains je Seite** statt Unterpfaden, damit Seiten getrennte Herkünfte haben (Risiko „gemeinsame Herkunft“)? Bräuchte eigene Zertifikate und Namen außerhalb von Tailscale.
 

@@ -332,9 +332,10 @@ def test_page_token_repos_requests_rules(broker, github, ui, cfg):
     assert ui.get("/broker/static/github.js").status_code == 200
 
 
-def test_page_public_needs_stepup(broker, github, clock):
+def test_page_public_without_stepup(broker, github, clock):
+    """Spec 034: von außen (Eigentümer laut Frontdoor) ändern ohne Step-up, Akteur github:…"""
     c = TestClient(web.create_app(broker, now=clock), base_url=f"https://{HOST}")
     c.headers.update({"X-PDC-Zone": "public", "Host": HOST})
     token = c.get("/broker/api/state").json()["csrf"]
     r = c.post("/broker/api/github/repos", json={"identity": BAU, "repo": REPO}, headers={"X-PKB-CSRF": token})
-    assert r.status_code == 403 and r.json()["error"] == "stepup"
+    assert r.status_code == 200 and r.json()["entry"]["actor"] == "github:eigentuemer"

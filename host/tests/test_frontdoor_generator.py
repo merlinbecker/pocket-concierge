@@ -313,7 +313,7 @@ def test_eingang_aus_ist_404(tmp_path, home):
 # ---------- Rechte-Broker (Spec 005) ----------
 
 def test_broker_public_owner_only(tmp_path, home):
-    """Spec 018: /broker/ auch öffentlich, nur Eigentümer (X-PDC-Site-Zone), Rückruf ohne auth_request."""
+    """Spec 018: /broker/ auch öffentlich, nur Eigentümer (X-PDC-Site-Zone); Spec 034: kein Rückruf an den Broker."""
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
     assert fd.main(render_args(tmp_path, home, d, "--broker-socket", "/run/pocket-broker/web.sock")) == 0
     tail, pub = blocks(conf_of(tmp_path))
@@ -324,16 +324,8 @@ def test_broker_public_owner_only(tmp_path, home):
     b = b[:b.index("}")]
     assert "set $pdc_site_zone owner-only;" in b and "auth_request /_pdc_auth;" in b
     assert "proxy_set_header X-PDC-Zone public;" in b and 'proxy_set_header Tailscale-User-Login "";' in b
-    # Nachtrag 2026-11-30: eine Callback-URL; state brk.… geht intern an den Broker, sonst an pocket-server
-    cb = pub[pub.index("location = /auth/github/callback {"):]
-    cb = cb[:cb.index("\n    }")]
-    assert 'if ($arg_state ~ "^brk\\.") { rewrite ^ /_pdc_broker_stepup last; }' in cb
-    assert "proxy_pass http://127.0.0.1:8001;" in cb and "auth_request" not in cb
-    st = pub[pub.index("location = /_pdc_broker_stepup {"):]
-    st = st[:st.index("\n    }")]
-    assert "internal;" in st and "limit_except GET" in st and "X-PDC-Zone public" in st
-    assert "proxy_pass http://unix:/run/pocket-broker/web.sock:/broker/api/stepup/callback;" in st
-    assert "auth_request" not in st
+    # Spec 034: /auth/github/callback gehört allein pocket-server (location /), keine Weiche mehr zum Broker
+    assert "_pdc_broker_stepup" not in pub and "stepup" not in pub and "$arg_state" not in pub
     assert "location = /auth/github/callback/broker {\n        return 404;" in pub
     assert "_pdc_broker_stepup" not in tail and "location = /auth/github/callback {" not in tail
     for block in (tail, pub):
@@ -428,7 +420,7 @@ def test_shared_entry(tmp_path, home):
     assert 'proxy_set_header X-PDC-Zone "";' in entry
     # Zonen-Blöcke unverändert: Sperren der öffentlichen Zone, Broker und tailnet-only nur im Tailnet
     assert "task-text" in public and "location = /auth/emergency" in public
-    assert "location /broker/" in public and "location = /_pdc_broker_stepup" in public   # Spec 018
+    assert "location /broker/" in public and "_pdc_broker_stepup" not in public   # Spec 018, 034
     assert "/intern/" not in public and "location /intern/" in tailnet and "location /broker/" in tailnet
     assert "proxy_set_header X-PDC-Zone public;" in public
 

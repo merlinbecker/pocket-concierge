@@ -1,5 +1,5 @@
-"""Seite /broker/: Zugang (Zone, Tailscale-Login, CSRF), Ändern im Tailnet ohne Step-up (Korrektur 2026-11-30),
-Akteur tailnet:<login> im Protokoll, Init, Entsperren, Migration der alten Passkey-Tabelle."""
+"""Seite /broker/: Zugang (Zone, Tailscale-Login, CSRF), Ändern im Tailnet und von außen ohne Step-up (Korrektur
+2026-11-30, Spec 034), Akteur tailnet:<login> bzw. github:<login> des Eigentümers im Protokoll, Init, Entsperren, Migration der alten Passkey-Tabelle."""
 import sqlite3
 
 import pytest
@@ -60,7 +60,7 @@ def test_tailnet_may_change_without_stepup(ui, broker, clock):
     """Korrektur des Nutzers: im Tailnet volle Rechte allein über die Tailscale-Identität, Akteur tailnet:<login>."""
     st = ui.get("/broker/api/state").json()
     assert st["actor"] == f"tailnet:{LOGIN}" and st["status"]["access"] == "tailnet"
-    assert st["zone"] == "tailnet" and st["stepup"] == 0 and "passkeys" not in st
+    assert st["zone"] == "tailnet" and "stepup" not in st and "passkeys" not in st
     assert post(ui, "secrets", SECRET).status_code == 200
     g = post(ui, "grants", {"identity": "rolle:bauen", "secret": "bilderrahmen", "duration": "1d"})
     assert g.status_code == 200
@@ -79,6 +79,66 @@ def test_tailnet_may_change_without_stepup(ui, broker, clock):
 def test_stepup_endpoints_gone(ui):
     for path in ("stepup/github", "stepup/github/check", "stepup/simple", "passkey/options", "passkey/stepup"):
         assert post(ui, path).status_code in (404, 405), path
+    assert ui.get("/broker/api/stepup/callback?code=x&state=brk.y").status_code in (404, 405)
+    assert ui.get("/broker/static/draft.js").status_code == 404
+
+
+@pytest.fixture
+def public(broker, clock):
+    """Von außen: die Frontdoor hat die GitHub-Sitzung des Eigentümers schon geprüft (owner-only)."""
+    c = TestClient(web.create_app(broker, now=clock), base_url=f"https://{HOST}")
+    c.headers.update({"X-PDC-Zone": "public", "Host": HOST})
+    c.token = csrf(c)
+    return c
+
+
+def audit_actors(c):
+    return {e["actor"] for e in c.get("/broker/api/audit").json()["entries"]}
+
+
+def test_public_may_change_without_stepup(public, broker):
+    """Spec 034: von außen ändern ohne Step-up; Akteur github:<login> des Eigentümers aus der eigenen Kontenliste."""
+    broker.web_accounts.add("tailnet:x", 4242, "Eigen-Tuemer")
+    st = public.get("/broker/api/state").json()
+    assert st["zone"] == "public" and st["actor"] == "github:eigen-tuemer" and "stepup" not in st
+    assert st["read_only"] is False
+    assert post(public, "secrets", SECRET).status_code == 200
+    g = post(public, "grants", {"identity": "rolle:bauen", "secret": "bilderrahmen", "duration": "1d"})
+    assert g.status_code == 200
+    assert post(public, f"grants/{g.json()['grant']['id']}/revoke").status_code == 200
+    assert "github:eigen-tuemer" in audit_actors(public)
+
+
+def test_public_actor_not_from_headers(public, broker):
+    """Kein Akteur aus Kopfzeilen: weder ein gefälschtes X-PDC-Actor noch ein Tailscale-Login zählt von außen."""
+    forged = {"X-PDC-Actor": "github:angreifer", "Tailscale-User-Login": LOGIN}
+    st = public.get("/broker/api/state", headers=forged).json()
+    assert st["actor"] == "github:eigentuemer"   # Liste leer: Platzhalter
+    assert public.post("/broker/api/lock", json={}, headers={**forged, "X-PKB-CSRF": public.token}).status_code == 200
+    actors = audit_actors(public)
+    assert "github:eigentuemer" in actors and "github:angreifer" not in actors and f"tailnet:{LOGIN}" not in actors
+
+
+def test_public_read_only_with_h1(cfg, vault, clock):
+    """Mit H1 bleibt es von außen beim Ansehen (die GitHub-Sitzung stellt pocket-server aus, ADR 48, 70)."""
+    cfg.hardening = True
+    b = Broker(cfg, vault=vault, now=clock)
+    c = TestClient(web.create_app(b, now=clock), base_url=f"https://{HOST}")
+    c.headers.update({"X-PDC-Zone": "public", "Host": HOST})
+    c.token = csrf(c)
+    assert c.get("/broker/api/state").json()["read_only"] is True
+    r = post(c, "lock")
+    assert r.status_code == 403 and r.json()["error"] == "tailnet_only"
+    assert post(c, "web-accounts/resolve", {"query": "123"}).status_code != 403
+
+
+def test_public_csrf_still_required(public):
+    r = public.post("/broker/api/lock", json={})
+    assert r.status_code == 403 and r.json()["error"] == "csrf"
+    fresh = TestClient(public.app, base_url=f"https://{HOST}")
+    fresh.headers.update({"X-PDC-Zone": "public", "Host": HOST})
+    r = fresh.post("/broker/api/lock", json={}, headers={"X-PKB-CSRF": public.token})
+    assert r.status_code == 401 and r.json()["error"] == "session"   # ohne Broker-Sitzung kein Ändern
 
 
 def test_secret_value_never_in_answers_or_db(ui, broker, cfg):

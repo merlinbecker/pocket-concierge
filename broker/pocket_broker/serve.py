@@ -3,7 +3,7 @@
     python -m pocket_broker.serve
 
 Beide Sockets liegen in ``/run/pocket-broker`` (RuntimeDirectory, 0755) mit Modus 0666; wer was darf,
-entscheidet der Broker (Rollen-Socket: SO_PEERCRED; Web-Socket: Frontdoor-Kopfzeilen und Step-up über GitHub). Mit Härtung
+entscheidet der Broker (Rollen-Socket: SO_PEERCRED; Web-Socket: Frontdoor-Kopfzeilen; von außen nur der Eigentümer, Spec 034). Mit Härtung
 H1 (``PKB_HARDENING=1``) nimmt der Web-Socket nur Verbindungen aus der cgroup der Frontdoor an (``guarded_http``).
 """
 import logging

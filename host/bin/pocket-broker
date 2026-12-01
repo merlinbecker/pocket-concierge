@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rechte-Broker am Terminal (Spec 005). Die Bedienung läuft über die Seite /broker/ (Tailnet; von außen nur Eigentümer mit GitHub-Step-up, Spec 018);
+# Rechte-Broker am Terminal (Spec 005). Die Bedienung läuft über die Seite /broker/ (Tailnet; von außen nur Eigentümer, Spec 018/034);
 # hier stehen Status, Notfall und die Zustellung des Spools.
 #
 #   pocket-broker status [--short]      Dienste, Tresor, Sperre, Anfragen (ohne Namen von Geheimnissen)
@@ -68,8 +68,12 @@ spool_outbox() {
       continue
     fi
     svc="${BASH_REMATCH[1]}" cred="${BASH_REMATCH[2]}" del="${BASH_REMATCH[3]}"
-    if [[ $svc == pocket-broker && ( $cred == openbao-approle || $cred == github-oauth ) ]]; then
-      # eigene Credentials des Brokers: Zugang zu OpenBao (Spec 005), OAuth-Werte für den Step-up (Spec 018)
+    if [[ $svc == pocket-broker && $cred == github-oauth ]]; then
+      # Spec 034: keine Kopie der OAuth-Werte mehr für den Broker (Step-up entfällt); Reste weg, Neues verwerfen
+      rm -f "$BROKER_CREDSTORE/pocket-broker.$cred" "$BROKER_CREDSTORE_PLAIN/pocket-broker.$cred"
+      [[ -n $del ]] || warn "Spool: OAuth-Kopie für den Broker gibt es nicht mehr (Spec 034), verworfen"
+    elif [[ $svc == pocket-broker && $cred == openbao-approle ]]; then
+      # eigenes Credential des Brokers: Zugang zu OpenBao (Spec 005)
       target="$BROKER_CREDSTORE/pocket-broker.$cred"
       if [[ -n $del ]]; then
         rm -f "$target" "$BROKER_CREDSTORE_PLAIN/pocket-broker.$cred"
