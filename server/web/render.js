@@ -449,11 +449,11 @@ const Render = (() => {
     const hidden = events.length - ne + done.length - nd + later.length - np;
     let y = SEC1;
     events.slice(0, ne).forEach((e) => {
-      c.fillStyle = "#000"; c.fillRect(4, y, W - 8, row);
-      tile(c, 4, 4, y, "#fff");
-      const x = e.time ? txt(c, fit(e.time, 64, true), 26, y, "#fff", true) : 26;
+      c.fillStyle = FILL; c.fillRect(4, y, W - 8, row);   // wie der nächste Termin der Tageskarte
+      tile(c, 4, 4, y, ON);
+      const x = e.time ? txt(c, fit(e.time, 64, true), 26, y, ON, true) : 26;
       const tx = prof.compact ? x + 8 : Math.max(x + 12, 74);
-      txt(c, fit(e.s, W - 8 - tx, false), tx, y, "#fff", false);
+      txt(c, fit(e.s, W - 8 - tx, false), tx, y, ON, false);
       y += row + DAY.GAP;
     });
     daySection(c, y, 2, "ERLEDIGT");
