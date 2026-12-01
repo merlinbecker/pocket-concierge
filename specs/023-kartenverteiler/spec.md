@@ -44,6 +44,10 @@ Verbindliche Entscheidungen des Nutzers (siehe Input). Zusätzlich hält die Bau
 
 - PicPak-Upload: gleiche Regeln wie Spec 020 (höchstens ein Upload je 60 s und Rahmen, nur bei geändertem Hash, Wechsel 05:30, Fehlerwege), dazu 5 s Sammelzeit nach einer Änderung.
 
+### Nachtrag 2026-12-01 (Nutzer, über den Concierge)
+
+- Der PicPak-Rahmen bekommt nur die Tageskarte: Vorgabe in der Matrix für PicPak-Geräte ist **nur `heute` an** (Bestandsgerät, neues Gerät ohne Vorlage), Aktualisierungsprofil ohne Rotation (`rotation: ["heute"]`). Vorhandene PicPak-Geräte stellt der Dienst einmalig so um (Meta `picpak_nur_heute`, Protokoll `matrix-vorgabe`); spätere Änderungen auf `/karten/` bleiben dem Nutzer überlassen. Gilt sinngemäß für `pocket-frame-push` (Spec 020, FR-014).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 – Karten kommen nur dort an, wo sie hindürfen (Priority: P1)

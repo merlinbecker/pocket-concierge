@@ -109,6 +109,13 @@ Der Nutzer trägt den Namen des Broker-Zugangs in `pocket-concierge.env` ein und
 
 **Entscheidung zu 429:** `Retry-After` ist eine Ansage des Bilderrahmen-Dienstes, die ein Neustart hier nicht ändert; wer sie verwirft, riskiert nur den nächsten 429. Sie gilt deshalb weiter, aber nie länger als gespeichert und höchstens `RETRY_AFTER_MAX` (1 h) ab Start, falls die Uhr gesprungen ist. Die übrigen Wartezeiten schützen nur vor Spam im Journal und am Broker; nach einem Neustart hat der Nutzer meist etwas behoben.
 
+## Nachtrag 2026-12-01: nur die Tageskarte
+
+**Vorgabe des Nutzers (über den Concierge):** Der Rahmen bekommt nur die Tageskarte von heute, keine anderen Karten, keine Rotation.
+
+- **FR-014**: Auswahlregel ab jetzt: neueste Karte mit Schlüssel `heute-T`; Abendkarten (`abend-T`) gehen nicht mehr auf den Rahmen. Abends bleibt die (zuletzt aktualisierte) Tageskarte stehen, um 05:30 folgt die neue, sobald es sie gibt.
+- **SC-006**: Eine Abendkarte löst keinen Upload aus; nur eine Abendkarte → kein Bild (pytest).
+
 ## Betroffene arc42-Kapitel
 
 5 (Bausteine), 6 (Szenario M), 7 (Unit), 8 (Broker-Identitäten), 9 (ADR 53), 11 (Risiken, Schuld abgebaut), 12, 13.

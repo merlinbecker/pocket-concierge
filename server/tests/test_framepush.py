@@ -225,46 +225,37 @@ def test_debounce_at_most_one_per_minute_latest_wins(env):
     assert calls[0]["sha"] != expected
 
 
-def test_evening_card_and_switch_at_0530(env):
+def test_evening_card_is_not_pushed_and_switch_at_0530(env):
+    """Nachtrag Spec 020 (Vorgabe des Nutzers 2026-12-01): nur die Tageskarte, die Abendkarte bleibt weg."""
     env.add("heute-2026-12-01", "Tag")
     p = env.pusher()
     run(env, p, ts(2026, 12, 1, 8, 0))
     env.add("abend-2026-12-01", "Abend")
     run(env, p, ts(2026, 12, 1, 21, 0))
-    assert len(env.calls()) == 2
-    evening = env.calls()[1]["sha"]
-    # Tageskarte für morgen schon in der Nacht: bis 05:30 bleibt die Abendkarte
+    assert len(env.calls()) == 1
+    # Tageskarte für morgen schon in der Nacht: bis 05:30 bleibt die von heute
     env.add("heute-2026-12-02", "Neu")
     run(env, p, ts(2026, 12, 2, 4, 0))
     run(env, p, ts(2026, 12, 2, 5, 29, 59))
-    assert len(env.calls()) == 2
-    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
-    assert state["next"] == ts(2026, 12, 2, 5, 30)
+    assert len(env.calls()) == 1
     run(env, p, ts(2026, 12, 2, 5, 30))
-    assert len(env.calls()) == 3 and env.calls()[2]["sha"] != evening
+    assert len(env.calls()) == 2
 
 
-def test_no_card_of_new_day_keeps_evening_card(env):
+def test_only_evening_card_uploads_nothing(env):
     env.add("abend-2026-12-01", "Abend")
     p = env.pusher()
     run(env, p, ts(2026, 12, 1, 21, 0))
-    run(env, p, ts(2026, 12, 2, 5, 31))
-    run(env, p, ts(2026, 12, 2, 9, 0))
-    assert len(env.calls()) == 1
-    # Tageskarte von heute neuer als die Abendkarte von gestern
-    env.add("heute-2026-12-02")
-    run(env, p, ts(2026, 12, 2, 9, 1))
-    assert len(env.calls()) == 2
+    assert env.calls() == []
+    assert fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)) is None
 
 
-def test_newer_day_card_replaces_evening_card(env):
+def test_newest_day_card_wins(env):
     env.add("heute-2026-12-01", "Tag")
     env.add("abend-2026-12-01", "Abend")
     env.add("heute-2026-12-01", "Spaet")
-    p = env.pusher()
-    run(env, p, ts(2026, 12, 1, 22, 0))
     expected = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
-    assert expected.key == "heute-2026-12-01"
+    assert expected.key == "heute-2026-12-01" and "Spaet" in expected.body
 
 
 # ---------- Fehlerwege ----------
