@@ -154,45 +154,69 @@ def test_day_card_has_no_action_hint_and_shows_more():
 
 
 def test_day_rows_rule():
-    assert picpak.ROWS == 7
-    assert picpak.day_rows(5, 6) == (4, 3)
-    assert picpak.day_rows(1, 8) == (1, 6)
-    assert picpak.day_rows(6, 6) == (4, 3)
+    """Spec 026: 8 Zeilen, ohne Schwerpunkt je 3 und freie Zeilen zuerst oben, je höchstens 7."""
+    assert picpak.ROWS == 8
+    assert picpak.day_rows(5, 6) == (5, 3)
+    assert picpak.day_rows(1, 8) == (1, 7)
+    assert picpak.day_rows(6, 6) == (5, 3)
     assert picpak.day_rows(0, 6) == (0, 6)
-    assert picpak.day_rows(6, 0) == (6, 0)
+    assert picpak.day_rows(8, 0) == (7, 0)
     assert picpak.day_rows(3, 3) == (3, 3)
+    assert picpak.day_rows(4, 5) == (4, 4)
     assert picpak.day_rows(0, 0) == (0, 0)
-    for a in range(8):
-        for b in range(8):
-            x, y = picpak.day_rows(a, b)
-            assert max(x, 1) + max(y, 1) <= 7 and x <= 6 and y <= 6
+
+
+def test_day_rows_focus():
+    """Schwerpunkt: bevorzugte Liste zuerst bis zu 5, freie Zeilen zuerst dorthin."""
+    for top in (None, "termine", "erledigt"):
+        assert picpak.day_rows(6, 6, top) == (5, 3)
+    for bottom in ("todos", "verschoben"):
+        assert picpak.day_rows(6, 6, bottom) == (3, 5)
+        assert picpak.day_rows(5, 6, bottom) == (3, 5)
+        assert picpak.day_rows(1, 2, bottom) == (1, 2)
+        assert picpak.day_rows(7, 1, bottom) == (7, 1)
+        assert picpak.day_rows(1, 9, bottom) == (1, 7)
+        assert picpak.day_rows(2, 9, bottom) == (2, 6)
+    for focus in (None, "termine", "todos"):
+        for a in range(10):
+            for b in range(10):
+                x, y = picpak.day_rows(a, b, focus)
+                assert max(x, 1) + max(y, 1) <= 8 and x <= min(a, 7) and y <= min(b, 7)
+                assert x + y == min(a, 7) + min(b, 7) or max(x, 1) + max(y, 1) == 8, (focus, a, b)
 
 
 def test_rows_fit_above_footer():
-    """Größter Fall: 7 Zeilen zusammen; die letzte endet über der Fußzeile (y 264)."""
+    """Größter Fall: 8 Zeilen zusammen; die letzte (Glyph 16 px, 1 px unter der Oberkante) endet über y 264."""
     d = picpak.DAY
-    assert d["SEC1"] + 2 * d["ROW"] + d["GAP"] + 7 * d["ROW"] <= d["FOOT_Y"]
+    last = d["SEC1"] + 2 * d["ROW"] + d["GAP"] + 7 * d["ROW"]
+    assert last + 1 + 16 <= d["FOOT_Y"] - 2
+    assert d["SEC1"] >= d["BAND_Y"] + 4, "Schraffur (obere 4 Zeilen der Tiles) frei"
     assert d["FOOT_Y"] + d["FOOT_H"] == 284
 
 
-def test_day_card_with_more_entries_uses_seven_rows():
-    """5 Termine und 6 To-dos: 4 + 3 Zeilen, die letzte To-do-Zeile endet vor der Fußzeile."""
-    img = picpak.render(day_card(5, 6), "gelb")
-    sec2 = 82 + 18 + 4 * 18 + 4
-    rows = dark_rows(img.crop((22, sec2 + 18, 38, 264)), 0, 16)
-    starts = [y for i, y in enumerate(rows) if i == 0 or rows[i - 1] != y - 1]
-    assert len(starts) == 3
+def test_day_card_with_more_entries_uses_eight_rows():
+    """6 Termine und 6 To-dos: 5 + 3 Zeilen, mit Schwerpunkt todos 3 + 5; alles über der Fußzeile."""
+    d = picpak.DAY
+    for focus, nx, ny in ((None, 5, 3), ("todos", 3, 5)):
+        c = day_card(6, 6)
+        if focus:
+            c["day"]["focus"] = focus
+        img = picpak.render(c, "gelb")
+        sec2 = d["SEC1"] + d["ROW"] + nx * d["ROW"] + d["GAP"]
+        rows = dark_rows(img.crop((22, sec2 + 18, 38, 264)), 0, 16)
+        starts = [y for i, y in enumerate(rows) if i == 0 or rows[i - 1] != y - 1]
+        assert len(starts) == ny, focus
     img3 = picpak.render(day_card(3, 3), "gelb")
-    assert white(img3, (16, 82 + 18 + 3 * 18 + 4 + 18 + 3 * 18, 384, 264))
+    assert white(img3, (16, d["SEC1"] + 18 + 3 * 18 + d["GAP"] + 18 + 3 * 18, 384, 264))
 
 
 def test_more_counts_hidden_entries():
     c = day_card(6, 6, more=2)
     assert len(c["day"]["events"]) == 6 and len(c["day"]["todos"]) == 6 and c["day"]["more"] == 2
-    # 4 + 3 gezeigt, 5 versteckt, plus 2 → „+7 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
+    # 5 + 3 gezeigt, 4 versteckt, plus 2 → „+6 weitere“; Text gegen eine Karte mit genau diesem Text prüfen
     a = picpak.render(c).crop((0, 265, 400, 300))
     probe = picpak.Canvas()
-    picpak.footer(probe, "+7 weitere")
+    picpak.footer(probe, "+6 weitere")
     assert a.tobytes() == probe.img.crop((0, 265, 400, 300)).tobytes()
 
 

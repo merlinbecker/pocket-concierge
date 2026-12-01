@@ -441,14 +441,23 @@ test("picpak: Profilgröße, keine Aktionen, kein Fokus, keine Treffer", async (
 
 test("picpak: Zeilenregel der Layout-Karten", async () => {
   const { Render } = await loadRender();
-  const p = { rows: 7, max: 6, fixed: false }, q = { rows: 6, max: 3, fixed: true };
-  const rows = (a, b, pr) => local(Render.dayRows(a, b, pr));
-  assert.deepEqual(rows(5, 6, p), [4, 3]);
-  assert.deepEqual(rows(1, 8, p), [1, 6]);
-  assert.deepEqual(rows(6, 6, p), [4, 3]);
+  const p = { rows: 8, max: 7, focus: 5, fixed: false }, q = { rows: 6, max: 3, fixed: true };
+  const rows = (a, b, pr, f) => local(Render.dayRows(a, b, pr, f));
+  assert.deepEqual(rows(5, 6, p), [5, 3]);
+  assert.deepEqual(rows(1, 8, p), [1, 7]);
+  assert.deepEqual(rows(6, 6, p), [5, 3]);
   assert.deepEqual(rows(0, 6, p), [0, 6]);
   assert.deepEqual(rows(2, 2, p), [2, 2]);
+  assert.deepEqual(rows(4, 5, p), [4, 4]);
+  // Schwerpunkt (Spec 026)
+  assert.deepEqual(rows(6, 6, p, "termine"), [5, 3]);
+  assert.deepEqual(rows(6, 6, p, "todos"), [3, 5]);
+  assert.deepEqual(rows(6, 6, p, "verschoben"), [3, 5]);
+  assert.deepEqual(rows(7, 1, p, "todos"), [7, 1]);
+  assert.deepEqual(rows(2, 9, p, "todos"), [2, 6]);
+  // Profil 400×240 ignoriert den Schwerpunkt
   assert.deepEqual(rows(6, 6, q), [3, 3]);
+  assert.deepEqual(rows(6, 6, q, "todos"), [3, 3]);
   assert.deepEqual(rows(1, 6, q), [1, 3]);
 });
 

@@ -1,4 +1,4 @@
-# Karten-DSL (Version 1, Stand 1.5)
+# Karten-DSL (Version 1, Stand 1.6)
 
 Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
@@ -140,13 +140,14 @@ Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten K
 | `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
 | `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
 | `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
-| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 6 (ab 1.4, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
-| `todos` | `day`: `{"id", "s", "done"}` oder Text, wichtigste zuerst | höchstens 6, Rest in `more`; `id` wie bei `checklist` |
-| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 6, Rest in `more` |
-| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 6, Rest in `more`; `to` 8 Zeichen |
-| `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 6 |
+| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 7 (ab 1.6; 1.4: 6, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
+| `todos` | `day`: `{"id", "s", "done"}` oder Text, wichtigste zuerst | höchstens 7, Rest in `more`; `id` wie bei `checklist` |
+| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 7, Rest in `more` |
+| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 7, Rest in `more`; `to` 8 Zeichen |
+| `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 7 |
+| `focus` | Schwerpunkt der Listen auf dem Bilderrahmen (ab 1.6): `day` `termine` oder `todos`, `day-summary` `erledigt` oder `verschoben` | unbekannt oder unpassend → ignoriert (Hinweis); nur Profil `picpak-400x300` wertet es aus |
 
-Wie viele Einträge eine Karte zeigt, entscheidet das Profil: 400×240 (Web, Playdate, Rückfall-`elements`) zeigt je Liste die ersten 3, der Bilderrahmen bis zu 6 (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Einträge, die das Profil nicht zeigt.
+Wie viele Einträge eine Karte zeigt, entscheidet das Profil: 400×240 (Web, Playdate, Rückfall-`elements`) zeigt je Liste die ersten 3, der Bilderrahmen zusammen 8, je Liste bis zu 7 (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Einträge, die das Profil nicht zeigt.
 
 Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“ bzw. „Abend“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>` bzw. `abend-<date>`; die Ergebniskarte ersetzt die Tageskarte also nicht. Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
 
@@ -157,14 +158,14 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
 | `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle | Web-Renderer, Playdate |
-| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 7 zusammen, je höchstens 6 | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
+| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 8 zusammen, je höchstens 7, Schwerpunkt `day.focus` | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
 **Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
 
 - **Rand**: Rundum 16 px (1 Tile) weiß, weil die Blende des Rahmens den Bildrand verdeckt. Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16).
 - **Farben**: Genau die vier Ankerfarben des Rahmens, (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering (der Bilderrahmen-Dienst rendert mit `dither=none`). PNG mit Palette aus genau diesen vier Einträgen, 2 Bit je Pixel. Schrift nur **schwarz auf Weiß oder Gelb** und **weiß auf Rot oder Schwarz**; nie gelbe oder rote Schrift (ein Test prüft jede Textstelle).
 - **Themes** (Farbvarianten): `rot` („kräftig“, Standard): Datumsblock, heutiger Tag der Wochenleiste, Stempel, Schraffur, Abschnitts-Icons, Tagesphase und Kopf der Elementkarten rot mit weißer Schrift, nächster Termin gelb hinterlegt, Spiegelstriche und Balken rot. `gelb` („dezent“): Grundton schwarz-weiß wie bisher, gelb hinterlegt nur der heutige Tag und der nächste Termin (schwarze Schrift), rot nur der Stempel. Standard über `PDC_PICPAK_THEME` (Umgebung des Servers bzw. des Upload-Dienstes), sonst `rot`.
-- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen haben zusammen **7 Zeilen**: Jede Liste zeigt zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 6. Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 4 + 3; 1 Termin und 8 To-dos → 1 + 6; 6 und 6 → 4 + 3. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
+- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen haben zusammen **8 Zeilen** (ab 1.6, Spec 026): Ohne `day.focus` zeigt jede Liste zuerst bis zu 3 Einträge; freie Zeilen gehen zuerst an die obere Liste (Termine bzw. Erledigt), dann an die untere (To-dos bzw. Verschoben), je höchstens 7. Mit `focus` zeigt die gewählte Liste zuerst bis zu 5, die andere bis zu 3, und freie Zeilen gehen zuerst an die gewählte (`termine`/`erledigt` = oben, `todos`/`verschoben` = unten). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Beispiele: 5 Termine und 6 To-dos → 5 + 3, mit `focus: "todos"` 3 + 5; 1 Termin und 8 To-dos → 1 + 7; 7 Termine und 1 To-do mit `todos` → 7 + 1. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
 - **Andere Karten**: Kopf in der Theme-Farbe mit Kind-Icon und fettem weißem Titel, ohne Seitenzahl; Elemente untereinander, Inhalt bis zum unteren Rand der Nutzfläche (y 284), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
 - **Ohne Karte**: „Keine Karte“ mittig.
 
@@ -284,3 +285,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.4 | 2026-11-30 | Abwärtskompatibel: Kartenprofil `picpak-400x300` (E-Ink-Bilderrahmen, PNG vom Server, Vorschau im Web); Layout-Karten behalten je Liste bis zu 6 Einträge, `more` zählt nur den Rest, jedes Profil zählt seine nicht gezeigten Einträge dazu (Spec 014) |
 | 1.4 | 2026-11-30 | Ohne Formatänderung: Profil `picpak-400x300` mit eigenem Layout, 16 px Rand, vier Farben und Themes `rot`/`gelb`, 7 Listenzeilen (Spec 021) |
 | 1.5 | 2026-11-30 | Abwärtskompatibel: Feld `pending` an Checklisten-Einträgen und Tages-To-dos (Vormerkung auf allen Geräten), Kartentyp und Vertraulichkeit beim Einliefern (Kartenverteiler, Spec 023) |
+| 1.6 | 2026-12-01 | Abwärtskompatibel: Feld `day.focus` (Schwerpunkt), Layout-Karten behalten je Liste bis zu 7 Einträge, Profil `picpak-400x300` mit 8 Listenzeilen (Spec 026) |

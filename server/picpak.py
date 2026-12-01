@@ -78,8 +78,9 @@ def digit_cell(d: int) -> int:
 
 # Layout der Tages- und Abendkarte, absolute Pixel (Begründung: specs/021-picpak-farbe/plan.md)
 DAY = {"BLOCK_W": 96, "BLOCK_H": 60, "WEEK_X": 132, "WEEK_CW": 22, "RIGHT_X": 292, "RIGHT_W": 92,
-       "BAND_Y": 76, "SEC1": 82, "ROW": 18, "ROW_X": 44, "GAP": 4, "FOOT_Y": 264, "FOOT_H": 20}
-ROWS, ROWS_MAX, ROWS_MIN = 7, 6, 3        # Listenzeilen der Layout-Karten (Regel: specs/021-picpak-farbe/spec.md)
+       "BAND_Y": 76, "SEC1": 81, "ROW": 18, "ROW_X": 44, "GAP": 2, "FOOT_Y": 264, "FOOT_H": 20}
+ROWS, ROWS_MAX, ROWS_MIN, ROWS_FOCUS = 8, 7, 3, 5   # Listenzeilen der Layout-Karten (Regel: specs/026-picpak-acht-zeilen/spec.md)
+FOCUS_BOTTOM = ("todos", "verschoben")    # day.focus: untere Liste bevorzugt
 HEAD_H = 24                               # Kopf der Elementkarten
 WEEK_LETTERS = "MDMDFSS"
 
@@ -416,15 +417,20 @@ def checkbox(c: Canvas, done: bool, x, y, color):
 
 # ---------- Layout-Karten (Spec 013, eigenes Layout und Zeilenregel Spec 021) ----------
 
-def day_rows(a: int, b: int) -> tuple[int, int]:
-    """Zeilen der oberen und unteren Liste: zuerst je bis zu 3, freie Zeilen zuerst oben, je höchstens 6."""
-    x, y = min(a, ROWS_MIN), min(b, ROWS_MIN)
-    free = ROWS - max(x, 1) - max(y, 1)
-    dx = max(0, min(free, min(a, ROWS_MAX) - x))
-    x += dx
-    free -= dx
-    y += max(0, min(free, min(b, ROWS_MAX) - y))
-    return x, y
+def day_rows(a: int, b: int, focus: str | None = None) -> tuple[int, int]:
+    """Zeilen der oberen und unteren Liste (8 zusammen): die bevorzugte Liste zuerst bis zu 5, die andere bis zu 3
+    (ohne Schwerpunkt je 3); freie Zeilen zuerst an die bevorzugte (ohne Schwerpunkt die obere), je höchstens 7."""
+    bottom = focus in FOCUS_BOTTOM
+    qa = ROWS_MIN if bottom or not focus else ROWS_FOCUS
+    qb = ROWS_FOCUS if bottom else ROWS_MIN
+    n = [min(a, qa), min(b, qb)]
+    want = [min(a, ROWS_MAX), min(b, ROWS_MAX)]
+    free = ROWS - max(n[0], 1) - max(n[1], 1)
+    for i in ((1, 0) if bottom else (0, 1)):
+        d = max(0, min(free, want[i] - n[i]))
+        n[i] += d
+        free -= d
+    return n[0], n[1]
 
 
 def big_number(c: Canvas, s: str, x, y, color):
@@ -505,7 +511,8 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
     summary = card.get("layout") == "day-summary"
     top = entries(day.get("done") if summary else day.get("events"))
     bottom = entries(day.get("postponed") if summary else day.get("todos"))
-    nx, ny = day_rows(len(top), len(bottom))
+    focus = day.get("focus")
+    nx, ny = day_rows(len(top), len(bottom), focus if isinstance(focus, str) else None)
     sec1 = DAY["SEC1"]
     sec2 = sec1 + DAY["ROW"] + max(nx, 1) * DAY["ROW"] + DAY["GAP"]
     hidden = len(top) - nx + len(bottom) - ny

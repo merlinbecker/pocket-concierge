@@ -63,6 +63,7 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Kartenverteiler: Matrix, Vertraulichkeit, Geräteschlüssel mit Kopplung, Abgleich beim Abhaken, Präsenz und Zeitplan, `/karten/` ([Spec 023](../../specs/023-kartenverteiler/spec.md), ersetzt Spec 004)
 - [x] Eingangs-Queue mit Triage, Themen-Batches, Ausgang, `/eingang/` ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md), setzt Spec 002 um)
 - [x] Quittung nur am Herkunftsgerät mit Knöpfen, Rückkanal zur Queue ([Spec 025](../../specs/025-quittung-am-geraet/spec.md), ADR 63)
+- [x] PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt `day.focus` ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md), ADR 64)
 - [ ] Schalter (Nutzer): Geräte neu koppeln, `PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`
 - [ ] Schalter (Nutzer): `sudo pocket-eingang-mode queue`; danach Import der bisherigen Meldungsdatei in den Ausgang
 - [ ] Step-up von außen für `/karten/` und `/eingang/`

@@ -38,7 +38,9 @@ DAYTYPES = {"urlaub": "urlaub", "arbeit": "arbeit", "frei": "frei",
 WEEKDAYS = ["MO", "DI", "MI", "DO", "FR", "SA", "SO"]
 MONTHS = ["JAN", "FEB", "MÄR", "APR", "MAI", "JUN", "JUL", "AUG", "SEP", "OKT", "NOV", "DEZ"]
 MAX_DAY_ROWS = 3    # Einträge je Liste im Profil 400×240 und in den Rückfall-elements
-MAX_DAY_KEEP = 6    # Einträge je Liste, die der Server behält (Profil picpak-400x300 zeigt bis zu 6, Spec 014)
+MAX_DAY_KEEP = 7    # Einträge je Liste, die der Server behält (Profil picpak-400x300 zeigt bis zu 7, Spec 026)
+# Schwerpunkt der Listen im Profil picpak-400x300 (Spec 026): erlaubte Werte je Layout
+FOCUS = {"day": ("termine", "todos"), "day-summary": ("erledigt", "verschoben")}
 MAX_THEME = 24
 MAX_THEME_WORDS = 3
 MAX_TIME = 8
@@ -138,7 +140,7 @@ def _element(e, report: Report):
 
 
 def _rows(raw, report: Report, name: str, extra: tuple = ()) -> tuple[list[dict], int]:
-    """Einträge als Text oder {"s", …} → (höchstens 6 bereinigte Einträge, Zahl der überzähligen)."""
+    """Einträge als Text oder {"s", …} → (höchstens MAX_DAY_KEEP bereinigte Einträge, Zahl der überzähligen)."""
     if raw is None:
         return [], 0
     out = []
@@ -200,6 +202,12 @@ def _day(layout: str, src: dict, report: Report, now: dt.datetime | None = None)
     if isinstance(week, list):
         counts = [w if isinstance(w, int) and not isinstance(w, bool) else 0 for w in week[:7]]
         day["week"] = [max(0, min(3, w)) for w in counts + [0] * (7 - len(counts))]
+    if src.get("focus") is not None:
+        focus = str(src.get("focus")).strip().lower()
+        if focus in FOCUS.get(layout, ()):
+            day["focus"] = focus
+        else:
+            report.add("day.focus unbekannt oder unpassend, ignoriert")
     more = src.get("more", 0)
     more = more if isinstance(more, int) and not isinstance(more, bool) and more > 0 else 0
     if layout == "day":
