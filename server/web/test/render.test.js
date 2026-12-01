@@ -593,3 +593,21 @@ test("r1: Overlay schmal, modal, mit Zurück; generische Karten passen", async (
   const out = Render.draw(fakeCanvas([]), question, { scroll: 0, focus: 0, actions: null }, nav);
   assert.deepEqual(local(out.actions.map((a) => a.type)), ["choice", "choice"]);
 });
+
+test("R1-Farbe (Nachtrag 01.12.): Weiß wird Leuchtorange, Schwarz bleibt; andere Profile weiß", async () => {
+  const { Render } = await loadRender();
+  const run = (profile) => {
+    const log = [], ctx = fakeContext(log);
+    let out = null;
+    ctx.getImageData = (x, y, w, h) => {
+      const data = new Uint8ClampedArray(w * h * 4);
+      data.set([255, 255, 255, 255, 0, 0, 0, 255]);          // erstes Pixel weiß, zweites schwarz
+      return { data };
+    };
+    ctx.putImageData = (img) => { out = img.data; };
+    Render.draw({ width: 300, height: 150, getContext: () => ctx }, null, {}, nav, profile);
+    return Array.from(out.slice(0, 8));
+  };
+  assert.deepEqual(run("r1"), [255, 79, 0, 255, 0, 0, 0, 255]);
+  assert.deepEqual(run(undefined), [255, 255, 255, 255, 0, 0, 0, 255]);
+});
