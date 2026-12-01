@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import os
+
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -57,3 +59,24 @@ def make(tmp_path, clock):
     def _make(**extra):
         return Queue(make_cfg(tmp_path, **extra), clock=clock)
     return _make
+
+
+# --- Schutz vor dem Live-System (Fund 2026-12-01: Tests schrieben in die echte Karten-DB) ----------
+# Jeder Test läuft mit eigenem HOME, Attrappen für die Host-Werkzeuge im PATH und ohne echte Sockets.
+_FAKES = ("pocket-inbox", "pocket-card", "pocket-ausgang", "pocket-remind", "pocket-queue")
+
+
+@pytest.fixture(autouse=True)
+def _kein_live_system(tmp_path_factory, monkeypatch):
+    base = tmp_path_factory.mktemp("isoliert")
+    fakebin = base / "bin"
+    fakebin.mkdir()
+    for name in _FAKES:
+        p = fakebin / name
+        p.write_text(f'#!/bin/sh\necho "{name} $*" >> "{base}/aufrufe.log"\ncat >/dev/null 2>&1 </dev/null\nexit 0\n')
+        p.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fakebin}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("HOME", str(base / "home"))
+    monkeypatch.setenv("PDC_KARTEN_SOCKET", str(base / "kein-karten.sock"))
+    monkeypatch.setenv("PKK_INBOX_CMD", str(fakebin / "pocket-inbox"))
+    yield
