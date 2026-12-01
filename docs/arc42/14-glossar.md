@@ -46,7 +46,8 @@
 | Kartenprofil | Darstellung einer Karte für eine Geräteklasse, z. B. `playdate-400x240`, `picpak-400x300` oder `r1-240x282` (Spec 014, 028). |
 | Kartenverteiler | Dienst `pocket-karten` (Spec 023) zwischen Rollen und Geräten: Auswahl je Gerät (Matrix, Vertraulichkeit), Rendern je Profil, Zustellen, Abgleich beim Abhaken, Präsenz. Gebaut, parallel zum Bestand. |
 | Kontenliste | Liste der GitHub-Konten mit Zugang zur Webseite, verwaltet im Broker, ausgeliefert als Datei `github-accounts` (Spec 017). |
-| Layout-Karte | Karte mit festem Layout (`day`, `day-summary`), für die der Agent nur Daten liefert (Spec 013). |
+| Layout-Karte | Karte mit festem Layout (`day`; `day-summary` nur noch als Altlast, Spec 041), für die der Agent nur Daten liefert (Spec 013). |
+| Abschluss (Tageskarte) | Ansicht der Tageskarte am Abend: Phase `abend` mit `done`/`postponed`; zeigt nächsten Termin, Erledigt, Verschoben, Gerade dran. Ersetzt die Abendkarte (Spec 041). |
 | Login-Allowlist | `PDC_ALLOWED_LOGINS`: Tailscale-Logins, die im Tailnet Zugang haben; leere Liste sperrt alles. |
 | Matrix | Schalter je Kartentyp und Gerät im Kartenverteiler; neue Typen und Geräte sind zunächst AUS (Ausnahme: Typ `eingang` bei interaktiven Geräten). |
 | Notzugang | Einmal-Link vom Terminal (`pocket-web-login emergency`), nur lokal über SSH-Tunnel direkt an pocket-server, Sitzung 12 h; ersetzt jedes Passwort. |
@@ -66,7 +67,7 @@
 | R1 (Rabbit R1) | Kleines Gerät mit Bildschirm 240×282, Scrollrad, Seitentaste und Mikrofon; hier Kartengerät der Art `r1` mit eigenem Geräteschlüssel, erreichbar über die öffentliche Geräte-API (ADR 66). |
 | Rahmentag | Tag des Bilderrahmens mit Wechsel um 05:30 Ortszeit; es gilt die neueste Karte `heute-T` (seit 2026-12-01 keine Abendkarte). |
 | Uploadzeit, Zeitfenster | Feste Zeiten, zu denen der Bilderrahmen ein neues Bild bekommt (Standard: Start 05:30, stündlich 06:00–18:00, Abschluss 19:00); das Fenster reicht bis zur nächsten Zeit, darin höchstens ein Upload (Spec 027, 030). |
-| Ansicht, Abschluss | Ansicht einer Uploadzeit des Bilderrahmens: erste Zeit `morgen`, letzte `abend` (Abschluss mit der Abendkarte), sonst `mittag` (Spec 030). |
+| Ansicht, Abschluss | Ansicht einer Uploadzeit des Bilderrahmens: erste Zeit `morgen`, letzte `abend` (Abschluss: Tageskarte in Phase abend, Spec 041), sonst `mittag` (Spec 030). |
 | Rolle | Claude-Code-Sitzung mit eigenem Arbeitsverzeichnis, eigener `CLAUDE.md` und Inbox (Concierge, Bauen, Wissen, Allgemein). |
 | Rotation | Nach der GitHub-Umstellung: neues PAT im Broker, altes bei GitHub widerrufen, `pocket-github-mode bestaetige-rotation` löscht die Sicherung. |
 | Rückkanal | Antworten auf Karten bestimmter Quellen (z. B. Eingangs-Queue) gehen an deren Socket statt an den Concierge (Spec 025). |

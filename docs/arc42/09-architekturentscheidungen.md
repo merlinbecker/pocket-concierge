@@ -55,7 +55,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [32](#adr-32--frontdoor-als-eigene-nginx-instanz) | Frontdoor als eigene nginx-Instanz | 2026-11-29 | geändert durch 40, 45 |
 | [33](#adr-33--quota-passiv-aus-drei-quellen) | Quota passiv aus drei Quellen | 2026-11-29 | gilt |
 | [34](#adr-34--aktionen-overlay-statt-knöpfen) | Aktionen-Overlay statt Knöpfen | 2026-11-29 | gilt |
-| [35](#adr-35--feste-layouts-als-dsl-form) | Feste Layouts als DSL-Form | 2026-11-30 | gilt |
+| [35](#adr-35--feste-layouts-als-dsl-form) | Feste Layouts als DSL-Form | 2026-11-30 | gilt; `day-summary` seit 77 nur Altlast |
 | [36](#adr-36--kartenprofil-picpak-400x300) | Kartenprofil `picpak-400x300` | 2026-11-30 | geändert durch 54 |
 | [37](#adr-37--rechte-broker-vor-openbao) | Rechte-Broker vor OpenBao | 2026-11-30 | gilt |
 | [38](#adr-38--shamir-1-von-1-versiegelt-nach-neustart) | Shamir 1 von 1, versiegelt nach Neustart | 2026-11-30 | gilt; Entsperren geändert durch 47 |
@@ -86,9 +86,10 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 | [63](#adr-63--quittung-nur-am-herkunftsgerät-rückkanal-zur-queue) | Quittung nur am Herkunftsgerät, Rückkanal zur Queue | 2026-11-30 | gebaut, wirkt mit `queue` bzw. gekoppelten Geräten |
 | [70](#adr-70--kein-step-up-für-den-broker) | Kein Step-up für den Broker | 2026-12-01 | gebaut; ersetzt den Step-up-Teil von 52 |
 | [72](#adr-72--playdate-app-aus-der-ci-kopplung-am-gerät) | Playdate-App aus der CI, Kopplung am Gerät | 2026-12-01 | gebaut; Kopplung von außen nur mit Schaltern, ändert 66 |
-| [74](#adr-74--matrix-nur-für-die-tageskarten-alles-andere-overlay) | Matrix nur für die Tageskarten, alles andere Overlay | 2026-12-01 | gebaut |
+| [74](#adr-74--matrix-nur-für-die-tageskarten-alles-andere-overlay) | Matrix nur für die Tageskarten, alles andere Overlay | 2026-12-01 | gebaut; `abend` entfällt mit 77 |
 | [75](#adr-75--eigentümer-darf-auf-karten-auch-von-außen-alles) | Eigentümer darf auf `/karten/` auch von außen alles | 2026-12-01 | gebaut; ersetzt Teil von 61 |
 | [76](#adr-76--karteninhalte-7-tage-keine-bilder) | Karteninhalte 7 Tage, keine Bilder | 2026-12-01 | gebaut |
+| [77](#adr-77--nur-noch-die-tageskarte-abschluss-als-phase-abend) | Nur noch die Tageskarte, Abschluss als Phase „abend“ | 2026-12-01 | gebaut; ändert 35, 68, 73, 74 |
 
 ## Grundlagen (ADR 1–21)
 
@@ -362,7 +363,7 @@ Die Nummern 1–63 sind lückenlos und einfach vergeben. Bereinigt im Gesamtdurc
 
 ### ADR 35 – Feste Layouts als DSL-Form
 
-*2026-11-30 · gilt ([Spec 013](../../specs/013-karte-heute/plan.md))*
+*2026-11-30 · gilt ([Spec 013](../../specs/013-karte-heute/plan.md)); `day-summary` seit ADR 77 nur noch als Altlast angenommen*
 
 - **Kontext:** Die Tageskarte „Heute“ soll immer gleich und dicht aussehen.
 - **Entscheidung:** `layout` (`day`, `day-summary`) mit Datenobjekt `day`; der Server kürzt, rechnet den Kalender und erzeugt Rückfall-`elements`; `v` bleibt 1 (DSL 1.3).
@@ -670,7 +671,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 68 – Bilderrahmen stündlich mit Start und Abschluss
 
-*2026-12-01 · gebaut ([Spec 030](../../specs/030-picpak-stuendlich/spec.md)); ersetzt die Zeiten aus ADR 65, lockert den Nachtrag „nur Tageskarte“ zu ADR 60*
+*2026-12-01 · gebaut ([Spec 030](../../specs/030-picpak-stuendlich/spec.md)); ersetzt die Zeiten aus ADR 65, lockert den Nachtrag „nur Tageskarte“ zu ADR 60; Abschluss seit ADR 77 = Tageskarte in Phase abend statt Abendkarte*
 
 - **Kontext:** Drei Bilder am Tag waren dem Nutzer zu wenig; der Tag soll mit einem Start beginnen und mit einem Abschluss (erledigt/verschoben) enden.
 - **Entscheidung:** Uploadzeiten Start 05:30, stündlich 06:00–18:00, Abschluss 19:00 (`POCKET_CONCIERGE_FRAME_PUSH_TIMES` mit Reihen, Profil im Kartenverteiler). Ansicht aus der Position in der Zeitliste (erste morgen, letzte abend, sonst mittag); zur letzten Zeit die Abendkarte (Profilfeld `abschluss`), sonst nie. Fensterregel und Hash-Regel aus ADR 65 bleiben.
@@ -729,7 +730,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 
 ### ADR 74 – Matrix nur für die Tageskarten, alles andere Overlay
 
-*2026-12-01 · gebaut ([Spec 040](../../specs/040-karten-aufraeumen/spec.md)); Entscheidung des Nutzers; ersetzt die Regel „neue Typen zunächst AUS“ aus ADR 61 bzw. Spec 023 und die Ausnahme für `eingang` (Spec 025)*
+*2026-12-01 · gebaut ([Spec 040](../../specs/040-karten-aufraeumen/spec.md)); Entscheidung des Nutzers; ersetzt die Regel „neue Typen zunächst AUS“ aus ADR 61 bzw. Spec 023 und die Ausnahme für `eingang` (Spec 025); `abend` entfällt mit ADR 77*
 
 - **Kontext:** Die Matrix hatte acht Typen und wuchs mit jedem neuen Typ einer Rolle. Seit Spec 033 zeigen Web, Playdate und R1 eine Übersicht (Tages- oder Abendkarte) und alles andere als Fenster darüber; ob eine Antwort erscheint, war damit faktisch keine Einstellung mehr, ein vergessener Schalter verschluckte sie aber still.
 - **Entscheidung:** Schaltbar sind nur `heute` und `abend` (neue Geräte: beide an, Vorlage überträgt nur sie). Jeder andere Typ ist Overlay: an interaktiven Geräten immer an, an nicht-interaktiven (Bilderrahmen) immer aus; `is_on` fragt dafür nur die Art des Geräts, `set_matrix` lehnt mit 400 `typ_fest` ab. Bestand einmalig per Meta `matrix_nur_tageskarten`: interaktive Geräte bekommen `heute`, `abend` und die Overlays an, PicPak nur `heute` und `abend`. Vertraulichkeit, Sperre und Zielgerät gelten unverändert.
@@ -756,6 +757,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Weniger personenbezogene Inhalte auf der Platte, die Datenbank wächst nicht mehr mit Bildern. Der Takt beim Start und alle 6 Stunden gibt es schon; ein Nachttermin wäre eine zweite Uhr ohne Gewinn, und nach dem Einspielen wirkt die Regel sofort.
 - **Verworfen:** Nachtwartung als Auslöser (zweite Uhr); letztes Bild je Gerät in der Datenbank (Vorgabe: keine Bilder dauerhaft); Archiv im Verteiler (führt der Concierge).
 - **Preis:** Verlauf und Vorschau reichen nur 7 Tage zurück; nach einem Neustart zeigt die Vorschau des Rahmens das neu gerenderte Bild ohne „Stand HH:MM“.
+
+### ADR 77 – Nur noch die Tageskarte, Abschluss als Phase „abend“
+
+*2026-12-01 · gebaut ([Spec 041](../../specs/041-nur-heute/spec.md)); Entscheidung des Nutzers; ändert ADR 35 (`day-summary`), 68 (Abschluss mit Abendkarte), 73 (Auftrag für `abend-T`) und 74 (Matrix `heute`/`abend`)*
+
+- **Kontext:** Abends gab es eine zweite Übersichtskarte, die Abendkarte (`day-summary`, Typ `abend`, `abend-T`). Sie brauchte einen eigenen Schalter in der Matrix, einen Abschluss-Typ im Profil des Rahmens, einen eigenen Auftrag an den Concierge und eine eigene Auswahlregel in Upload, Adapter und Abruf. Inhaltlich war sie nur eine andere Ansicht desselben Tages; Termine und „Gerade dran“ fehlten ihr.
+- **Entscheidung:** Es gibt nur die Tageskarte `heute-T`. In Phase `abend` und mit `day.done`/`day.postponed` (DSL 1.9) zeigen alle Geräte statt der To-dos den nächsten Termin, ERLEDIGT, VERSCHOBEN und GERADE DRAN; eine Regel (`cards.is_closing`, Spiegel in `render.js`). Der Bilderrahmen zeigt zum Abschluss die Tageskarte mit erzwungener Phase `abend`. Ab 19:00 fordert der Verteiler einmal je Tag „Abschluss für heute-T“ an (Regel `abschluss` in `PKK_AUFFRISCHEN`). Typ `abend` ist stillgelegt: einmalige Migration `nur_heute` (Matrix-Zeilen und Typ weg, Profil-Abschluss `heute`, zugestellte Abendkarten zurückgenommen), alte Karten bleiben bis zur Frist aus ADR 76. `day-summary` und `--typ abend` nimmt der Server weiter an und macht daraus `heute-T` in Phase `abend` (Hinweis).
+- **Begründung:** Eine Karte je Tag ist einfacher für Concierge, Verteiler und Geräte; der Abschluss behält Termine und „Gerade dran“. „Geliefert“ als Bedingung verhindert, dass ab 17 Uhr die To-dos verschwinden, bevor der Abschluss da ist. Altlieferungen umzubiegen statt abzulehnen hält einen Concierge mit alter Vorlage lauffähig.
+- **Verworfen:** Abschluss allein an der Phase (ab 17 Uhr leere Listen); Abendkarte als Overlay (wäre auf dem Rahmen nie sichtbar); alte Abendkarten sofort löschen (unumkehrbar, ohne Gewinn); `day-summary` ablehnen (alte Vorlage bräche); drei Listen mit je 3 Zeilen (passt nicht auf 400×240).
+- **Preis:** Im Abschluss nur der nächste Termin und je 2 bzw. 3 Einträge; den Abschluss abends ausschalten geht nur zusammen mit der Tageskarte.
 
 ## Verworfene Ansätze im Überblick
 
@@ -807,3 +818,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | Schwerpunkt `day.focus` mit 8 Zeilen; Fußzeile weglassen; `now` auf der Abendkarte | 2026-12-01 | wechselnde Aufteilung; „+n weitere“ ist häufig; Rückblick hat kein „gerade“ | 69 |
 | QR-Bibliothek per CDN; eigener QR-Encoder; QR-Bild vom Server | 2026-12-01 | fremder Dienst und lockere CSP; mehr eigener Code; Schlüssel in weiterer Antwort | 71 |
 | Eigener GitHub-Step-up des Brokers von außen (5 Minuten, Rückruf `state=brk.…`); Akteur über Kopfzeile `X-PDC-Actor` | 2026-12-01 | zweiter Durchlauf im selben Browser ohne neue Passworteingabe; Kontenliste des Brokers reicht für den Akteur | 52, 70 |
+| Eigene Abendkarte; Abschluss allein an der Phase; alte Abendkarten sofort löschen; `day-summary` ablehnen | 2026-12-01 | zweite Karte für denselben Tag; leere Listen ab 17 Uhr; unumkehrbar; alte Vorlage bräche | 77 |

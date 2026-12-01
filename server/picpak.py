@@ -44,7 +44,7 @@ ALIASES = {"picpak": PROFILE, PROFILE: PROFILE}
 W, H, PAD, LINE = 400, 300, 8, 18
 GLYPH_Y, STRIKE_Y, UNDERLINE_Y = 1, 9, 14
 KIND_TILE = {"status": 4, "result": 2, "question": 8, "error": 3}
-LAYOUTS = {"day", "day-summary"}
+LAYOUTS = {"day", "day-summary"}   # day-summary nur noch als Altlast (Spec 041: wie day in Phase abend)
 
 # Ankerfarben des Rahmens; Reihenfolge = Palettenindex im PNG
 BLACK, WHITE, RED, YELLOW = "#000", "#fff", "#f00", "#ff0"
@@ -489,44 +489,86 @@ def row_y(sec, i, row=DAY["ROW"]):
     return sec + row + i * row
 
 
+def legacy_day(card: dict) -> dict:
+    """Spec 041: alte Ergebniskarte (``day-summary``, ungeprüft) wie die Tageskarte im Abschluss zeichnen."""
+    if card.get("layout") != "day-summary":
+        return card
+    day = card.get("day") if isinstance(card.get("day"), dict) else {}
+    return {**card, "layout": "day", "day": {**day, "phase": "abend", "done": day.get("done") or [],
+                                             "postponed": day.get("postponed") or []}}
+
+
+def draw_closing(c: Canvas, day: dict, th: dict, entries) -> int:
+    """Spec 041: Abschluss am Abend: nächster Termin als eine Zeile (Symbol, ohne Kopf), ERLEDIGT, VERSCHOBEN,
+    GERADE DRAN. Zeilen nach ``cards.closing_rows``; Rückgabe: Zahl der nicht gezeigten Einträge."""
+    events, done, later = entries(day.get("events")), entries(day.get("done")), entries(day.get("postponed"))
+    now = [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
+    ne, nd, np_ = cardlib.closing_rows(len(events), len(done), len(later))
+    hidden = len(events) - ne + len(done) - nd + len(later) - np_
+    row = DAY["ROW_TIGHT"] if now or ne else DAY["ROW"]
+    rx, hint_x, box_x = DAY["ROW_X"], X0 + 10, X0 + 6
+    y = DAY["SEC1"]
+    for e in events[:ne]:
+        c.fill(X0 + 4, y, X1 - X0 - 8, row, th["next"])
+        tile(c, 4, X0 + 4, y, th["next_fg"])
+        x = txt(c, fit(e["time"], 64, True), X0 + 26, y, th["next_fg"], True) if e.get("time") else X0 + 26
+        tx = max(x + 12, X0 + 74)
+        txt(c, fit(e.get("s"), X1 - 8 - tx, False), tx, y, th["next_fg"], False)
+        y += row + DAY["GAP"]
+    day_section(c, y, 2, "ERLEDIGT", th)
+    if not nd:
+        txt(c, "Nichts erledigt", hint_x, row_y(y, 0, row), BLACK, False)
+    for i, r in enumerate(done[:nd]):
+        ry = row_y(y, i, row)
+        checkbox(c, True, box_x, ry, BLACK)
+        txt(c, fit(r.get("s"), X1 - 4 - rx, False), rx, ry, BLACK, False)
+    y += row + max(nd, 1) * row + DAY["GAP"]
+    day_section(c, y, 4, "VERSCHOBEN", th)
+    if not np_:
+        txt(c, "Nichts verschoben", hint_x, row_y(y, 0, row), BLACK, False)
+    for i, r in enumerate(later[:np_]):
+        ry = row_y(y, i, row)
+        checkbox(c, False, box_x, ry, BLACK)
+        to = fit(r["to"], 64, True) if r.get("to") else ""
+        tw = text_width(to, True) if to else 0
+        if to:
+            txt(c, to, X1 - 6 - tw, ry, BLACK, True)
+        txt(c, fit(r.get("s"), X1 - 6 - rx - (tw + 8 if tw else 0), False), rx, ry, BLACK, False)
+    if now:
+        y += row + max(np_, 1) * row + DAY["GAP"]
+        draw_now(c, y, now, row, th)
+    return hidden
+
+
+def draw_now(c: Canvas, sec: int, now: list, row: int, th: dict):
+    """Abschnitt GERADE DRAN (Spec 032): Lage, kein To-do; Punkt statt Kästchen."""
+    rx, box_x = DAY["ROW_X"], X0 + 6
+    day_section(c, sec, NOW, "GERADE DRAN", th)
+    for i, r in enumerate(now):
+        y = row_y(sec, i, row)
+        c.fill(box_x + 6, y + 6, 4, 4, th["icon"])
+        txt(c, fit(r.get("s"), X1 - 8 - rx, False), rx, y, BLACK, False)
+
+
 def draw_layout(c: Canvas, card: dict, th: dict) -> int:
-    """Tageskarte bzw. Ergebniskarte; Rückgabe: Zahl der nicht gezeigten Einträge."""
+    """Tageskarte, am Abend mit Abschluss (Spec 041); Rückgabe: Zahl der nicht gezeigten Einträge."""
+    card = legacy_day(card)
     day = card.get("day") if isinstance(card.get("day"), dict) else {}
 
     def entries(a):
         return [r for r in a if isinstance(r, dict)] if isinstance(a, list) else []
 
     day_head(c, day, th)
-    summary = card.get("layout") == "day-summary"
-    top = entries(day.get("done") if summary else day.get("events"))
-    bottom = entries(day.get("postponed") if summary else day.get("todos"))
-    now = [] if summary else [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
+    if cardlib.is_closing(day):
+        return draw_closing(c, day, th, entries)
+    top, bottom = entries(day.get("events")), entries(day.get("todos"))
+    now = [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
     nx, ny = day_rows(len(top), len(bottom))
     row = DAY["ROW_TIGHT"] if now else DAY["ROW"]
     sec1 = DAY["SEC1"]
     sec2 = sec1 + row + max(nx, 1) * row + DAY["GAP"]
     hidden = len(top) - nx + len(bottom) - ny
     rx, hint_x, box_x = DAY["ROW_X"], X0 + 10, X0 + 6
-    if summary:
-        day_section(c, sec1, 2, "ERLEDIGT", th)
-        if not nx:
-            txt(c, "Nichts erledigt", hint_x, row_y(sec1, 0), BLACK, False)
-        for i, r in enumerate(top[:nx]):
-            y = row_y(sec1, i)
-            checkbox(c, True, box_x, y, BLACK)
-            txt(c, fit(r.get("s"), X1 - 4 - rx, False), rx, y, BLACK, False)
-        day_section(c, sec2, 4, "VERSCHOBEN", th)
-        if not ny:
-            txt(c, "Nichts verschoben", hint_x, row_y(sec2, 0), BLACK, False)
-        for i, r in enumerate(bottom[:ny]):
-            y = row_y(sec2, i)
-            checkbox(c, False, box_x, y, BLACK)
-            to = fit(r["to"], 64, True) if r.get("to") else ""
-            tw = text_width(to, True) if to else 0
-            if to:
-                txt(c, to, X1 - 6 - tw, y, BLACK, True)
-            txt(c, fit(r.get("s"), X1 - 6 - rx - (tw + 8 if tw else 0), False), rx, y, BLACK, False)
-        return hidden
     day_section(c, sec1, 4, "TERMINE", th)
     if not nx:
         txt(c, "Keine Termine mehr", hint_x, row_y(sec1, 0, row), BLACK, False)
@@ -549,13 +591,8 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
         txt(c, s, rx, y, BLACK, False)
         if done:
             c.fill(rx, y + 8, text_width(s, False), 1, BLACK)
-    if now:   # Gerade dran (Spec 032): Lage, kein To-do; Punkt statt Kästchen
-        sec3 = sec2 + row + max(ny, 1) * row + DAY["GAP"]
-        day_section(c, sec3, NOW, "GERADE DRAN", th)
-        for i, r in enumerate(now):
-            y = row_y(sec3, i, row)
-            c.fill(box_x + 6, y + 6, 4, 4, th["icon"])
-            txt(c, fit(r.get("s"), X1 - 8 - rx, False), rx, y, BLACK, False)
+    if now:   # Gerade dran (Spec 032)
+        draw_now(c, sec2 + row + max(ny, 1) * row + DAY["GAP"], now, row, th)
     return hidden
 
 

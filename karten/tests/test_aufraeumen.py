@@ -1,4 +1,4 @@
-"""Spec 040: Matrix nur heute/abend (Migration), keine Bilder in der Datenbank, Aufbewahrung 7 Tage."""
+"""Spec 040/041: Matrix nur heute (Migrationen), keine Bilder in der Datenbank, Aufbewahrung 7 Tage."""
 import json
 import sqlite3
 
@@ -6,7 +6,7 @@ from conftest import Clock, day_card
 
 from pocket_karten.core import Verteiler
 from pocket_karten.picpak_adapter import FrameAdapter
-from pocket_karten.typen import KNOWN_OVERLAYS, MIGRATION_KEY
+from pocket_karten.typen import KNOWN_OVERLAYS, MIGRATION_KEY, ONLY_TODAY_KEY
 
 DAY = 86400
 
@@ -24,8 +24,8 @@ def test_migration_einmalig_interaktiv_und_picpak(make):
     v.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES ('antwort', ?, 1)", (pp,))
     v.store.x("DELETE FROM meta WHERE k=?", (MIGRATION_KEY,))
     v2 = Verteiler(v.cfg, clock=v.clock, run=v.run, forward=v.forward)
-    assert on(v2, web) >= {"heute", "abend", *KNOWN_OVERLAYS}
-    assert on(v2, pp) == {"heute", "abend"}
+    assert on(v2, web) >= {"heute", *KNOWN_OVERLAYS}
+    assert on(v2, pp) == {"heute"}
     assert v2.store.one("SELECT 1 FROM protokoll WHERE ereignis='matrix-vorgabe' AND daten LIKE '%interaktiv%'")
     # zweiter Start ändert nichts mehr
     v2.set_matrix("admin", "heute", web, False)
@@ -33,13 +33,53 @@ def test_migration_einmalig_interaktiv_und_picpak(make):
     assert not v3.is_on("heute", web) and v3.is_on("antwort", web) and not v3.is_on("antwort", pp)
 
 
-def test_neue_geraete_heute_und_abend_vorlage_nur_diese(make):
+def test_neue_geraete_heute_vorlage_nur_diese(make):
     v = make(token="")
     pd, _ = v.create_device("admin", "PD", "playdate")
-    assert on(v, pd) == {"heute", "abend"}
-    v.set_matrix("admin", "abend", pd, False)
+    assert on(v, pd) == {"heute"}
+    v.set_matrix("admin", "heute", pd, False)
     clone, _ = v.create_device("admin", "Kopie", "web", vorlage=pd)
-    assert on(v, clone) == {"heute"} and v.is_on("frage", clone)
+    assert on(v, clone) == set() and v.is_on("frage", clone)
+
+
+def test_nur_heute_migration_einmalig(make):
+    """Spec 041: Matrix-Zeilen und Typ abend weg, Profil-Abschluss heute, zugestellte Abendkarten zurückgenommen,
+    aber nicht gelöscht; neue Abendkarten gehen an kein Gerät."""
+    v = make(token="")
+    web, _ = v.create_device("admin", "Web", "web")
+    pp, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
+    # Altbestand: abend in der Matrix, Profil mit Abschluss abend, zugestellte Abendkarte
+    old = {"art": "zeitplan", "zeiten": ["05:30", "19:00"], "rotation": ["heute"], "abschluss": "abend"}
+    v.store.x("UPDATE geraete SET aktualisierung=? WHERE id=?", (json.dumps(old), pp))
+    for dev in (web, pp):
+        v.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES ('abend', ?, 1)", (dev,))
+    v.store.x("INSERT OR IGNORE INTO typen (name, quelle, erstmals) VALUES ('abend', 'karten', 0)")
+    kid = v.store.x("INSERT INTO karten (schluessel, quelle, typ, thema, job) VALUES "
+                    "('abend-2025-11-30', 'rolle:concierge', 'abend', 'heute', '')")
+    seq = v._new_version(kid, json.dumps({"v": 1, "layout": "day-summary", "key": "abend-2025-11-30"}), "offen",
+                         derived=False)
+    v.store.x("INSERT INTO zustellungen (seq, geraet, ergebnis, grund, ts) VALUES (?, ?, 'zugestellt', '', 0)",
+              (seq, web))
+    v.store.x("DELETE FROM meta WHERE k=?", (ONLY_TODAY_KEY,))
+    v2 = Verteiler(v.cfg, clock=v.clock, run=v.run, forward=v.forward)
+    assert "abend" not in on(v2, web) | on(v2, pp)
+    assert not v2.store.one("SELECT 1 FROM typen WHERE name='abend'")
+    prof = json.loads(v2.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (pp,))["aktualisierung"])
+    assert prof["abschluss"] == "heute"
+    assert v2.store.one("SELECT ergebnis FROM zustellungen WHERE seq=? AND geraet=?", (seq, web))["ergebnis"] == \
+        "entfernt"
+    assert v2.removals[web] == [{"key": "abend-2025-11-30", "id": seq}]
+    assert v2.store.one("SELECT 1 FROM karten WHERE schluessel='abend-2025-11-30'")   # bleibt bis zur Frist
+    assert v2.store.one("SELECT 1 FROM protokoll WHERE ereignis='nur-heute'")
+    assert not v2.is_on("abend", web) and not v2.is_on("abend", pp)
+    import pytest
+    from pocket_karten.core import KartenError
+    with pytest.raises(KartenError):
+        v2.set_matrix("admin", "abend", web, True)
+    # zweiter Start ändert nichts mehr
+    n = v2.store.one("SELECT COUNT(*) n FROM protokoll WHERE ereignis='nur-heute'")["n"]
+    v3 = Verteiler(v.cfg, clock=v.clock, run=v.run, forward=v.forward)
+    assert v3.store.one("SELECT COUNT(*) n FROM protokoll WHERE ereignis='nur-heute'")["n"] == n
 
 
 def test_testkarte_am_picpak(make):

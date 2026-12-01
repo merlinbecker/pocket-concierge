@@ -1,5 +1,6 @@
 // Referenz-Renderer der Karten-DSL v1 (Stand 1.4) im Kartenprofil 400×240, 1 Bit (docs/karten-dsl.md).
-// Layout-Karten (`layout: "day"`, `"day-summary"`) zeichnet er in einem festen Layout (Spec 013).
+// Layout-Karten (`layout: "day"`) zeichnet er in einem festen Layout (Spec 013); am Abend mit Abschluss
+// (Spec 041), die alte Ergebniskarte `day-summary` wie `day` in Phase `abend`.
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
 // Zweites Profil picpak-400x300 (Spec 014, eigenes Layout seit Spec 021): E-Ink-Bilderrahmen, reine
 // Darstellung ohne Aktionen, Fokus und Overlay, 16 px weißer Rand, vier Farben (Themes rot und gelb),
@@ -46,7 +47,7 @@ const Render = (() => {
   const OV = { X: 24, W: 352, ROW: 22, TOP: 24, GAP: 6 };
   const GLYPH_Y = 1, STRIKE_Y = 9, UNDERLINE_Y = 14; // Lage in der Zeile (Terminus: Grundlinie unter Zeile 11)
   const KIND_TILE = { status: 4, result: 2, question: 8, error: 3 };
-  const LAYOUTS = new Set(["day", "day-summary"]);   // feste Layouts (Spec 013, DSL 1.3)
+  const LAYOUTS = new Set(["day", "day-summary"]);   // feste Layouts (Spec 013, DSL 1.3); day-summary nur Altlast (Spec 041)
   // Zellen im Tileset std (1-basiert wie Playdate imagetable, assets/tilemap/std.json)
   // Ab Zelle 14 Tiles der Tageskarte (Spec 013, tools/tilemap/day_tiles.py): Tagesphasen, Schraffur,
   // Schrägkante (Meta-Tile 1×4) und große Ziffern (Meta-Tile 2×3, linke obere Zelle DIGIT(d))
@@ -286,9 +287,9 @@ const Render = (() => {
   // Lage des nächsten Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der Liste davor
   function nextSec(sec, x, p, row) { return sec + row + (p.fixed ? DAY.MIN : Math.max(x, 1)) * row + DAY.GAP; }
 
-  // Einträge von day.now (Spec 032), höchstens p.now; die Abendkarte hat keine
-  function nowRows(day, p, summary) {
-    if (summary || !p.now || !Array.isArray(day.now)) return [];
+  // Einträge von day.now (Spec 032), höchstens p.now
+  function nowRows(day, p) {
+    if (!p.now || !Array.isArray(day.now)) return [];
     const rows = day.now.filter((r) => r && typeof r === "object" && !Array.isArray(r) && r.s);
     if (p.nowJoin && rows.length > 1) return [{ s: rows.map((r) => r.s).join(" · ") }];
     return rows.slice(0, p.now);
@@ -420,40 +421,87 @@ const Render = (() => {
 
   // Inhalt einer Layout-Karte; Fokusziele und Treffer wie bei checklist (nur in Profilen mit Bedienung).
   // Rückgabe: Zahl der nicht gezeigten Einträge.
+  // Spec 041: Abschluss am Abend = Phase abend und der Agent hat done oder postponed geliefert (wie cards.is_closing)
+  function isClosing(day) {
+    return !!day && day.phase === "abend" && ("done" in day || "postponed" in day);
+  }
+
+  // Spec 041: gezeigte Zeilen im Abschluss (wie cards.closing_rows): Termin höchstens 1, Erledigt und
+  // Verschoben je 3, mit Termin je 2
+  function closingRows(e, d, p) {
+    const ne = Math.min(e, 1), cap = ne ? DAY.MIN - 1 : DAY.MIN;
+    return [ne, Math.min(d, cap), Math.min(p, cap)];
+  }
+
+  // Spec 041: alte Ergebniskarte (day-summary) wie die Tageskarte im Abschluss zeichnen
+  function legacyDay(card) {
+    if (card.layout !== "day-summary") return card;
+    const day = card.day && typeof card.day === "object" && !Array.isArray(card.day) ? card.day : {};
+    return { ...card, layout: "day", day: { ...day, phase: "abend", done: day.done || [], postponed: day.postponed || [] } };
+  }
+
+  // Abschluss (Spec 041) in den Profilen 400×240 und R1: nächster Termin als eine Zeile ohne Kopf, ERLEDIGT,
+  // VERSCHOBEN, Gerade dran; Abschnitte stapeln sich (auch im Profil mit fester Lage). Rückgabe: nicht gezeigte Einträge.
+  function drawClosing(c, day, list, SEC1, ROW_X) {
+    const events = list(day.events), done = list(day.done), later = list(day.postponed);
+    const [ne, nd, np] = closingRows(events.length, done.length, later.length);
+    const now = nowRows(day, prof), row = now.length || ne ? DAY.ROW_TIGHT : DAY.ROW;
+    const hidden = events.length - ne + done.length - nd + later.length - np;
+    let y = SEC1;
+    events.slice(0, ne).forEach((e) => {
+      c.fillStyle = FILL; c.fillRect(4, y, W - 8, row);   // wie der nächste Termin der Tageskarte
+      tile(c, 4, 4, y, ON);
+      const x = e.time ? txt(c, fit(e.time, 64, true), 26, y, ON, true) : 26;
+      const tx = prof.compact ? x + 8 : Math.max(x + 12, 74);
+      txt(c, fit(e.s, W - 8 - tx, false), tx, y, ON, false);
+      y += row + DAY.GAP;
+    });
+    daySection(c, y, 2, "ERLEDIGT");
+    if (!nd) emptyRow(c, rowY(y, 0, row), "Nichts erledigt");
+    done.slice(0, nd).forEach((r, i) => {
+      const ry = rowY(y, i, row);
+      checkbox(c, "done", 6, ry, "#000");
+      txt(c, fit(r.s, W - 4 - ROW_X, false), ROW_X, ry, "#000", false);
+    });
+    y += row + Math.max(nd, 1) * row + DAY.GAP;
+    daySection(c, y, 4, "VERSCHOBEN");
+    if (!np) emptyRow(c, rowY(y, 0, row), "Nichts verschoben");
+    later.slice(0, np).forEach((r, i) => {
+      const ry = rowY(y, i, row);
+      checkbox(c, "open", 6, ry, "#000");
+      const to = r.to ? fit(r.to, 64, true) : "";
+      const tw = to ? textWidth(to, true) : 0;
+      if (to) txt(c, to, W - 6 - tw, ry, "#000", true);
+      txt(c, fit(r.s, W - 6 - ROW_X - (tw ? tw + 8 : 0), false), ROW_X, ry, "#000", false);
+    });
+    if (now.length) drawNow(c, y + row + Math.max(np, 1) * row + DAY.GAP, now, row, ROW_X);
+    return hidden;
+  }
+
+  // Gerade dran (Spec 032): Lage, kein To-do, nicht fokussierbar
+  function drawNow(c, SEC3, now, row, ROW_X) {
+    if (!prof.nowInline) daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
+    now.forEach((r, i) => {
+      const y = prof.nowInline ? SEC3 + i * row : rowY(SEC3, i, row);
+      if (prof.nowInline && i === 0) tile(c, TILE.NOW, 4, y, "#000");
+      else { c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4); }
+      txt(c, fit(r.s, W - 8 - ROW_X, false), ROW_X, y, "#000", false);
+    });
+  }
+
   function drawLayout(c, card, view, pending, hits, focusables) {
+    card = legacyDay(card);
     const day = card.day && typeof card.day === "object" ? card.day : {};
     const live = prof.interactive;
     const list = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
     const compact = !!prof.compact, SEC1 = compact ? R1.SEC1 : DAY.SEC1, ROW_X = compact ? R1.ROW_X : DAY.ROW_X;
     (compact ? r1Head : dayHead)(c, day);
-    const summary = card.layout === "day-summary";
-    const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
-    const now = nowRows(day, prof, summary), row = now.length ? DAY.ROW_TIGHT : DAY.ROW;
+    if (isClosing(day)) return drawClosing(c, day, list, SEC1, ROW_X);
+    const top = list(day.events), bottom = list(day.todos);
+    const now = nowRows(day, prof), row = now.length ? DAY.ROW_TIGHT : DAY.ROW;
     const [nx, ny] = dayRows(top.length, bottom.length);
     const SEC2 = nextSec(SEC1, nx, prof, row);
     const hidden = top.length - nx + bottom.length - ny;
-    if (summary) {
-      daySection(c, SEC1, 2, "ERLEDIGT");
-      const done = top.slice(0, nx);
-      if (!done.length) emptyRow(c, rowY(SEC1, 0), "Nichts erledigt");
-      done.forEach((r, i) => {
-        const y = rowY(SEC1, i);
-        checkbox(c, "done", 6, y, "#000");
-        txt(c, fit(r.s, W - 4 - ROW_X, false), ROW_X, y, "#000", false);
-      });
-      daySection(c, SEC2, 4, "VERSCHOBEN");
-      const later = bottom.slice(0, ny);
-      if (!later.length) emptyRow(c, rowY(SEC2, 0), "Nichts verschoben");
-      later.forEach((r, i) => {
-        const y = rowY(SEC2, i);
-        checkbox(c, "open", 6, y, "#000");
-        const to = r.to ? fit(r.to, 64, true) : "";
-        const tw = to ? textWidth(to, true) : 0;
-        if (to) txt(c, to, W - 6 - tw, y, "#000", true);
-        txt(c, fit(r.s, W - 6 - ROW_X - (tw ? tw + 8 : 0), false), ROW_X, y, "#000", false);
-      });
-      return hidden;
-    }
     daySection(c, SEC1, 4, "TERMINE");
     const events = top.slice(0, nx);
     if (!events.length) emptyRow(c, rowY(SEC1, 0, row), "Keine Termine mehr");
@@ -482,16 +530,7 @@ const Render = (() => {
       if (view.focus === f) { c.strokeStyle = "#000"; roundRect(c, 2.5, y - 1.5, W - 5, row + 1, 3, false); }
       hits.push({ x: 2, y: y - 2, w: W - 4, h: row + 2, focus: f });
     });
-    if (now.length) {   // Gerade dran (Spec 032): Lage, kein To-do, nicht fokussierbar
-      const SEC3 = nextSec(SEC2, ny, prof, row);
-      if (!prof.nowInline) daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
-      now.forEach((r, i) => {
-        const y = prof.nowInline ? SEC3 + i * row : rowY(SEC3, i, row);
-        if (prof.nowInline && i === 0) tile(c, TILE.NOW, 4, y, "#000");
-        else { c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4); }
-        txt(c, fit(r.s, W - 8 - ROW_X, false), ROW_X, y, "#000", false);
-      });
-    }
+    if (now.length) drawNow(c, nextSec(SEC2, ny, prof, row), now, row, ROW_X);
     return hidden;
   }
 
@@ -560,37 +599,67 @@ const Render = (() => {
 
   function ppRowY(sec, i, row) { return sec + (row || PP.ROW) * (i + 1); }
 
+  // Abschluss (Spec 041), Spiegel von picpak.draw_closing
+  function ppClosing(c, day, th, list) {
+    const events = list(day.events), done = list(day.done), later = list(day.postponed);
+    const now = nowRows(day, prof);
+    const [ne, nd, np] = closingRows(events.length, done.length, later.length);
+    const hidden = events.length - ne + done.length - nd + later.length - np;
+    const row = now.length || ne ? PP.ROW_TIGHT : PP.ROW;
+    const rx = PP.ROW_X, hintX = PP_X0 + 10, boxX = PP_X0 + 6;
+    let y = PP.SEC1;
+    events.slice(0, ne).forEach((e) => {
+      fill(c, PP_X0 + 4, y, PP_X1 - PP_X0 - 8, row, th.next);
+      tile(c, 4, PP_X0 + 4, y, th.next_fg);
+      const x = e.time ? txt(c, fit(e.time, 64, true), PP_X0 + 26, y, th.next_fg, true) : PP_X0 + 26;
+      const tx = Math.max(x + 12, PP_X0 + 74);
+      txt(c, fit(e.s, PP_X1 - 8 - tx, false), tx, y, th.next_fg, false);
+      y += row + PP.GAP;
+    });
+    ppSection(c, y, 2, "ERLEDIGT", th);
+    if (!nd) txt(c, "Nichts erledigt", hintX, ppRowY(y, 0, row), BLACK, false);
+    done.slice(0, nd).forEach((r, i) => {
+      const ry = ppRowY(y, i, row);
+      checkbox(c, "done", boxX, ry, BLACK);
+      txt(c, fit(r.s, PP_X1 - 4 - rx, false), rx, ry, BLACK, false);
+    });
+    y += row + Math.max(nd, 1) * row + PP.GAP;
+    ppSection(c, y, 4, "VERSCHOBEN", th);
+    if (!np) txt(c, "Nichts verschoben", hintX, ppRowY(y, 0, row), BLACK, false);
+    later.slice(0, np).forEach((r, i) => {
+      const ry = ppRowY(y, i, row);
+      checkbox(c, "open", boxX, ry, BLACK);
+      const to = r.to ? fit(r.to, 64, true) : "";
+      const tw = to ? textWidth(to, true) : 0;
+      if (to) txt(c, to, PP_X1 - 6 - tw, ry, BLACK, true);
+      txt(c, fit(r.s, PP_X1 - 6 - rx - (tw ? tw + 8 : 0), false), rx, ry, BLACK, false);
+    });
+    if (now.length) ppNow(c, y + row + Math.max(np, 1) * row + PP.GAP, now, row, th);
+    return hidden;
+  }
+
+  function ppNow(c, sec3, now, row, th) {   // Gerade dran (Spec 032)
+    const rx = PP.ROW_X, boxX = PP_X0 + 6;
+    ppSection(c, sec3, TILE.NOW, "GERADE DRAN", th);
+    now.forEach((r, i) => {
+      const y = ppRowY(sec3, i, row);
+      fill(c, boxX + 6, y + 6, 4, 4, th.icon);
+      txt(c, fit(r.s, PP_X1 - 8 - rx, false), rx, y, BLACK, false);
+    });
+  }
+
   function ppLayout(c, card, th) {
+    card = legacyDay(card);
     const day = card.day && typeof card.day === "object" && !Array.isArray(card.day) ? card.day : {};
     const list = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === "object" && !Array.isArray(r)) : []);
     ppHead(c, day, th);
-    const summary = card.layout === "day-summary";
-    const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
-    const now = nowRows(day, prof, summary), row = now.length ? PP.ROW_TIGHT : PP.ROW;
+    if (isClosing(day)) return ppClosing(c, day, th, list);
+    const top = list(day.events), bottom = list(day.todos);
+    const now = nowRows(day, prof), row = now.length ? PP.ROW_TIGHT : PP.ROW;
     const [nx, ny] = dayRows(top.length, bottom.length);
     const sec1 = PP.SEC1, sec2 = sec1 + row + Math.max(nx, 1) * row + PP.GAP;
     const hidden = top.length - nx + bottom.length - ny;
     const rx = PP.ROW_X, hintX = PP_X0 + 10, boxX = PP_X0 + 6;
-    if (summary) {
-      ppSection(c, sec1, 2, "ERLEDIGT", th);
-      if (!nx) txt(c, "Nichts erledigt", hintX, ppRowY(sec1, 0), BLACK, false);
-      top.slice(0, nx).forEach((r, i) => {
-        const y = ppRowY(sec1, i);
-        checkbox(c, "done", boxX, y, BLACK);
-        txt(c, fit(r.s, PP_X1 - 4 - rx, false), rx, y, BLACK, false);
-      });
-      ppSection(c, sec2, 4, "VERSCHOBEN", th);
-      if (!ny) txt(c, "Nichts verschoben", hintX, ppRowY(sec2, 0), BLACK, false);
-      bottom.slice(0, ny).forEach((r, i) => {
-        const y = ppRowY(sec2, i);
-        checkbox(c, "open", boxX, y, BLACK);
-        const to = r.to ? fit(r.to, 64, true) : "";
-        const tw = to ? textWidth(to, true) : 0;
-        if (to) txt(c, to, PP_X1 - 6 - tw, y, BLACK, true);
-        txt(c, fit(r.s, PP_X1 - 6 - rx - (tw ? tw + 8 : 0), false), rx, y, BLACK, false);
-      });
-      return hidden;
-    }
     ppSection(c, sec1, 4, "TERMINE", th);
     if (!nx) txt(c, "Keine Termine mehr", hintX, ppRowY(sec1, 0, row), BLACK, false);
     top.slice(0, nx).forEach((e, i) => {
@@ -609,15 +678,7 @@ const Render = (() => {
       txt(c, s, rx, y, BLACK, false);
       if (done) fill(c, rx, y + 8, textWidth(s, false), 1, BLACK);
     });
-    if (now.length) {   // Gerade dran (Spec 032)
-      const sec3 = sec2 + row + Math.max(ny, 1) * row + PP.GAP;
-      ppSection(c, sec3, TILE.NOW, "GERADE DRAN", th);
-      now.forEach((r, i) => {
-        const y = ppRowY(sec3, i, row);
-        fill(c, boxX + 6, y + 6, 4, 4, th.icon);
-        txt(c, fit(r.s, PP_X1 - 8 - rx, false), rx, y, BLACK, false);
-      });
-    }
+    if (now.length) ppNow(c, sec2 + row + Math.max(ny, 1) * row + PP.GAP, now, row, th);
     return hidden;
   }
 
@@ -933,7 +994,8 @@ const Render = (() => {
   function themeName(name) { return PP_THEMES[name] ? name : PP_DEFAULT_THEME; }
 
   return {
-    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, size, themeName, ready: () => !!assets,
+    draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, closingRows, isClosing, size, themeName,
+    ready: () => !!assets,
     THEMES: Object.keys(PP_THEMES),
     TILE, W: DEFAULT.W, H: DEFAULT.H, HEADER, FOOTER, LINE, CONTENT: DEFAULT.H - HEADER - FOOTER,
   };

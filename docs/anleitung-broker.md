@@ -138,7 +138,7 @@ Am Terminal geht es auch: `sudo env BAO_ADDR=unix:///run/openbao/openbao.sock ba
 
 ## 7. Automatischer Upload auf den Bilderrahmen
 
-Der Dienst `pocket-frame-push` lädt die Tageskarte (nur diese, seit 2026-12-01) zu festen Zeiten (Standard: Start 05:30, stündlich 06:00–18:00, Abschluss 19:00 mit der Abendkarte; Spec 027, 030) von selbst auf einen E-Ink-Bilderrahmen (Spec 020). Er ist eine eigene systemd-Unit; der Broker erkennt ihn daran als **`dienst:pocket-frame-push`**, unabhängig von jeder Rolle. Er braucht deshalb eine eigene Freigabe.
+Der Dienst `pocket-frame-push` lädt die Tageskarte (nur diese, seit 2026-12-01) zu festen Zeiten (Standard: Start 05:30, stündlich 06:00–18:00, Abschluss 19:00 mit der Tageskarte in Phase abend; Spec 027, 030, 041) von selbst auf einen E-Ink-Bilderrahmen (Spec 020). Er ist eine eigene systemd-Unit; der Broker erkennt ihn daran als **`dienst:pocket-frame-push`**, unabhängig von jeder Rolle. Er braucht deshalb eine eigene Freigabe.
 
 1. HTTP-Zugang für den Bilderrahmen-Dienst eintragen (Abschnitt 4), z. B. Name `rahmen-beispiel`, Methode `PUT`, Pfadmuster `/api/push/v1/frames/{frame_id}/image`, Attribut `frame_id=<id-des-rahmens>`.
 2. In `/etc/pocket-concierge/pocket-concierge.env` eintragen und einspielen:
@@ -159,7 +159,7 @@ sudo pocket-update
 3. Beim ersten Upload fehlt die Freigabe: Der Dienst stellt selbst **eine** Anfrage (`dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`), und der Concierge bekommt einen Hinweis. Auf `/broker/` unter **Offene Anfragen** freigeben, Dauer am besten **bis Widerruf**. Alternativ ohne Anfrage: **Aktive Freigaben** → „Freigabe direkt anlegen“ mit Identität `dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`, benutzen. Solange die Freigabe fehlt, fragt der Dienst jede Minute beim Broker nach (`pocket-secret list`, nur Namen, nie Geheimnisse) und lädt innerhalb einer Minute nach der Freigabe von selbst hoch. Ein Neustart (`sudo systemctl restart pocket-frame-push`) versucht sofort.
 4. Prüfen: `pocket-status` (Zeile „Bilderrahmen“: letzter Upload, Ergebnis, nächster geplanter Zeitpunkt) und `journalctl -u pocket-frame-push`.
 
-**Welche Karte gilt:** Ab 05:30 die neueste Karte des Tages, also morgens und tagsüber die Tageskarte (`heute-<Datum>`), abends die Abendkarte (`abend-<Datum>`), bis eine neuere Tageskarte kommt. Über Nacht bis 05:30 bleibt die Karte des Vortags stehen, auch wenn schon eine Tageskarte für den neuen Tag da ist. Gibt es um 05:30 noch keine Karte des neuen Tages, bleibt das alte Bild.
+**Welche Karte gilt:** Ab 05:30 die neueste Karte des Tages, also die Tageskarte (`heute-<Datum>`); zum Abschluss um 19:00 zeigt der Rahmen sie in Phase abend, mit Erledigtem und Verschobenem, sobald der Concierge sie geliefert hat (Spec 041, keine Abendkarte mehr). Über Nacht bis 05:30 bleibt die Karte des Vortags stehen, auch wenn schon eine Tageskarte für den neuen Tag da ist. Gibt es um 05:30 noch keine Karte des neuen Tages, bleibt das alte Bild.
 
 **Wann hochgeladen wird:** sobald sich das Bild ändert (Prüfsumme), höchstens einmal pro Minute je Rahmen; was innerhalb der Minute kommt, wird zum neuesten Stand zusammengefasst. Antwortet der Bilderrahmen-Dienst mit 429, wartet der Dienst die angegebene Zeit ab; bei 5xx oder Netzfehlern mit wachsendem Abstand bis 30 Minuten. Ist der Tresor versiegelt oder fehlt die Freigabe, gibt es **einen** Hinweis an den Concierge; danach fragt der Dienst still jede Minute beim Broker nach (`pocket-secret status` bzw. `list`) und lädt sofort hoch, sobald entsperrt bzw. freigegeben ist.
 

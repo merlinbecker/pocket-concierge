@@ -15,7 +15,7 @@ EXAMPLE_TOKENS = {"", "change-me", "geheim", "bitte-aendern"}
 
 
 PICPAK_MODES = ("schatten", "upload", "pull")
-DEFAULT_RULES = "heute=heute-{T},abend=abend-{T}@19:00"
+DEFAULT_RULES = "heute=heute-{T},abschluss=heute-{T}@19:00"   # Spec 041: Abschluss statt Abendkarte
 START_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 
 
@@ -32,11 +32,15 @@ def _int(value, default: int, low: int, high: int) -> int:
 
 def parse_rules(raw: str) -> tuple[dict[str, str], dict[str, str]]:
     """``PKK_AUFFRISCHEN`` (Spec 023, erweitert in Spec 039): ``typ=schluessel[@HH:MM]``, Komma getrennt;
-    ``{T}`` steht für den Rahmentag. Ergebnis: (Typ → Schlüsselmuster, Typ → Startzeit)."""
+    ``{T}`` steht für den Rahmentag. Ergebnis: (Typ → Schlüsselmuster, Typ → Startzeit). Spec 041: die Regel
+    ``abschluss`` fordert den Abschluss der Tageskarte an; ein alter Eintrag ``abend=abend-{T}@…`` gilt als
+    ``abschluss=heute-{T}@…``."""
     rules, starts = {}, {}
     for item in _list(raw):
         typ, _, pattern = item.partition("=")
         pattern, _, start = pattern.partition("@")
+        if typ == "abend":
+            typ, pattern = "abschluss", pattern.replace("abend-", "heute-")
         if typ and pattern:
             rules[typ] = pattern
             if START_RE.fullmatch(start):
@@ -62,8 +66,8 @@ class Config:
     online_s: float = 120.0
     request_deadline_s: float = 90.0
     # Spec 039 (FR-005): Typ → Schlüssel der fehlenden Karte, die der Verteiler anfordert; Startzeit je Typ
-    refresh_rules: dict[str, str] = field(default_factory=lambda: {"heute": "heute-{T}", "abend": "abend-{T}"})
-    refresh_start: dict[str, str] = field(default_factory=lambda: {"abend": "19:00"})
+    refresh_rules: dict[str, str] = field(default_factory=lambda: {"heute": "heute-{T}", "abschluss": "heute-{T}"})
+    refresh_start: dict[str, str] = field(default_factory=lambda: {"abschluss": "19:00"})
     event_minutes: int = 60                # Spec 039 (FR-004): Dauer eines Termins ohne Ende
     secret_cmd: list[str] = field(default_factory=lambda: ["pocket-secret"])
     inbox_cmd: list[str] = field(default_factory=lambda: ["pocket-inbox"])

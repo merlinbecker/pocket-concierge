@@ -478,10 +478,45 @@ test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 1, Web 400×240 eine
   const p = [];
   Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
   assert.deepEqual(local(nowTiles(p)), [{ cell: Render.TILE.NOW, dx: 20, dy: 213 }]);
-  // Abendkarte: nie
-  const s = [];
-  Render.draw(fakeCanvas(s), { ...now, layout: "day-summary" }, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
-  assert.equal(nowTiles(s).length, 0);
+  // Abschluss (Spec 041): Gerade dran bleibt, in allen Profilen über der Fußzeile
+  const closing = { ...now, day: { ...now.day, phase: "abend", done: [{ s: "a" }, { s: "b" }, { s: "c" }],
+    postponed: [{ s: "d", to: "Do" }, { s: "e" }, { s: "f" }] } };
+  for (const [profile, foot] of [[undefined, Render.H - Render.FOOTER], ["r1", 282 - Render.FOOTER], ["picpak", 264]]) {
+    const s = [];
+    Render.draw(fakeCanvas(s), closing, { scroll: 0, focus: 0, actions: null }, nav, profile);
+    const t = local(nowTiles(s));
+    assert.equal(t.length, 1, `Gerade dran im Abschluss (${profile || "web"})`);
+    const rows = profile === "picpak" ? 3 : profile === "r1" ? 2 : 1;
+    assert.ok(t[0].dy + rows * 16 <= foot, `über der Fußzeile (${profile || "web"}): ${t[0].dy}`);
+  }
+});
+
+test("Abschluss (Spec 041): Tageskarte in Phase abend mit done/postponed statt To-dos", async () => {
+  const { Render } = await loadRender();
+  const evening = { ...day, day: { ...day.day, phase: "abend" } };
+  const tiles = (card, profile) => {
+    const log = [];
+    const out = Render.draw(fakeCanvas(log), card, { scroll: 0, focus: 0, actions: null }, nav, profile);
+    return [out, tileDraws(log)];
+  };
+  // ohne done/postponed: Tagesansicht mit abhakbaren To-dos
+  let [out] = tiles(evening);
+  assert.equal(out.focusables.length, 3);
+  // mit done (auch leer): Abschluss, keine To-dos, nächster Termin als eine Zeile mit Symbol
+  const closing = { ...evening, day: { ...evening.day, done: [{ s: "a" }, { s: "b" }, { s: "c" }], postponed: [] } };
+  let t;
+  [out, t] = tiles(closing);
+  assert.equal(out.focusables.length, 0);
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_DONE).length, 2, "2 Erledigt (mit Termin)");
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_OPEN).length, 0, "Nichts verschoben");
+  // mittags zählt done nicht
+  [out] = tiles({ ...closing, day: { ...closing.day, phase: "mittag" } });
+  assert.equal(out.focusables.length, 3);
+  // ohne Termine: kein Termin, je 3
+  [out, t] = tiles({ ...closing, day: { ...closing.day, events: [] } });
+  assert.equal(t.filter((x) => x.cell === Render.TILE.BOX_DONE).length, 3);
+  assert.equal(JSON.stringify(local(Render.closingRows(5, 5, 5))), JSON.stringify([1, 2, 2]));
+  assert.equal(JSON.stringify(local(Render.closingRows(0, 5, 1))), JSON.stringify([0, 3, 1]));
 });
 
 test("picpak: Web-Renderer trifft die Referenzbilder des Servers Pixel für Pixel (RGB, je Theme)", async () => {

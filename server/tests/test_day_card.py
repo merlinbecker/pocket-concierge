@@ -157,12 +157,14 @@ def test_revalidation_is_stable():
     assert again == card and rep == []
 
 
-def test_summary():
+def test_summary_is_legacy_day_in_evening():
+    """Spec 041: day-summary wird angenommen, als day in Phase abend mit Schlüssel heute-T, mit Hinweis."""
     card, rep = check(SUMMARY)
-    assert rep == []
-    assert card["title"] == "Abend" and card["key"] == "abend-2026-12-02" and card["kind"] == "status"
+    assert rep == ["layout day-summary veraltet: als day mit Phase abend übernommen (DSL 1.9)"]
+    assert card["layout"] == "day" and card["key"] == "heute-2026-12-02" and card["kind"] == "status"
     d = card["day"]
-    assert d["phase"] == "abend" and "events" not in d and "todos" not in d
+    assert d["phase"] == "abend" and "phase_auto" not in d and d["events"] == [] and d["todos"] == []
+    assert cards.is_closing(d)
     assert len(d["done"]) == 4 and [r["s"] for r in d["done"][:3]] == ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"]
     assert d["postponed"] == [{"s": "Nachsendeauftrag stellen", "to": "Do"}, {"s": "Keller aufräumen"}]
     assert d["more"] == 0
@@ -170,11 +172,58 @@ def test_summary():
     assert {"t": "text", "s": "_+1 weitere_"} in els
     assert {"t": "list", "items": ["Nachsendeauftrag stellen → Do", "Keller aufräumen"]} in els
     assert not any(e["t"] == "checklist" for e in els)
+    again, rep = check(card)
+    assert again == card and rep == []
+
+
+def test_closing_view_in_day():
+    """Spec 041 (DSL 1.9): done/postponed in day; Abschluss nur in Phase abend und nur, wenn geliefert."""
+    base = json.loads(json.dumps(DAY))
+    base["day"]["phase"] = "abend"
+    card, rep = check(base)                       # ohne done/postponed: Tagesansicht mit To-dos
+    assert rep == [] and not cards.is_closing(card["day"]) and "done" not in card["day"]
+    assert any(e["t"] == "checklist" for e in card["elements"])
+    base["day"]["done"] = []                      # geliefert, aber leer: Abschluss mit Hinweisen
+    card, _ = check(base)
+    assert cards.is_closing(card["day"]) and card["day"]["postponed"] == []
+    texts = [e.get("s") for e in card["elements"] if e["t"] == "text"]
+    assert "Nichts erledigt" in texts and "Nichts verschoben" in texts
+    assert not any(e["t"] == "checklist" for e in card["elements"])
+    base["day"]["phase"] = "mittag"               # mittags zählt done nicht
+    card, _ = check(base)
+    assert not cards.is_closing(card["day"]) and any(e["t"] == "checklist" for e in card["elements"])
+
+
+def test_closing_rows_and_fallback_order():
+    """Spec 041: im Abschluss ein Termin, dann je 2 (mit Termin) bzw. je 3; Gerade dran bleibt am Ende."""
+    assert cards.closing_rows(0, 5, 5) == (0, 3, 3)
+    assert cards.closing_rows(3, 5, 1) == (1, 2, 1)
+    c = {"v": 1, "layout": "day", "day": {"date": "2026-12-02", "phase": "abend",
+                                          "events": [{"time": "20:00", "s": "Kino"}, {"time": "22:00", "s": "Bett"}],
+                                          "todos": ["offen"] * 5, "done": ["a", "b", "c"], "postponed": ["d"],
+                                          "now": ["Tagebuch"]}}
+    card, _ = check(c)
+    els = card["elements"]
+    assert els[1] == {"t": "list", "items": ["20:00 Kino"]}
+    assert els[2:6] == [{"t": "text", "s": "*Erledigt*"}, {"t": "list", "items": ["a", "b"]},
+                        {"t": "text", "s": "*Verschoben*"}, {"t": "list", "items": ["d"]}]
+    assert els[-2] == {"t": "text", "s": "_+2 weitere_"}        # 1 Termin + 1 Erledigt, To-dos zählen nicht
+    assert els[-1] == {"t": "text", "s": "Gerade dran: Tagebuch"}
+
+
+def test_phase_at_force():
+    """Spec 041: Abschluss des Bilderrahmens erzwingt Phase abend auch bei eigener Phase."""
+    card, _ = check(DAY)
+    fixed = dict(card, day={**card["day"], "phase": "morgen"})
+    fixed["day"].pop("phase_auto", None)
+    assert cards.phase_at(fixed, None, "abend") is fixed
+    assert cards.phase_at(fixed, None, "abend", force=True)["day"]["phase"] == "abend"
 
 
 def test_parse_payload_list_of_day_and_summary():
     out, _ = cards.parse_payload(json.dumps([DAY, SUMMARY]))
-    assert [c["layout"] for c in out] == ["day", "day-summary"]
+    assert [c["layout"] for c in out] == ["day", "day"]
+    assert [c["key"] for c in out] == ["heute-2026-12-02", "heute-2026-12-02"]
 
 
 def test_pocket_card_route_and_echo_check(server):
@@ -203,7 +252,7 @@ def test_focus_is_accepted_without_effect():
     s = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": ["a"], "postponed": ["b"],
                                                   "focus": "verschoben"}}
     card, rep = check(s)
-    assert "focus" not in card["day"] and rep == []
+    assert "focus" not in card["day"] and not any("focus" in r for r in rep)
 
 
 def test_now_is_checked():
@@ -221,6 +270,7 @@ def test_now_is_checked():
         c["day"]["now"] = empty
         card, _ = check(c)
         assert "now" not in card["day"] and not card["elements"][-1]["s"].startswith("Gerade dran")
+    # Spec 041: im Abschluss bleibt now
     s = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": ["a"], "now": ["x"]}}
     card, rep = check(s)
-    assert "now" not in card["day"] and any("day.now" in r for r in rep)
+    assert card["day"]["now"] == [{"s": "x"}] and card["elements"][-1] == {"t": "text", "s": "Gerade dran: x"}

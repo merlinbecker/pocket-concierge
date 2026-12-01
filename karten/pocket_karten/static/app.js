@@ -102,7 +102,7 @@
     if (rotation === null) return;
     const takt = prompt("Takt in Minuten zwischen den Zeiten (0 = nur zu den Zeiten)", String(upd.takt_min || 0));
     // Spec 030: Kartentyp nur zur letzten Zeit (Abschluss), leer = keiner
-    const abschluss = prompt("Abschluss zur letzten Zeit (Kartentyp, z. B. abend; leer = keiner)", upd.abschluss || "");
+    const abschluss = prompt("Abschluss zur letzten Zeit (heute = Tageskarte in Phase abend; leer = keiner)", upd.abschluss || "");
     if (abschluss === null) return;
     const split = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
     act(() => api("POST", `geraete/${g.id}`, { aktualisierung: { art: "zeitplan", zeiten: split(zeiten), rotation: split(rotation),
