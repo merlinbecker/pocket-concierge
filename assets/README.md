@@ -4,12 +4,21 @@ Hier liegen alle Bitmaps, mit denen Karten gezeichnet werden (Spec 010). Die Dat
 
 | Datei | Inhalt | Zelle |
 | --- | --- | --- |
+| [`tilemap/pocket-table-8-16.png`](tilemap/pocket-table-8-16.png) | Tilemap `pocket` (Spec 042): Frame 1 des HansDither-Projekts in halben Tiles, mit Schrift, Icons, Linien, großen Ziffern | 8×16, 50 pro Zeile |
+| [`tilemap/pocket.json`](tilemap/pocket.json) | Namen → Zell-IDs, Zeichen, Farbvarianten (erzeugt, nicht von Hand ändern) | – |
+| [`hansdither/pocket-tilemap/`](hansdither/pocket-tilemap/README.md) | HansDither-Projekt, **Quelle** der Tilemap `pocket` | 16×16, 25 pro Zeile |
 | [`tilemap/std-table-16-16.png`](tilemap/std-table-16-16.png) | Tileset `std`: Icons der Karten-DSL und Kästchen | 16×16, 8 pro Zeile |
 | [`tilemap/std.json`](tilemap/std.json) | Name und Bedeutung jeder Zelle | – |
 | [`fonts/pocket-8x16-table-8-16.png`](fonts/pocket-8x16-table-8-16.png) + [`fonts/pocket-8x16.fnt`](fonts/pocket-8x16.fnt) | Schrift normal | 8×16, 16 pro Zeile |
 | [`fonts/pocket-8x16-bold-table-8-16.png`](fonts/pocket-8x16-bold-table-8-16.png) + [`fonts/pocket-8x16-bold.fnt`](fonts/pocket-8x16-bold.fnt) | Schrift fett | 8×16, 16 pro Zeile |
 
 Herkunft und Lizenz der Schrift: [`fonts/README.md`](fonts/README.md).
+
+## Tilemap `pocket` (Spec 042)
+
+Bearbeitet wird in **HansDither** (Projekt „pocket-tilemap“, Frame 1 enthält alle Tiles), nicht in der PNG. Ablauf: in HansDither ändern → Projekt exportieren nach `assets/hansdither/pocket-tilemap/` → `python3 tools/tilemap/hansdither.py import` → `python3 tools/tilemap/check.py`. Eine Zelle ist ein halbes Tile (8×16): Zell-ID = Zeile·50 + Spalte + 1, `0` = leer. Was wo liegt, steht in `pocket.json` (Namen) und `hansdither/pocket-tilemap/layout.json`. Invertiert wird beim Zeichnen (Bit 12 der Tile-ID), nicht über eigene Glyphs. Vertrag: `specs/042-tilemap-raster/contracts/tile-raster.md`.
+
+`std` und die Schrift-PNGs bleiben bis Paket G für die alten Renderer.
 
 ## Zellen zählen
 

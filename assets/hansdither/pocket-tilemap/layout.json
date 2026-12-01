@@ -1,0 +1,613 @@
+{
+ "version": 2,
+ "note": "Lage der Tiles in Frame 1 (Spec 042). cell = [x, y] in 8×16-Zellen (50×15), size = [Breite, Höhe] in Zellen; Schriften: zwei Zeichen je Tile in der Reihenfolge der .fnt ab Tile-Zeile row.",
+ "grid": [
+  25,
+  15
+ ],
+ "fonts": {
+  "regular": {
+   "row": 2,
+   "fnt": "pocket-8x16"
+  },
+  "bold": {
+   "row": 6,
+   "fnt": "pocket-8x16-bold"
+  },
+  "bold-inverted": {
+   "row": 9,
+   "fnt": "pocket-8x16-bold",
+   "inverted": true
+  }
+ },
+ "glyphs": {
+  "info": {
+   "cell": [
+    0,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "check": {
+   "cell": [
+    2,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "error": {
+   "cell": [
+    4,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "clock": {
+   "cell": [
+    6,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "file": {
+   "cell": [
+    8,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "git": {
+   "cell": [
+    10,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "web": {
+   "cell": [
+    12,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "question": {
+   "cell": [
+    14,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "frame": {
+   "cell": [
+    16,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "box-open": {
+   "cell": [
+    18,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "box-done": {
+   "cell": [
+    20,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "box-pending": {
+   "cell": [
+    22,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "checkmark": {
+   "cell": [
+    24,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "phase-morning": {
+   "cell": [
+    26,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "phase-noon": {
+   "cell": [
+    28,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "phase-evening": {
+   "cell": [
+    30,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "phase-night": {
+   "cell": [
+    32,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "hatch": {
+   "cell": [
+    34,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "slant-1": {
+   "cell": [
+    36,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "slant-2": {
+   "cell": [
+    38,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "slant-3": {
+   "cell": [
+    40,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "slant-4": {
+   "cell": [
+    42,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "now": {
+   "cell": [
+    44,
+    0
+   ],
+   "size": [
+    2,
+    1
+   ]
+  },
+  "rule-top": {
+   "cell": [
+    0,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "rule-mid": {
+   "cell": [
+    1,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "rule-bottom": {
+   "cell": [
+    2,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "dots-1": {
+   "cell": [
+    3,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "dots-2": {
+   "cell": [
+    4,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "dots-3": {
+   "cell": [
+    5,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-tl": {
+   "cell": [
+    6,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-t": {
+   "cell": [
+    7,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-tr": {
+   "cell": [
+    8,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-l": {
+   "cell": [
+    9,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-r": {
+   "cell": [
+    10,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-bl": {
+   "cell": [
+    11,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-b": {
+   "cell": [
+    12,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "frame-br": {
+   "cell": [
+    13,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-left": {
+   "cell": [
+    14,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-right": {
+   "cell": [
+    15,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-0": {
+   "cell": [
+    16,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-1": {
+   "cell": [
+    17,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-2": {
+   "cell": [
+    18,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-3": {
+   "cell": [
+    19,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-4": {
+   "cell": [
+    20,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-5": {
+   "cell": [
+    21,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-6": {
+   "cell": [
+    22,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-7": {
+   "cell": [
+    23,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "bar-8": {
+   "cell": [
+    24,
+    1
+   ],
+   "size": [
+    1,
+    1
+   ]
+  },
+  "digit-0": {
+   "cell": [
+    0,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-1": {
+   "cell": [
+    3,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-2": {
+   "cell": [
+    6,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-3": {
+   "cell": [
+    9,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-4": {
+   "cell": [
+    12,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-5": {
+   "cell": [
+    15,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-6": {
+   "cell": [
+    18,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-7": {
+   "cell": [
+    21,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-8": {
+   "cell": [
+    24,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  },
+  "digit-9": {
+   "cell": [
+    27,
+    12
+   ],
+   "size": [
+    3,
+    3
+   ]
+  }
+ },
+ "composite": {
+  "slant": [
+   "slant-1",
+   "slant-2",
+   "slant-3",
+   "slant-4"
+  ]
+ }
+}

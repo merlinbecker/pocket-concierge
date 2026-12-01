@@ -11,11 +11,11 @@
 ## Paket A – Import und Ergänzung der HansDither-Tilemap
 
 - [x] A000 Vertrag, Spec und Plan auf die HansDither-Tilemap umgestellt (Zell-ID = halbes Tile, Pflicht-Glyphs über Namen, ohne Overlay).
-- [ ] A001 `tools/tilemap/hansdither.py`: PDI lesen und schreiben, `frames.json` lesen und schreiben, Frame 1 zusammensetzen.
-- [ ] A002 `hansdither.py export`: Version 2 des Projekts nach `assets/hansdither/pocket-tilemap/` (Std-Tiles 14–23, große Ziffern 3×3, neue Glyphs in Zeile 1, „fett invertiert“ in Zeile 9–11, Frames 2–7 unverändert, Sheet neu ohne Doppel) plus `layout.json`.
-- [ ] A003 `hansdither.py import`: `assets/tilemap/pocket-table-8-16.png` und `pocket.json` (`chars`, `fonts`, `glyphs`, `icons`, `styles`, `variants`), Warnung, wenn „fett invertiert“ von „fett“ abweicht.
-- [ ] A004 `check.py`: prüft `pocket.json` (Pflicht-Glyphs vorhanden, IDs im Bild, nicht leer, `chars` passt zur `.fnt`, Varianten vollständig).
-- [ ] A005 Tests `tools/tilemap/tests/test_hansdither.py` (PDI hin und zurück, Import des Exports, Ziffer = Ausschnitt aus `std`, Schrift-IDs = Basis + Stelle, Determinismus) und `assets/README.md`.
+- [x] A001 `tools/tilemap/hansdither.py`: PDI lesen und schreiben, `frames.json` lesen und schreiben, Frame 1 zusammensetzen.
+- [x] A002 `hansdither.py export`: Version 2 des Projekts nach `assets/hansdither/pocket-tilemap/` (Std-Tiles 14–23, große Ziffern 3×3, neue Glyphs in Zeile 1, „fett invertiert“ in Zeile 9–11, Frames 2–7 unverändert, Sheet neu ohne Doppel) plus `layout.json`.
+- [x] A003 `hansdither.py import`: `assets/tilemap/pocket-table-8-16.png` und `pocket.json` (`chars`, `fonts`, `glyphs`, `icons`, `styles`, `variants`), Warnung, wenn „fett invertiert“ von „fett“ abweicht.
+- [x] A004 `check.py`: prüft `pocket.json` (Pflicht-Glyphs vorhanden, IDs im Bild, nicht leer, `chars` passt zur `.fnt`, Varianten vollständig).
+- [x] A005 Tests `tools/tilemap/tests/test_hansdither.py` (PDI hin und zurück, Import des Exports, Ziffer = Ausschnitt aus `std`, Schrift-IDs = Basis + Stelle, Determinismus) und `assets/README.md`.
 
 ## Paket B – Renderer `server/tileraster/` (parallel)
 
