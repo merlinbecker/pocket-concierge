@@ -50,7 +50,7 @@ def test_oeffentlich_nur_mit_geraeteschluessel(server, karten):  # noqa: F811
     assert p.get("/health").status_code == 404
     # eigener Schlüssel: Karten vom Kartenverteiler, Abhaken über ihn
     dev, key = v.create_device("admin", "R1", "r1")
-    v.set_matrix("admin", "antwort", dev, True)
+    # Spec 040: antwort ist Overlay, an interaktiven Geräten immer an
     a = card(v)
     r = p.get("/inbox?since=0", headers={"X-Token": key})
     assert r.status_code == 200

@@ -1,5 +1,5 @@
 // Seite /karten/ des Kartenverteilers (Spec 023, contracts/ui-api.md). Ohne Bibliotheken; alle Texte aus dem
-// Server gehen über textContent in die Seite. Von außen sind rechte-erweiternde Knöpfe aus (nur im Tailnet).
+// Server gehen über textContent in die Seite. Seit Spec 040 sind rechte-erweiternde Knöpfe nur mit H1 von außen aus.
 "use strict";
 
 (() => {
@@ -103,6 +103,9 @@
           return el("td", { class: "mitte" }, box);
         })));
     }
+    // Spec 040: Overlays nur zur Anzeige (an bei interaktiven Geräten, aus beim Bilderrahmen)
+    const interaktiv = d.geraete.filter((g) => g.interaktiv).map((g) => g.name);
+    $("overlay-liste").textContent = `${(d.overlays || []).map((o) => o.name).join(", ") || "–"}: an bei ${interaktiv.join(", ") || "keinem Gerät"}`;
     const q = $("quellen");
     q.replaceChildren(el("tr", {}, el("th", {}, "Quelle"), el("th", {}, "Vorgabe")));
     for (const s of d.quellen) {
@@ -116,7 +119,7 @@
   async function history() {
     const g = state.data.geraete.find((x) => x.id === state.selected);
     if (!g) return;
-    $("verlauf-name").textContent = `– ${g.name}, 30 Tage`;
+    $("verlauf-name").textContent = `– ${g.name}, 7 Tage`;
     const data = await api("GET", `verlauf/${g.id}?n=100`);
     const t = $("verlauf");
     t.replaceChildren(el("tr", {}, ["Zeit", "Typ", "Titel", "Quelle", "Vertraulichkeit", "Ergebnis"].map((h) => el("th", {}, h))));
@@ -133,6 +136,8 @@
     const cv = $("vorschau-canvas"), img = $("vorschau-bild");
     if (g.profil === "picpak-400x300") {
       cv.hidden = true; img.hidden = false;
+      // Spec 040: Bild nur, solange es das zuletzt gelieferte ist (Speicher des Dienstes), sonst neu gerendert
+      img.onerror = () => { img.onerror = null; img.src = `${API}vorschau/${e.seq}`; };
       img.src = e.bild ? `${API}bild/${e.bild}` : `${API}vorschau/${e.seq}`;
       return;
     }
@@ -209,11 +214,11 @@
 
   async function load() {
     state.data = await api("GET", "uebersicht");
-    state.tailnet = state.data.zone === "tailnet";
+    state.tailnet = state.data.erweitern !== false;   // Spec 040: alles erlaubt, außer mit H1 von außen
     $("wer").textContent = `Angemeldet als ${state.data.akteur} · PicPak: ${state.data.modus.picpak === "upload" ? "Upload" : "Schatten (kein Upload)"}`;
     const h = $("hinweis");
     h.hidden = state.tailnet;
-    h.textContent = state.tailnet ? "" : "Von außen: ansehen und Rechte mindern (sperren, ausschalten). Anmelden, Einschalten und Freigaben erhöhen nur im Tailnet.";
+    h.textContent = state.tailnet ? "" : "Härtung H1: von außen nur ansehen und Rechte mindern (sperren, ausschalten). Anmelden, Einschalten und Freigaben erhöhen im Tailnet.";
     for (const b of document.querySelectorAll(".erweitert")) b.disabled = !state.tailnet;
     devices(); matrix();
     if (state.selected) history().catch(() => {});

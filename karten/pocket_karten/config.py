@@ -40,6 +40,8 @@ class Config:
     inbox_cmd: list[str] = field(default_factory=lambda: ["pocket-inbox"])
     remind_cmd: list[str] = field(default_factory=lambda: ["pocket-remind"])
     web_peer: str = ""                     # mit H1: nur diese Identität am Web-Socket
+    # Spec 040: mit Härtung H1 (POCKET_CONCIERGE_HARDENING=1) von außen nur ansehen und Rechte mindern
+    hardening: bool = False
     # Spec 025: Quellen, die eine Karte an genau ein Gerät richten dürfen (an_geraet)
     target_sources: tuple[str, ...] = ("dienst:pocket-eingang", "dienst:pocket-server")
     # Spec 025: Antworten auf Karten dieser Quellen gehen an deren Rollen-Socket statt an den Concierge
@@ -88,6 +90,7 @@ class Config:
             inbox_cmd=shlex.split(env.get("PKK_INBOX_CMD") or "pocket-inbox"),
             remind_cmd=shlex.split(env.get("PKK_REMIND_CMD") or "pocket-remind"),
             web_peer=env.get("PKK_WEB_PEER") or "",
+            hardening=(env.get("POCKET_CONCIERGE_HARDENING") or "0").strip() == "1",
             target_sources=tuple(x for x in _list(env.get("PKK_ZIEL_QUELLEN",
                                                          "dienst:pocket-eingang dienst:pocket-server"))
                                  if SOURCE_RE.fullmatch(x)),

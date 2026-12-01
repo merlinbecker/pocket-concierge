@@ -32,23 +32,22 @@ def test_typ_eingang_bei_interaktiven_geraeten_an(make):
     pd, _ = v.create_device("tailnet:test", "Neu", "playdate")
     pp, _ = v.create_device("tailnet:test", "Rahmen", "picpak", zugang="rahmen-zwei")
     assert v.is_on("eingang", pd) and not v.is_on("eingang", pp)
-    v.set_matrix("tailnet:test", "eingang", pd, False)
-    clone, _ = v.create_device("tailnet:test", "Kopie", "web", vorlage=pd)
-    assert not v.is_on("eingang", clone)                      # Vorlage hat Vorrang
+    with pytest.raises(KartenError) as e:                     # Spec 040: Overlays sind nicht schaltbar
+        v.set_matrix("tailnet:test", "eingang", pd, False)
+    assert e.value.status == 400 and e.value.code == "typ_fest"
 
 
-def test_nachruestung_einmalig_und_respektiert_aus(make, tmp_path):
+def test_overlay_folgt_der_art_nicht_der_tabelle(make):
+    """Spec 040: Zeilen der Tabelle matrix zählen für Overlays nicht (Altbestand mit eingang aus)."""
     v = make()
     pd, _ = v.create_device("tailnet:test", "Alt", "playdate")
-    v.store.x("DELETE FROM matrix WHERE typ='eingang'")
-    v.store.x("DELETE FROM meta WHERE k='typ_eingang_an'")
-    v.set_matrix("tailnet:test", "eingang", v.device_by_key(LEGACY_TOKEN)["id"], False)
+    legacy = v.device_by_key(LEGACY_TOKEN)["id"]
+    v.store.x("UPDATE matrix SET an=0 WHERE typ='eingang'")
+    pp, _ = v.create_device("tailnet:test", "Rahmen", "picpak", zugang="rahmen-zwei")
+    v.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES ('eingang', ?, 1)", (pp,))
     v2 = Verteiler(v.cfg, clock=v.clock, run=v.run, forward=v.forward)
-    assert v2.is_on("eingang", pd)
-    assert not v2.is_on("eingang", v.device_by_key(LEGACY_TOKEN)["id"])
-    v2.set_matrix("tailnet:test", "eingang", pd, False)
-    v3 = Verteiler(v.cfg, clock=v.clock, run=v.run, forward=v.forward)
-    assert not v3.is_on("eingang", pd)                         # nur einmal
+    assert v2.is_on("eingang", pd) and v2.is_on("eingang", legacy)
+    assert not v2.is_on("eingang", pp)
 
 
 def test_alte_datenbank_bekommt_spalte_ziel(tmp_path):
@@ -72,10 +71,10 @@ def test_quittung_nur_an_herkunftsgeraet(make):
     # Folgefassung ohne Angabe (z. B. „Verstanden“ des Servers) bleibt beim selben Gerät
     nxt = v.ingest("dienst:pocket-server", quittung(choices=False), job="m1")["karten"][0]
     assert nxt["zugestellt"] == [a]
-    # Matrix gilt auch am Zielgerät
-    v.set_matrix("tailnet:test", "eingang", a, False)
+    # Sperre gilt auch am Zielgerät (Overlays sind seit Spec 040 nicht schaltbar)
+    v.update_device("tailnet:test", a, zustand="gesperrt")
     out = v.ingest(EINGANG, quittung("m2"), ziel=a)["karten"][0]
-    assert out["zugestellt"] == [] and out["zurueckgehalten"][a] == "typ-aus"
+    assert out["zugestellt"] == [] and out["zurueckgehalten"][a] == "gesperrt"
 
 
 def test_ohne_oder_mit_unbekanntem_geraet_alle_mit_schalter_an(make):

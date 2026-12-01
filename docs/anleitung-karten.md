@@ -12,11 +12,13 @@ Der Kartenverteiler ([Spec 023](../specs/023-kartenverteiler/spec.md)) entscheid
 
 ## 2. Seite `/karten/`
 
-Nur für den Eigentümer. Im Tailnet darfst du alles; von außen nur ansehen und Rechte mindern (Gerät sperren, Schalter aus, Freigabe senken).
+Nur für den Eigentümer. Mit deiner GitHub-Anmeldung darfst du auch von außen alles, wie im Tailnet: koppeln, anlegen, einschalten, Freigabe erhöhen, entsperren ([Spec 040](../specs/040-karten-aufraeumen/spec.md), ADR 75). Nur mit Härtung H1 (`POCKET_CONCIERGE_HARDENING=1`) bleibt es von außen beim Ansehen und Mindern (Gerät sperren, Schalter aus, Freigabe senken); das Übrige dann im Tailnet. Schütze dein GitHub-Konto mit 2FA, am besten mit einem Hardware-Schlüssel: Wer deine Anmeldung übernimmt, könnte ein eigenes Gerät koppeln und vertrauliche Karten mitlesen.
 
 - **Gerät anmelden**: (a) Das Gerät zeigt einen Code (Gerätecode-Kopplung, z. B. der Playdate, Abschnitt 6), du gibst ihn ein. (b) „Dieser Browser“: der Browser wird ein eigenes Web-Gerät (Schlüssel im Cookie). (c) Gerät mit Schlüssel: Der Schlüssel erscheint genau einmal, z. B. für eine Entwickler-`config.lua` des Playdate (`token = "pkd_…"`, `playdate/README.md`). Ein PicPak braucht statt Schlüssel den Namen seines Broker-Zugangs. Für den Rabbit R1 gibt es die Art „Rabbit R1“ (Profil `r1-240x282`); beim Anlegen zeigt die Seite gleich den QR-Code für die Creation, im Browser erzeugt (Spec 035); Koppeln steht in der [Anleitung R1](anleitung-r1.md).
-- **Matrix**: Kartentyp × Gerät. Neue Typen sind überall aus, neue Geräte auch (außer mit Vorlage „wie Gerät X“). Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe. Ausnahme: Der Typ `eingang` (Quittungen der Eingangs-Queue) ist bei interaktiven Geräten (Web, Playdate) von Anfang an an, weil die Quittung nur an das Gerät geht, von dem die Eingabe kam, und dort die einzige Rückmeldung ist ([Spec 025](../specs/025-quittung-am-geraet/spec.md)). Schaltest du ihn bei einem Gerät aus, bekommt es keine Quittungen mehr.
-- **Verlauf**: 30 Tage je Gerät mit Vorschau, auch zurückgehaltene Karten mit Grund.
+- **Matrix**: nur noch `heute` (Tageskarte) und `abend` (Abendkarte) je Gerät; neue Geräte haben beide an, eine Vorlage „wie Gerät X“ überträgt nur diese zwei Schalter. Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe.
+- **Overlays** (eingeklappt, nur Anzeige): Alle anderen Karten, also `antwort`, `frage`, `eingang` (Quittungen, nur ans Herkunftsgerät, [Spec 025](../specs/025-quittung-am-geraet/spec.md)), `erinnerung`, `quota`, `test` und neue Typen einer Rolle, erscheinen bei Web, Playdate und R1 als Fenster über der Übersicht ([Spec 033](../specs/033-eine-ansicht/spec.md)) und sind dort immer an. Der Bilderrahmen bekommt sie nie. Ausschalten geht nicht mehr; ein Gerät, das gar nichts bekommen soll, sperrst du.
+- **Verlauf**: 7 Tage je Gerät mit Vorschau, auch zurückgehaltene Karten mit Grund. Beim Bilderrahmen zeigt die Vorschau das zuletzt gelieferte Bild, ältere rendert sie aus der Fassung neu (ohne „Stand HH:MM“).
+- **Aufbewahrung** (ADR 76): Der Kartenverteiler speichert keine Bilder. Fassungen und Zustellungen löscht er nach 7 Tagen, beim Start und dann alle 6 Stunden; es bleibt, was ein Gerät noch zeigt (je Gerät die letzte Tages- und Abendkarte, das Bild des Rahmens). Im Protokoll steht je Lauf `aufgeraeumt` mit den Zahlen. Ein Archiv der Tageskarten führt der Concierge.
 - **Testkarte** an ein einzelnes Gerät.
 
 ## 3. Umschalten (nur durch dich)
@@ -32,8 +34,8 @@ Danach jeweils `sudo pocket-update`. Empfohlene Reihenfolge: Playdate und Browse
 ## 4. Für Rollen
 
 ```bash
-pocket-card --job <id> --typ heute karte.json        # Typ bestimmt die Geräte (Matrix)
-pocket-card --job <id> --typ notiz --vertraulich -   # nie auf Geräten mit Freigabe „offen“
+pocket-card --job <id> --typ heute karte.json        # heute/abend: Geräte nach Matrix
+pocket-card --job <id> --typ notiz --vertraulich -   # Overlay: alle interaktiven Geräte mit Freigabe „vertraulich“
 ```
 
 Die Rolle erkennt der Kartenverteiler selbst. Antworten von Geräten (Auswahl, Abhaken) gehen an die Rolle, die die Karte geliefert hat: an den Concierge wie bisher als Auftrag, an andere Rollen per Inbox. Keine Zugangsdaten in Karten.
@@ -63,7 +65,7 @@ Die App „Pocket Concierge“ baut eine GitHub Action ([`pdx-build.yml`](../.gi
 
 Danach:
 
-4. In der **Matrix** beim neuen Gerät mindestens `heute` einschalten (dazu z. B. `antwort`, `frage`, `erinnerung`; `eingang` ist bei interaktiven Geräten schon an). Freigabe je nach Wunsch `offen` oder `vertraulich`.
+4. In der **Matrix** sind beim neuen Gerät `heute` und `abend` schon an, Antworten, Fragen, Quittungen und Erinnerungen kommen als Overlays von selbst. Freigabe je nach Wunsch `offen` oder `vertraulich`.
 5. **Prüfen**: Auf `/karten/` steht das Gerät nach dem ersten Abruf als online; die Tageskarte erscheint (auf dem Playdate als Rückfall-Ansicht: Datum und Phase, 3 Termine, 3 To-dos). ▲ ▼ oder die Kurbel (je gut 40° ein Schritt) wandern durch die To-dos, A öffnet „Aktionen“, A hakt ab, B schließt. Eine **Testkarte** an das Gerät zeigt, ob die Zustellung klappt.
 6. **Gemeinsames Token sperren**, wenn kein anderes Gerät es mehr nutzt: erst `PDC_KARTEN_MODE=karten` (Abschnitt 3), dann auf `/karten/` „Playdate (Bestand)“ sperren. Im Modus `parallel` gilt `PDC_TOKEN` am Server weiter, unabhängig vom Bestandsgerät.
 

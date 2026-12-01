@@ -5,6 +5,7 @@ import pytest
 from conftest import LEGACY_TOKEN, Clock, day_card
 
 from pocket_karten.core import KartenError, mark_item, sha
+from pocket_karten.typen import MATRIX_TYPES
 
 
 def ingest(v, card, source="rolle:concierge", **kw):
@@ -19,7 +20,8 @@ def device(v, art="playdate", freigabe="vertraulich", types=("heute", "notiz")):
     dev, key = v.create_device("tailnet:test", f"Test {art}", art, freigabe=freigabe,
                                zugang="rahmen-beispiel" if art == "picpak" else "")
     for t in types:
-        v.set_matrix("tailnet:test", t, dev, True)
+        if t in MATRIX_TYPES:      # Spec 040: alle anderen Typen sind Overlays (nach Art des Geräts)
+            v.set_matrix("tailnet:test", t, dev, True)
     return dev, key
 
 
@@ -29,7 +31,7 @@ def test_vertraulich_nie_auf_offenem_geraet(make):
     pp, _ = device(v, "picpak", "offen")
     a = ingest(v, day_card(), typ="heute")
     assert own(v, a["zugestellt"]) == {pd, pp}
-    b = ingest(v, {"title": "Notiz", "elements": [{"t": "text", "s": "privat"}]}, typ="notiz",
+    b = ingest(v, {"title": "Notiz", "elements": [{"t": "text", "s": "privat"}]}, typ="abend",
                vertraulichkeit="vertraulich")
     assert own(v, b["zugestellt"]) == {pd}
     assert b["zurueckgehalten"][pp] == "vertraulichkeit"
@@ -37,7 +39,7 @@ def test_vertraulich_nie_auf_offenem_geraet(make):
 
 def test_vorgabe_der_quelle_nur_verschaerfen(make):
     v = make(token="")
-    pp, _ = device(v, "picpak", "offen", types=("info",))
+    pp, _ = device(v, "playdate", "offen", types=("info",))
     r = ingest(v, {"title": "x", "elements": [{"t": "text", "s": "y"}]}, source="rolle:wissen", typ="info",
                vertraulichkeit="offen")
     assert r["vertraulichkeit"] == "vertraulich" and own(v, r["zugestellt"]) == set()
@@ -47,12 +49,16 @@ def test_vorgabe_der_quelle_nur_verschaerfen(make):
     assert own(v, r["zugestellt"]) == {pp}
 
 
-def test_neuer_typ_ist_aus(make):
+def test_neuer_typ_ist_overlay(make):
+    """Spec 040: Ein neuer Typ ist Overlay, also an interaktiven Geräten an und am Bilderrahmen aus."""
     v = make(token="")
     pd, _ = device(v)
+    pp, _ = device(v, "picpak", "offen")
     r = ingest(v, {"title": "Wetter", "elements": [{"t": "text", "s": "sonnig"}]}, typ="wetter")
-    assert own(v, r["zugestellt"]) == set() and r["zurueckgehalten"][pd] == "neuer-typ"
+    assert own(v, r["zugestellt"]) == {pd} and r["zurueckgehalten"][pp] == "typ-aus"
     assert v.store.one("SELECT 1 FROM typen WHERE name='wetter'")
+    assert [t["name"] for t in v.overview()["typen"]] == ["abend", "heute"]
+    assert "wetter" in [t["name"] for t in v.overview()["overlays"]]
 
 
 def test_typ_ableitung_und_karte_je_eintrag(make):
@@ -162,9 +168,9 @@ def test_interaktion_nur_interaktiv_und_zugestellt(make):
     v = make(token="")
     pd, key = device(v, types=("antwort",))
     pp, _ = device(v, "picpak", "offen", types=("antwort",))
-    other, okey = device(v, types=())
     a = ingest(v, {"title": "Frage", "kind": "question", "elements": [{"t": "text", "s": "?"}],
                    "choices": [{"label": "Ja", "value": "ja"}]})
+    other, okey = device(v, types=())   # erst danach angelegt: Karte nie zugestellt
     with pytest.raises(KartenError) as e:
         v.interaction(v.device(pp), {"id": "x1", "card": a["seq"], "action": "choose", "value": "ja"})
     assert e.value.status == 403
@@ -248,12 +254,12 @@ def test_testkarte_und_protokollkette(make):
     assert v.protocol()["kette"].startswith("gebrochen")
 
 
-def test_aufraeumen_nach_30_tagen(make):
+def test_aufraeumen_nach_7_tagen(make):
     clock = Clock()
     v = make(token="", clock=clock)
     pd, key = device(v, types=("antwort",))
     ingest(v, {"title": "alt", "elements": [{"t": "text", "s": "a"}]})
-    clock.tick(31 * 86400)
+    clock.tick(8 * 86400)      # Spec 040: 7 Tage
     b = ingest(v, {"title": "neu", "elements": [{"t": "text", "s": "b"}]})
     v.cleanup()
     assert [c["id"] for c in v.inbox(v.device_by_key(key), 0)["cards"]] == [b["seq"]]
