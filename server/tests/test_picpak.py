@@ -307,3 +307,13 @@ def test_endpoint_never_from_tailnet_or_public(server):
     r = local_client(main).get("/internal/render/picpak?key=heute-2026-12-02",
                                headers={"X-Card-Token": CARD_TOKEN, "X-Forwarded-For": "203.0.113.9"})
     assert r.status_code == 403
+
+
+def test_footer_stamp_right():
+    """Spec 036: „Stand HH:MM“ rechts in der Fußzeile, links bleibt „+n weitere“; ohne Stempel rechts leer."""
+    plain = rgb(picpak.render(day_card(5, 6), "gelb"))
+    stamped = rgb(picpak.render(day_card(5, 6), "gelb", "Stand 13:00"))
+    assert white(plain, (200, 265, 384, 284))
+    assert (0, 0, 0) in colors(stamped.crop((280, 266, 376, 283)))
+    assert plain.crop((0, 0, 280, 300)).tobytes() == stamped.crop((0, 0, 280, 300)).tobytes()
+    assert white(stamped, (384, 0, 400, 300)) and white(stamped, (0, 284, 400, 300)), "Rand bleibt weiß"

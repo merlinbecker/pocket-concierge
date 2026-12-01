@@ -180,7 +180,7 @@ def test_new_day_card_is_uploaded_with_broker_call(env):
     assert a[:5] == ["http", FRAME, "PUT", "/api/push/v1/frames/{frame_id}/image?dither=none", "--data-file"]
     assert "Content-Type: image/png" in a and "-v" in a
     state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
-    assert state["hash"] == c["sha"] and state["card"].startswith("heute-2026-12-01#")
+    assert state["hash"] and state["card"].startswith("heute-2026-12-01#")    # Hash ohne Stempel (Spec 036)
     assert state["last_result"] == "ok HTTP 200"
     assert any("etag e1" in line for line in p.logs)
     # gleiche Karte: kein zweiter Upload
@@ -219,8 +219,8 @@ def test_changes_between_upload_times_wait_for_next_time(env):
     assert len(calls) == 2
     nine = dt.datetime(2026, 12, 1, 9, 0, tzinfo=TZ)
     expected = hashlib.sha256(fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)),
-                                        "picpak-400x300", nine, "mittag")).hexdigest()
-    assert calls[1]["sha"] == expected      # letzter Stand („Drei“)
+                                        "picpak-400x300", nine, "mittag", "Stand 09:00")).hexdigest()
+    assert calls[1]["sha"] == expected      # letzter Stand („Drei“), mit „Stand 09:00“
     run(env, p, ts(2026, 12, 1, 10, 0))
     assert len(env.calls()) == 2            # gleiches Bild: kein Upload
 
@@ -386,7 +386,9 @@ def test_sealed_notifies_once_then_uploads_latest(env):
     assert len(msgs) == 1 and "versiegelt" in msgs[0] and FRAME in msgs[0]
     run(env, p, t + 5 * 300)
     assert len(env.calls()) == 6
-    latest = fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)), "picpak-400x300")
+    up = t + 5 * 300
+    latest = fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)), "picpak-400x300",
+                       dt.datetime(2026, 12, 1, 8, 0, tzinfo=TZ), "mittag", fp.stamp_text(up, TZ))
     assert env.calls()[-1]["sha"] == hashlib.sha256(latest).hexdigest()
     # nach Erfolg darf derselbe Fehler wieder melden (nächste Uploadzeit)
     env.add("heute-2026-12-01", "Drei")
@@ -615,3 +617,21 @@ def test_granted_parses_listing():
            "Anfragen:\n  #3   b-rahmen                     offen\nGeheimnisse (Namen):\n  c  PUT /x\n")
     assert fp.granted(out) == {"a-rahmen"}
     assert fp.granted("Freigaben:\n  (keine)\nAnfragen:\n") == set()
+
+
+def test_upload_has_stand_stamp_but_hash_without(env):
+    """Spec 036: hochgeladen wird das Bild mit „Stand HH:MM“; die Uhrzeit allein löst keinen Upload aus."""
+    env.add("heute-2026-12-01")
+    p = env.pusher()
+    run(env, p, ts(2026, 12, 1, 8, 0))
+    run(env, p, ts(2026, 12, 1, 9, 0))
+    run(env, p, ts(2026, 12, 1, 10, 0))
+    assert len(env.calls()) == 1
+    c = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
+    at = dt.datetime(2026, 12, 1, 8, 0, tzinfo=TZ)
+    stamped = fp.render(c, "picpak-400x300", at, "mittag", fp.stamp_text(ts(2026, 12, 1, 8, 0), TZ))
+    plain = fp.render(c, "picpak-400x300", at, "mittag")
+    assert env.calls()[0]["sha"] == hashlib.sha256(stamped).hexdigest() != hashlib.sha256(plain).hexdigest()
+    state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
+    assert state["hash"] == hashlib.sha256(plain).hexdigest()
+    assert fp.stamp_text(ts(2026, 12, 1, 13, 0), TZ) == "Stand 13:00"

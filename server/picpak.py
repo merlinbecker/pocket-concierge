@@ -559,7 +559,8 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
     return hidden
 
 
-def footer(c: Canvas, info: str, th: dict | None = None):
+def footer(c: Canvas, info: str, th: dict | None = None, stamp: str = ""):
+    """Fußzeile der Layout-Karten: links „+n weitere“, rechts optional „Stand HH:MM“ (Spec 036, nur beim Upload)."""
     th = th or THEMES[DEFAULT_THEME]
     fy, fh = DAY["FOOT_Y"], DAY["FOOT_H"]
     c.fill(X0, fy, X1 - X0, fh, WHITE)
@@ -567,6 +568,8 @@ def footer(c: Canvas, info: str, th: dict | None = None):
     c.save()
     c.clip_rect(X0, fy, X1 - X0, fh)
     draw_rich(c, info, X0 + PAD, fy + 2, 1000, BLACK)
+    if stamp:
+        txt(c, stamp, X1 - PAD - text_width(stamp, False), fy + 2, BLACK, False)
     c.restore()
 
 
@@ -632,7 +635,8 @@ def draw_elements(c: Canvas, card: dict, th: dict):
 
 # ---------- Einstieg ----------
 
-def render_canvas(card: dict | None, theme: str | None = None) -> Canvas:
+def render_canvas(card: dict | None, theme: str | None = None, stamp: str = "") -> Canvas:
+    """``stamp``: Text rechts in der Fußzeile der Layout-Karten, z. B. „Stand 13:00“ (Spec 036)."""
     th = THEMES[theme_name(theme)]
     c = Canvas()
     if not isinstance(card, dict):
@@ -642,20 +646,20 @@ def render_canvas(card: dict | None, theme: str | None = None) -> Canvas:
         day = card.get("day") if isinstance(card.get("day"), dict) else {}
         more = js_int(day.get("more"))
         n = (more if more and more > 0 else 0) + hidden
-        footer(c, f"+{n} weitere" if n > 0 else "", th)
+        footer(c, f"+{n} weitere" if n > 0 else "", th, stamp)
     else:
         draw_elements(c, card, th)
     return c
 
 
-def render(card: dict | None, theme: str | None = None) -> Image.Image:
+def render(card: dict | None, theme: str | None = None, stamp: str = "") -> Image.Image:
     """Karte (wie vom Server geprüft) → Palettenbild 400×300 mit vier Farben."""
-    return render_canvas(card, theme).img
+    return render_canvas(card, theme, stamp).img
 
 
-def render_png(card: dict | None, theme: str | None = None) -> bytes:
+def render_png(card: dict | None, theme: str | None = None, stamp: str = "") -> bytes:
     buf = io.BytesIO()
-    render(card, theme).save(buf, "PNG")
+    render(card, theme, stamp).save(buf, "PNG")
     return buf.getvalue()
 
 
