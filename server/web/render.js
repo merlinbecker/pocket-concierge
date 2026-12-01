@@ -3,8 +3,9 @@
 // choices erscheinen nicht im Inhalt, sondern als Overlay „Aktionen“ (Spec 012).
 // Zweites Profil picpak-400x300 (Spec 014, eigenes Layout seit Spec 021): E-Ink-Bilderrahmen, reine
 // Darstellung ohne Aktionen, Fokus und Overlay, 16 px weißer Rand, vier Farben (Themes rot und gelb),
-// 7 Listenzeilen in Layout-Karten. Eigener Zeichenweg drawPicpak; server/picpak.py zeichnet es pixelgleich
-// (Paritätstest mit server/tests/fixtures/picpak/); Änderungen am Profil immer an beiden Stellen.
+// 8 Listenzeilen in Layout-Karten (Spec 026, Schwerpunkt day.focus). Eigener Zeichenweg drawPicpak;
+// server/picpak.py zeichnet es pixelgleich (Paritätstest mit
+// server/tests/fixtures/picpak/); Änderungen am Profil immer an beiden Stellen.
 // Maße und Aufteilung wie playdate/source/renderer.lua. Tiles und Schrift kommen als Dateien im
 // Playdate-Format vom Server (Spec 010, assets/): Tileset std-table-16-16.png und die Bitmapschrift
 // pocket-8x16 (normal und fett, .fnt + Bildtabelle). Nach dem Zeichnen wird jedes Pixel per
@@ -18,7 +19,7 @@ const Render = (() => {
   // fixed: untere Liste an fester Stelle (3 + 3) statt direkt unter der oberen
   const PROFILES = {
     "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, rows: 6, max: 3, fixed: true },
-    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 7, max: 6, fixed: false },
+    "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, rows: 8, max: 7, focus: 5, fixed: false },
   };
   const ALIASES = { picpak: "picpak-400x300", playdate: "playdate-400x240" };
   const DEFAULT = PROFILES["playdate-400x240"];
@@ -265,14 +266,18 @@ const Render = (() => {
   // Zeilen der beiden Listen (Spec 014): zuerst je bis zu 3; im Profil mit freien Zeilen gehen diese
   // zuerst an die obere, dann an die untere Liste (je höchstens prof.max). Eine leere Liste belegt
   // eine Zeile für ihren Hinweis.
-  function dayRows(a, b, p) {
-    let x = Math.min(a, DAY.MIN), y = Math.min(b, DAY.MIN);
-    if (p.fixed) return [x, y];
-    let free = p.rows - Math.max(x, 1) - Math.max(y, 1);
-    const dx = Math.max(0, Math.min(free, Math.min(a, p.max) - x));
-    x += dx; free -= dx;
-    y += Math.max(0, Math.min(free, Math.min(b, p.max) - y));
-    return [x, y];
+  function dayRows(a, b, p, focus) {
+    if (p.fixed) return [Math.min(a, DAY.MIN), Math.min(b, DAY.MIN)];
+    // Schwerpunkt (Spec 026): bevorzugte Liste zuerst bis zu p.focus, freie Zeilen zuerst dorthin
+    const bottom = focus === "todos" || focus === "verschoben";
+    const n = [Math.min(a, bottom || !focus ? DAY.MIN : p.focus), Math.min(b, bottom ? p.focus : DAY.MIN)];
+    const want = [Math.min(a, p.max), Math.min(b, p.max)];
+    let free = p.rows - Math.max(n[0], 1) - Math.max(n[1], 1);
+    for (const i of bottom ? [1, 0] : [0, 1]) {
+      const d = Math.max(0, Math.min(free, want[i] - n[i]));
+      n[i] += d; free -= d;
+    }
+    return n;
   }
 
   // Lage des unteren Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der oberen Liste
@@ -443,7 +448,7 @@ const Render = (() => {
   const PP_DEFAULT_THEME = "rot";
   const PP_X0 = 16, PP_Y0 = 16, PP_X1 = 384, PP_Y1 = 284, PP_HEAD = 24;
   const PP = { BLOCK_W: 96, BLOCK_H: 60, WEEK_X: 132, WEEK_CW: 22, RIGHT_X: 292, RIGHT_W: 92,
-    BAND_Y: 76, SEC1: 82, ROW: 18, ROW_X: 44, GAP: 4, FOOT_Y: 264, FOOT_H: 20 };
+    BAND_Y: 76, SEC1: 81, ROW: 18, ROW_X: 44, GAP: 2, FOOT_Y: 264, FOOT_H: 20 };
 
   function themeOf(name) { return PP_THEMES[name] || PP_THEMES[PP_DEFAULT_THEME]; }
   function fill(c, x, y, w, h, color) { c.fillStyle = color; c.fillRect(x, y, w, h); }
@@ -499,7 +504,7 @@ const Render = (() => {
     ppHead(c, day, th);
     const summary = card.layout === "day-summary";
     const top = list(summary ? day.done : day.events), bottom = list(summary ? day.postponed : day.todos);
-    const [nx, ny] = dayRows(top.length, bottom.length, prof);
+    const [nx, ny] = dayRows(top.length, bottom.length, prof, typeof day.focus === "string" ? day.focus : null);
     const sec1 = PP.SEC1, sec2 = sec1 + PP.ROW + Math.max(nx, 1) * PP.ROW + PP.GAP;
     const hidden = top.length - nx + bottom.length - ny;
     const rx = PP.ROW_X, hintX = PP_X0 + 10, boxX = PP_X0 + 6;

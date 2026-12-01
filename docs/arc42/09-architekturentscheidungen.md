@@ -540,7 +540,7 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 *2026-11-30 · gilt ([Spec 021](../../specs/021-picpak-farbe/spec.md)); präzisiert ADR 36*
 
 - **Kontext:** Auf dem echten Rahmen schnitt die Blende Wochentage, Stempel und „+n weitere“ ab, und der Rahmen kann Farbe.
-- **Entscheidung:** Eigenes Layout mit 16 px weißem Rand (Nutzfläche 368×268), Listen 7 Zeilen; genau Schwarz, Weiß, Rot, Gelb als Paletten-PNG (`dither=none`); Schrift nur in lesbaren Kombinationen (geprüft); Themes `rot` (Standard) und `gelb` (`PDC_PICPAK_THEME`); eigener Zeichenweg `drawPicpak` in `render.js`, Parität über Referenzbilder je Theme.
+- **Entscheidung:** Eigenes Layout mit 16 px weißem Rand (Nutzfläche 368×268), Listen 7 Zeilen (seit ADR 64: 8); genau Schwarz, Weiß, Rot, Gelb als Paletten-PNG (`dither=none`); Schrift nur in lesbaren Kombinationen (geprüft); Themes `rot` (Standard) und `gelb` (`PDC_PICPAK_THEME`); eigener Zeichenweg `drawPicpak` in `render.js`, Parität über Referenzbilder je Theme.
 - **Begründung:** Eigenes Layout hält Playdate und Web unverändert.
 - **Verworfen:** Layout 400×240 verschieben und verkleinern; RGB-PNG; Farben per Dithering; nur ein Farbschema.
 
@@ -624,6 +624,15 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Begründung:** Die Quittung ist die einzige Rückmeldung auf eine eigene Eingabe und gehört nur auf das Gerät, von dem sie kam; die Regel „zunächst AUS“ schützt vor Rollen, die Geräte fluten, nicht vor der eigenen Quittung. Knöpfe wie „Parken“ sind Sache der Queue und sollen weder Auftrag noch Quota kosten.
 - **Verworfen:** Zielgerät per Name (nicht eindeutig, änderbar); Zielgerät für Rollen (sollen nach Matrix verteilen); Antworten über den Concierge (kostet Quota, wartet bei Pause); Typ `eingang` zunächst AUS (nach dem Umschalten sähe der Nutzer keine Quittung mehr).
 - **Preis:** Ohne bekanntes Gerät (Bestandstoken, Browser ohne Gerätecookie) geht die Quittung weiter an alle Geräte mit Typ `eingang` AN.
+
+### ADR 64 – PicPak mit 8 Listenzeilen und Schwerpunkt
+
+*2026-12-01 · gilt ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md)); präzisiert ADR 54*
+
+- **Kontext:** Auf dem Rahmen blieben unter der 7. Zeile 16 px frei; der Nutzer will an manchen Tagen mehr Termine, an anderen mehr To-dos sehen.
+- **Entscheidung:** 8 Zeilen zusammen. Optionales Feld `day.focus` (`termine`/`todos`, abends `erledigt`/`verschoben`): die gewählte Liste zuerst bis zu 5, die andere bis zu 3, freie Zeilen zuerst an die gewählte, je höchstens 7; ohne Feld je 3 und Vorrang oben. Platz: erster Abschnitt 1 px höher (y 81), Abstand zwischen den Listen 2 statt 4 px. Server behält 7 je Liste.
+- **Begründung:** Der Concierge kennt den Tag und wählt den Schwerpunkt; der Renderer bleibt dumm und rechnet nur die Regel. Playdate und Web ignorieren das Feld.
+- **Verworfen:** Zeilenhöhe 17 px (alles gedrängter, 16-px-Kästchen stoßen aneinander); feste Verteilung 4 + 4; Verteilung nach Anzahl ohne Wahl des Concierge.
 
 ## Verworfene Ansätze im Überblick
 

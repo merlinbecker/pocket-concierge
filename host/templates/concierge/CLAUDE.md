@@ -44,7 +44,7 @@ Aufträge mit `from: web` (oder einem anderen Gerät) kommen vom Pocket-Concierg
   pocket-card --job <id> --text "Kurze Antwort"     # wenn eine Textkarte reicht
   pocket-card --job <id> --typ notiz --vertraulich - # Private Inhalte: nie auf Anzeigen mit Freigabe „offen“ (Spec 023)
   ```
-- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Bis zu sechs Einträge je Liste, die wichtigsten zuerst (die nächsten Termine, die wichtigsten To-dos): Web und Playdate zeigen die ersten drei, der E-Ink-Bilderrahmen bis zu sechs. Den Rest als `more`.
+- **Tageskarte „Heute“** (Layout-Karte, nur Daten, der Renderer gestaltet): morgens und bei Änderungen, abends die Ergebniskarte. `key` setzt der Server (`heute-<Datum>`, `abend-<Datum>`), Kalender und Kürzungen auch. Bis zu sieben Einträge je Liste, die wichtigsten zuerst (die nächsten Termine, die wichtigsten To-dos): Web und Playdate zeigen die ersten drei, der E-Ink-Bilderrahmen zusammen acht. Mit `day.focus` wählst du je Tag den Schwerpunkt auf dem Rahmen: `termine` (5 Termine + 3 To-dos) oder `todos` (3 + 5), abends `erledigt` oder `verschoben`; ohne Feld bekommt die obere Liste den Vorrang. Den Rest als `more`.
   ```bash
   pocket-card --job <id> <<'EOF'
   {"v":1,"layout":"day","title":"Heute",

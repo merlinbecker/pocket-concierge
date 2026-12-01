@@ -71,9 +71,9 @@ def test_overflow_goes_to_more_and_texts_are_cut():
     c["day"]["todos"] += ["d", "e"]
     card, rep = check(c)
     d = card["day"]
-    # Spec 014: der Server behält bis zu 6 je Liste, more zählt nur den Rest
-    assert len(d["events"]) == 5 and len(d["todos"]) == 6
-    assert d["more"] == 4 + 2
+    # Spec 026: der Server behält bis zu 7 je Liste, more zählt nur den Rest
+    assert len(d["events"]) == 5 and len(d["todos"]) == 7
+    assert d["more"] == 3 + 2
     assert len(d["todos"][0]["s"]) <= cards.MAX_LINE and d["todos"][0]["s"].endswith("…")
     assert len(d["events"][0]["time"]) <= cards.MAX_TIME
     assert any("day.todos gekürzt" in r for r in rep) and not any("day.events gekürzt" in r for r in rep)
@@ -189,3 +189,28 @@ def test_pocket_card_route_and_echo_check(server):
     assert new["key"] == "heute-2026-12-02"
     assert new["day"]["todos"][0]["done"] is True
     assert [e for e in new["elements"] if e["t"] == "checklist"][0]["items"][0]["done"] is True
+
+
+def test_focus_is_checked_per_layout():
+    """Spec 026: day.focus termine|todos bzw. erledigt|verschoben, sonst ignoriert mit Hinweis."""
+    c = json.loads(json.dumps(DAY))
+    c["day"]["focus"] = " ToDos "
+    card, rep = check(c)
+    assert card["day"]["focus"] == "todos" and rep == []
+    for bad in ("verschoben", "irgendwas", 3):
+        c["day"]["focus"] = bad
+        card, rep = check(c)
+        assert "focus" not in card["day"] and any("day.focus" in r for r in rep)
+    s = {"v": 1, "layout": "day-summary", "day": {"date": "2026-12-02", "done": ["a"], "postponed": ["b"],
+                                                  "focus": "verschoben"}}
+    card, rep = check(s)
+    assert card["day"]["focus"] == "verschoben"
+    s["day"]["focus"] = "todos"
+    card, rep = check(s)
+    assert "focus" not in card["day"]
+    # Profil 400×240 und Rückfall-elements unverändert
+    c["day"]["focus"] = "todos"
+    with_focus, _ = check(c)
+    del c["day"]["focus"]
+    without, _ = check(c)
+    assert with_focus["elements"] == without["elements"]
