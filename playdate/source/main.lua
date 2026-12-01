@@ -142,7 +142,20 @@ end
 local function footer()
   if Recorder.recording then return string.format("● Aufnahme %.1f s", Recorder.seconds()) end
   if Recorder.processing then return "verarbeite Aufnahme …" end
-  if Outbox.pending() > 0 then return string.format("%d ausstehend · %s", Outbox.pending(), Outbox.info) end
+  -- Puffer (Wunsch des Nutzers 01.12.): „sende 12/48 KB · 2 warten“ bzw. „offline, … · 2 warten“
+  local wait = Outbox.waiting()
+  local waitText = wait > 0 and string.format("%d warten", wait) or nil
+  local sent, total = Outbox.progress()
+  if sent then
+    local s = string.format("sende %d/%d KB", math.ceil(sent / 1024), math.ceil(total / 1024))
+    return waitText and (s .. " · " .. waitText) or s
+  end
+  if Outbox.pending() > 0 then
+    local parts = {}
+    if Outbox.info ~= "" then parts[#parts + 1] = Outbox.info end
+    parts[#parts + 1] = waitText or string.format("%d ausstehend", Outbox.pending())
+    return table.concat(parts, " · ")
+  end
   if not Net.enabled then return "kein Netz" end
   return "bereit"
 end

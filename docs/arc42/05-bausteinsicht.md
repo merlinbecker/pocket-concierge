@@ -123,7 +123,7 @@ App „Pocket Concierge“ (`playdate/source/pdxinfo`, `bundleID` `io.github.poc
 | Baustein | Aufgabe |
 | --- | --- |
 | Recorder | Mikrofon → Sample → WAV; Downsampling auf ca. 8,8 kHz / 8 Bit |
-| Outbox | Offene Aufnahmen und Interaktionen; Chunking, Retry mit Backoff, Fortschritt |
+| Outbox | Offene Aufnahmen und Interaktionen als dauerhafter Puffer (datastore); Chunking, Retry mit Backoff 2–60 s ohne Netz, Fortschritt in der Fußzeile „sende 12/48 KB · 2 warten“ (Spec 028 A) |
 | Inbox | Polling `/inbox?since=`, lokaler Karten-Cache für Offline-Ansicht; gleicher `key` ersetzt die alte Fassung (Spec 028 A) |
 | Renderer | Interpretiert die Karten-DSL mit Systemschrift: `checklist` mit Kästchen und Fokus, `choices` nur im Overlay „Aktionen“ (Reihenfolge wie `render.js`), Layout-Karten über ihre Rückfall-`elements` (Spec 028 A) |
 | Asset-Cache | Tilesets und Bitmaps nach Hash |

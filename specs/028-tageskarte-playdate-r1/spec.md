@@ -35,6 +35,7 @@ Zwei Teile, zwei PRs:
 7. **Zugang**: Die Geräte-API ist weiterhin nur im Tailnet erreichbar (Spec 023, Annahme 4). Der Playdate braucht also wie bisher einen Weg ins Tailnet bzw. ins LAN des Servers; an diesem Weg ändert Teil A nichts.
 8. **Kein Serverteil, kein eigener Eingangsweg**: Server und Kartenverteiler nehmen `pkd_…` am Playdate schon an (`server/main.py`, `require_token`, `karten_target`); Teil A ändert nur den Client und die Doku. Aufnahmen (`/rec/…/done`) und Interaktionen laufen wie bei der Web-UI über pocket-server und damit über `submit_input` und die Weiche `PDC_EINGANG_MODE` in die Eingangs-Queue (Spec 024); Interaktionen mit Geräteschlüssel über den Kartenverteiler, der sie an `/internal/karten/interaktion` und damit an denselben Weg zurückgibt.
 9. **App-Name** (Nachtrag des Nutzers, 01.12.): Die Playdate-App heißt „Pocket Concierge“ statt „Claude Client“. `bundleID` `io.github.pocketconcierge.playdate`: umgekehrte Domain wie bisher (`io.github.…`), ohne Konto- oder Personennamen, mit Gerätesuffix, damit spätere Clients eigene IDs bekommen. Eine neue `bundleID` ist auf dem Gerät eine neue App: gespeicherte Karten und die Outbox der alten App werden nicht übernommen; die alte App danach löschen. Version 0.2.
+10. **Aufnahmen offline puffern** (Wunsch des Nutzers, 01.12.): Die Outbox des Playdate war schon ein dauerhafter Puffer (datastore, Aufnahme-ID, nummerierte Chunks, Wiederaufnahme über `GET /rec/{id}`, Backoff 2–60 s). Neu: Die Fußzeile zeigt während der Übertragung die Bytes („sende 12/48 KB“) und die wartenden Aufnahmen („2 warten“), ohne Netz „offline, neuer Versuch … · 2 warten“. Gesendet wird weiter im Hintergrund, eine Anfrage je Frame, nie während der Aufnahme. Doppelte Uploads erkennt der Server an der ID (abgeschlossene Aufnahme: `GET /rec/{id}` meldet den Zustand, `done` doppelt wird ignoriert; Teil B schreibt zusätzlich keine Chunks mehr zu abgeschlossenen Aufnahmen).
 
 
 ### Annahmen dieser Spec (Teil B)
@@ -103,6 +104,7 @@ Zwei Teile, zwei PRs:
 - **FR-A05**: Abhaken sendet `check`/`uncheck` mit `item`, idempotente Kennung, sofort vorgemerkt.
 - **FR-A06**: Gleicher `key` ersetzt die alte Karte; Ergebnis ersetzt Statuskarten des Jobs.
 - **FR-A07**: Anleitung zum Koppeln mit eigenem Schlüssel und zum Sperren des gemeinsamen Tokens.
+- **FR-A08**: Aufnahmen bleiben ohne Netz im Puffer; Fußzeile mit gesendeten/gesamten KB und wartenden Aufnahmen.
 - **FR-B01**: Kartenprofil `r1-240x282` im Referenz-Renderer mit Tageskarte hochkant (7 Zeilen, je bis zu 5, `day.focus`), generischen Karten auf 240 px, schmalem Overlay mit „Zurück“, eigenen Hinweisen.
 - **FR-B02**: R1-Creation unter `/r1/` (`clients/r1/`): Karten per SSE (Rückfall Abfrage), Aktionen und Abhaken über `/interaction`, Diktat 16 kHz `s16le` über `/rec/…` mit Ablage in IndexedDB, Bedienung über die R1-Ereignisse und Tastatur.
 - **FR-B03**: Geräteschlüssel nur in `X-Token`, aus dem Fragment oder der Eingabe, im Gerätespeicher; bei 401 wieder die Eingabe.
