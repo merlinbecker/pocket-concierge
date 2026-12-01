@@ -31,7 +31,8 @@ const Render = (() => {
     // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
     // fill/on (Nachtrag 01.12.): Flächen (Datumsblock, erster Termin, Fokus, Kopfzeile) in der Gehäusefarbe des R1
     // (Leuchtorange, Annahme #FF4F00), Schrift darauf Schwarz (Kontrast ≈ 6,4:1); Papier bleibt Weiß.
-    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 1, fixed: false, nowInline: true,
+    // R1 (Nachtrag 01.12.): Abschnitt „Gerade dran“ mit Überschrift wie Termine und To-dos, darunter eine Zeile
+    "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 1, fixed: false,
       fill: "#ff4f00", on: "#000",
       compact: true, hint: "Taste: Aktionen", open: "Rad wählen · Taste ok", back: true,
       idle: ["Taste halten und sprechen", "Rad: Karten und Einträge"] },

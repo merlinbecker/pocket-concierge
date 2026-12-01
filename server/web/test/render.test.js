@@ -451,7 +451,7 @@ test("Zeilenregel der Layout-Karten: fest 3 + 3 (Spec 032)", async () => {
   assert.deepEqual(rows(2, 2), [2, 2]);
 });
 
-test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 1, Web 400×240 eine Zeile; day.focus ohne Wirkung", async () => {
+test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 Kopf + 1, Web 400×240 eine Zeile; day.focus ohne Wirkung", async () => {
   const { Render } = await loadRender();
   const now = { ...day, day: { ...day.day, focus: "todos", now: [{ s: "Erstes Thema" }, { s: "Zweites Thema" }, { s: "Drittes" }] } };
   const texts = (log) => log.filter((l) => l[0] === "drawImage" && l[3] !== 16).length;
@@ -464,16 +464,16 @@ test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 1, Web 400×240 eine
   assert.ok(202 + 16 <= Render.H - Render.FOOTER, "Zeile über der Fußzeile");
   assert.ok(texts(a) > texts(b), "Text von Gerade dran gezeichnet");
   assert.equal(outA.focusables.length, 3, "nicht fokussierbar");
-  // R1: eine Zeile ohne Kopf, Symbol davor (zwei passten nicht), über der Fußzeile
+  // R1: Abschnittskopf wie Termine und To-dos, darunter eine Zeile, über der Fußzeile
   const r = [];
   const out = Render.draw(fakeCanvas(r), now, { scroll: 0, focus: 0, actions: null }, nav, "r1");
   inR1(r);
   assert.deepEqual(local(nowTiles(r)), [{ cell: Render.TILE.NOW, dx: 4, dy: 224 }]);
-  assert.ok(224 + 16 <= 282 - Render.FOOTER, "Zeile über der Fußzeile");
+  assert.ok(224 + 2 * 16 <= 282 - Render.FOOTER, "Kopf und Zeile über der Fußzeile");
   assert.equal(out.focusables.length, 3);
   const r0 = [];
   Render.draw(fakeCanvas(r0), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
-  assert.equal(texts(r) - texts(r0), "Erstes Thema".length - 1, "nur der erste Eintrag, kein Kopf");
+  assert.equal(texts(r) - texts(r0), "GERADE DRAN".length + "Erstes Thema".length - 2, "Kopf und erster Eintrag");
   // picpak: zwei Einträge, Icon bei y 213
   const p = [];
   Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
