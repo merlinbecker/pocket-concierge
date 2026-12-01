@@ -218,3 +218,20 @@ def test_uebersicht(make):
     names = [t["name"] for t in o["themen"]]
     assert names[0] == "" and "x" in names
     assert o["status"]["triage_offen"] == 1
+
+
+def test_sprache_nach_fehler_erneut_transkribieren(make):
+    """Durchstich 01.12.: Transkriptionsfehler bleibt sichtbar (error), „wieder einreihen“ transkribiert erneut."""
+    q = make(max_attempts=3)
+    q.submit(SERVER, {"art": "sprache", "id": "v9", "audio": "/x/v9/audio.wav"})
+    q.transcript(SERVER, "v9", error="Transkription fehlgeschlagen (HTTP 402)", final=True)
+    assert q.show("v9")["zustand"] == "error" and q.status()["zustaende"]["error"] == 1
+    assert q.action("rolle:concierge", "v9", "requeue")["zustand"] == "received"
+    e = q.show("v9")
+    assert e["versuche"] == 0 and [a["id"] for a in q.open_audio()] == ["v9"]
+    q.transcript(SERVER, "v9", text="Jetzt mit Guthaben")
+    assert q.show("v9")["zustand"] == "transcribed"
+    # Text-Einträge im Fehler werden wie bisher wieder eingereiht
+    q.submit(SERVER, {"art": "text", "id": "t9", "text": "Hallo"})
+    q.action("rolle:concierge", "t9", "error", reason="kaputt")
+    assert q.action("rolle:concierge", "t9", "requeue")["zustand"] == "queued"

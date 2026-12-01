@@ -699,9 +699,19 @@ def transcribe_for_queue(rec_id: str) -> None:
         except Exception as e:  # noqa: BLE001  nie Details eines fremden Dienstes auf die Karte
             reason = str(e) if isinstance(e, stt.SttError) else "Transkription fehlgeschlagen"
             log.error("Transkription %s fehlgeschlagen: %s", rec_id, type(e).__name__)
-            out = eingang_client.transcript(rec_id, error=reason)
+            # Dauerhafte Fehler (HTTP 4xx außer 429, z. B. 402 ohne Guthaben, 401 falscher Key) sofort als Fehler
+            # in der Queue; vorübergehende (Netz, 5xx, 429, Tresor) bis zu PQE_MAX_VERSUCHE automatisch.
+            final = bool(re.search(r"HTTP 4(?!29)\d\d", reason))
+            out = eingang_client.transcript(rec_id, error=reason, final=final)
+            key = {"key": f"eingang-{rec_id}", "topic": "eingang"}
             if out.get("zustand") == "error":
-                emit(rec_id, error_card("Transkription", reason))
+                emit(rec_id, {**status_card("Transkription", reason, "error"), **key,
+                              "elements": [{"t": "text", "s": cardlib.clean(reason, 120)},
+                                           {"t": "text", "s": "Aufnahme bleibt in der Eingangs-Queue; erneut über "
+                                                              "„wieder einreihen“ auf /eingang/."}]})
+            else:
+                emit(rec_id, {**status_card("Transkription wiederholt", f"{reason}. Neuer Versuch in 2 Minuten."),
+                              **key})
             return
         if not text:
             eingang_client.transcript(rec_id, error="nichts verstanden", final=True)

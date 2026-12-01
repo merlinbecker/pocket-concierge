@@ -32,6 +32,8 @@ sudo pocket-eingang-mode inbox    # Rückweg, startet pocket-server neu
 
 Komplette Prüfung nach dem Umschalten: [Prüfliste Durchstich über die Web-Ansicht](pruefliste-durchstich.md).
 
+**Transkription gescheitert** (z. B. Mistral ohne Guthaben, HTTP 402): Der Eintrag steht auf „Fehler“, das Audio bleibt. Nach der Ursache (Guthaben, Key, Freigabe) auf `/eingang/` „wieder einreihen“ bzw. `pocket-queue requeue <id>`: pocket-server transkribiert ihn innerhalb von 2 Minuten erneut.
+
 ## 3. Die Seite `/eingang/`
 
 - **Eingang:** Einträge nach Thema, mit Platz, Zustand (abgelegt → transkribiert → eingeordnet → wartet → in Arbeit → erledigt, geparkt oder Fehler), Gerät, Zeit, Text bzw. Transkript und Einordnung der Triage. Umordnen per Ziehen (auch in ein anderes Thema) oder mit ↑ ↓; Themen mit den Pfeilen im Kopf. Knöpfe: dringend, parken, einreihen, erledigt, zusammenlegen (andere Einträge anhaken, dann beim Ziel „zusammenlegen“), Verlauf.

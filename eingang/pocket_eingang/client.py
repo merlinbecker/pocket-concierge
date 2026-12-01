@@ -167,7 +167,8 @@ def queue_main(argv: list[str]) -> int:
             return 0
         z = st["zustaende"]
         print(f"Eingangs-Queue: {z['queued']} wartend ({st.get('dringend', 0)} dringend), {z['in_progress']} in Arbeit, "
-              f"{z['parked']} geparkt, {z['error']} Fehler, {st['triage_offen']} vor der Triage; "
+              f"{z['parked']} geparkt, {z['error']} Fehler, {st['triage_offen']} vor der Triage, "
+              f"{z['received'] + z['transcribed']} vor der Einordnung (Transkription bzw. Triage); "
               f"Quota {st.get('quota')}, Triage {st.get('triage')}")
         if st["themen"]:
             print("Wartend je Thema: " + ", ".join(f"{k} {v}" for k, v in st["themen"].items()))
