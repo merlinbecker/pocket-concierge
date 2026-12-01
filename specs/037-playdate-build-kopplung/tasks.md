@@ -30,5 +30,5 @@
 
 ## Offen
 
-- [ ] T013 CI „Playdate build“ grün nach dem Push (SC-001)
+- [x] T013 CI „Playdate build“ grün nach dem Push (SC-001, PR #17)
 - [ ] T014 Koppeln am echten Playdate über den öffentlichen Eingang (SC-003)
