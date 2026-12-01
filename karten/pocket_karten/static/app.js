@@ -157,7 +157,7 @@
   }
 
   // ---------- Formulare ----------
-  function showKey(text) { const k = $("schluessel"); k.hidden = false; k.textContent = text; }
+  function showKey(text) { hideR1Qr(); const k = $("schluessel"); k.hidden = false; k.textContent = text; }
 
   function form(id, fn) {
     $(id).addEventListener("submit", (ev) => {
@@ -169,9 +169,43 @@
 
   form("f-code", (d) => api("POST", "kopplung", d).then((r) => showKey(`Gerät ${r.geraet} angemeldet. Es holt seinen Schlüssel jetzt selbst ab.`)));
   form("f-browser", (d) => api("POST", "browser", d).then((r) => showKey(`Dieser Browser ist jetzt das Gerät ${r.geraet}. Die Web-UI unter /concierge/ nutzt es nach dem Neuladen.`)));
-  form("f-neu", (d) => api("POST", "geraete", Object.assign(d, { gaeste: !!d.gaeste })).then((r) => showKey(r.schluessel
-    ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):\n${r.schluessel}`
-    : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`)));
+  form("f-neu", (d) => api("POST", "geraete", Object.assign(d, { gaeste: !!d.gaeste })).then((r) => {
+    if (r.schluessel && d.art === "r1") {
+      showKey(`Schlüssel für ${r.geraet} (nur jetzt sichtbar; zum Eintippen am R1, falls der QR-Code nicht geht):\n${r.schluessel}`);
+      showR1Qr(r.schluessel);
+    } else showKey(r.schluessel
+      ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):\n${r.schluessel}`
+      : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`);
+  }));
+
+  // ---------- QR-Code für den Rabbit R1 (Spec 035) ----------
+  // Der Schlüssel lebt nur in dieser Closure und im DOM, bis „ausblenden“ oder Neuladen; nie im
+  // Browser-Speicher, in der Adresse, im Protokoll oder in einer Anfrage. Erzeugt wird lokal mit vendor/qrcode.js.
+  let r1Key = "";
+  function drawR1Qr() {
+    const box = $("r1qr-bild"), err = $("r1qr-fehler");
+    box.replaceChildren(); err.textContent = "";
+    if (!r1Key) return;
+    try { box.append(R1Qr.svg(document, R1Qr.text($("r1qr-url").value.trim(), r1Key))); }
+    catch (e) { err.textContent = e.message; }
+  }
+  function showR1Qr(key) {
+    r1Key = key;
+    const url = $("r1qr-url");
+    if (!url.value) url.value = `${location.origin}/r1/`;
+    $("r1qr").hidden = false;
+    drawR1Qr();
+  }
+  function hideR1Qr() {
+    r1Key = "";
+    $("r1qr-bild").replaceChildren();
+    $("r1qr").hidden = true;
+  }
+  $("r1qr-url").addEventListener("input", drawR1Qr);
+  $("r1qr-aus").addEventListener("click", () => {
+    hideR1Qr();
+    const k = $("schluessel"); k.textContent = ""; k.hidden = true;
+  });
 
   async function load() {
     state.data = await api("GET", "uebersicht");

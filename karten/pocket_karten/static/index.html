@@ -48,6 +48,15 @@
       </form>
     </div>
     <pre id="schluessel" class="schluessel" hidden></pre>
+    <div id="r1qr" class="kasten r1qr" hidden>
+      <h3>QR-Code für den Rabbit R1</h3>
+      <p class="warn">Mit dem R1 scannen, nicht fotografieren oder teilen: Der Code enthält den Geräteschlüssel. Danach ausblenden.</p>
+      <div id="r1qr-bild" class="r1qr-bild"></div>
+      <p id="r1qr-fehler" class="warn"></p>
+      <label>Adresse der Creation (öffentlicher Eingang, z. B. mit :8443) <input id="r1qr-url" type="url" autocomplete="off" spellcheck="false"></label>
+      <p class="leise">Erzeugt nur hier im Browser; der Schlüssel steht im Fragment (#k=…) und geht nie an den Server. Alternative: <code>tools/r1_qr.py</code>.</p>
+      <button id="r1qr-aus" type="button">ausblenden</button>
+    </div>
   </section>
   <section>
     <h2>Matrix</h2>
@@ -70,6 +79,8 @@
   </section>
 </main>
 <script src="/concierge/render.js"></script>
+<script src="qrcode.js"></script>
+<script src="r1qr.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

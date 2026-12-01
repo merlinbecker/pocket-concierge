@@ -8,7 +8,7 @@ Der Rabbit R1 zeigt die Karten des Kartenverteilers, vor allem die Tageskarte, a
 
 - Den öffentlichen Eingang über Tailscale Funnel (wie für die Anmeldung mit GitHub, [Anleitung](anleitung-github-login.md)); der R1 ist nicht im Tailnet. Adresse im Folgenden `https://<maschine>.<tailnet>.ts.net[:8443]` – mit `:8443`, solange der öffentliche Eingang dort liegt.
 - Den Kartenverteiler ([Anleitung](anleitung-karten.md)).
-- Auf deinem Rechner `qrencode` (z. B. `apt install qrencode`) für den QR-Code. **Nie einen Online-Generator** (auch nicht den von rabbit): Der QR-Code enthält den Geräteschlüssel.
+- Für den QR-Code nichts weiter: `/karten/` zeichnet ihn beim Anlegen selbst im Browser (Spec 035). Nur für den Weg über das Terminal brauchst du auf deinem Rechner `qrencode` (z. B. `apt install qrencode`). **Nie einen Online-Generator** (auch nicht den von rabbit): Der QR-Code enthält den Geräteschlüssel.
 
 ## 1. Öffentliche Geräte-API einschalten (nur durch dich)
 
@@ -25,24 +25,26 @@ Zurück: beide Werte auf `0` (oder Zeilen löschen), `sudo pocket-update`.
 
 ## 2. Gerät anlegen
 
-1. Auf `/karten/` (im Tailnet) **Gerät mit Schlüssel**: Art **Rabbit R1**, Name z. B. „R1“. Profil `r1-240x282`, interaktiv, Push wie die Web-UI. Der Schlüssel `pkd_…` erscheint genau einmal; lass die Seite offen, bis der QR-Code fertig ist.
+1. Auf `/karten/` (im Tailnet) **Gerät mit Schlüssel**: Art **Rabbit R1**, Name z. B. „R1“. Profil `r1-240x282`, interaktiv, Push wie die Web-UI. Der Schlüssel `pkd_…` erscheint genau einmal, darunter gleich der QR-Code (Schritt 3); lass die Seite offen, bis der R1 gekoppelt ist.
 2. **Matrix**: beim R1 mindestens `heute` einschalten, dazu nach Wunsch `antwort`, `frage`, `erinnerung` (`eingang` ist schon an, damit Diktate eine Quittung bekommen). Freigabe `offen` oder `vertraulich`.
 
 ## 3. QR-Code erzeugen
 
-Auf deinem Rechner im Repo (der Schlüssel wird abgefragt, nicht als Argument übergeben):
+**Weg A – direkt auf `/karten/` (empfohlen, [Spec 035](../specs/035-r1-qr-karten/spec.md)):** Nach dem Anlegen eines Rabbit R1 zeigt die Seite unter dem Schlüssel den QR-Code. Er entsteht nur in deinem Browser (Bibliothek `qrcode-generator`, vom Kartenverteiler selbst ausgeliefert, kein fremder Dienst); der Schlüssel geht dabei durch kein Terminal und keinen Agenten und wird nirgends gespeichert. Das Feld **Adresse der Creation** ist mit der Adresse der Seite vorbelegt (`https://<maschine>.<tailnet>.ts.net/r1/`). Liegt der öffentliche Eingang noch auf `:8443`, ergänze den Port dort; der QR-Code passt sich sofort an. Mit dem R1 scannen, nicht fotografieren oder teilen, danach **ausblenden**.
+
+**Weg B – im Terminal mit `tools/r1_qr.py`:** Auf deinem Rechner im Repo (der Schlüssel wird abgefragt, nicht als Argument übergeben):
 
 ```bash
 python3 tools/r1_qr.py --url https://<maschine>.<tailnet>.ts.net[:8443]/r1/
 ```
 
-Das Werkzeug baut den Inhalt wie der QR-Generator des Creations SDK (JSON mit `title`, `url`, `description`, `iconUrl`, `themeColor`) und zeichnet ihn mit `qrencode` ins Terminal (`--png datei.png` für eine Bilddatei, `--json` nur das JSON). Der Schlüssel steht im Fragment der URL (`…/r1/#k=pkd_…`): Er geht nie an den Server und in kein Protokoll.
+Beide Wege bauen denselben Inhalt wie der QR-Generator des Creations SDK (JSON mit `title`, `url`, `description`, `iconUrl`, `themeColor`, Fehlerkorrektur L); das Werkzeug und zeichnet ihn mit `qrencode` ins Terminal (`--png datei.png` für eine Bilddatei, `--json` nur das JSON). Der Schlüssel steht im Fragment der URL (`…/r1/#k=pkd_…`): Er geht nie an den Server und in kein Protokoll.
 
 ## 4. Koppeln
 
 1. Den QR-Code mit dem R1 scannen (Kamera bzw. „Creation hinzufügen“ in rabbitOS). Der R1 öffnet die Creation; sie übernimmt den Schlüssel in den verschlüsselten Speicher des R1 (`creationStorage.secure`, sonst `localStorage`) und entfernt ihn sofort aus der Adresse.
 2. Die Creation zeigt „bereit“ und die Karten. Auf `/karten/` ist der R1 jetzt verbunden; eine **Testkarte** an das Gerät prüft die Zustellung.
-3. QR-Bild bzw. Terminalausgabe löschen.
+3. QR-Code auf `/karten/` ausblenden bzw. QR-Bild oder Terminalausgabe löschen.
 
 Ohne QR-Code geht es auch: `/r1/` am R1 öffnen und den Schlüssel einmal eintippen.
 

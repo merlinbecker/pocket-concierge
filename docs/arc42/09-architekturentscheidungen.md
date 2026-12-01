@@ -682,6 +682,16 @@ Die Entscheidungen dieses Blocks fielen alle am 2026-11-30, teils in mehreren Ko
 - **Verworfen:** Fußzeile weglassen (der Hinweis „+n weitere“ ist bei 3 + 3 häufig); immer 16 px (die übliche Karte würde ohne Grund gedrängter); `now` auch auf der Abendkarte (Rückblick, kein „gerade“); `focus` mit Hinweis ablehnen (alte Karten des Concierge erzeugten Lärm im Prüfbericht).
 - **Preis:** Zwei Zeilenhöhen je nach Inhalt; mehr als 3 Einträge je Liste sieht man nur noch als „+n weitere“.
 
+### ADR 71 – QR-Code des R1 im Browser auf /karten/
+
+*2026-12-01 · gebaut ([Spec 035](../../specs/035-r1-qr-karten/spec.md)); ergänzt ADR 66*
+
+- **Kontext:** Der QR-Code für die R1-Creation enthält den Geräteschlüssel. Bisher musste der Nutzer den einmal angezeigten Schlüssel kopieren und auf seinem Rechner `tools/r1_qr.py` mit `qrencode` aufrufen; der Schlüssel ging dabei durch Zwischenablage und Terminal und, wenn ein Agent half, durch dessen Sitzung.
+- **Entscheidung:** `/karten/` zeichnet beim Anlegen eines `r1` den QR-Code selbst, im Browser, mit `qrcode-generator` 2.0.4 (MIT) als unveränderter Datei unter `karten/pocket_karten/static/vendor/` (Herkunft und SHA-256 daneben). Inhalt wie `r1_qr.py`, Adresse aus `location`, im Feld anpassbar (Port des öffentlichen Eingangs). SVG über das DOM, CSP unverändert. `r1_qr.py` bleibt als zweiter Weg.
+- **Begründung:** Der Schlüssel entsteht im Browser und bleibt dort; nichts muss kopiert werden. Eine verbreitete Bibliothek in einer Datei ist weniger eigener, ungeprüfter Code als ein eigener Encoder; der Test dekodiert ihr Muster unabhängig und vergleicht den Inhalt mit `r1_qr.py`.
+- **Verworfen:** Bibliothek per CDN (fremder Dienst, CSP lockern); Online-Generator (Schlüssel bei Dritten); eigener Encoder (mehr Code); QR-Bild vom Server (Schlüssel in einer weiteren Antwort, kein Gewinn); Adresse fest aus `location` (Tailnet-Adresse passt nicht, solange der öffentliche Eingang auf `:8443` liegt).
+- **Preis:** 56 KB Fremdcode im Repo, Aktualisierung von Hand nach `vendor/README.md`.
+
 ## Verworfene Ansätze im Überblick
 
 Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
@@ -729,3 +739,4 @@ Sortiert nach Datum. „Vertagt“ heißt: nicht jetzt, später möglich.
 | R1-Creation in eigenem Repo oder auf GitHub Pages; gemeinsames Token oder Gerätecode-Kopplung von außen; Schlüssel im Query-String | 2026-12-01 | zweite Herkunft und Kopien; altes Geheimnis bzw. anonyme Anfragen im Internet; Protokolle | 66 |
 | Mistral-Key in `server.env`; Provider `voxtral-broker`; eigener Transkriptionsdienst | 2026-12-01 | Key für alle Prozesse der Kennung lesbar; doppelte Einstellungen; Audio zwischen Diensten | 67 |
 | Schwerpunkt `day.focus` mit 8 Zeilen; Fußzeile weglassen; `now` auf der Abendkarte | 2026-12-01 | wechselnde Aufteilung; „+n weitere“ ist häufig; Rückblick hat kein „gerade“ | 69 |
+| QR-Bibliothek per CDN; eigener QR-Encoder; QR-Bild vom Server | 2026-12-01 | fremder Dienst und lockere CSP; mehr eigener Code; Schlüssel in weiterer Antwort | 71 |

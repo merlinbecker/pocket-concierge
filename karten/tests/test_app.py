@@ -144,6 +144,19 @@ def test_ui_csrf_und_zone(make):
     assert page.status_code == 200 and page.headers["x-frame-options"] == "DENY"
 
 
+def test_ui_r1_qr_lokal(make):
+    """Spec 035: QR-Bibliothek und R1-Teil kommen vom Kartenverteiler selbst, unter derselben CSP."""
+    v = make(token="")
+    w, _h = web_client(v, TAILNET)
+    page = w.get("/karten/", headers=TAILNET).text
+    assert '<script src="qrcode.js">' in page and '<script src="r1qr.js">' in page
+    for name in ("qrcode.js", "r1qr.js"):
+        r = w.get(f"/karten/{name}", headers=TAILNET)
+        assert r.status_code == 200 and "javascript" in r.headers["content-type"]
+        assert r.headers["content-security-policy"].startswith("default-src 'self'")
+    assert w.get("/karten/vendor/README.md", headers=TAILNET).status_code == 404
+
+
 def test_vorschau_und_verlauf(make):
     v = make(token="")
     dev, _ = v.create_device("admin", "pd", "playdate")

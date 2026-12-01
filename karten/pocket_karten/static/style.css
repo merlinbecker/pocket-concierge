@@ -34,3 +34,6 @@ button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-all
 @media (max-width: 900px) { .verlauf { grid-template-columns: 1fr; } }
 .vorschau canvas, .vorschau img { width: 400px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rand); background: #fff; }
 tr.gewaehlt td { background: var(--kasten); }
+.r1qr { margin-top: 12px; max-width: 420px; }
+.r1qr-bild svg { display: block; width: 100%; max-width: 360px; height: auto; background: #fff; }
+.r1qr-bild:empty { display: none; }
