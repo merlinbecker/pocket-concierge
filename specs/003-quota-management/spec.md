@@ -1,5 +1,8 @@
 # Feature Specification: Quota-Management
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt unverändert.
+
 **Feature Branch**: `003-quota-management` (Spec-Ordner; Branch nach Wahl der Bau-Rolle)
 
 **Created**: 2026-11-28

@@ -1,5 +1,8 @@
 # Feature Specification: Automatischer Upload der Karten auf den Bilderrahmen
 
+> **Status:** ersetzt durch Spec 039 · Stand 2026-12-01  
+> Der Upload zu festen Zeiten weicht dem Abruf beim Aufwachen des Rahmens ([Spec 039](../039-karte-bei-abruf/spec.md)). Bis der Nutzer `POCKET_CONCIERGE_KARTEN_PICPAK=pull` setzt, lädt `pocket-frame-push` weiter hoch, nur die Tageskarte.
+
 > **Wird durch [Spec 023 (Kartenverteiler)](../023-kartenverteiler/spec.md) abgelöst:** Die Regeln (Rahmentag 05:30, 60 s, Hash, Fehlerwege) leben im PicPak-Adapter des Kartenverteilers weiter. Bis der Nutzer `POCKET_CONCIERGE_KARTEN_PICPAK=upload` setzt, bleibt `pocket-frame-push` zuständig.
 
 **Feature Branch**: `main`

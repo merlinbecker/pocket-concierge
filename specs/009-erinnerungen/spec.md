@@ -1,5 +1,8 @@
 # Feature Specification: Erinnerungen
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Erinnerungen, die der Nutzer stellt, gelten. Einen eigenen Wecker für den Concierge gibt es nicht (Spec 038 verworfen, PR #18 geschlossen): Er wird nie von selbst tätig.
+
 **Feature Branch**: `main` (kleines Vorhaben, kein eigener Branch, wie Spec 001)
 
 **Created**: 2026-11-28

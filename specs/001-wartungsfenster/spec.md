@@ -1,5 +1,8 @@
 # Feature Specification: Nächtliches Wartungsfenster
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt unverändert: nächtliches Wartungsfenster mit `pocket-maintenance`, verschiebbar.
+
 **Feature Branch**: `main` (kleines Vorhaben, kein eigener Branch)
 
 **Created**: 2026-11-28
