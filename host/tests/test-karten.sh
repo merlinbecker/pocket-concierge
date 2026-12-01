@@ -48,6 +48,12 @@ check "Standard: frame-push gewünscht" "karten_frame_push_wanted"
 POCKET_CONCIERGE_KARTEN_PICPAK=upload karten_apply
 check "upload: frame-push aus" "grep -q 'disable --now pocket-frame-push.service' '$WORK/systemctl.log'"
 check "upload: frame-push nicht gewünscht" "! POCKET_CONCIERGE_KARTEN_PICPAK=upload karten_frame_push_wanted"
+# pull (Spec 039): der Rahmen holt selbst ab, frame-push ebenfalls aus
+: > "$WORK/systemctl.log"
+POCKET_CONCIERGE_KARTEN_PICPAK=pull karten_apply
+check "pull: frame-push aus" "grep -q 'disable --now pocket-frame-push.service' '$WORK/systemctl.log'"
+check "pull: frame-push nicht gewünscht" "! POCKET_CONCIERGE_KARTEN_PICPAK=pull karten_frame_push_wanted"
+check "pull: Modus pull" "[[ \$(POCKET_CONCIERGE_KARTEN_PICPAK=pull karten_picpak_mode) == pull ]]"
 check "Unbekannter Wert gilt als schatten" "[[ \$(POCKET_CONCIERGE_KARTEN_PICPAK=quatsch karten_picpak_mode) == schatten ]]"
 
 # aus
@@ -56,6 +62,8 @@ POCKET_CONCIERGE_KARTEN=0 karten_apply
 check "aus: Dienst aus" "grep -q 'disable --now pocket-karten.service' '$WORK/systemctl.log'"
 check "aus: frame-push gewünscht, auch mit upload" \
   "POCKET_CONCIERGE_KARTEN=0 POCKET_CONCIERGE_KARTEN_PICPAK=upload karten_frame_push_wanted"
+check "aus: frame-push gewünscht, auch mit pull" \
+  "POCKET_CONCIERGE_KARTEN=0 POCKET_CONCIERGE_KARTEN_PICPAK=pull karten_frame_push_wanted"
 
 # pocket-card: zusätzlich an den Rollen-Socket
 cat > "$fake/curl" <<EOS

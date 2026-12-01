@@ -201,3 +201,28 @@ def test_modus_pull_laedt_nie_hoch(make):
     assert get(c, key).status_code == 200
     assert Config.from_env({"HOME": "/tmp", "POCKET_CONCIERGE_KARTEN_PICPAK": "pull"}).picpak_mode == "pull"
     assert Config.from_env({"HOME": "/tmp", "POCKET_CONCIERGE_KARTEN_PICPAK": "quatsch"}).picpak_mode == "schatten"
+
+
+def test_status_letzter_abruf_und_warnung(make):
+    """A012: pocket-status zeigt den letzten Abruf je Rahmen, warnt nach 3 h ohne Abruf nur im Tagesfenster."""
+    from pocket_karten.cli import pull_line
+    v, dev, key, c, clock, _ = setup(make, local(8, 0))
+    deliver(v)
+
+    def line(at, mode="schatten"):
+        d = next(x for x in v.overview()["geraete"] if x["id"] == dev)
+        return pull_line(v, d, mode, at)
+
+    assert line(local(8, 0)) == "noch kein Abruf"
+    assert "WARNUNG" in line(local(8, 31))                 # 3 h nach 05:30 ohne Abruf
+    get(c, key)
+    assert line(local(8, 1)).startswith("letzter Abruf") and "200" in line(local(8, 1))
+    assert "WARNUNG" not in line(local(11, 0))
+    assert "WARNUNG" in line(local(11, 1))
+    assert "WARNUNG" not in line(local(21, 0))             # nach der letzten Zeit (19:00): Nachtruhe
+    assert "WARNUNG" not in line(local(5, 0, day=2))
+    # ohne Abruf-Schlüssel nichts, außer im Modus pull
+    v2, dev2, _, _, _, _ = setup(make, local(8, 0))
+    v2.store.x("UPDATE geraete SET schluessel_hash='' WHERE id=?", (dev2,))
+    d2 = next(x for x in v2.overview()["geraete"] if x["id"] == dev2)
+    assert pull_line(v2, d2, "schatten") == "" and "kein Abruf-Schlüssel" in pull_line(v2, d2, "pull")

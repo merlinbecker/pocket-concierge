@@ -24,8 +24,8 @@
 
 ### Phase A3: Umstellen (US4)
 
-- [ ] A011 [US4] `config.py`/`picpak_adapter.deliver`: Modus `pull` (kein Upload); `host/lib/karten.sh`, `host/lib/framepush.sh`: `pocket-frame-push` bei `upload` und `pull` aus; Tests `bash host/tests/test-karten.sh`, `bash host/tests/test-frame-push.sh`
-- [ ] A012 [US4] `pocket-status`: letzter Abruf je PicPak-Gerät, Warnung nach 3 h ohne Abruf im Tagesfenster
+- [x] A011 [US4] `config.py`/`picpak_adapter.deliver`: Modus `pull` (kein Upload); `host/lib/karten.sh`, `host/lib/framepush.sh`: `pocket-frame-push` bei `upload` und `pull` aus; Tests `bash host/tests/test-karten.sh`, `bash host/tests/test-frame-push.sh`
+- [x] A012 [US4] `pocket-status`: letzter Abruf je PicPak-Gerät, Warnung nach 3 h ohne Abruf im Tagesfenster
 
 ### Phase A4: Doku
 
