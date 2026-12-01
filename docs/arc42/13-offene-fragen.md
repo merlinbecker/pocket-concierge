@@ -4,7 +4,7 @@
 
 ## Entscheidungen, die nur der Nutzer treffen kann
 
-- **Wann umschalten?** Geräte neu koppeln und `PDC_KARTEN_MODE=karten`; PicPak-Upload (`POCKET_CONCIERGE_KARTEN_PICPAK=upload`); Geräte-Eingänge in die Queue (`pocket-eingang-mode queue`); GitHub über den Broker (`pocket-github-mode broker`); 443 statt 8443. Alles ist gebaut und hat einen Rückweg (Kapitel 8).
+- **Wann umschalten?** Geräte neu koppeln und `PDC_KARTEN_MODE=karten`; PicPak-Upload (`POCKET_CONCIERGE_KARTEN_PICPAK=upload`) oder besser Bild-Abruf durch den Rahmen (`pull`, Spec 039, nach Abruf-Schlüssel und „Quelle testen“ im PikPakFeeder); Geräte-Eingänge in die Queue (`pocket-eingang-mode queue`); GitHub über den Broker (`pocket-github-mode broker`); 443 statt 8443. Alles ist gebaut und hat einen Rückweg (Kapitel 8).
 - **Öffentliche Geräte-API einschalten?** Seit Spec 028 B gebaut (ADR 66): `/r1/` und die Geräte-API von außen nur mit Geräteschlüssel, hinter `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` und `PDC_PUBLIC_DEVICES=1` (Standard aus). Nötig für den Rabbit R1, später auch für G1 über die Mentra-Cloud, und für den Playdate (kein Tailscale), sobald der Server im Netz steht; seit Spec 037 (ADR 72) öffnen dieselben Schalter auch die Gerätecode-Kopplung, damit die App aus der CI sich am Gerät koppeln kann. Empfehlung: einschalten, sobald R1 oder Playdate genutzt werden; danach die Kopplung am Gerät auf echter Hardware prüfen.
 - **Seitenrechte auch für Tailnet-Logins?** Heute darf jeder Login aus `PDC_ALLOWED_LOGINS` alles, auch `/broker/`. Mehrere Menschen im Tailnet bräuchten Rechte je Login.
 - **Gastkonten und Architektur-Seite:** Konten mit „alle Seiten“ sehen auch private Repos auf `/architektur/`. Reicht die Seitenauswahl, oder braucht es „alle außer …“?
@@ -34,7 +34,7 @@
 - **Antwortzeit:** Reicht der Weg über Watcher und Inbox, oder braucht der Concierge einen schnelleren Weckweg für Geräte-Eingaben?
 - **Geräte-Ausgaben:** Erzeugt der Concierge sie selbst oder über Subagenten (Lagebild, je Gerätetyp)? Im POC selbst (ADR 25).
 - **MentraOS-Miniapp:** direkt an den Server, und Transkription von MentraOS oder eigenes Audio? Welches E-Ink-Display wird die Referenz für Abruf-Geräte?
-- **Bilderrahmen:** Hinweis „Stand <Zeit>“ auf dem Bild, wenn der Upload länger scheitert (braucht eine Zeitzonen-Regel für Web-Vorschau und Server)? Wie oft ruft der Rahmen tatsächlich ab (`next_poll_eta` beobachten)? Ersetzt `picpak-400x300` langfristig 400×240 im Web?
+- **Bilderrahmen:** Wie oft ruft der Rahmen tatsächlich ab (`next_poll_eta` bzw. `X-Next-Poll-Eta` beobachten)? Reicht der Timeout von 4 s im Feeder am echten Rahmen (Spec 039, SC-004: ein Tag mit `pull` ohne Lücke)? Wann den Push-Zugang im Broker und `pocket-frame-push` zurückbauen? Ersetzt `picpak-400x300` langfristig 400×240 im Web?
 - **Playdate-Client:** auf `assets/` umstellen (vorher prüfen, ob der Compiler UTF-8 in der `.fnt` und 1-Bit-PNGs mit Transparenz übernimmt); Aktionen-Overlay und Kurbel im Overlay sind seit Spec 028 A gebaut (auf Hardware prüfen); Layout-Karten im Lua-Renderer (bis dahin Rückfall-`elements`; Meta-Tiles als `imagetable` oder eigene Bilder?); Idee des Nutzers: zwei Tilemaps „normal“ und „Overlay“ statt Invertieren, mit SDK und Hardware vergleichen.
 - **Tageskarte:** Variante „Als Nächstes“, Countdown, Auswahlregel für To-dos sind bewusst nicht Teil von Spec 013.
 - **Schrift:** weitere Größen (6×12, groß für Zahlen), Proportionalschrift?
@@ -54,6 +54,7 @@
 | Step-up im Tailnet? | 2026-11-30 | nein, die Tailscale-Identität reicht (ADR 47) |
 | Sitzungsdauer öffentlich | 2026-11-30 | 7 Tage fest für GitHub-Sitzungen (ADR 45) |
 | Bilderrahmen: Upload über den Broker, wann und wie oft? | 2026-11-30 | eigene Unit bzw. PicPak-Adapter, nach neuer Karte und um 05:30, nur bei geändertem Hash, höchstens 1/min (ADR 53, 59) |
+| Bilderrahmen: Upload nach Zeitplan oder Abruf beim Aufwachen? | 2026-12-01 | Abruf beim Aufwachen über den PikPakFeeder, Prüfung der Karte bei jeder Meldung eines Geräts (ADR 73); Upload bleibt bis zum Umstellen |
 | Bilderrahmen in Farbe? | 2026-11-30 | vier Farben, Themes `rot` und `gelb`, eigenes Layout (ADR 54) |
 | Standard-Zone neuer Seiten | 2026-11-30 | `public`, `tailnet-only` nur als Ausnahme (ADR 52, Nachtrag) |
 | Budgets je Rolle? | 2026-11-29 | keine; nur Budget der Nachtwartung (Spec 003, FR-015) |

@@ -60,7 +60,7 @@ Lay_D(ts, fd)
 @enduml
 ```
 
-Nicht im Bild: Die Frontdoor spricht auch mit `web.sock` von Eingangs-Queue (`/eingang/`) und Kartenverteiler (`/karten/`); Rollen und `pocket-card` sprechen mit deren `rolle.sock`; der Kartenverteiler lädt PicPak-Bilder über `role.sock` des Brokers hoch.
+Nicht im Bild: Die Frontdoor spricht auch mit `web.sock` von Eingangs-Queue (`/eingang/`) und Kartenverteiler (`/karten/`); Rollen und `pocket-card` sprechen mit deren `rolle.sock`; der Kartenverteiler lädt PicPak-Bilder über `role.sock` des Brokers hoch bzw. liefert sie seit Spec 039 beim Abruf durch den PikPakFeeder (von außen über Funnel, Frontdoor und pocket-server, `GET /geraet/v1/picpak/bild`).
 
 | Dienst (Unit) | Kennung | Erreichbar über | Daten und Konfiguration | Standard |
 | --- | --- | --- | --- | --- |
@@ -99,9 +99,9 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um; `pocket-up
 | `POCKET_CONCIERGE_HARDENING` | `pocket-concierge.env` | `0` (H0) | `1`: Härtung H1; derzeit nicht einschaltbar, weil die Tailnet-Zone noch fälschbar ist (ADR 48) | Nutzer mit `pocket-hardening` |
 | `POCKET_CONCIERGE_KARTEN` | `pocket-concierge.env` | `1` | `0`: kein Kartenverteiler | Nutzer |
 | `PDC_KARTEN_MODE` | `server.env` | `parallel` | `karten`: alle Geräte über den Kartenverteiler, gemeinsames Token nur noch als Bestandsgerät | Nutzer nach Neukoppeln |
-| `POCKET_FRONTDOOR_GERAETE_PUBLIC` | `pocket-concierge.env` | `0` | `1`: Frontdoor reicht `/r1/`, die Geräte-API und die Gerätecode-Kopplung von außen durch, gebremst (Spec 028 B, 037, ADR 66, 72) | Nutzer, nur zusammen mit `PDC_PUBLIC_DEVICES` |
-| `PDC_PUBLIC_DEVICES` | `server.env` | `0` | `1`: pocket-server nimmt `/r1/` und die Geräte-API von außen an, nur mit Geräteschlüssel (Spec 028 B), dazu `POST /geraet/v1/kopplung[/abholen]` (Spec 037) | Nutzer, für Rabbit R1 und Playdate |
-| `POCKET_CONCIERGE_KARTEN_PICPAK` | `pocket-concierge.env` | `schatten` (rendern ohne Upload) | `upload`: PicPak-Adapter lädt hoch, `pocket-frame-push` wird abgeschaltet | Nutzer |
+| `POCKET_FRONTDOOR_GERAETE_PUBLIC` | `pocket-concierge.env` | `0` | `1`: Frontdoor reicht `/r1/`, die Geräte-API, die Gerätecode-Kopplung und den Bild-Abruf des Rahmens (6/min) von außen durch, gebremst (Spec 028 B, 037, 039, ADR 66, 72, 73) | Nutzer, nur zusammen mit `PDC_PUBLIC_DEVICES` |
+| `PDC_PUBLIC_DEVICES` | `server.env` | `0` | `1`: pocket-server nimmt `/r1/` und die Geräte-API von außen an, nur mit Geräteschlüssel (Spec 028 B), dazu `POST /geraet/v1/kopplung[/abholen]` (Spec 037) und `GET /geraet/v1/picpak/bild` (Spec 039, nur Abruf-Schlüssel) | Nutzer, für Rabbit R1, Playdate und den Bild-Abruf des Rahmens |
+| `POCKET_CONCIERGE_KARTEN_PICPAK` | `pocket-concierge.env` | `schatten` (rendern ohne Upload) | `upload`: PicPak-Adapter lädt hoch, `pocket-frame-push` wird abgeschaltet; `pull` (Spec 039): kein Upload, der Rahmen holt sein Bild über den PikPakFeeder ab, `pocket-frame-push` aus. Der Bild-Abruf antwortet in allen drei Modi, sobald ein Abruf-Schlüssel existiert (Probe vor dem Umstellen) | Nutzer |
 | `POCKET_CONCIERGE_FRAME_PUSH` | `pocket-concierge.env` | leer (aus) | Liste von Zugängen: `pocket-frame-push` lädt hoch (Spec 020) | Nutzer |
 | `POCKET_CONCIERGE_EINGANG` | `pocket-concierge.env` | `1` | `0`: keine Eingangs-Queue | Nutzer |
 | `PDC_EINGANG_MODE` | `eingang-mode.env` | `inbox` (heutiger Weg) | `queue`: Geräte-Eingänge in die Eingangs-Queue (Rückfall auf `inbox`, wenn sie fehlt) | nur `sudo pocket-eingang-mode queue\|inbox` mit Probe |

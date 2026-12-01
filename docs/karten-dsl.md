@@ -1,4 +1,4 @@
-# Karten-DSL (Version 1, Stand 1.7)
+# Karten-DSL (Version 1, Stand 1.8)
 
 Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
@@ -141,13 +141,15 @@ Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten K
 | `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
 | `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
 | `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
-| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert | höchstens 7 (ab 1.6; 1.4: 6, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
+| `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert; `time` möglichst `HH:MM` oder `HH:MM-HH:MM` (ab 1.8, siehe unten) | höchstens 7 (ab 1.6; 1.4: 6, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
 | `todos` | `day`: `{"id", "s", "done"}` oder Text, wichtigste zuerst | höchstens 7, Rest in `more`; `id` wie bei `checklist` |
 | `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 7, Rest in `more` |
 | `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 7, Rest in `more`; `to` 8 Zeichen |
 | `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 7 |
 | `now` | `day` (ab 1.7): „Gerade dran“, was Nutzer und Concierge gerade tun oder besprechen; Text oder `{"s"}` (auch ein einzelner Text) | höchstens 2 Einträge, je 40 Zeichen (länger → gekürzt mit „…“, mehr → verworfen, Hinweis); leer → kein Abschnitt; `day-summary` → ignoriert (Hinweis) |
 | `focus` | 1.6: Schwerpunkt der Listen auf dem Bilderrahmen (Spec 026) | ab 1.7 ohne Wirkung: angenommen und verworfen, ohne Hinweis |
+
+**Auffrischung beim Abruf (ab 1.8, Spec 039):** Meldet sich ein Gerät beim Kartenverteiler (Abruf, Verbinden, Bild-Abruf des Rahmens), frischt er die Tageskarte des Tages ohne Modell auf und verteilt sie als abgeleitete Fassung (wie beim Abhaken): Bei `phase_auto` setzt er die Phase der Uhrzeit; vergangene Termine fallen weg, die übrigen rücken nach; `now` entfällt, wenn die letzte Lieferung der Karte 2 h oder älter ist. **Auslegung von `time`:** vergangen ist ein Termin nur mit `HH:MM` (vorbei 60 min nach Beginn, `PKK_TERMIN_DAUER_MIN`) oder `HH:MM-HH:MM` (auch mit `–`; vorbei am Ende). Zeiten vor 05:30 gehören zum Folgetag (nach Mitternacht). Jede andere Form (`Fr 18:00`, `ganztags`, leer) bleibt stehen, bis der Agent eine neue Karte liefert. Sind alle Termine vorbei und `more > 0`, bittet der Kartenverteiler den Agenten höchstens stündlich um eine Karte mit den nächsten Terminen. Kein neues Feld; ältere Karten bleiben gültig.
 
 Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigen der Bilderrahmen (bis zu 2) und der R1 (den ersten); Web 400×240 nicht, der Playdate am Ende seiner Rückfall-`elements` als Textzeile „Gerade dran: a · b“ (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (bzw. Erledigt und Verschoben), die das Profil nicht zeigt.
 
@@ -205,7 +207,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
-- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
+- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Termine mit `time` als `HH:MM` oder `HH:MM-HH:MM`, damit der Server vergangene selbst entfernen kann (ab 1.8); Phase weglassen, wenn sie der Uhrzeit folgen soll. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
 
 ## Erinnerungskarten (Spec 009)
 
@@ -293,3 +295,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Playdate-Client mit Aktionen-Overlay, `checklist` und Abhaken, Kurbel schaltet den Fokus mit Rastung (Spec 028 A) |
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Kartenprofil `r1-240x282` für den Rabbit R1 (Spec 028 B) |
 | 1.7 | 2026-12-01 | Abwärtskompatibel: Layout-Karten fest 3 + 3 in allen Profilen; neues Feld `day.now` („Gerade dran“, höchstens 2 × 40 Zeichen) mit Abschnitt GERADE DRAN auf Bilderrahmen (2) und R1 (1), im Playdate als letzte Zeile der Rückfall-`elements`; `day.focus` ohne Wirkung; Tile 23 (Spec 032) |
+| 1.8 | 2026-12-01 | Abwärtskompatibel, nur Auslegung: `time` eines Termins als `HH:MM` oder `HH:MM-HH:MM` erkennt der Server; beim Abruf eines Geräts frischt der Kartenverteiler die Tageskarte auf (Phase bei `phase_auto`, vergangene Termine, `now` nach 2 h) und bittet bei fehlendem Inhalt einmal je Anlass um eine neue Karte (Spec 039) |

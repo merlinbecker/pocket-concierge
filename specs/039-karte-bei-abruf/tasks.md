@@ -29,8 +29,8 @@
 
 ### Phase A4: Doku
 
-- [ ] A013 `docs/karten-dsl.md` 1.8 (Auslegung `time`, Auffrischung beim Abruf), `docs/anleitung-karten.md` (Abruf-Schlüssel, Umstellen, Rückweg), Hinweis in `specs/020-bilderrahmen-upload/contracts/frame-push.md`, `CLAUDE.md` (Abschnitte Kartenverteiler, Bilderrahmen)
-- [ ] A014 arc42 5, 6 (PlantUML-Sequenz „Rahmen meldet sich“), 7, 8, 9 (ADR 73: Karte bei Abruf, Pull statt Push), 11 (Risiko: Feeder hängt an unserem Timeout; Schlüssel im Feeder), 13; Devlog des Tages; `PLANTUML_JAR=… python3 tools/plantuml/pumldoc.py check`
+- [x] A013 `docs/karten-dsl.md` 1.8 (Auslegung `time`, Auffrischung beim Abruf), `docs/anleitung-karten.md` (Abruf-Schlüssel, Umstellen, Rückweg), Hinweis in `specs/020-bilderrahmen-upload/contracts/frame-push.md`, `CLAUDE.md` (Abschnitte Kartenverteiler, Bilderrahmen)
+- [x] A014 arc42 5, 6 (PlantUML-Sequenz „Rahmen meldet sich“), 7, 8, 9 (ADR 73: Karte bei Abruf, Pull statt Push), 11 (Risiko: Feeder hängt an unserem Timeout; Schlüssel im Feeder), 13; Devlog des Tages; `PLANTUML_JAR=… python3 tools/plantuml/pumldoc.py check`
 
 ## Teil B – PikPakFeeder (nur im Repo PikPakFeeder)
 

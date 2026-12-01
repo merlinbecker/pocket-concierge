@@ -18,6 +18,7 @@ Nur für den Eigentümer. Im Tailnet darfst du alles; von außen nur ansehen und
 - **Matrix**: Kartentyp × Gerät. Neue Typen sind überall aus, neue Geräte auch (außer mit Vorlage „wie Gerät X“). Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe. Ausnahme: Der Typ `eingang` (Quittungen der Eingangs-Queue) ist bei interaktiven Geräten (Web, Playdate) von Anfang an an, weil die Quittung nur an das Gerät geht, von dem die Eingabe kam, und dort die einzige Rückmeldung ist ([Spec 025](../specs/025-quittung-am-geraet/spec.md)). Schaltest du ihn bei einem Gerät aus, bekommt es keine Quittungen mehr.
 - **Verlauf**: 30 Tage je Gerät mit Vorschau, auch zurückgehaltene Karten mit Grund.
 - **Testkarte** an ein einzelnes Gerät.
+- **Abruf-Schlüssel** (nur Bilderrahmen, nur im Tailnet): „Abruf-Schlüssel ausstellen“ zeigt einmal einen Schlüssel `pkd_…`, mit dem der PikPakFeeder das Bild des Rahmens abholt (Abschnitt 7). Neu ausstellen ersetzt den alten sofort, Sperren wirkt sofort. Die Zeile des Rahmens zeigt den letzten Abruf.
 
 ## 3. Umschalten (nur durch dich)
 
@@ -25,9 +26,14 @@ Nur für den Eigentümer. Im Tailnet darfst du alles; von außen nur ansehen und
 | --- | --- | --- |
 | `PDC_KARTEN_MODE=karten` | `/etc/pocket-concierge/server.env` | alle Geräte über den Kartenverteiler; das gemeinsame Token gilt nur noch als „Playdate (Bestand)“ und lässt sich sperren |
 | `POCKET_CONCIERGE_KARTEN_PICPAK=upload` | `/etc/pocket-concierge/pocket-concierge.env` | der Kartenverteiler lädt auf den Rahmen hoch (Identität `dienst:pocket-karten`, braucht eine Freigabe auf `/broker/`), `pocket-frame-push` wird abgeschaltet |
+| `POCKET_CONCIERGE_KARTEN_PICPAK=pull` | `/etc/pocket-concierge/pocket-concierge.env` | der Rahmen holt sein Bild selbst über den PikPakFeeder ab (Spec 039), kein Upload, `pocket-frame-push` aus (Abschnitt 7) |
 | `POCKET_CONCIERGE_KARTEN=0` | `/etc/pocket-concierge/pocket-concierge.env` | Kartenverteiler aus |
 
 Danach jeweils `sudo pocket-update`. Empfohlene Reihenfolge: Playdate und Browser neu koppeln → Matrix prüfen → `PDC_KARTEN_MODE=karten` → „Playdate (Bestand)“ sperren → PicPak-Freigabe für `dienst:pocket-karten` erteilen → `POCKET_CONCIERGE_KARTEN_PICPAK=upload` → alte Freigabe von `dienst:pocket-frame-push` entziehen.
+
+### Karte bei Abruf (Spec 039)
+
+Der Kartenverteiler prüft die Tageskarte, **wenn sich ein Gerät meldet** (Playdate holt `/inbox`, Web und R1 verbinden sich, der Rahmen holt sein Bild); einen Zeitplan dafür gibt es nicht. Phase, vergangene Termine und „Gerade dran“ rechnet er selbst nach; fehlt Inhalt, bekommt der Concierge **einen** Auftrag je Anlass: Tageskarte `heute-T` (einmal am Tag), Abendkarte `abend-T` ab 19:00 (einmal am Tag), „Termine nachfüllen“ (höchstens stündlich, wenn alle Termine vorbei sind, aber `more > 0`). Einstellbar mit `PKK_AUFFRISCHEN` (Standard `heute=heute-{T},abend=abend-{T}@19:00`; beim Rahmen gilt für den Abschluss-Typ die letzte Zeit seines Zeitplans) und `PKK_TERMIN_DAUER_MIN` (60).
 
 ## 4. Für Rollen
 
@@ -74,3 +80,19 @@ Sperren des Geräts auf `/karten/` wirkt binnen 5 s (`401`; der Playdate zeigt �
 | „Server kennt die Kopplung nicht (404)“ | Kopplung von außen nicht freigeschaltet (Schalter oben) oder falsche Adresse |
 | „Zu viele Kopplungen (429)“ | Bremse: höchstens 5 offene bzw. 10 Kopplungen je Stunde; später erneut |
 | „Keine Verbindung: …“ | Kein WLAN, Netzwerk nicht erlaubt (Einstellungen des Playdate) oder Server nicht erreichbar |
+
+## 7. Bilderrahmen holt sein Bild selbst (Spec 039)
+
+Statt nach Zeitplan hochzuladen, fragt der PikPakFeeder bei jedem Aufwachen des Rahmens `GET https://<eingang>/geraet/v1/picpak/bild` ab ([Vertrag](../specs/039-karte-bei-abruf/contracts/picpak-pull.md)). Umstellen ohne Ausfall:
+
+1. Einspielen (`sudo pocket-update`). Standard bleibt `schatten`, `pocket-frame-push` lädt weiter hoch.
+2. Geräte von außen erlauben, falls noch nicht geschehen: `POCKET_FRONTDOOR_GERAETE_PUBLIC=1` (`pocket-concierge.env`) und `PDC_PUBLIC_DEVICES=1` (`server.env`), dann `sudo pocket-update`. Der Bild-Pfad ist danach von außen erreichbar, nur mit Abruf-Schlüssel, höchstens 6 Anfragen je Minute.
+3. Auf `/karten/` (im Tailnet) beim Rahmen „Abruf-Schlüssel ausstellen“.
+4. Im PikPakFeeder beim Rahmen unter „Externe Quelle“ die URL und den Schlüssel eintragen und „Quelle testen“: erwartet 200 oder 304 (204 heißt: noch keine Tageskarte).
+5. Ab jetzt holt der Feeder bei jedem Kontakt ab; der Upload läuft parallel weiter, beide schreiben dasselbe Bild.
+6. `POCKET_CONCIERGE_KARTEN_PICPAK=pull` setzen, `sudo pocket-update`: Upload aus, `pocket-frame-push` aus.
+7. Optional: Push-Zugang des Rahmens im Broker und den Upload-Schlüssel im Feeder widerrufen.
+
+**Rückweg:** alten Wert (`schatten` oder `upload`) setzen und `sudo pocket-update`; der Upload läuft sofort wieder. Die Quelle im Feeder kann bleiben.
+
+**Was der Rahmen zeigt:** die Tageskarte in der Ansicht der Abrufzeit (erste Zeit des Zeitplans „morgen“, sonst „mittag“), ab der letzten Zeit (Standard 19:00) die Abendkarte als Abschluss; schläft der Rahmen danach bis zum nächsten Morgen (nächste Weckzeit nach 05:30), kommt der Abschluss schon ab 17 Uhr. Gleicher Inhalt → 304, der Rahmen behält sein Bild. `pocket-status` zeigt „letzter Abruf“ je Rahmen und warnt nach 3 h ohne Abruf zwischen erster und letzter Zeit.

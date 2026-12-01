@@ -12,6 +12,7 @@ Dieses Kapitel zeigt vierzehn Abläufe. Jeder erklärt eine Entscheidung: warum 
 | 4 | [Karten verteilen, Präsenz und überall abhaken](#ablauf-4-karten-verteilen-präsenz-und-überall-abhaken) | Jedes Gerät bekommt nur, was es darf; Abhaken zieht sofort überall mit | gebaut, parallel zum Bestand |
 | 4b | [Rabbit R1: koppeln, Tageskarte, Diktat](#ablauf-4b-rabbit-r1-koppeln-tageskarte-diktat) | Ein Gerät ohne Tailnet und Anmeldung, nur mit Geräteschlüssel | gebaut, standardmäßig aus |
 | 5 | [Tageskarte auf den Bilderrahmen](#ablauf-5-tageskarte-auf-den-bilderrahmen) | Ein Dienst lädt hoch, ohne das Token zu kennen | gebaut, standardmäßig aus |
+| 5b | [Rahmen meldet sich und holt sein Bild](#ablauf-5b-rahmen-meldet-sich-und-holt-sein-bild) | Der Stand der eigenen Weckzeit, kein Zeitplan auf dem Server | gebaut, wirkt mit Abruf-Schlüssel und Quelle im Feeder |
 | 6 | [Quota: Pause und geordnet weitermachen](#ablauf-6-quota-pause-und-geordnet-weitermachen) | Nach dem Limit nicht wecken, danach in der richtigen Reihenfolge | gebaut |
 | 7 | [Erinnerung ohne Modell](#ablauf-7-erinnerung-ohne-modell) | Pünktlich auch bei Quota-Pause | gebaut |
 | 8 | [Nächtliches Wartungsfenster](#ablauf-8-nächtliches-wartungsfenster) | Updates, ohne laufende Arbeit abzubrechen | gebaut |
@@ -186,7 +187,7 @@ C -> K : bestätigte Karte
 @enduml
 ```
 
-Einzelheiten: **Präsenz und Aktualisierungsprofile:** Ein Gerät gilt als verbunden bei offenem SSE-Strom, Abruf in den letzten 120 s oder bekanntem Weckplan (`next_poll_eta`). Profil `live` (Web, Playdate): Push sofort, solange verbunden; nicht verbundene bekommen nichts gepusht, nur beim Abruf den Stand. Profil `zeitplan` (PicPak): wenige Zeitpunkte am Tag (Standard 05:30, 12:00, 18:00) mit Rotation der Kartentypen. Wird ein Gerät aktiv, fordert der Kartenverteiler fehlende Karten mit Auffrischregel (Standard `heute=heute-{T}`) höchstens einmal je 30 Minuten bei der Quelle an und liefert nach `PKK_ANFORDERN_FRIST_S` (90 s) die letzte vorhandene. Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
+Einzelheiten: **Präsenz und Aktualisierungsprofile:** Ein Gerät gilt als verbunden bei offenem SSE-Strom, Abruf in den letzten 120 s oder bekanntem Weckplan (`next_poll_eta`). Profil `live` (Web, Playdate): Push sofort, solange verbunden; nicht verbundene bekommen nichts gepusht, nur beim Abruf den Stand. Profil `zeitplan` (PicPak): wenige Zeitpunkte am Tag (Standard 05:30, 12:00, 18:00) mit Rotation der Kartentypen. **Prüfung beim Abruf** (Spec 039): Jede Meldung eines Geräts (`/inbox`, Verbinden von `/events` und danach höchstens alle 5 min, Bild-Abruf des Rahmens) prüft die Tageskarte: Phase, vergangene Termine und „Gerade dran“ rechnet der Kartenverteiler selbst aus (abgeleitete Fassung, höchstens eine je Minute), fehlenden Inhalt fordert er je Anlass höchstens einmal an (Regeln `PKK_AUFFRISCHEN`, Standard `heute=heute-{T},abend=abend-{T}@19:00`: Tageskarte 1 je Tag, Abendkarte ab 19:00 1 je Tag, „Termine nachfüllen“ höchstens stündlich). Die Antwort wartet nie darauf; das Gerät zeigt bis dahin die letzte vorhandene Karte. Es gibt keinen Timer dafür. Geräte sprechen nur mit pocket-server (`/inbox`, `/events`, `/interaction`), der je nach Weiche (`PDC_KARTEN_MODE`, Standard `parallel`) an den Kartenverteiler weiterreicht. Vertrauliche Karten werden zurückgehalten (Grund im Verlauf), sinkt die Freigabe eines Geräts, bekommt es `entfernt`. Die Antwort an den Concierge läuft über `/internal/karten/interaktion` in die bestehende Auftragsschlange (Quota-Pause, Erinnerungswerte); andere Rollen bekommen sie per `pocket-inbox`. Der PicPak lädt im Standard nur im Schatten (rendern, Hash, Verlauf); hochgeladen wird erst nach `POCKET_CONCIERGE_KARTEN_PICPAK=upload`.
 
 ### Ablauf 4b: Rabbit R1: koppeln, Tageskarte, Diktat
 
@@ -295,9 +296,40 @@ Einzelheiten: `pocket-frame-push` liest `pdc.db` nur lesend (`SELECT` der neuest
 | 5xx, Netz, Broker fehlt | Backoff 1, 2, 4 … 30 min |
 | versiegelt (75) bzw. keine Freigabe (77) | bei `no_grant` einmal `pocket-secret request <zugang> --dauer unbefristet`; einmal `pocket-inbox` „Bilderrahmen wartet …“ an den Concierge, bis zum nächsten Erfolg nicht erneut |
 
+Seit Spec 039 kann der Rahmen sein Bild auch selbst abholen (Ablauf 5b); dann entfällt dieser Ablauf (`POCKET_CONCIERGE_KARTEN_PICPAK=pull`).
+
 Um 05:30 wechselt der Rahmentag und beginnt das erste Fenster: Eine Tageskarte, die schon in der Nacht kam, erscheint dann; bis dahin bleibt die Tageskarte des Vortags. Nach dem Entsperren des Tresors (Ablauf 11) lädt der Dienst beim nächsten Versuch (höchstens 5 Minuten) nur das neueste Bild hoch.
 
 Vorschau ohne Rahmen: `/concierge/?profile=picpak` zeigt dieselbe Karte im Browser, pixelgleich.
+
+### Ablauf 5b: Rahmen meldet sich und holt sein Bild
+
+**Warum:** Der Concierge wird nie von selbst oder nach Uhrzeit tätig; Auslöser ist immer, dass sich ein Gerät meldet (Vorgabe des Nutzers). Der Rahmen meldet sich beim PikPakFeeder, also fragt der Feeder in diesem Moment bei uns nach. So zeigt der Rahmen den Stand seiner eigenen Weckzeit, und der Server braucht weder einen Upload-Zeitplan noch den Push-Zugang im Broker. Der Abruf-Schlüssel öffnet nur das Bild, das ohnehin an der Wand hängt ([Spec 039](../../specs/039-karte-bei-abruf/spec.md), [Vertrag](../../specs/039-karte-bei-abruf/contracts/picpak-pull.md), ADR 73; gebaut, wirkt erst mit Abruf-Schlüssel und Quelle im Feeder).
+
+```plantuml
+@startuml
+!include stil.puml
+autonumber
+hide footbox
+participant "Rahmen" as R
+participant "Feeder" as F
+participant "pocket-\nserver" as S
+participant "Karten-\nverteiler" as K
+participant "Concierge" as C
+R -> F : aufwachen
+F -> S : Bild?\n(Schlüssel,\nETag, Weckzeit)
+S -> K : weiter
+K -> K : Tageskarte\nprüfen
+opt Inhalt fehlt
+  K ->> C : einmal je\nAnlass
+end
+K -> K : Ansicht
+K --> F : PNG oder 304\n(≤ 4 s)
+F --> R : Bild bzw.\nzuletzt geholtes
+@enduml
+```
+
+Einzelheiten: `GET /geraet/v1/picpak/bild` mit `Authorization: Bearer pkd_…`, optional `If-None-Match` und `X-Next-Poll-Eta` (ISO 8601). Antworten: 200 PNG 400×300 mit `ETag` (SHA-256 ohne Stempel „Stand HH:MM“) und `X-PKK-Ansicht`, 304 bei gleichem ETag, 204 ohne Karte, 401 bei falschem Schlüssel, 404 ohne die Schalter aus ADR 66, 429 mit `Retry-After` aus der Frontdoor (6/min, Burst 3). Ansicht: Abschluss (`abend`, Abendkarte), wenn jetzt ≥ letzte Zeit des Profils (Standard 19:00) oder wenn die nächste Weckzeit nach dem nächsten Tageswechsel liegt und jetzt Phase „abend“ ist; sonst die Ansicht des Zeitfensters (erste Zeit morgen, sonst mittag). Höchstens ein Rendern je Rahmen und 30 s. Der Abruf setzt die Präsenz (Weckzeit) und steht in `pocket-status` („letzter Abruf“, Warnung nach 3 h im Tagesfenster). Fällt unser Server aus oder antwortet nicht binnen 4 s, zeigt der Rahmen das zuletzt geholte Bild.
 
 ## Betrieb: Quota und Zeitsteuerung
 
