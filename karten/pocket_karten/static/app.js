@@ -59,11 +59,13 @@
         el("button", { class: "erweitert", on: { click: () => act(() => api("POST", `test/${g.id}`)) } }, "Testkarte"),
         el("button", { on: { click: () => { state.selected = g.id; history(); } } }, "Verlauf"),
         g.art === "picpak" ? el("button", { on: { click: () => editProfile(g) } }, "Zeitplan") : null,
+        g.art === "picpak" ? el("button", { class: "erweitert", on: { click: () => pullKey(g) } }, g.abruf_schluessel ? "Abruf-Schlüssel neu" : "Abruf-Schlüssel ausstellen") : null,
         el("button", { on: { click: () => confirm(`„${g.name}“ entfernen?`) && act(() => api("DELETE", `geraete/${g.id}`)) } }, "Entfernen"));
       t.append(el("tr", {},
         el("td", {}, g.name, g.gemeinsames_token ? el("div", { class: "warn" }, "gemeinsames Token: neu koppeln, dann sperren") : null,
           g.gaeste ? el("div", { class: "leise" }, "für Gastkonten") : null, g.zustand !== "aktiv" ? el("div", { class: "warn" }, "gesperrt") : null),
-        el("td", {}, ART[g.art] || g.art, g.zugang ? el("div", { class: "leise" }, g.zugang) : null),
+        el("td", {}, ART[g.art] || g.art, g.zugang ? el("div", { class: "leise" }, g.zugang) : null,
+          g.art === "picpak" ? el("div", { class: "leise" }, pullText(g)) : null),
         el("td", {}, el("span", { class: g.online ? "punkt an" : "punkt" }), g.online ? "online" : "offline"),
         el("td", {}, fmt(g.zuletzt)), el("td", {}, fmt(g.naechstes_wecken)), el("td", {}, fmt(g.letzte_zustellung)),
         el("td", {}, freigabe), el("td", { class: "leise" }, updText), knoepfe));
@@ -71,6 +73,22 @@
     for (const sel of document.querySelectorAll("select.vorlage")) {
       sel.replaceChildren(el("option", { value: "" }, "alle Typen aus"), d.geraete.map((g) => el("option", { value: g.id }, `wie ${g.name}`)));
     }
+  }
+
+  // Spec 039: Bild-Abruf durch den Rahmen (PikPakFeeder)
+  function pullText(g) {
+    const a = g.letzter_abruf || {};
+    if (!g.abruf_schluessel) return "kein Abruf-Schlüssel";
+    return a.ts ? `letzter Abruf ${fmt(a.ts)} (${a.status}, ${a.ansicht})` : "noch kein Abruf";
+  }
+
+  function pullKey(g) {
+    const text = g.abruf_schluessel
+      ? `Neuen Abruf-Schlüssel für „${g.name}“ ausstellen? Der alte gilt dann sofort nicht mehr.`
+      : `Abruf-Schlüssel für „${g.name}“ ausstellen? Er wird nur einmal angezeigt.`;
+    if (!confirm(text)) return;
+    act(() => api("POST", `geraete/${g.id}/abrufschluessel`).then((r) =>
+      showKey(`Abruf-Schlüssel für ${g.name} (nur jetzt sichtbar, im PikPakFeeder als Schlüssel der externen Quelle eintragen): ${r.schluessel}`)));
   }
 
   function editProfile(g) {
@@ -210,7 +228,7 @@
   async function load() {
     state.data = await api("GET", "uebersicht");
     state.tailnet = state.data.zone === "tailnet";
-    $("wer").textContent = `Angemeldet als ${state.data.akteur} · PicPak: ${state.data.modus.picpak === "upload" ? "Upload" : "Schatten (kein Upload)"}`;
+    $("wer").textContent = `Angemeldet als ${state.data.akteur} · PicPak: ${{ upload: "Upload", pull: "Abruf durch den Rahmen (kein Upload)" }[state.data.modus.picpak] || "Schatten (kein Upload)"}`;
     const h = $("hinweis");
     h.hidden = state.tailnet;
     h.textContent = state.tailnet ? "" : "Von außen: ansehen und Rechte mindern (sperren, ausschalten). Anmelden, Einschalten und Freigaben erhöhen nur im Tailnet.";

@@ -41,8 +41,15 @@ def peer_of(request: Request) -> str:
 
 # ===================== Rollen-Socket =====================
 
-def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
+def create_role_app(v: Verteiler, identify=peer_of, frames=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    adapter = {"frames": frames}
+
+    def frame_adapter():
+        if adapter["frames"] is None:   # ohne Hintergrund-Takt (Tests): eigener Adapter nur für den Abruf
+            from .picpak_adapter import FrameAdapter  # noqa: PLC0415
+            adapter["frames"] = FrameAdapter(v)
+        return adapter["frames"]
 
     def server_only(request: Request) -> None:
         if identify(request) != v.cfg.server_identity:
@@ -58,6 +65,8 @@ def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
                                request.headers.get("x-pkk-web-rolle", "gast"))
         if not dev or dev["zustand"] != "aktiv":
             raise KartenError(401, "geraet", "Gerät unbekannt oder gesperrt")
+        if dev["art"] == "picpak":   # Spec 039: Abruf-Schlüssel gilt nur für das Bild des Rahmens
+            raise KartenError(403, "nur_bild", "Abruf-Schlüssel gilt nur für /v1/geraet/picpak/bild")
         return dev
 
     @app.exception_handler(KartenError)
@@ -87,14 +96,16 @@ def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
         dev = v.device_by_key(key)
         if not dev or dev["zustand"] != "aktiv":
             raise KartenError(401, "geraet")
+        if dev["art"] == "picpak":   # Spec 039: nicht für Geräte-API, Aufnahmen oder Interaktion
+            raise KartenError(403, "nur_bild")
         v.touch(dev["id"])
         return {"geraet": dev["id"], "name": dev["name"], "art": dev["art"]}
 
     @app.get("/v1/geraet/inbox")
     def inbox(request: Request, since: int = 0, limit: int = 10):
         dev = device_of(request)
-        if v.touch(dev["id"]):
-            v.activate(dev["id"])
+        v.touch(dev["id"])
+        v.check(dev["id"])           # Spec 039 (FR-001): jede Meldung prüft die Tageskarte
         return v.inbox(dev, since, limit)
 
     @app.get("/v1/geraet/events")
@@ -115,6 +126,28 @@ def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
         except ValueError:
             raise KartenError(400, "bad_json") from None
         return await run_in_threadpool(v.interaction, dev, data)
+
+    @app.get("/v1/geraet/picpak/bild")
+    def picpak_bild(request: Request):
+        """Spec 039 (FR-020 bis FR-024, contracts/picpak-pull.md): Bild für den Bilderrahmen beim Abruf durch den
+        PikPakFeeder. Nur pocket-server als Gegenseite, Schlüssel eines Geräts der Art picpak."""
+        server_only(request)
+        dev = v.device_by_key(request.headers.get("x-pkk-schluessel"))
+        if not dev or dev["zustand"] != "aktiv" or dev["art"] != "picpak":
+            return JSONResponse({"error": "unauthorized"}, status_code=401, headers={"WWW-Authenticate": "Bearer"})
+        from .picpak_adapter import parse_eta  # noqa: PLC0415
+        now = v.clock()
+        eta = parse_eta((request.headers.get("x-next-poll-eta") or "")[:40], now)
+        v.touch(dev["id"], wake=eta)
+        v.check(dev["id"], now, eta)
+        status, etag, png, view = frame_adapter().pull(dev, now, eta, (request.headers.get("if-none-match") or "")[:300])
+        headers = {"Cache-Control": "no-store"}
+        if etag:
+            headers["ETag"] = f'"{etag}"'
+        if status == 200:
+            headers["X-PKK-Ansicht"] = view
+            return Response(png, media_type="image/png", headers=headers)
+        return Response(status_code=status, headers=headers)
 
     @app.post("/v1/geraet/kopplung")
     async def kopplung(request: Request):
@@ -139,13 +172,17 @@ def create_role_app(v: Verteiler, identify=peer_of) -> FastAPI:
     return app
 
 
+CHECK_EVERY = 300.0   # Spec 039: Prüfung im offenen Strom höchstens alle 5 min (an der Lebenszeichen-Runde)
+
+
 async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Request | None = None,
-                 tick: float = 0.25):
-    """SSE je Gerät: neue Fassungen (``card``) und Rücknahmen (``entfernt``); endet bei Sperre binnen Sekunden."""
+                 tick: float = 0.25, ping: float = 15.0):
+    """SSE je Gerät: neue Fassungen (``card``) und Rücknahmen (``entfernt``); endet bei Sperre binnen Sekunden.
+    Spec 039: Prüfung der Tageskarte beim Verbinden und danach höchstens alle ``CHECK_EVERY`` Sekunden."""
     v.stream_open(dev_id, +1)
-    became = v.touch(dev_id)
-    if became:
-        await run_in_threadpool(v.activate, dev_id)
+    v.touch(dev_id)
+    await run_in_threadpool(v.check, dev_id)
+    checked = v.clock()
     last, idle = since, 0.0
     try:
         yield "retry: 3000\n\n"
@@ -166,12 +203,15 @@ async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Req
                 break
             if out["cards"]:
                 continue
-            while v.versions.get(dev_id, 0) == seen and idle < 15:
+            while v.versions.get(dev_id, 0) == seen and idle < ping:
                 await asyncio.sleep(tick)
                 idle += tick
-            if idle >= 15:
+            if idle >= ping:
                 idle = 0.0
                 v.touch(dev_id)
+                if v.clock() - checked >= CHECK_EVERY:
+                    checked = v.clock()
+                    await run_in_threadpool(v.check, dev_id)
                 yield ": ping\n\n"
     finally:
         v.stream_open(dev_id, -1)
@@ -179,7 +219,8 @@ async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Req
 
 # ===================== Web-Socket (UI /karten/) =====================
 
-RAISING = {"anlegen", "kopplung", "browser", "entsperren", "matrix-an", "freigabe-hoch", "vorgabe-offen", "testkarte"}
+RAISING = {"anlegen", "kopplung", "browser", "entsperren", "matrix-an", "freigabe-hoch", "vorgabe-offen", "testkarte",
+           "abrufschluessel"}
 
 
 def create_web_app(v: Verteiler) -> FastAPI:
@@ -283,6 +324,11 @@ def create_web_app(v: Verteiler) -> FastAPI:
         actor = change(request, kind)
         return v.update_device(actor, dev, name=d.get("name"), freigabe=d.get("freigabe"),
                                zustand=d.get("zustand"), aktualisierung=d.get("aktualisierung"))
+
+    @app.post("/karten/api/geraete/{dev}/abrufschluessel")
+    def abrufschluessel(dev: str, request: Request):
+        """Spec 039 (FR-021): Abruf-Schlüssel für einen Bilderrahmen (nur im Tailnet, einmal angezeigt)."""
+        return {"geraet": dev, "schluessel": v.issue_pull_key(change(request, "abrufschluessel"), dev)}
 
     @app.delete("/karten/api/geraete/{dev}")
     def entfernen(dev: str, request: Request):

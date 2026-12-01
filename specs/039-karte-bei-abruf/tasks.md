@@ -8,17 +8,17 @@
 
 ### Phase A1: Prüfung beim Abruf (US1, US2)
 
-- [ ] A001 [US1] `karten/pocket_karten/frische.py`: `past_event` (FR-004, `HH:MM`, `HH:MM-HH:MM`, vor 05:30 = Folgetag, Dauer `PKK_TERMIN_DAUER_MIN`), `refresh_day` (Phase per `cards.phase_at`, Termine filtern, `day.now` nach 2 h); Tests `karten/tests/test_frische.py` mit fester Uhr
-- [ ] A002 [US1] `core.py`: `check(dev_id, now, eta)` legt bei geändertem Körper eine abgeleitete Fassung an (`_new_version(derived=True)`, `_distribute`, `_notify`), höchstens eine je Karte und Minute; `activate()` ruft `check`
-- [ ] A003 [US2] `config.py`: `PKK_AUFFRISCHEN` mit `@HH:MM` (Standard `heute=heute-{T},abend=abend-{T}@19:00`), `PKK_TERMIN_DAUER_MIN`; `core.py`: Anforderungen je Anlass (Morgen/Abend 1 je Tag, Nachfüllen `heute-T#nachfuellen` 1 je Stunde), `REQUEST_PAUSE` nur noch für Altfälle; Tests: simulierter Tag mit Abrufen alle 5 min → genau 1/1/≤1 je Stunde (SC-002)
-- [ ] A004 [US1] `app.py`: `/v1/geraet/inbox` prüft bei jedem Aufruf, `stream` beim Verbinden und in der Lebenszeichen-Runde höchstens alle 300 s; Tests in `karten/tests/test_app.py`
+- [x] A001 [US1] `karten/pocket_karten/frische.py`: `past_event` (FR-004, `HH:MM`, `HH:MM-HH:MM`, vor 05:30 = Folgetag, Dauer `PKK_TERMIN_DAUER_MIN`), `refresh_day` (Phase per `cards.phase_at`, Termine filtern, `day.now` nach 2 h); Tests `karten/tests/test_frische.py` mit fester Uhr
+- [x] A002 [US1] `core.py`: `check(dev_id, now, eta)` legt bei geändertem Körper eine abgeleitete Fassung an (`_new_version(derived=True)`, `_distribute`, `_notify`), höchstens eine je Karte und Minute; `activate()` ruft `check`
+- [x] A003 [US2] `config.py`: `PKK_AUFFRISCHEN` mit `@HH:MM` (Standard `heute=heute-{T},abend=abend-{T}@19:00`), `PKK_TERMIN_DAUER_MIN`; `core.py`: Anforderungen je Anlass (Morgen/Abend 1 je Tag, Nachfüllen `heute-T#nachfuellen` 1 je Stunde), `REQUEST_PAUSE` nur noch für Altfälle; Tests: simulierter Tag mit Abrufen alle 5 min → genau 1/1/≤1 je Stunde (SC-002)
+- [x] A004 [US1] `app.py`: `/v1/geraet/inbox` prüft bei jedem Aufruf, `stream` beim Verbinden und in der Lebenszeichen-Runde höchstens alle 300 s; Tests in `karten/tests/test_app.py`
 - [ ] A005 [US1] Weg ohne Kartenverteiler unverändert (FR-007): Test in `server/tests/test_karten_weiche.py`
 
 ### Phase A2: Bild-Endpunkt (US3)
 
-- [ ] A006 [US3] `core.py` `issue_pull_key` (nur `picpak`), Web-API `POST /karten/api/geraete/{dev}/abrufschluessel` (CSRF, Eigentümer, `RAISING`), Knopf und Anzeige „letzter Abruf“ in `static/app.js`; PicPak-Schlüssel an Inbox/Events/Interaktion → 403
-- [ ] A007 [US3] `picpak_adapter.py`: `view_for_pull` (FR-022, Abschluss per Eta), `pull(dev, now, eta, inm)` mit ETag ohne Stempel, PNG mit Stempel, Speicher 30 s, Zustand `abgeholt`; `touch(dev, eta)`
-- [ ] A008 [US3] `app.py`: `GET /v1/geraet/picpak/bild` (200/204/304/401/429 nach Vertrag, `X-PKK-Ansicht`); Tests `karten/tests/test_picpak_pull.py` (Vertragstests, SC-003)
+- [x] A006 [US3] `core.py` `issue_pull_key` (nur `picpak`), Web-API `POST /karten/api/geraete/{dev}/abrufschluessel` (CSRF, Eigentümer, `RAISING`), Knopf und Anzeige „letzter Abruf“ in `static/app.js`; PicPak-Schlüssel an Inbox/Events/Interaktion → 403
+- [x] A007 [US3] `picpak_adapter.py`: `view_for_pull` (FR-022, Abschluss per Eta), `pull(dev, now, eta, inm)` mit ETag ohne Stempel, PNG mit Stempel, Speicher 30 s, Zustand `abgeholt`; `touch(dev, eta)`
+- [x] A008 [US3] `app.py`: `GET /v1/geraet/picpak/bild` (200/204/304/401/429 nach Vertrag, `X-PKK-Ansicht`); Tests `karten/tests/test_picpak_pull.py` (Vertragstests, SC-003)
 - [ ] A009 [US3] `server/main.py`: Route `/geraet/v1/picpak/bild`, `Authorization: Bearer` → `X-PKK-Schluessel`, `If-None-Match`/`X-Next-Poll-Eta` durchreichen, binäre Antwort, 503 ohne Verteiler; Pfad öffentlich nur mit `PDC_PUBLIC_DEVICES=1`; Tests in `server/tests/test_r1.py` bzw. neu `server/tests/test_picpak_pull.py`
 - [ ] A010 [US3] `host/lib/frontdoor.py`: `location = /geraet/v1/picpak/bild` (nur GET, `pdc_picpak` 6/min, Burst 3) vor der `geraet`-Sperre, Zone nur mit Schalter; Tests `host/tests/test_frontdoor_generator.py`
 

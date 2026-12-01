@@ -21,9 +21,10 @@ import subprocess
 import threading
 import time
 import urllib.request
+from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import secrets_scan
+from . import frische, secrets_scan
 from .config import Config, server_modules
 from .store import Store
 
@@ -56,10 +57,20 @@ TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 CONCIERGE = "rolle:concierge"
 RETENTION = 30 * 86400
 AUDIT_RETENTION = 90 * 86400
-REQUEST_PAUSE = 30 * 60
+REQUEST_PAUSE = 30 * 60            # nur noch für Regeln ohne {T} (Altfälle), Spec 039
+REFILL_PAUSE = 3600                # Spec 039: „Termine nachfüllen“ höchstens stündlich
+PULL_SUFFIX = "#abruf"             # Spec 039: Zustand des Bild-Abrufs je Rahmen in upload_zustand
+DERIVED_PAUSE = 60                 # Spec 039: höchstens eine abgeleitete Fassung je Karte und Minute
 MAX_PAIRINGS = 5
 PAIRING_TTL = 600
 MAX_BODY = 64 * 1024
+
+
+@dataclass
+class CheckResult:
+    """Ergebnis von ``Verteiler.check`` (Spec 039): angeforderte bzw. fehlende Schlüssel, neue abgeleitete Fassung."""
+    asked: list[str]
+    derived: int | None
 
 
 class KartenError(Exception):
@@ -410,13 +421,34 @@ class Verteiler:
             out["abschluss"] = closing
         return out
 
+    def issue_pull_key(self, actor: str, dev: str) -> str:
+        """Spec 039 (FR-021): Abruf-Schlüssel ``pkd_…`` für einen Bilderrahmen; nur einmal sichtbar, als Hash
+        gespeichert, neu ausstellen ersetzt den alten sofort."""
+        row = self.device(dev)
+        if not row:
+            raise KartenError(404, "geraet")
+        if row["art"] != "picpak":
+            raise KartenError(400, "art", "Abruf-Schlüssel nur für Bilderrahmen (picpak)")
+        key = new_key(dev)
+        self.store.x("UPDATE geraete SET schluessel_hash=? WHERE id=?", (sha(key), dev))
+        self.store.audit(actor, "abruf-schluessel", geraet=dev, ersetzt=bool(row["schluessel_hash"]))
+        return key
+
+    def pull_state(self, dev: str) -> dict:
+        """Spec 039 (FR-023): letzter Bild-Abruf des Rahmens (Zeit, Status, Ansicht, ETag-Anfang) oder {}."""
+        row = self.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev + PULL_SUFFIX,))
+        try:
+            return json.loads(row["zustand"]) if row else {}
+        except ValueError:
+            return {}
+
     def delete_device(self, actor: str, dev: str) -> None:
         if not self.device(dev):
             raise KartenError(404, "geraet")
         with self.store.tx():
             self.store.x("DELETE FROM matrix WHERE geraet=?", (dev,))
             self.store.x("DELETE FROM geraete WHERE id=?", (dev,))
-            self.store.x("DELETE FROM upload_zustand WHERE geraet=?", (dev,))
+            self.store.x("DELETE FROM upload_zustand WHERE geraet IN (?, ?)", (dev, dev + PULL_SUFFIX))
         self.store.audit(actor, "geraet-entfernt", geraet=dev)
         self.bump(dev)
 
@@ -703,35 +735,119 @@ class Verteiler:
         local = dt.datetime.fromtimestamp(self.clock() if now is None else now, self.tz).replace(tzinfo=None)
         return (local - dt.timedelta(hours=5, minutes=30)).date()
 
+    # ================= Prüfung beim Abruf (Spec 039) =================
+
     def activate(self, dev_id: str) -> list[str]:
-        """Gerät wird aktiv (FR-040): fehlende aktuelle Karten bei der Quelle anfordern; Liste der Schlüssel."""
+        """Gerät wird aktiv (Spec 023, FR-040): seit Spec 039 nur noch ein Aufruf von ``check``; Rückgabe wie
+        bisher die Schlüssel fehlender Karten (für ``pending_request``)."""
+        return self.check(dev_id).asked
+
+    def check(self, dev_id: str, now: float | None = None, eta: float | None = None) -> CheckResult:
+        """Spec 039 (FR-001 bis FR-005): Ein Gerät meldet sich. Tageskarte deterministisch auffrischen (abgeleitete
+        Fassung, sofort verteilt) und fehlenden Inhalt höchstens einmal je Anlass beim Concierge anfordern.
+        Wartet nie auf den Concierge. ``eta`` (nächste Weckzeit) ist für den Bilderrahmen gedacht und ändert die
+        Prüfung selbst nicht; die Präsenz setzt ``touch``."""
         dev = self.device(dev_id)
         if not dev or dev["zustand"] != "aktiv":
-            return []
-        now = self.clock()
+            return CheckResult([], None)
+        now = self.clock() if now is None else now
+        day = self.frame_day(now)
+        try:
+            derived = self.refresh_today(day, now)
+        except Exception:  # noqa: BLE001  Auffrischung darf den Abruf nie scheitern lassen
+            log.exception("Auffrischen der Tageskarte gescheitert")
+            derived = None
+        return CheckResult(self._requests(dev, day, now), derived)
+
+    def refresh_today(self, day: dt.date, now: float) -> int | None:
+        """FR-003: abgeleitete Fassung der Tageskarte ``heute-T`` anlegen, wenn sich etwas ändert; Nummer oder None.
+        Höchstens eine abgeleitete Fassung je Karte und Minute."""
+        key = self.cfg.refresh_rules.get("heute", "heute-{T}").replace("{T}", day.isoformat())
+        with self.store.tx():
+            krow = self.store.one("SELECT * FROM karten WHERE schluessel=?", (key,))
+            if not krow or not krow["aktuell"]:
+                return None
+            cur = self.store.one("SELECT * FROM fassungen WHERE seq=?", (krow["aktuell"],))
+            if not cur:
+                return None
+            last = self.store.one("SELECT MAX(ts) t FROM fassungen WHERE karte=? AND abgeleitet=1", (krow["id"],))["t"]
+            if last and now - last < DERIVED_PAUSE:
+                return None
+            body = json.loads(cur["body"])
+            if not isinstance(body.get("day"), dict) or body["day"].get("date") != day.isoformat():
+                return None
+            content = self.store.one("SELECT MAX(ts) t FROM fassungen WHERE karte=? AND abgeleitet=0",
+                                     (krow["id"],))["t"]
+            new = frische.refresh_day(body, self.cards, now, self.tz, day, content, self.cfg.event_minutes)
+            if new is body:
+                return None
+            seq = self._new_version(krow["id"], json.dumps(new, ensure_ascii=False, sort_keys=True),
+                                    cur["vertraulichkeit"], derived=True)
+            result = self._distribute(seq, krow["id"], krow["typ"], cur["vertraulichkeit"])
+        log.info("Tageskarte %s aufgefrischt (#%s)", key, seq)
+        self._notify(result["zugestellt"] + list(result["entfernt"]), seq)
+        return seq
+
+    def _rule_start(self, dev, typ: str) -> str:
+        """Startzeit der Regel für ``typ``: beim Bilderrahmen für den Abschluss-Typ die letzte Zeit seines Profils
+        (Spec 030, ADR 68), sonst aus ``PKK_AUFFRISCHEN``."""
+        try:
+            prof = json.loads(dev["aktualisierung"] or "{}")
+        except ValueError:
+            prof = {}
+        if (isinstance(prof, dict) and prof.get("art") == "zeitplan" and prof.get("abschluss") == typ
+                and prof.get("zeiten")):
+            return sorted(prof["zeiten"])[-1]
+        return self.cfg.refresh_start.get(typ, "")
+
+    def _requests(self, dev, day: dt.date, now: float) -> list[str]:
+        """FR-005: fehlende Karten anfordern (Morgen und Abend je 1 am Tag, Nachfüllen höchstens stündlich).
+        Rückgabe: Schlüssel fehlender Karten (angefordert jetzt oder früher)."""
         asked = []
+        T = day.isoformat()
         for typ, pattern in self.cfg.refresh_rules.items():
-            if not self.is_on(typ, dev_id):
+            if not self.is_on(typ, dev["id"]):
                 continue
-            key = pattern.replace("{T}", self.frame_day(now).isoformat())
+            start = self._rule_start(dev, typ)
+            if start and not frische.after_start(start, now, self.tz):
+                continue
+            key = pattern.replace("{T}", T)
             if self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
                 continue
-            prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (key,))
-            if prev and now - prev["ts"] < REQUEST_PAUSE:
-                asked.append(key)
-                continue
-            last = self.store.one("SELECT quelle FROM karten WHERE typ=? AND quelle LIKE 'rolle:%' "
-                                  "ORDER BY id DESC LIMIT 1", (typ,))
-            source = last["quelle"] if last else CONCIERGE
-            text = (f"Kartenverteiler: Das Gerät „{dev['name']}“ ist aktiv und es fehlt die aktuelle Karte „{key}“ "
-                    f"(Typ {typ}). Bitte jetzt liefern: pocket-card --typ {typ} … mit Schlüssel {key}. Ohne Antwort "
-                    f"binnen {int(self.cfg.request_deadline_s)} s zeigt das Gerät die letzte vorhandene Karte.")
-            ok = self._inbox(source.split(":", 1)[1], text)
-            self.store.x("INSERT OR REPLACE INTO anforderungen (schluessel, quelle, geraet, ts, frist) VALUES (?,?,?,?,?)",
-                         (key, source, dev_id, now, now + self.cfg.request_deadline_s))
-            log.info("Anforderung %s an %s (%s)", key, source, "ok" if ok else "gescheitert")
             asked.append(key)
+            prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (key,))
+            if prev and ("{T}" in pattern and self.frame_day(prev["ts"]) == day
+                         or "{T}" not in pattern and now - prev["ts"] < REQUEST_PAUSE):
+                continue
+            text = (f"Kartenverteiler: Das Gerät „{dev['name']}“ hat sich gemeldet und es fehlt die aktuelle Karte "
+                    f"„{key}“ (Typ {typ}). Bitte jetzt liefern: pocket-card --typ {typ} … mit Schlüssel {key}. Bis "
+                    "dahin zeigt das Gerät die letzte vorhandene Karte.")
+            self._ask(dev, typ, key, now, text)
+        heute = self.cfg.refresh_rules.get("heute")
+        if heute and self.is_on("heute", dev["id"]):
+            key = heute.replace("{T}", T)
+            row = self.store.one("SELECT f.body FROM karten k JOIN fassungen f ON f.seq=k.aktuell "
+                                 "WHERE k.schluessel=?", (key,))
+            card = json.loads(row["body"]) if row else None
+            n, more = frische.open_events(card) if card else (1, 0)
+            nk = f"{key}#nachfuellen"
+            prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (nk,))
+            if n == 0 and more > 0 and not (prev and now - prev["ts"] < REFILL_PAUSE):
+                text = (f"Kartenverteiler: Auf der Tageskarte „{key}“ sind alle Termine vorbei, es gibt aber {more} "
+                        f"weitere. Bitte die Tageskarte mit den nächsten Terminen neu liefern: pocket-card --typ heute "
+                        f"… mit Schlüssel {key}.")
+                self._ask(dev, "heute", nk, now, text)
         return asked
+
+    def _ask(self, dev, typ: str, key: str, now: float, text: str) -> None:
+        """Auftrag an die Quelle der letzten Karte dieses Typs (sonst Concierge) und Anforderung vermerken."""
+        last = self.store.one("SELECT quelle FROM karten WHERE typ=? AND quelle LIKE 'rolle:%' "
+                              "ORDER BY id DESC LIMIT 1", (typ,))
+        source = last["quelle"] if last else CONCIERGE
+        self.store.x("INSERT OR REPLACE INTO anforderungen (schluessel, quelle, geraet, ts, frist) VALUES (?,?,?,?,?)",
+                     (key, source, dev["id"], now, now + self.cfg.request_deadline_s))
+        ok = self._inbox(source.split(":", 1)[1], text)
+        log.info("Anforderung %s an %s (%s)", key, source, "ok" if ok else "gescheitert")
 
     def pending_request(self, keys: list[str]) -> bool:
         """Wartet noch eine Anforderung (Frist nicht abgelaufen, Karte noch nicht da)?"""
@@ -927,7 +1043,9 @@ class Verteiler:
         return {"id": dev["id"], "name": dev["name"], "art": dev["art"], "profil": dev["profil"],
                 "interaktiv": bool(dev["interaktiv"]), "weg": dev["weg"], "freigabe": dev["freigabe"],
                 "zustand": dev["zustand"], "bestand": bool(dev["bestand"]), "gaeste": bool(dev["gaeste"]),
-                "gemeinsames_token": bool(dev["bestand"] and dev["schluessel_hash"]),
+                "gemeinsames_token": bool(dev["bestand"] and dev["schluessel_hash"] and dev["art"] != "picpak"),
+                "abruf_schluessel": bool(dev["art"] == "picpak" and dev["schluessel_hash"]),
+                "letzter_abruf": self.pull_state(dev["id"]) if dev["art"] == "picpak" else {},
                 "zugang": dev["zugang"] or "", "online": self.online(dev), "zuletzt": dev["zuletzt"],
                 "naechstes_wecken": dev["naechstes_wecken"], "letzte_zustellung": dev["letzte_zustellung"],
                 "aktualisierung": json.loads(dev["aktualisierung"] or "{}")}

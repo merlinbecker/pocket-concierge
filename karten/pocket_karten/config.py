@@ -14,8 +14,34 @@ SOURCE_RE = re.compile(r"dienst:[a-z0-9][a-z0-9-]{0,62}")   # nur Dienste, nie R
 EXAMPLE_TOKENS = {"", "change-me", "geheim", "bitte-aendern"}
 
 
+PICPAK_MODES = ("schatten", "upload", "pull")
+DEFAULT_RULES = "heute=heute-{T},abend=abend-{T}@19:00"
+START_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+
+
 def _list(value: str) -> list[str]:
     return [x for x in re.split(r"[\s,]+", value or "") if x]
+
+
+def _int(value, default: int, low: int, high: int) -> int:
+    try:
+        return max(low, min(int(value), high))
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_rules(raw: str) -> tuple[dict[str, str], dict[str, str]]:
+    """``PKK_AUFFRISCHEN`` (Spec 023, erweitert in Spec 039): ``typ=schluessel[@HH:MM]``, Komma getrennt;
+    ``{T}`` steht für den Rahmentag. Ergebnis: (Typ → Schlüsselmuster, Typ → Startzeit)."""
+    rules, starts = {}, {}
+    for item in _list(raw):
+        typ, _, pattern = item.partition("=")
+        pattern, _, start = pattern.partition("@")
+        if typ and pattern:
+            rules[typ] = pattern
+            if START_RE.fullmatch(start):
+                starts[typ] = start
+    return rules, starts
 
 
 @dataclass
@@ -31,11 +57,14 @@ class Config:
     legacy_db: Path | None = None
     frame_push: list[str] = field(default_factory=list)
     frame_path: str = "/api/push/v1/frames/{frame_id}/image?dither=none"
-    picpak_mode: str = "schatten"          # schatten | upload
+    picpak_mode: str = "schatten"          # schatten | upload | pull (Spec 039)
     tz: str = "Europe/Berlin"
     online_s: float = 120.0
     request_deadline_s: float = 90.0
-    refresh_rules: dict[str, str] = field(default_factory=lambda: {"heute": "heute-{T}"})
+    # Spec 039 (FR-005): Typ → Schlüssel der fehlenden Karte, die der Verteiler anfordert; Startzeit je Typ
+    refresh_rules: dict[str, str] = field(default_factory=lambda: {"heute": "heute-{T}", "abend": "abend-{T}"})
+    refresh_start: dict[str, str] = field(default_factory=lambda: {"abend": "19:00"})
+    event_minutes: int = 60                # Spec 039 (FR-004): Dauer eines Termins ohne Ende
     secret_cmd: list[str] = field(default_factory=lambda: ["pocket-secret"])
     inbox_cmd: list[str] = field(default_factory=lambda: ["pocket-inbox"])
     remind_cmd: list[str] = field(default_factory=lambda: ["pocket-remind"])
@@ -55,11 +84,7 @@ class Config:
         legacy_data = env.get("PDC_DATA") or str(home / ".local/share/pocket-concierge/server")
         legacy_db = Path(os.path.expanduser(env.get("PKK_LEGACY_DB") or str(Path(legacy_data) / "pdc.db")))
         token = (env.get("PDC_TOKEN") or "").strip()
-        rules = {}
-        for item in _list(env.get("PKK_AUFFRISCHEN", "heute=heute-{T}")):
-            typ, _, pattern = item.partition("=")
-            if typ and pattern:
-                rules[typ] = pattern
+        rules, starts = parse_rules(env.get("PKK_AUFFRISCHEN", DEFAULT_RULES))
         mode = (env.get("POCKET_CONCIERGE_KARTEN_PICPAK") or "schatten").strip()
         targets = {}
         for item in _list(env.get("PKK_ANTWORT_ZIELE", "dienst:pocket-eingang=/run/pocket-eingang/rolle.sock")):
@@ -79,11 +104,13 @@ class Config:
             frame_push=[e.partition(":")[0] for e in _list(env.get("POCKET_CONCIERGE_FRAME_PUSH", ""))
                         if NAME_RE.fullmatch(e.partition(":")[0])],
             frame_path=(env.get("POCKET_CONCIERGE_FRAME_PUSH_PATH") or cls.frame_path).strip(),
-            picpak_mode=mode if mode in ("schatten", "upload") else "schatten",
+            picpak_mode=mode if mode in PICPAK_MODES else "schatten",
             tz=(env.get("POCKET_CONCIERGE_TZ") or "Europe/Berlin").strip(),
             online_s=float(env.get("PKK_ONLINE_S") or 120),
             request_deadline_s=float(env.get("PKK_ANFORDERN_FRIST_S") or 90),
             refresh_rules=rules,
+            refresh_start=starts,
+            event_minutes=_int(env.get("PKK_TERMIN_DAUER_MIN"), 60, 0, 24 * 60),
             secret_cmd=shlex.split(env.get("PKK_SECRET_CMD") or "pocket-secret"),
             inbox_cmd=shlex.split(env.get("PKK_INBOX_CMD") or "pocket-inbox"),
             remind_cmd=shlex.split(env.get("PKK_REMIND_CMD") or "pocket-remind"),
