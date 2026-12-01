@@ -1,12 +1,20 @@
 {
  "v": 1,
- "layout": "day-summary",
- "title": "Abend",
+ "layout": "day",
+ "title": "Heute",
  "kind": "status",
  "day": {
   "date": "2026-12-02",
   "phase": "abend",
   "theme": "Umzug gut planen",
+  "events": [],
+  "todos": [
+   {
+    "s": "Nachsendeauftrag stellen",
+    "id": "t3",
+    "done": false
+   }
+  ],
   "done": [
    {
     "s": "Kartons besorgen"
@@ -92,12 +100,6 @@
    "s": "_+2 weitere_"
   }
  ],
- "key": "abend-2026-12-02",
- "topic": "heute",
- "choices": [
-  {
-   "label": "Abheften",
-   "value": "archive"
-  }
- ]
+ "key": "heute-2026-12-02",
+ "topic": "heute"
 }

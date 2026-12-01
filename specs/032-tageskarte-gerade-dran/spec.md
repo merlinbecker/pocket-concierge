@@ -1,5 +1,8 @@
 # Feature Specification: Tageskarte fest 3 + 3 mit „Gerade dran“
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Fest 3 + 3 mit „Gerade dran“ gilt auf allen Geräten.
+
 **Feature Branch**: `032-tageskarte-gerade-dran`
 
 **Created**: 2026-12-01

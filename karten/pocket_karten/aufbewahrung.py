@@ -1,7 +1,7 @@
 """Aufbewahrung des Kartenverteilers (Spec 040, ADR 76): Karteninhalte 7 Tage, keine Bilder.
 
 Gelöscht werden Fassungen und Zustellungen, die älter als ``KEEP`` sind. Es bleibt, was noch an einem Gerät hängt:
-je Gerät die neueste zugestellte Fassung der Typen ``heute`` und ``abend`` (darauf fällt die Übersicht zurück) und
+je Gerät die neueste zugestellte Fassung der Tageskarte ``heute`` (darauf fällt die Übersicht zurück, Spec 041) und
 die Fassung, die ein Bilderrahmen gerade zeigt (``upload_zustand``, auch der Abruf aus Spec 039). Die neueste
 Fassung einer Karte ist immer ihre jüngste; ist sie älter als ``KEEP`` und hängt nirgends, ist die Karte nicht mehr
 aktuell und fällt ganz weg. Das Protokoll kürzt ``Store.prune_audit`` mit Anker-Hash, die Kette bleibt prüfbar.

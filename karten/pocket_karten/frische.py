@@ -2,7 +2,7 @@
 
 Der Kartenverteiler ruft sie, wenn sich ein Gerät meldet (``Verteiler.check``). Was hier steht, braucht kein
 Modell: Phase aus der Uhrzeit (nur bei ``day.phase_auto``), vergangene Termine entfernen, ``day.now`` nach 2 h
-streichen. Alles andere (neue Tageskarte, Abendkarte, Nachschub an Terminen) fordert ``core.py`` beim Concierge an.
+streichen. Alles andere (neue Tageskarte, Abschluss am Abend, Nachschub an Terminen) fordert ``core.py`` an.
 """
 from __future__ import annotations
 

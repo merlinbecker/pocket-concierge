@@ -1,6 +1,6 @@
-# Karten-DSL (Version 1, Stand 1.8)
+# Karten-DSL (Version 1, Stand 1.9)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ und die Ergebniskarte am Abend schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ (seit 1.9 am Abend mit Abschluss) schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
 
 ## Aufbau einer Karte
 
@@ -36,7 +36,7 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `key` | nein | Kartenschlüssel, `[A-Za-z0-9_.:-]`, max. 64 Zeichen. Eine neue Karte mit demselben Schlüssel ersetzt die alte (z. B. `todos-2026-11-28`) |
 | `topic` | nein | Thema, max. 24 Zeichen, z. B. `todos`, `kalender`, `projekt` |
 | `elements` | ja | Liste von Elementen, von oben nach unten gesetzt (bei Layout-Karten erzeugt sie der Server) |
-| `layout` | nein | Ab 1.3: `day` oder `day-summary` = festes Layout aus den Daten in `day`; andere Werte entfallen |
+| `layout` | nein | Ab 1.3: `day` = festes Layout aus den Daten in `day`; andere Werte entfallen. `day-summary` (1.3 bis 1.8) wird ab 1.9 als `day` in Phase `abend` übernommen (Hinweis im Prüfbericht) |
 | `day` | bei `layout` | Ab 1.3: Daten der Layout-Karte, siehe [Layout-Karten](#layout-karten-ab-13) |
 | `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte. Ab 1.2 als Aktionen im Overlay, nicht im Inhalt |
 
@@ -119,41 +119,46 @@ Für Karten mit fester Gestalt liefert der Agent nur Daten, der Renderer gestalt
 
 Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab). Ab 1.7 (Spec 032) zeigen Bilderrahmen und R1 unter den To-dos den Abschnitt „GERADE DRAN“ (Sprechblase, Zelle 23) mit `day.now`: was Nutzer und Concierge gerade tun oder besprechen, ohne Kästchen und nicht abhakbar.
 
-### Ergebniskarte `day-summary`
+### Abschluss am Abend (ab 1.9)
+
+Eine eigene Abendkarte gibt es nicht mehr (Spec 041). Den Abschluss des Tages liefert der Agent als dieselbe Tageskarte `heute-<date>` mit Phase `abend` und den Feldern `done` und `postponed`:
 
 ```json
-{"v": 1, "layout": "day-summary", "title": "Abend",
- "day": {"date": "2026-12-02", "theme": "Umzug planen",
+{"v": 1, "layout": "day",
+ "day": {"date": "2026-12-02", "phase": "abend", "theme": "Umzug planen",
+         "events": [{"time": "20:00", "s": "Konzert"}],
          "done": ["Kartons besorgen", "Zählerstand ablesen", "Team-Runde"],
          "postponed": [{"s": "Nachsendeauftrag stellen", "to": "Do"}, "Keller aufräumen"],
-         "more": 1},
- "choices": [{"label": "Abheften", "value": "archive"}]}
+         "now": ["Tag abschließen"],
+         "more": 1}}
 ```
 
-Gleicher Kopf (Phase Standard `abend`), darunter „ERLEDIGT“ mit gefüllten Kästchen und „VERSCHOBEN“ mit offenen Kästchen und Ziel rechts. Keine abhakbaren Einträge; Aktionen nur aus `choices`.
+**Abschluss-Ansicht:** Phase `abend` **und** `done` oder `postponed` vorhanden (auch leer). Dann zeigen alle Profile statt der To-dos den nächsten Termin als eine Zeile mit Symbol (ohne Abschnittskopf; ohne kommende Termine entfällt sie), „ERLEDIGT“ mit gefüllten Kästchen, „VERSCHOBEN“ mit offenen Kästchen und Ziel rechts und wie gewohnt „GERADE DRAN“. Erledigt und Verschoben zeigen je 3 Einträge, mit Termin je 2; der Rest zählt in „+n weitere“ (die To-dos zählen dann nicht mit). Ohne `done`/`postponed` bleibt es auch abends bei der Tageskarte mit To-dos, ebenso tagsüber mit `done`. Der Playdate zeigt in seinen Rückfall-`elements` dieselbe Reihenfolge. Der Bilderrahmen zeigt zum Abschluss (letzte Zeit des Profils, Standard 19:00) die Tageskarte immer in Phase `abend`, auch wenn der Agent eine andere gesetzt hat.
+
+**Rückwärtskompatibel:** `layout: "day-summary"` nimmt der Server weiter an, als `day` mit fester Phase `abend` (fehlen `done`/`postponed`, gelten sie als leer) und Schlüssel `heute-<date>` statt `abend-<date>`, mit dem Hinweis „layout day-summary veraltet …“ im Prüfbericht. Abheften führt der Agent selbst (Tagebuch); eine Aktion dafür gibt es nicht mehr.
 
 ### Felder und Grenzen
 
 | Feld | Inhalt | Prüfung durch den Server |
 | --- | --- | --- |
 | `date` | `JJJJ-MM-TT` | fehlt oder ungültig → heute (Ortszeit des Servers) |
-| `phase` | `morgen`, `mittag`, `abend`, `nacht` (auch `morning`, `noon`, `evening`, `night`) | fehlt → aus der Uhrzeit (5–10 morgen, 11–16 mittag, 17–21 abend, sonst nacht) und Vermerk `phase_auto: true` (ab 1.6: der Bilderrahmen nimmt dann die Phase seiner Uploadzeit); `day-summary` → `abend` |
+| `phase` | `morgen`, `mittag`, `abend`, `nacht` (auch `morning`, `noon`, `evening`, `night`) | fehlt → aus der Uhrzeit (5–10 morgen, 11–16 mittag, 17–21 abend, sonst nacht) und Vermerk `phase_auto: true` (ab 1.6: der Bilderrahmen nimmt dann die Phase seiner Uploadzeit); `day-summary` → `abend` (fest) |
 | `daytype` | `urlaub`, `arbeit`, `frei` (auch `vacation`, `work`, `off`) | sonst kein Stempel |
 | `theme` | Thema des Tages | höchstens 3 Wörter, 24 Zeichen; der Renderer bricht auf 2 Zeilen um |
 | `week` | 7 Zahlen: Termine Montag bis Sonntag der Woche von `date` | aufgefüllt bzw. gekürzt, je 0–3; fehlt → keine Punkte |
 | `events` | `day`: Termine `{"time", "s"}` oder Text, nur kommende, sortiert; `time` möglichst `HH:MM` oder `HH:MM-HH:MM` (ab 1.8, siehe unten) | höchstens 7 (ab 1.6; 1.4: 6, vorher 3), Rest in `more`; `time` 8 Zeichen, `s` 40 Zeichen |
 | `todos` | `day`: `{"id", "s", "done"}` oder Text, wichtigste zuerst | höchstens 7, Rest in `more`; `id` wie bei `checklist` |
-| `done` | `day-summary`: Erledigtes, Text oder `{"s"}` | höchstens 7, Rest in `more` |
-| `postponed` | `day-summary`: Verschobenes, Text oder `{"s", "to"}` | höchstens 7, Rest in `more`; `to` 8 Zeichen |
+| `done` | ab 1.9 in `day` (vorher nur `day-summary`): Erledigtes für den Abschluss, Text oder `{"s"}` | höchstens 7, Rest in `more`; nur übernommen, wenn geliefert (auch leer) |
+| `postponed` | ab 1.9 in `day`: Verschobenes für den Abschluss, Text oder `{"s", "to"}` | höchstens 7, Rest in `more`; `to` 8 Zeichen; nur übernommen, wenn geliefert |
 | `more` | weitere Einträge, die nicht in `day` stehen | ganze Zahl ≥ 0, sonst 0; plus Überzähliges über 7 |
-| `now` | `day` (ab 1.7): „Gerade dran“, was Nutzer und Concierge gerade tun oder besprechen; Text oder `{"s"}` (auch ein einzelner Text) | höchstens 2 Einträge, je 40 Zeichen (länger → gekürzt mit „…“, mehr → verworfen, Hinweis); leer → kein Abschnitt; `day-summary` → ignoriert (Hinweis) |
+| `now` | `day` (ab 1.7): „Gerade dran“, was Nutzer und Concierge gerade tun oder besprechen; Text oder `{"s"}` (auch ein einzelner Text) | höchstens 2 Einträge, je 40 Zeichen (länger → gekürzt mit „…“, mehr → verworfen, Hinweis); leer → kein Abschnitt; ab 1.9 auch im Abschluss |
 | `focus` | 1.6: Schwerpunkt der Listen auf dem Bilderrahmen (Spec 026) | ab 1.7 ohne Wirkung: angenommen und verworfen, ohne Hinweis |
 
 **Auffrischung beim Abruf (ab 1.8, Spec 039):** Meldet sich ein Gerät beim Kartenverteiler (Abruf, Verbinden, Bild-Abruf des Rahmens), frischt er die Tageskarte des Tages ohne Modell auf und verteilt sie als abgeleitete Fassung (wie beim Abhaken): Bei `phase_auto` setzt er die Phase der Uhrzeit; vergangene Termine fallen weg, die übrigen rücken nach; `now` entfällt, wenn die letzte Lieferung der Karte 2 h oder älter ist. **Auslegung von `time`:** vergangen ist ein Termin nur mit `HH:MM` (vorbei 60 min nach Beginn, `PKK_TERMIN_DAUER_MIN`) oder `HH:MM-HH:MM` (auch mit `–`; vorbei am Ende). Zeiten vor 05:30 gehören zum Folgetag (nach Mitternacht). Jede andere Form (`Fr 18:00`, `ganztags`, leer) bleibt stehen, bis der Agent eine neue Karte liefert. Sind alle Termine vorbei und `more > 0`, bittet der Kartenverteiler den Agenten höchstens stündlich um eine Karte mit den nächsten Terminen. Kein neues Feld; ältere Karten bleiben gültig.
 
-Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigen der Bilderrahmen (bis zu 2, mit Abschnittskopf), der R1 (bis zu 2 Zeilen, ohne Kopf, Symbol vor der ersten) und Web 400×240 (eine Zeile ohne Kopf, Einträge mit „ · “ verbunden; Nachtrag 01.12.), der Playdate am Ende seiner Rückfall-`elements` als Textzeile „Gerade dran: a · b“ (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (bzw. Erledigt und Verschoben), die das Profil nicht zeigt.
+Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigen der Bilderrahmen (bis zu 2, mit Abschnittskopf), der R1 (Abschnittskopf und eine Zeile) und Web 400×240 (eine Zeile ohne Kopf, Einträge mit „ · “ verbunden; Nachtrag 01.12.), der Playdate am Ende seiner Rückfall-`elements` als Textzeile „Gerade dran: a · b“ (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (im Abschluss: Termine, Erledigt und Verschoben), die das Profil nicht zeigt.
 
-Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“ bzw. „Abend“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>` bzw. `abend-<date>`; die Ergebniskarte ersetzt die Tageskarte also nicht. Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
+Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>`; der Abschluss ersetzt also die Tageskarte des Tages (ab 1.9). Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
 
 ## Kartenprofile (ab 1.4)
 
@@ -162,7 +167,7 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 | Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
 | --- | --- | --- | --- | --- |
 | `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle, „Gerade dran“ als eine Zeile ohne Kopf (Playdate: Rückfall-`elements` mit Zeile „Gerade dran: …“) | Web-Renderer, Playdate |
-| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu 1 Zeile „Gerade dran“ (erster Eintrag von `day.now`) | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
+| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit plus Flächenfarbe (Flächen Leuchtorange `#FF4F00` mit schwarzer Schrift, Papier Weiß) | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu Abschnitt „Gerade dran“ mit einer Zeile | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
 | `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 3 + 3, dazu bis zu 2 Zeilen „Gerade dran“ | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
 
 **Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
@@ -170,7 +175,7 @@ Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. D
 - **Rand**: Rundum 16 px (1 Tile) weiß, weil die Blende des Rahmens den Bildrand verdeckt. Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16).
 - **Farben**: Genau die vier Ankerfarben des Rahmens, (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering (der Bilderrahmen-Dienst rendert mit `dither=none`). PNG mit Palette aus genau diesen vier Einträgen, 2 Bit je Pixel. Schrift nur **schwarz auf Weiß oder Gelb** und **weiß auf Rot oder Schwarz**; nie gelbe oder rote Schrift (ein Test prüft jede Textstelle).
 - **Themes** (Farbvarianten): `rot` („kräftig“, Standard): Datumsblock, heutiger Tag der Wochenleiste, Stempel, Schraffur, Abschnitts-Icons, Tagesphase und Kopf der Elementkarten rot mit weißer Schrift, nächster Termin gelb hinterlegt, Spiegelstriche und Balken rot. `gelb` („dezent“): Grundton schwarz-weiß wie bisher, gelb hinterlegt nur der heutige Tag und der nächste Termin (schwarze Schrift), rot nur der Stempel. Standard über `PDC_PICPAK_THEME` (Umgebung des Servers bzw. des Upload-Dienstes), sonst `rot`.
-- **Tageskarte und Ergebniskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen zeigen fest **3 + 3** Einträge (ab 1.7, Spec 032; die Verteilung auf 8 Zeilen mit `day.focus` aus Spec 026 entfällt). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Darunter folgt auf der Tageskarte, wenn `day.now` nicht leer ist, der Abschnitt **GERADE DRAN** mit bis zu 2 Zeilen (Punkt statt Kästchen); dann rücken alle Zeilen von 18 auf 16 px zusammen (Abschnitte bei y 81, 147, 213, letzte Zeile endet bei y 261). Ohne `now` bleiben die Zeilen 18 px hoch und unten frei. Die Abendkarte zeigt fest 3 + 3, nie `now`. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts im hochgeladenen Bild „Stand HH:MM“ (Uhrzeit des Uploads, Spec 036), in der Vorschau nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
+- **Tageskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen zeigen fest **3 + 3** Einträge (ab 1.7, Spec 032; die Verteilung auf 8 Zeilen mit `day.focus` aus Spec 026 entfällt). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Darunter folgt auf der Tageskarte, wenn `day.now` nicht leer ist, der Abschnitt **GERADE DRAN** mit bis zu 2 Zeilen (Punkt statt Kästchen); dann rücken alle Zeilen von 18 auf 16 px zusammen (Abschnitte bei y 81, 147, 213, letzte Zeile endet bei y 261). Ohne `now` bleiben die Zeilen 18 px hoch und unten frei. Im Abschluss (ab 1.9) stehen untereinander der nächste Termin (eine Zeile, Symbol, Markierung wie der nächste Termin), ERLEDIGT, VERSCHOBEN und GERADE DRAN; mit Termin oder `now` sind die Zeilen 16 px hoch. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts im hochgeladenen Bild „Stand HH:MM“ (Uhrzeit des Uploads, Spec 036), in der Vorschau nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
 - **Andere Karten**: Kopf in der Theme-Farbe mit Kind-Icon und fettem weißem Titel, ohne Seitenzahl; Elemente untereinander, Inhalt bis zum unteren Rand der Nutzfläche (y 284), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
 - **Ohne Karte**: „Keine Karte“ mittig.
 
@@ -197,7 +202,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 
 **Vormerkung auf allen Geräten (ab 1.5, Kartenverteiler, Spec 023):** Geht eine Karte über den Kartenverteiler, merkt er ein Abhaken sofort für alle Geräte vor: Er verteilt eine neue Fassung derselben Karte (gleicher `key`, neue `id`), in der der Eintrag `"done": true, "pending": true` trägt (in `checklist`-Einträgen und in `day.todos`). Clients ohne Kenntnis von `pending` zeigen den Eintrag als erledigt; der Bilderrahmen zeichnet ihn erledigt. Die nächste Karte des Agenten mit gleichem `key` ersetzt die Vormerkung; der Agent hat das letzte Wort. Für den Agenten ändert sich nichts.
 
-**Typ und Vertraulichkeit (ab 1.5, Kartenverteiler):** `pocket-card --typ <typ> [--vertraulich] [--thema …]` bzw. die Felder `typ` und `vertraulichkeit` an der Karte steuern, an welche Geräte sie geht: `heute` und `abend` nach der Matrix auf `/karten/`, alle anderen Typen als Overlay an jedes interaktive Gerät (Web, Playdate, R1), nie an den Bilderrahmen (Spec 040). Ohne Typ leitet der Kartenverteiler ihn ab (`day` → `heute`, `day-summary` → `abend`, `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`). Neue Typen sind ebenfalls Overlays. Keine Zugangsdaten in Karten: Karten mit Token-Mustern lehnt der Kartenverteiler ab.
+**Typ und Vertraulichkeit (ab 1.5, Kartenverteiler):** `pocket-card --typ <typ> [--vertraulich] [--thema …]` bzw. die Felder `typ` und `vertraulichkeit` an der Karte steuern, an welche Geräte sie geht: `heute` nach der Matrix auf `/karten/` (`abend` gibt es seit 1.9 nicht mehr; `--typ abend` wird zu `heute`), alle anderen Typen als Overlay an jedes interaktive Gerät (Web, Playdate, R1), nie an den Bilderrahmen (Spec 040). Ohne Typ leitet der Kartenverteiler ihn ab (`day` und `day-summary` → `heute`, `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`). Neue Typen sind ebenfalls Overlays. Keine Zugangsdaten in Karten: Karten mit Token-Mustern lehnt der Kartenverteiler ab.
 
 ## Regeln für den Agenten
 
@@ -207,7 +212,7 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 - Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
-- Für den Tag die Layout-Karte `day` nutzen, abends `day-summary`; nur Daten schicken, keine `elements`. Termine mit `time` als `HH:MM` oder `HH:MM-HH:MM`, damit der Server vergangene selbst entfernen kann (ab 1.8); Phase weglassen, wenn sie der Uhrzeit folgen soll. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
+- Für den Tag die Layout-Karte `day` nutzen, abends dieselbe Karte mit Phase `abend`, `done` und `postponed` als Abschluss (ab 1.9, kein `day-summary` mehr); nur Daten schicken, keine `elements`. Termine mit `time` als `HH:MM` oder `HH:MM-HH:MM`, damit der Server vergangene selbst entfernen kann (ab 1.8); Phase weglassen, wenn sie der Uhrzeit folgen soll. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
 
 ## Erinnerungskarten (Spec 009)
 
@@ -296,3 +301,4 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Kartenprofil `r1-240x282` für den Rabbit R1 (Spec 028 B) |
 | 1.7 | 2026-12-01 | Abwärtskompatibel: Layout-Karten fest 3 + 3 in allen Profilen; neues Feld `day.now` („Gerade dran“, höchstens 2 × 40 Zeichen) mit Abschnitt GERADE DRAN auf Bilderrahmen (2) und R1 (1), im Playdate als letzte Zeile der Rückfall-`elements`; `day.focus` ohne Wirkung; Tile 23 (Spec 032) |
 | 1.8 | 2026-12-01 | Abwärtskompatibel, nur Auslegung: `time` eines Termins als `HH:MM` oder `HH:MM-HH:MM` erkennt der Server; beim Abruf eines Geräts frischt der Kartenverteiler die Tageskarte auf (Phase bei `phase_auto`, vergangene Termine, `now` nach 2 h) und bittet bei fehlendem Inhalt einmal je Anlass um eine neue Karte (Spec 039) |
+| 1.9 | 2026-12-01 | Abwärtskompatibel: nur noch die Tageskarte `day`; `done` und `postponed` sind in `day` erlaubt und bilden in Phase `abend` den Abschluss (Termin, Erledigt, Verschoben, Gerade dran) auf allen Geräten; `day-summary` wird als `day` in Phase `abend` mit Schlüssel `heute-<date>` übernommen (Hinweis), Typ `abend` entfällt (Spec 041) |

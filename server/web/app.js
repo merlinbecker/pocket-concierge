@@ -2,7 +2,7 @@
 // Mit ?profile=picpak Vorschau im Profil picpak-400x300 (E-Ink-Bilderrahmen, Spec 014): ohne Aktionen;
 // Farbvariante mit &theme=rot|gelb (Spec 021, ohne Angabe rot).
 // Zeigt Karten, schickt Eingaben (Text, Sprache, Auswahl, Abhaken) und bekommt neue Karten per Push.
-// Eine Ansicht (Spec 033): Es gibt nur die Übersichtskarte (Tageskarte bzw. Abendkarte, layout day/day-summary).
+// Eine Ansicht (Spec 033): Es gibt nur die Übersichtskarte (Tageskarte, layout day; day-summary nur Altbestand, Spec 041).
 // Alle anderen Karten (Quittung, Antwort, Frage, Fehler, Auswahl) erscheinen nacheinander im Interaktionsfenster
 // über ihr; B bzw. eine Auswahl schließt das Fenster, danach ist man wieder auf der Übersichtskarte.
 "use strict";

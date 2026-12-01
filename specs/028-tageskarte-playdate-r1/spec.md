@@ -1,5 +1,8 @@
 # Feature Specification: Tageskarte auf Playdate und Rabbit R1
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 042 · Stand 2026-12-01  
+> Die Tageskarte auf Playdate und R1 gilt, Tests auf echter Hardware sind offen. Das Menü „Aktionen“ und die Systemschrift am Playdate entfallen mit dem Tile-Raster (Spec 042).
+
 **Feature Branch**: `spec-028a-playdate` (Teil A), `spec-028b-r1` (Teil B)
 
 **Created**: 2026-12-01

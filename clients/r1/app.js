@@ -254,11 +254,13 @@
       draw();
       return;
     }
-    const n = state.layout.focusables.length, f = state.view.focus + d;
-    if (n && f >= 0 && f < n) { state.view.focus = f; draw(); return; }
-    const s = Math.max(0, Math.min(maxScroll(), state.view.scroll + d * 20));
-    if (s !== state.view.scroll) { state.view.scroll = s; draw(); return; }
-    page(d);
+    // Nachtrag 01.12.: Das Rad wechselt nie die Karte, es läuft innerhalb der Karte um (oben → unten).
+    // Diktat nur per langem Druck; andere Karten kommen von selbst nach vorn.
+    const n = state.layout.focusables.length;
+    if (n) { state.view.focus = (((state.view.focus + d) % n) + n) % n; draw(); return; }
+    const max = maxScroll(), s = state.view.scroll + d * 20;
+    state.view.scroll = s < 0 ? (state.view.scroll > 0 ? 0 : max) : s > max ? (state.view.scroll < max ? max : 0) : s;
+    draw();
   }
 
   function page(d) {

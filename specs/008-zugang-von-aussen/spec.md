@@ -1,5 +1,8 @@
 # Feature Specification: Zugang von außen zur Web-UI
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 015 · Stand 2026-12-01  
+> Der öffentliche Eingang über Funnel gilt. Der Passwort-Login ist durch die GitHub-Anmeldung ersetzt ([Spec 015](../015-frontdoor-github-login/spec.md), ADR 50).
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 001 und 007)
 
 **Created**: 2026-11-28

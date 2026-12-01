@@ -33,10 +33,10 @@ log = logging.getLogger("pkk")
 RANK = {"offen": 0, "vertraulich": 1}
 LEVELS = tuple(RANK)
 # Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
-PICPAK_TYPES = ("heute", "abend")   # Spec 030: Abendkarte nur als Abschluss (letzte Uploadzeit, Profil „abschluss“)
+PICPAK_TYPES = ("heute",)   # Spec 041: nur die Tageskarte; Abschluss = heute in Phase abend (Profil „abschluss“)
 # Spec 027/030 (Vorgabe des Nutzers 2026-12-01): Start 05:30, stündlich 06:00–18:00, Abschluss 19:00, nachts nichts
 PICPAK_PROFILE = {"art": "zeitplan", "zeiten": ["05:30"] + [f"{h:02d}:00" for h in range(6, 20)],
-                  "rotation": ["heute"], "takt_min": 0, "sofort_bei_abhaken": False, "abschluss": "abend"}
+                  "rotation": ["heute"], "takt_min": 0, "sofort_bei_abhaken": False, "abschluss": "heute"}
 # Art → (Profil, interaktiv, Zustellweg, Aktualisierungsprofil)
 ARTS = {
     "web": ("playdate-400x240", 1, "push-sse", {"art": "live"}),
@@ -46,7 +46,7 @@ ARTS = {
     "picpak": ("picpak-400x300", 0, "push-broker",
                PICPAK_PROFILE),
 }
-DEFAULT_TYPES = ("heute", "abend", "erinnerung", "quota", "antwort", "frage", "test", "eingang")
+DEFAULT_TYPES = ("heute", "erinnerung", "quota", "antwort", "frage", "test", "eingang")   # Spec 041: ohne abend
 # Spec 025: Typen, die bei interaktiven Geräten von Anfang an AN sind (Ausnahme von „neue Typen zunächst aus“):
 # Quittungen der Eingangs-Queue gehen nur an das Herkunftsgerät und sind dessen einzige Rückmeldung.
 INTERACTIVE_ON = ("eingang",)
@@ -61,6 +61,8 @@ REQUEST_PAUSE = 30 * 60            # nur noch für Regeln ohne {T} (Altfälle), 
 REFILL_PAUSE = 3600                # Spec 039: „Termine nachfüllen“ höchstens stündlich
 PULL_SUFFIX = "#abruf"             # Spec 039: Zustand des Bild-Abrufs je Rahmen in upload_zustand
 DERIVED_PAUSE = 60                 # Spec 039: höchstens eine abgeleitete Fassung je Karte und Minute
+CLOSING_RULE = "abschluss"         # Spec 041: Regel in PKK_AUFFRISCHEN für den Abschluss der Tageskarte
+CLOSING_MARK = "#abschluss"        # Spec 041: Vermerk in anforderungen (<heute-T>#abschluss)
 MAX_PAIRINGS = 5
 PAIRING_TTL = 600
 MAX_BODY = 64 * 1024
@@ -100,10 +102,8 @@ def stricter(a: str, b: str | None) -> str:
 def derive_type(card: dict) -> str:
     key = str(card.get("key") or "")
     layout = card.get("layout")
-    if layout == "day" or key.startswith("heute-"):
+    if layout in ("day", "day-summary") or key.startswith(("heute-", "abend-")):   # Spec 041: keine Abendkarte
         return "heute"
-    if layout == "day-summary" or key.startswith("abend-"):
-        return "abend"
     if key.startswith("remind-"):
         return "erinnerung"
     if key.startswith("quota"):
@@ -176,7 +176,8 @@ class Verteiler:
             self._picpak_only_today()
         if not self.store.meta("picpak_stuendlich"):
             self._picpak_fixed_times()
-        typen.migrate_matrix(self)          # Spec 040: Matrix nur heute/abend, Overlays nach Art des Geräts
+        typen.migrate_matrix(self)          # Spec 040: Matrix nur Tageskarten, Overlays nach Art des Geräts
+        typen.migrate_only_today(self)      # Spec 041: abend stillgelegt, Abschluss = heute in Phase abend
         aufbewahrung.drop_images(self)      # Spec 040: keine PNGs mehr in der Datenbank
         self.floor_seq()
 
@@ -357,7 +358,7 @@ class Verteiler:
             if art != "picpak":
                 key = new_key(dev)
                 self.store.x("UPDATE geraete SET schluessel_hash=? WHERE id=?", (sha(key), dev))
-            # Spec 040: heute und abend an, eine Vorlage überträgt nur diese Schalter; Overlays folgen der Art
+            # Spec 040/041: heute an, eine Vorlage überträgt nur diesen Schalter; Overlays folgen der Art
             for t in typen.MATRIX_TYPES:
                 self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
             if vorlage and self.device(vorlage):
@@ -456,8 +457,8 @@ class Verteiler:
     def set_matrix(self, actor: str, typ: str, dev: str, on: bool) -> None:
         if not TYPE_RE.fullmatch(typ or "") or not self.device(dev):
             raise KartenError(404, "matrix")
-        if typen.is_overlay(typ):   # Spec 040: nur heute und abend sind schaltbar
-            raise KartenError(400, "typ_fest", "Nur heute und abend sind schaltbar; Overlays folgen der Art des Geräts")
+        if typ not in typen.MATRIX_TYPES:   # Spec 040/041: nur heute ist schaltbar
+            raise KartenError(400, "typ_fest", "Nur heute ist schaltbar; Overlays folgen der Art des Geräts")
         old = self.store.one("SELECT an FROM matrix WHERE typ=? AND geraet=?", (typ, dev))
         with self.store.tx():
             self.store.x("INSERT OR IGNORE INTO typen (name, quelle, erstmals) VALUES (?,?,?)",
@@ -483,6 +484,8 @@ class Verteiler:
         return row["vorgabe"] if row else "vertraulich"
 
     def is_on(self, typ: str, dev: str) -> bool:
+        if typen.is_retired(typ):   # Spec 041: Abendkarte geht an kein Gerät mehr
+            return False
         if typen.is_overlay(typ):   # Spec 040: Overlays an interaktiven Geräten immer an, sonst immer aus
             row = self.store.one("SELECT interaktiv FROM geraete WHERE id=?", (dev,))
             return bool(row and row["interaktiv"])
@@ -521,6 +524,11 @@ class Verteiler:
         out = []
         for card, meta in items:
             t = meta.get("typ") if TYPE_RE.fullmatch(str(meta.get("typ") or "")) else (typ or derive_type(card))
+            if typen.is_retired(t):   # Spec 041: alte Abendkarte (--typ abend) = Abschluss der Tageskarte
+                t = "heute"
+                key = card.get("key")
+                if isinstance(key, str) and key.startswith("abend-"):
+                    card["key"] = "heute-" + key[len("abend-"):]
             asked = meta.get("vertraulichkeit") if meta.get("vertraulichkeit") in RANK else (vertraulichkeit or None)
             eff = stricter(base, asked)
             if asked and RANK[asked] < RANK[base]:
@@ -670,7 +678,7 @@ class Verteiler:
                 self.removals.setdefault(dev_id, []).append({"key": r["schluessel"], "id": r["seq"]})
 
     def _backfill(self, dev_id: str) -> None:
-        """Neues oder erweitertes Gerät: die aktuelle Tages- und Abendkarte nachliefern (Nachtrag 01.12.).
+        """Neues oder erweitertes Gerät: die aktuelle Tageskarte nachliefern (Nachtrag 01.12.).
 
         Zugestellt wird sonst nur beim Einliefern; ein danach angelegtes Gerät sah bis zur nächsten Fassung nichts."""
         dev = self.device(dev_id)
@@ -815,31 +823,32 @@ class Verteiler:
         return seq
 
     def _rule_start(self, dev, typ: str) -> str:
-        """Startzeit der Regel für ``typ``: beim Bilderrahmen für den Abschluss-Typ die letzte Zeit seines Profils
-        (Spec 030, ADR 68), sonst aus ``PKK_AUFFRISCHEN``."""
+        """Startzeit der Regel für ``typ``: beim Bilderrahmen mit Abschluss im Profil für die Regel ``abschluss`` die
+        letzte Zeit seines Profils (Spec 030, ADR 68; Spec 041), sonst aus ``PKK_AUFFRISCHEN``."""
         try:
             prof = json.loads(dev["aktualisierung"] or "{}")
         except ValueError:
             prof = {}
-        if (isinstance(prof, dict) and prof.get("art") == "zeitplan" and prof.get("abschluss") == typ
-                and prof.get("zeiten")):
+        if (isinstance(prof, dict) and prof.get("art") == "zeitplan" and prof.get("abschluss")
+                and typ == CLOSING_RULE and prof.get("zeiten")):
             return sorted(prof["zeiten"])[-1]
         return self.cfg.refresh_start.get(typ, "")
 
     def _requests(self, dev, day: dt.date, now: float) -> list[str]:
-        """FR-005: fehlende Karten anfordern (Morgen und Abend je 1 am Tag, Nachfüllen höchstens stündlich).
-        Rückgabe: Schlüssel fehlender Karten (angefordert jetzt oder früher)."""
+        """FR-005: fehlende Karten anfordern (Tageskarte und Abschluss je 1 am Tag, Nachfüllen höchstens stündlich).
+        Rückgabe: Schlüssel fehlender Karten bzw. ``heute-T#abschluss`` (angefordert jetzt oder früher)."""
         asked = []
         T = day.isoformat()
+        closing_key = self._closing_request(dev, day, now, asked)
         for typ, pattern in self.cfg.refresh_rules.items():
-            if not self.is_on(typ, dev["id"]):
+            if typ == CLOSING_RULE or not self.is_on(typ, dev["id"]):
                 continue
             start = self._rule_start(dev, typ)
             if start and not frische.after_start(start, now, self.tz):
                 continue
             key = pattern.replace("{T}", T)
-            if self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
-                continue
+            if key == closing_key or self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
+                continue   # Spec 041: am Abend deckt der Auftrag „Abschluss“ eine fehlende Tageskarte mit ab
             asked.append(key)
             prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (key,))
             if prev and ("{T}" in pattern and self.frame_day(prev["ts"]) == day
@@ -865,6 +874,41 @@ class Verteiler:
                 self._ask(dev, "heute", nk, now, text)
         return asked
 
+    def has_closing(self, key: str) -> bool:
+        """Spec 041: Trägt die aktuelle Fassung der Karte ``key`` schon den Abschluss (``day.done``/``postponed``)?"""
+        row = self.store.one("SELECT f.body FROM karten k JOIN fassungen f ON f.seq=k.aktuell WHERE k.schluessel=?",
+                             (key,))
+        try:
+            day = json.loads(row["body"]).get("day") if row else None
+        except ValueError:
+            return False
+        return isinstance(day, dict) and ("done" in day or "postponed" in day)
+
+    def _closing_request(self, dev, day: dt.date, now: float, asked: list) -> str:
+        """Spec 041 (ersetzt die Abendkarte aus Spec 039): Ab der Startzeit der Regel ``abschluss`` einmal je
+        Rahmentag „Abschluss für heute-T“ anfordern, solange die Tageskarte kein ``done``/``postponed`` trägt.
+        Rückgabe: Schlüssel der Tageskarte, wenn der Abschluss jetzt fällig ist (sonst leer)."""
+        pattern = self.cfg.refresh_rules.get(CLOSING_RULE)
+        if not pattern or not self.is_on("heute", dev["id"]):
+            return ""
+        start = self._rule_start(dev, CLOSING_RULE)
+        if start and not frische.after_start(start, now, self.tz):
+            return ""
+        key = pattern.replace("{T}", day.isoformat())
+        if self.has_closing(key):
+            return ""
+        mark = key + CLOSING_MARK
+        asked.append(mark)
+        prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (mark,))
+        if prev and self.frame_day(prev["ts"]) == day:
+            return key
+        text = (f"Kartenverteiler: Das Gerät „{dev['name']}“ hat sich gemeldet, der Tag geht zu Ende. Bitte den "
+                f"Abschluss für {key} liefern: pocket-card --typ heute … mit Schlüssel {key}, Phase abend, in day.done "
+                "das Erledigte und in day.postponed das Verschobene (mit to), dazu wie immer die kommenden Termine und "
+                "now. Bis dahin zeigt das Gerät die Tageskarte.")
+        self._ask(dev, "heute", mark, now, text)
+        return key
+
     def _ask(self, dev, typ: str, key: str, now: float, text: str) -> None:
         """Auftrag an die Quelle der letzten Karte dieses Typs (sonst Concierge) und Anforderung vermerken."""
         last = self.store.one("SELECT quelle FROM karten WHERE typ=? AND quelle LIKE 'rolle:%' "
@@ -880,7 +924,12 @@ class Verteiler:
         now = self.clock()
         for key in keys:
             row = self.store.one("SELECT frist FROM anforderungen WHERE schluessel=?", (key,))
-            if row and now < row["frist"] and not self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
+            if not row or now >= row["frist"]:
+                continue
+            if key.endswith(CLOSING_MARK):   # Spec 041: erfüllt, sobald die Tageskarte den Abschluss trägt
+                if not self.has_closing(key[:-len(CLOSING_MARK)]):
+                    return True
+            elif not self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
                 return True
         return False
 
@@ -1080,11 +1129,11 @@ class Verteiler:
         devices = [self.device_view(d) for d in self.store.q("SELECT * FROM geraete ORDER BY angelegt")]
         matrix: dict[str, dict[str, bool]] = {}
         for r in self.store.q("SELECT typ, geraet, an FROM matrix WHERE an=1"):
-            if not typen.is_overlay(r["typ"]):
+            if r["typ"] in typen.MATRIX_TYPES:
                 matrix.setdefault(r["typ"], {})[r["geraet"]] = True
         rows = [dict(r) for r in self.store.q("SELECT name, quelle, erstmals FROM typen ORDER BY name")]
         return {"geraete": devices,
-                "typen": [r for r in rows if not typen.is_overlay(r["name"])],
+                "typen": [r for r in rows if r["name"] in typen.MATRIX_TYPES],
                 "overlays": [r for r in rows if typen.is_overlay(r["name"])],   # Spec 040: nur zur Anzeige
                 "quellen": [dict(r) for r in self.store.q("SELECT id, vorgabe FROM quellen ORDER BY id")],
                 "matrix": matrix,

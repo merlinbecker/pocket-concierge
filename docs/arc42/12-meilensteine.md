@@ -70,6 +70,7 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Tageskarte fest 3 + 3 mit „Gerade dran“ (`day.now`) auf Bilderrahmen, R1 und Playdate ([Spec 032](../../specs/032-tageskarte-gerade-dran/spec.md), ADR 69)
 - [x] Bilderrahmen zu drei festen Zeiten, Phase aus der Uploadzeit ([Spec 027](../../specs/027-picpak-feste-zeiten/spec.md), ADR 65)
 - [x] Bilderrahmen stündlich mit Start und Abschluss ([Spec 030](../../specs/030-picpak-stuendlich/spec.md), ADR 68)
+- [x] Nur noch die Tageskarte, Abschluss am Abend als Phase `abend` mit Erledigt/Verschoben, DSL 1.9 ([Spec 041](../../specs/041-nur-heute/spec.md), ADR 77)
 - [ ] Schalter (Nutzer): Geräte neu koppeln, `PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`
 - [ ] Schalter (Nutzer): `sudo pocket-eingang-mode queue`; danach Import der bisherigen Meldungsdatei in den Ausgang
 - [ ] Step-up von außen für `/karten/` und `/eingang/`

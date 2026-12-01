@@ -1,5 +1,8 @@
 # Feature Specification: Kartendarstellung – bildschirmfüllend, dezenter Rahmen, Aktionen statt Knöpfen
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 042 · Stand 2026-12-01  
+> Bildschirmfüllend mit dezentem Rahmen gilt. Das Aktionsmenü entfällt mit dem Tile-Raster (Spec 042).
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 007 bis 011)
 
 **Created**: 2026-11-29

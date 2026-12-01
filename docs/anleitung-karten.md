@@ -8,17 +8,17 @@ Der Kartenverteiler ([Spec 023](../specs/023-kartenverteiler/spec.md)) entscheid
 
 - **Playdate (Bestand)**: gilt für das bisherige gemeinsame Token (`PDC_TOKEN`), gespeichert nur als Hash. Warnung, solange es aktiv ist.
 - **Web (Bestand)**: angemeldete Browser des Eigentümers ohne eigenes Gerät.
-- **PicPak `<zugang>`**: je Eintrag aus `POCKET_CONCIERGE_FRAME_PUSH`, nur Typ `heute` (Vorgabe: der Rahmen zeigt nur die Tageskarte, keine Rotation), Typen `heute` und `abend`, Aktualisierung „Zeitplan“ mit Start 05:30, stündlich 06:00–18:00 und Abschluss 19:00 (`abschluss: abend`: die Abendkarte nur zur letzten Zeit), ohne „sofort beim Abhaken“ (Spec 027, 030: dazwischen kein Upload, Phase der Ansicht); vorhandene PicPak-Geräte stellt der Dienst einmalig so um. Im Schatten (rendern ohne Upload).
+- **PicPak `<zugang>`**: je Eintrag aus `POCKET_CONCIERGE_FRAME_PUSH`, nur Typ `heute` (Vorgabe: der Rahmen zeigt nur die Tageskarte, keine Rotation), Aktualisierung „Zeitplan“ mit Start 05:30, stündlich 06:00–18:00 und Abschluss 19:00 (`abschluss: heute`: zur letzten Zeit die Tageskarte in Phase abend, Spec 041), ohne „sofort beim Abhaken“ (Spec 027, 030: dazwischen kein Upload, Phase der Ansicht); vorhandene PicPak-Geräte stellt der Dienst einmalig so um. Im Schatten (rendern ohne Upload).
 
 ## 2. Seite `/karten/`
 
 Nur für den Eigentümer. Mit deiner GitHub-Anmeldung darfst du auch von außen alles, wie im Tailnet: koppeln, anlegen, einschalten, Freigabe erhöhen, entsperren ([Spec 040](../specs/040-karten-aufraeumen/spec.md), ADR 75). Nur mit Härtung H1 (`POCKET_CONCIERGE_HARDENING=1`) bleibt es von außen beim Ansehen und Mindern (Gerät sperren, Schalter aus, Freigabe senken); das Übrige dann im Tailnet. Schütze dein GitHub-Konto mit 2FA, am besten mit einem Hardware-Schlüssel: Wer deine Anmeldung übernimmt, könnte ein eigenes Gerät koppeln und vertrauliche Karten mitlesen.
 
 - **Gerät anmelden**: (a) Das Gerät zeigt einen Code (Gerätecode-Kopplung, z. B. der Playdate, Abschnitt 6), du gibst ihn ein. (b) „Dieser Browser“: der Browser wird ein eigenes Web-Gerät (Schlüssel im Cookie). (c) Gerät mit Schlüssel: Der Schlüssel erscheint genau einmal, z. B. für eine Entwickler-`config.lua` des Playdate (`token = "pkd_…"`, `playdate/README.md`). Ein PicPak braucht statt Schlüssel den Namen seines Broker-Zugangs. Für den Rabbit R1 gibt es die Art „Rabbit R1“ (Profil `r1-240x282`); beim Anlegen zeigt die Seite gleich den QR-Code für die Creation, im Browser erzeugt (Spec 035); Koppeln steht in der [Anleitung R1](anleitung-r1.md).
-- **Matrix**: nur noch `heute` (Tageskarte) und `abend` (Abendkarte) je Gerät; neue Geräte haben beide an, eine Vorlage „wie Gerät X“ überträgt nur diese zwei Schalter. Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe.
+- **Matrix**: nur noch `heute` (Tageskarte, am Abend mit Abschluss) je Gerät; neue Geräte haben sie an, eine Vorlage „wie Gerät X“ überträgt nur diesen Schalter. Die Abendkarte (`abend`) gibt es seit [Spec 041](../specs/041-nur-heute/spec.md) nicht mehr: Beim ersten Start nach dem Einspielen entfernt der Dienst einmalig ihre Schalter, setzt den Abschluss der Rahmen auf `heute` und nimmt noch angezeigte Abendkarten von den Geräten; die alten Karten bleiben bis zur Aufbewahrungsfrist im Verlauf. Je Gerät die maximale Vertraulichkeit, je Quelle die Vorgabe.
 - **Overlays** (eingeklappt, nur Anzeige): Alle anderen Karten, also `antwort`, `frage`, `eingang` (Quittungen, nur ans Herkunftsgerät, [Spec 025](../specs/025-quittung-am-geraet/spec.md)), `erinnerung`, `quota`, `test` und neue Typen einer Rolle, erscheinen bei Web, Playdate und R1 als Fenster über der Übersicht ([Spec 033](../specs/033-eine-ansicht/spec.md)) und sind dort immer an. Der Bilderrahmen bekommt sie nie. Ausschalten geht nicht mehr; ein Gerät, das gar nichts bekommen soll, sperrst du.
 - **Verlauf**: 7 Tage je Gerät mit Vorschau, auch zurückgehaltene Karten mit Grund. Beim Bilderrahmen zeigt die Vorschau das zuletzt gelieferte Bild, ältere rendert sie aus der Fassung neu (ohne „Stand HH:MM“).
-- **Aufbewahrung** (ADR 76): Der Kartenverteiler speichert keine Bilder. Fassungen und Zustellungen löscht er nach 7 Tagen, beim Start und dann alle 6 Stunden; es bleibt, was ein Gerät noch zeigt (je Gerät die letzte Tages- und Abendkarte, das Bild des Rahmens). Im Protokoll steht je Lauf `aufgeraeumt` mit den Zahlen. Ein Archiv der Tageskarten führt der Concierge.
+- **Aufbewahrung** (ADR 76): Der Kartenverteiler speichert keine Bilder. Fassungen und Zustellungen löscht er nach 7 Tagen, beim Start und dann alle 6 Stunden; es bleibt, was ein Gerät noch zeigt (je Gerät die letzte Tageskarte, das Bild des Rahmens). Im Protokoll steht je Lauf `aufgeraeumt` mit den Zahlen. Ein Archiv der Tageskarten führt der Concierge.
 - **Testkarte** an ein einzelnes Gerät.
 - **Abruf-Schlüssel** (nur Bilderrahmen, nur im Tailnet): „Abruf-Schlüssel ausstellen“ zeigt einmal einen Schlüssel `pkd_…`, mit dem der PikPakFeeder das Bild des Rahmens abholt (Abschnitt 7). Neu ausstellen ersetzt den alten sofort, Sperren wirkt sofort. Die Zeile des Rahmens zeigt den letzten Abruf.
 
@@ -35,12 +35,12 @@ Danach jeweils `sudo pocket-update`. Empfohlene Reihenfolge: Playdate und Browse
 
 ### Karte bei Abruf (Spec 039)
 
-Der Kartenverteiler prüft die Tageskarte, **wenn sich ein Gerät meldet** (Playdate holt `/inbox`, Web und R1 verbinden sich, der Rahmen holt sein Bild); einen Zeitplan dafür gibt es nicht. Phase, vergangene Termine und „Gerade dran“ rechnet er selbst nach; fehlt Inhalt, bekommt der Concierge **einen** Auftrag je Anlass: Tageskarte `heute-T` (einmal am Tag), Abendkarte `abend-T` ab 19:00 (einmal am Tag), „Termine nachfüllen“ (höchstens stündlich, wenn alle Termine vorbei sind, aber `more > 0`). Einstellbar mit `PKK_AUFFRISCHEN` (Standard `heute=heute-{T},abend=abend-{T}@19:00`; beim Rahmen gilt für den Abschluss-Typ die letzte Zeit seines Zeitplans) und `PKK_TERMIN_DAUER_MIN` (60).
+Der Kartenverteiler prüft die Tageskarte, **wenn sich ein Gerät meldet** (Playdate holt `/inbox`, Web und R1 verbinden sich, der Rahmen holt sein Bild); einen Zeitplan dafür gibt es nicht. Phase, vergangene Termine und „Gerade dran“ rechnet er selbst nach; fehlt Inhalt, bekommt der Concierge **einen** Auftrag je Anlass: Tageskarte `heute-T` (einmal am Tag), „Abschluss für heute-T“ ab 19:00 (einmal am Tag, solange die Karte kein `done`/`postponed` trägt; Spec 041), „Termine nachfüllen“ (höchstens stündlich, wenn alle Termine vorbei sind, aber `more > 0`). Einstellbar mit `PKK_AUFFRISCHEN` (Standard `heute=heute-{T},abschluss=heute-{T}@19:00`; ein alter Eintrag `abend=abend-{T}@…` gilt als `abschluss=heute-{T}@…`; beim Rahmen mit Abschluss im Profil gilt die letzte Zeit seines Zeitplans) und `PKK_TERMIN_DAUER_MIN` (60).
 
 ## 4. Für Rollen
 
 ```bash
-pocket-card --job <id> --typ heute karte.json        # heute/abend: Geräte nach Matrix
+pocket-card --job <id> --typ heute karte.json        # Tageskarte (abends mit Abschluss): Geräte nach Matrix
 pocket-card --job <id> --typ notiz --vertraulich -   # Overlay: alle interaktiven Geräte mit Freigabe „vertraulich“
 ```
 
@@ -71,7 +71,7 @@ Die App „Pocket Concierge“ baut eine GitHub Action ([`pdx-build.yml`](../.gi
 
 Danach:
 
-4. In der **Matrix** sind beim neuen Gerät `heute` und `abend` schon an, Antworten, Fragen, Quittungen und Erinnerungen kommen als Overlays von selbst. Freigabe je nach Wunsch `offen` oder `vertraulich`.
+4. In der **Matrix** ist beim neuen Gerät `heute` schon an, Antworten, Fragen, Quittungen und Erinnerungen kommen als Overlays von selbst. Freigabe je nach Wunsch `offen` oder `vertraulich`.
 5. **Prüfen**: Auf `/karten/` steht das Gerät nach dem ersten Abruf als online; die Tageskarte erscheint (auf dem Playdate als Rückfall-Ansicht: Datum und Phase, 3 Termine, 3 To-dos). ▲ ▼ oder die Kurbel (je gut 40° ein Schritt) wandern durch die To-dos, A öffnet „Aktionen“, A hakt ab, B schließt. Eine **Testkarte** an das Gerät zeigt, ob die Zustellung klappt.
 6. **Gemeinsames Token sperren**, wenn kein anderes Gerät es mehr nutzt: erst `PDC_KARTEN_MODE=karten` (Abschnitt 3), dann auf `/karten/` „Playdate (Bestand)“ sperren. Im Modus `parallel` gilt `PDC_TOKEN` am Server weiter, unabhängig vom Bestandsgerät.
 
@@ -97,4 +97,4 @@ Statt nach Zeitplan hochzuladen, fragt der PikPakFeeder bei jedem Aufwachen des 
 
 **Rückweg:** alten Wert (`schatten` oder `upload`) setzen und `sudo pocket-update`; der Upload läuft sofort wieder. Die Quelle im Feeder kann bleiben.
 
-**Was der Rahmen zeigt:** die Tageskarte in der Ansicht der Abrufzeit (erste Zeit des Zeitplans „morgen“, sonst „mittag“), ab der letzten Zeit (Standard 19:00) die Abendkarte als Abschluss; schläft der Rahmen danach bis zum nächsten Morgen (nächste Weckzeit nach 05:30), kommt der Abschluss schon ab 17 Uhr. Gleicher Inhalt → 304, der Rahmen behält sein Bild. `pocket-status` zeigt „letzter Abruf“ je Rahmen und warnt nach 3 h ohne Abruf zwischen erster und letzter Zeit.
+**Was der Rahmen zeigt:** die Tageskarte in der Ansicht der Abrufzeit (erste Zeit des Zeitplans „morgen“, sonst „mittag“), ab der letzten Zeit (Standard 19:00) als Abschluss die Tageskarte in Phase abend (Spec 041); schläft der Rahmen danach bis zum nächsten Morgen (nächste Weckzeit nach 05:30), kommt der Abschluss schon ab 17 Uhr. Gleicher Inhalt → 304, der Rahmen behält sein Bild. `pocket-status` zeigt „letzter Abruf“ je Rahmen und warnt nach 3 h ohne Abruf zwischen erster und letzter Zeit.

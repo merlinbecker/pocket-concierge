@@ -1,5 +1,8 @@
 # Feature Specification: Frontdoor-Anmeldung über GitHub und ein Eingang auf 443
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Die GitHub-Anmeldung ist der einzige öffentliche Zugang, ohne Passwort (ADR 50). Teil B ist laut Status und `pocket-web-login` gebaut; die Kästchen in tasks.md sind nicht nachgezogen.
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30
