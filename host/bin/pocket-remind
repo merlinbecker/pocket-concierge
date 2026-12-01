@@ -2,7 +2,8 @@
 # shellcheck disable=SC2016  # jq-Filter und Befehle im Auftragstext stehen bewusst in einfachen Anführungszeichen
 # Erinnerungen: der Wecker zu Vorhaben in todos.md des Concierge (Spec 009).
 #
-#   pocket-remind add [--repeat daily|weekdays|weekly] [--ref "<todo>"] <wann> <text>
+#   pocket-remind add [--repeat daily|weekdays|weekly] [--ref "<todo>"] [--intern] <wann> <text>
+#                                        --intern: nur Auftrag an den Concierge, nie eine Karte (Spec 038)
 #   pocket-remind list                   alle Erinnerungen mit Termin, Zustand und Text
 #   pocket-remind move <id> <wann>       neuer Termin
 #   pocket-remind delete <id>            löschen (beendet auch eine Wiederholung)
@@ -44,7 +45,7 @@ DEFAULT_TZ=Europe/Berlin
 log() { printf '[pocket-remind] %s\n' "$*"; }
 warn() { printf '[pocket-remind] %s\n' "$*" >&2; }
 die() { printf '[pocket-remind] %s\n' "$1" >&2; exit "${2:-1}"; }
-usage() { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 TZ_NAME="${POCKET_CONCIERGE_TZ:-$DEFAULT_TZ}"
 if [[ ! $TZ_NAME =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ || ! -f /usr/share/zoneinfo/$TZ_NAME ]]; then
@@ -183,12 +184,13 @@ first_due() {
 # --- Befehle ---------------------------------------------------------------------
 
 cmd_add() {
-  local repeat=none ref="" when text t id seq hm dow json label args=()
+  local repeat=none ref="" intern=false when text t id seq hm dow json label args=()
   # Optionen dürfen vor oder nach Zeit und Text stehen; nach -- ist alles Text.
   while (($#)); do
     case $1 in
       --repeat) repeat="${2:-}"; shift 2 || usage ;;
       --ref) ref="${2:-}"; shift 2 || usage ;;
+      --intern) intern=true; shift ;;
       --) shift; args+=("$@"); break ;;
       --*) echo "Unbekannte Option: $1" >&2; usage ;;
       *) args+=("$1"); shift ;;
@@ -211,30 +213,33 @@ cmd_add() {
   id="r$seq"
   hm="$(ldate -d "@$t" +%H:%M)"; dow="$(ldate -d "@$t" +%u)"
   json="$(jq -nc --arg id "$id" --arg text "$text" --arg ref "$ref" --arg repeat "$repeat" --arg hm "$hm" \
-    --argjson dow "$dow" --argjson t "$t" --argjson now "$(now)" \
+    --argjson dow "$dow" --argjson t "$t" --argjson now "$(now)" --argjson intern "$intern" \
     '{id:$id, text:$text, ref:$ref, repeat:$repeat, hm:$hm, dow:$dow, anchor:$t, due:$t,
-      state:"scheduled", n:0, fired:null, late:false, next:null, created:$now}')" || die "Erinnerung nicht anlegbar"
+      state:"scheduled", n:0, fired:null, late:false, next:null, created:$now}
+     + (if $intern then {intern:true} else {} end)')" || die "Erinnerung nicht anlegbar"
   write_json "$id" "$json" || die "Erinnerung nicht speicherbar"
   label="$(repeat_label "$repeat" "$dow")"
+  [[ $intern == true ]] && label="${label:+$label, }intern"
   echo "$id $(show "$t") $text${label:+ ($label)}"
 }
 
 cmd_list() {
   local id due state repeat dow next text ref label when
   if [[ -z $(ids) ]]; then echo "Keine Erinnerungen"; return 0; fi
-  while IFS=$'\t' read -r id due state repeat dow next text ref; do
+  while IFS=$'\t' read -r id due state repeat dow next intern text ref; do
     label="$(repeat_label "$repeat" "$dow")"
+    [[ $intern == true ]] && label="${label:+$label, }intern"
     case $state in
       scheduled) when="$(show "$due")  geplant" ;;
       due) when="$(show "$due")  zugestellt" ;;
-      acked) when="$(show "$due")  übernommen" ;;
+      acked) when="$(show "$due")  $([[ $intern == true ]] && echo zugestellt || echo übernommen)" ;;
       fallback) when="$(show "$due")  Rückfall" ;;
       *) when="$(show "$due")  $state" ;;
     esac
     [[ $state != scheduled && $repeat != none && $next =~ ^[0-9]+$ && $next != 0 ]] && label="$label, nächste $(show "$next")"
     printf '%-5s %s  %s%s%s\n' "$id" "$when" "$text" "${label:+  [$label]}" "${ref:+  [To-do: $ref]}"
   done < <(jq -rs 'sort_by(.due)[] | [.id, (.due|tostring), .state, .repeat, (.dow|tostring),
-                   ((.next // 0)|tostring), .text, .ref] | @tsv' "$DIR"/r*.json)
+                   ((.next // 0)|tostring), ((.intern // false)|tostring), .text, .ref] | @tsv' "$DIR"/r*.json)
 }
 
 cmd_move() {
@@ -339,10 +344,30 @@ cmd_tick() {
     update "$id" --argjson t "$next" '.due=$t | .anchor=$t | .state="scheduled" | .next=null'
   done
 
+  # 2a. Interne (Spec 038): je ein normaler Auftrag an den Concierge, ohne Karte und ohne Rückfall.
+  for id in $(ids); do
+    [[ $(field "$id" intern) == true && $(field "$id" state) == scheduled ]] || continue
+    due="$(field "$id" due)"
+    (( due <= t_now )) || continue
+    if printf 'Auftrag fällig (pocket-remind %s, geplant %s):\n\n%s\n\nInterne Erinnerung: kein Wecker für den Nutzer, keine Karte an Geräte, nichts zu bestätigen.\n' \
+        "$id" "$(show "$due")" "$(field "$id" text)" \
+        | pocket-inbox --to concierge --from concierge --kind remind - >/dev/null 2>&1; then
+      repeat="$(field "$id" repeat)"; next=null
+      if [[ $repeat != none ]]; then
+        anchor="$(field "$id" anchor)"
+        next="$(next_occurrence "$repeat" "$(field "$id" hm)" "$(field "$id" dow)" "$(( anchor > t_now ? anchor : t_now ))")" || next=null
+      fi
+      update "$id" --argjson now "$t_now" --argjson next "$next" '.state="acked" | .n=(.n + 1) | .fired=$now | .next=$next'
+      log "$id (intern) zugestellt an den Concierge"
+    else
+      log "pocket-inbox fehlgeschlagen, neuer Versuch im nächsten Lauf: $id"
+    fi
+  done
+
   # 2. Fällige gesammelt als ein dringender Auftrag an den Concierge.
   local fired=() lates=() cards=() lines=() label ref
   for id in $(ids); do
-    [[ $(field "$id" state) == scheduled ]] || continue
+    [[ $(field "$id" state) == scheduled && $(field "$id" intern) != true ]] || continue
     due="$(field "$id" due)"
     (( due <= t_now )) || continue
     n=$(( $(field "$id" n) + 1 ))

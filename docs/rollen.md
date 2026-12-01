@@ -195,9 +195,12 @@ pocket-remind list                                      # Kennung, Termin in Ort
 pocket-remind move r3 "+1 hour"                         # verschieben
 pocket-remind delete r3                                 # löschen
 pocket-remind ack r3                                    # übernommen, keine Rückfallkarte
+pocket-remind add --repeat daily --intern "18:30" "Abendkarte fällig"   # nur für den Concierge
 ```
 
 **Ablauf:** `pocket-remind.timer` prüft jede Minute. Fällige Erinnerungen gehen gebündelt als **dringender Auftrag** in die Inbox des Concierge, mit fertiger Karte („Erledigt“, „In 1 Stunde“, „Morgen“, Schlüssel `remind-<id>`). Schickt er sie, gilt die Erinnerung als übernommen. Ist die Quota pausiert, schickt der Timer **sofort** selbst eine einfache Erinnerungskarte per `pocket-card`, sonst, wenn der Concierge nach **10 Minuten** nicht übernommen hat. Beide Karten tragen denselben Schlüssel, der Nutzer sieht nur eine. Die Antworten wirken im Server ohne Modell; der Concierge bekommt sie danach als Interaktion und zieht `todos.md` nach. Nach einem Ausfall holt der erste Lauf alles nach und markiert es als verspätet.
+
+**Intern** (`--intern`, [Spec 038](../specs/038-remind-intern/spec.md)): für eigene Pflichten des Concierge, z. B. die Abendkarte. Fällig geht je Erinnerung ein normaler Auftrag ohne Kartenvorlage an den Concierge; sie gilt damit als übernommen, eine Rückfallkarte gibt es nie. Der Nutzer bekommt davon nichts zu sehen.
 
 Zustand: `~/.local/state/pocket-concierge/reminders/` (eine JSON-Datei je Erinnerung). Im Journal (`journalctl -u pocket-remind`) stehen nur Kennungen und Zeiten, keine Texte. `pocket-status` zeigt Anzahl und nächsten Termin. Einstellungen optional in `/etc/pocket-concierge/remind.env`, danach `sudo pocket-update`:
 

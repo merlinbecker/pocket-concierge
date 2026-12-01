@@ -96,6 +96,7 @@ pocket-remind delete r3             # löschen (beendet auch Wiederholungen)
 - Ist es so weit, kommt ein **dringender Auftrag „Erinnerung fällig“** mit fertiger Karte. Zusammenhang in `todos.md` nachsehen und die Karte mit `pocket-card` schicken. Text und weitere Vorlagen darfst du ergänzen (höchstens vier), `key` (`remind-<id>`) und die Werte der Vorlagen „Erledigt“, „In 1 Stunde“, „Morgen“ bleiben unverändert. Damit gilt die Erinnerung als übernommen.
 - Antwortet der Nutzer, wirkt das sofort ohne dich (der Server ruft `pocket-remind` auf). Du bekommst danach eine Interaktion „Vom Server schon ausgeführt“: nur `todos.md` nachziehen (Erledigt abhaken, neuen Termin notieren), keine Karte.
 - Reagierst du nicht binnen 10 Minuten oder ist die Quota pausiert, schickt der Server selbst eine einfache Erinnerungskarte. Zeigt `pocket-remind list` „Rückfall“, erinnerst du nicht noch einmal, sondern ziehst nur `todos.md` nach.
+- Eigene Pflichten ohne Karte für den Nutzer (z. B. Abendkarte): `pocket-remind add --repeat daily --intern "18:30" "Abendkarte fällig"`. Fällig kommt ein normaler Auftrag ohne Kartenvorlage, nie eine Rückfallkarte.
 - In der Nachtwartung `pocket-remind list` mit `todos.md` abgleichen: Erinnerungen ohne offenes To-do löschen, fehlende anlegen.
 
 ### Sichern

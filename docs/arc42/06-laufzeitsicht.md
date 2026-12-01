@@ -373,7 +373,7 @@ I -> C : später:\nTo-dos\nnachziehen
 @enduml
 ```
 
-Einzelheiten: `pocket-remind.timer` ruft jede Minute `pocket-remind tick` auf; fällige Erinnerungen (z. B. r3 um 09:00) gehen als ein Auftrag mit `priority` dringend an den Concierge, der Zustand „zugestellt“ wird erst nach dem Auftrag gesetzt. Rückfallkarte und Karte des Concierge tragen denselben Schlüssel (`remind-r3`, per `pocket-card`), deshalb ist je Erinnerung nur eine Karte sichtbar; die Übernahme meldet pocket-server mit `pocket-remind ack r3`. Die Karte bietet „Erledigt / In 1 Stunde / Morgen“; die Auswahl (`remind:r3:1:1h`) führt pocket-server mit `pocket-remind answer` aus. Nach einem Ausfall holt der erste Lauf alles Fällige nach und markiert es als verspätet. Details: [`rollen.md`](../rollen.md#erinnerungen).
+Einzelheiten: `pocket-remind.timer` ruft jede Minute `pocket-remind tick` auf; fällige Erinnerungen (z. B. r3 um 09:00) gehen als ein Auftrag mit `priority` dringend an den Concierge, der Zustand „zugestellt“ wird erst nach dem Auftrag gesetzt. Rückfallkarte und Karte des Concierge tragen denselben Schlüssel (`remind-r3`, per `pocket-card`), deshalb ist je Erinnerung nur eine Karte sichtbar; die Übernahme meldet pocket-server mit `pocket-remind ack r3`. Die Karte bietet „Erledigt / In 1 Stunde / Morgen“; die Auswahl (`remind:r3:1:1h`) führt pocket-server mit `pocket-remind answer` aus. Nach einem Ausfall holt der erste Lauf alles Fällige nach und markiert es als verspätet. Interne Erinnerungen (`--intern`, Spec 038) gehen einzeln als normaler Auftrag ohne Karte an den Concierge und gelten damit als übernommen, also nie Rückfallkarte. Details: [`rollen.md`](../rollen.md#erinnerungen).
 
 ### Ablauf 8: Nächtliches Wartungsfenster
 

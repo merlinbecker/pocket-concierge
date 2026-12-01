@@ -231,6 +231,25 @@ check "pocket-status ohne Texte" "! grep -q 'geheim' '$WORK/out'"
 "$BIN/pocket-maintenance" nightly > /dev/null 2>&1
 check "Nachtwartung nennt den Abgleich der Erinnerungen" "grep -q 'pocket-remind list' '$WORK/task-1'"
 
+echo "## Interne Erinnerung (Spec 038)"
+reset
+pr add --repeat daily --intern "$Y-06-03 18:30" "Abendkarte fällig"
+check "Ausgabe nennt intern" "grep -qx 'r1 Di 03.06.$Y 18:30 Abendkarte fällig (täglich, intern)' '$WORK/out'"
+check "Datei markiert intern" "[[ \$(js r1 .intern) == true ]]"
+pr add "$Y-06-03 18:30" "Normal"
+tick "$(at "$Y-06-03 18:30")"
+check "zwei Aufträge: intern und dringend getrennt" "[[ \$(tasks) == 2 ]]"
+check "interner Auftrag normal, nicht dringend" "grep -c -- '--priority dringend' '$calls' | grep -qx 1"
+check "interner Auftrag ohne Kartenvorlage" "grep -q 'Abendkarte fällig' '$WORK/task-0' && ! grep -q 'pocket-card' '$WORK/task-0'"
+check "intern gilt sofort als zugestellt" "[[ \$(js r1 .state) == acked && \$(js r1 .next) == $(at "$Y-06-04 18:30") ]]"
+tick "$(at "$Y-06-03 19:00")"
+check "intern: keine Rückfallkarte nach der Frist" "! grep -q 'remind-r1' '$calls'"
+check "normal: Rückfallkarte nach der Frist" "grep -q 'remind-r2' '$calls'"
+pr list
+check "Liste nennt intern" "grep -q 'Abendkarte fällig  \\[täglich, intern' '$WORK/out'"
+tick "$(at "$Y-06-04 18:31")"
+check "Wiederholung am Folgetag" "[[ \$(js r1 .n) == 2 && \$(js r1 .state) == acked ]]"
+
 echo
 if ((fails)); then echo "$fails Test(s) fehlgeschlagen"; exit 1; fi
 echo "Alle Tests grün"
