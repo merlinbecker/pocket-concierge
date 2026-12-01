@@ -13,7 +13,6 @@ import shutil
 import time
 import unicodedata
 import uuid
-from pathlib import Path
 
 from . import secrets_scan, triage
 from .config import Config
