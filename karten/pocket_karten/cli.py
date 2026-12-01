@@ -14,12 +14,39 @@ import argparse
 import datetime as dt
 import sys
 
+from . import frische
 from .config import Config
-from .core import KartenError, Verteiler
+from .core import PICPAK_PROFILE, KartenError, Verteiler
 
 
 def fmt(ts) -> str:
     return dt.datetime.fromtimestamp(ts).strftime("%d.%m. %H:%M") if ts else "–"
+
+
+PULL_WARN_AFTER = 3 * 3600
+
+
+def pull_line(v: Verteiler, d: dict, mode: str, now: float | None = None) -> str:
+    """Spec 039 (A012): letzter Bild-Abruf des Rahmens; Warnung nach 3 h ohne Abruf, nur zwischen erster und letzter
+    Zeit seines Profils. Leer, solange es weder einen Abruf-Schlüssel noch den Modus pull gibt."""
+    if not d.get("abruf_schluessel") and mode != "pull":
+        return ""
+    now = v.clock() if now is None else now
+    last = d.get("letzter_abruf") or {}
+    text = (f"letzter Abruf {fmt(last['ts'])} ({last.get('status')}, Ansicht {last.get('ansicht')})"
+            if last.get("ts") else "noch kein Abruf")
+    if not d.get("abruf_schluessel"):
+        return text + " – WARNUNG: Modus pull, aber kein Abruf-Schlüssel (auf /karten/ ausstellen)"
+    prof = d.get("aktualisierung") or {}
+    times = sorted(prof.get("zeiten") or []) if prof.get("art") == "zeitplan" else []
+    times = times or PICPAK_PROFILE["zeiten"]
+    day = v.frame_day(now)
+    h, m = (int(x) for x in times[0].split(":"))
+    first = frische._at(day, h, m, v.tz).timestamp()   # noqa: SLF001
+    in_window = now >= first and not frische.after_start(times[-1], now, v.tz)
+    if in_window and now - max(last.get("ts") or 0, first) > PULL_WARN_AFTER:
+        text += " – WARNUNG: seit über 3 h kein Abruf (PikPakFeeder, Netz oder Schlüssel prüfen)"
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -52,6 +79,10 @@ def main(argv: list[str] | None = None) -> int:
                 warn = " (gemeinsames Token aktiv: neu koppeln und sperren)" if d["gemeinsames_token"] else ""
                 print(f"  {d['name']} [{d['art']}] {d['zustand']}, {'online' if d['online'] else 'offline'}, "
                       f"zuletzt {fmt(d['zuletzt'])}, nächstes Aufwachen {fmt(d['naechstes_wecken'])}{warn}")
+                if d["art"] == "picpak":
+                    line = pull_line(v, d, o["modus"]["picpak"])
+                    if line:
+                        print(f"    {line}")
         elif a.cmd == "geraet" and a.aktion == "list":
             for d in v.overview()["geraete"]:
                 print(f"{d['id']}  {d['name']}  {d['art']}  {d['freigabe']}  {d['zustand']}")

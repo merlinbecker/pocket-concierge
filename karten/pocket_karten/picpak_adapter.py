@@ -7,7 +7,9 @@ Wartezeiten außer ``Retry-After`` verworfen. Neu: 5 s Sammelzeit nach einer Än
 ``next_poll_eta``. Spec 027: Im Zeitplan ohne „sofort beim Abhaken“ lädt der Adapter nur in Zeitfenstern ab
 den Zeiten des Profils hoch (je Fenster höchstens ein Upload, Nachholen bis zur nächsten Zeit), und eine Karte
 ohne eigene Tagesphase bekommt die Phase der Uploadzeit. Schalter ``POCKET_CONCIERGE_KARTEN_PICPAK``: ``schatten`` (Standard) rendert und vermerkt nur,
-``upload`` lädt hoch. Identität beim Broker: ``dienst:pocket-karten``.
+``upload`` lädt hoch, ``pull`` (Spec 039) lädt nie hoch: Der Rahmen holt sein Bild über ``pull`` selbst ab
+(PikPakFeeder → ``GET /geraet/v1/picpak/bild``, Vertrag ``specs/039-karte-bei-abruf/contracts/picpak-pull.md``).
+Identität beim Broker: ``dienst:pocket-karten``.
 """
 from __future__ import annotations
 
@@ -21,7 +23,8 @@ import tempfile
 import threading
 from pathlib import Path
 
-from .core import Verteiler
+from . import frische
+from .core import PICPAK_PROFILE, PULL_SUFFIX, Verteiler
 
 log = logging.getLogger("pkk.picpak")
 
@@ -31,6 +34,7 @@ SECRET_TIMEOUT = 180
 DATE_KEY = re.compile(r"^(heute|abend)-(\d{4}-\d{2}-\d{2})$")
 PURPOSE = "Karten auf den Bilderrahmen laden (Kartenverteiler, Spec 023)"
 IDENTITY = "dienst:pocket-karten"
+PULL_MEMORY = 30.0        # Spec 039: höchstens ein Rendern je Rahmen und 30 s, sonst dieselbe Antwort
 
 
 def framepush():
@@ -57,6 +61,7 @@ class FrameAdapter:
         self.lock = threading.Lock()
         self.dirty: dict[str, float] = {}
         self.cache: dict[tuple[int, str], tuple[str, bytes | None]] = {}   # (seq, picpak@Uploadzeit)
+        self.pulled: dict[str, tuple[float, int, str, bytes, str]] = {}   # Spec 039: Gerät → letzte Antwort
         v.listeners.append(self.on_version)
         now = v.clock()
         for dev in self.devices():
@@ -132,13 +137,14 @@ class FrameAdapter:
         start, _ = self.fp.slot_bounds(at, self.v.tz, times)
         return self.fp.slot_view(start, self.v.tz, times)
 
-    def choose(self, dev, fs: dict, now: float, rotate: bool):
-        """Karte, die der Rahmen jetzt zeigen soll (Zeile aus candidates) oder None."""
+    def choose(self, dev, fs: dict, now: float, rotate: bool, view: str | None = None):
+        """Karte, die der Rahmen jetzt zeigen soll (Zeile aus candidates) oder None. ``view`` (Spec 039, Abruf)
+        ersetzt die Ansicht aus dem Zeitfenster."""
         prof = json.loads(dev["aktualisierung"] or "{}")
         cands = self.candidates(dev["id"], now)
         closing_type = prof.get("abschluss") if prof.get("art") == "zeitplan" else None
         if closing_type and cands:            # Spec 030: Abendkarte nur als Abschluss, sonst nie
-            if self.view(prof, fs.get("slot_at") or now) == "abend":
+            if (view or self.view(prof, fs.get("slot_at") or now)) == "abend":
                 hit = next((c for c in cands if c["typ"] == closing_type), None)
                 if hit:
                     return hit
@@ -160,8 +166,63 @@ class FrameAdapter:
                 return hit
         return cands[0]
 
+    # ---------- Abruf durch den Rahmen (Spec 039) ----------
+    def pull_times(self, prof: dict) -> list[dt.time]:
+        raw = prof.get("zeiten") if prof.get("art") == "zeitplan" and prof.get("zeiten") else PICPAK_PROFILE["zeiten"]
+        return self.fp.parse_times(",".join(raw), []) or self.fp.parse_times(",".join(PICPAK_PROFILE["zeiten"]), [])
+
+    def view_for_pull(self, prof: dict, now: float, eta: float | None) -> str:
+        """FR-022: Ansicht beim Abruf. Abschluss (``abend``), wenn jetzt ≥ letzte Zeit des Profils (im Rahmentag)
+        oder wenn die nächste Weckzeit nach dem nächsten Tageswechsel liegt und jetzt Phase „abend“ ist; sonst die
+        Ansicht des Zeitfensters der Abrufzeit (erste Zeit morgen, sonst mittag)."""
+        times = self.pull_times(prof)
+        if len(times) > 1 and frische.after_start(times[-1].strftime("%H:%M"), now, self.v.tz):
+            return "abend"
+        if eta and eta >= self.fp.next_morning(now, self.v.tz, frische.DAY_START) \
+                and self.v.cards._phase_now(dt.datetime.fromtimestamp(now, self.v.tz)) == "abend":  # noqa: SLF001
+            return "abend"
+        start, _ = self.fp.slot_bounds(now, self.v.tz, times)
+        return self.fp.slot_view(start, self.v.tz, times)
+
+    def pull(self, dev, now: float, eta: float | None = None, if_none_match: str = "") \
+            -> tuple[int, str, bytes, str]:
+        """FR-022/023: (Status, ETag, PNG, Ansicht) für den Abruf des Rahmens. 200 mit Bild (Stempel „Stand HH:MM“),
+        304, wenn ``if_none_match`` passt (ETag = SHA-256 ohne Stempel), 204 ohne Karte. Höchstens ein Rendern je
+        Gerät und 30 s; dazwischen dieselbe Antwort. Ergebnis im Zustand ``<gerät>#abruf`` (``abgeholt``)."""
+        with self.lock:
+            memo = self.pulled.get(dev["id"])
+        if memo and memo[2] and 0 <= now - memo[0] < PULL_MEMORY:   # „keine Karte“ nicht merken
+            _, seq, etag, png, view = memo
+        else:
+            prof = json.loads(dev["aktualisierung"] or "{}")
+            view = self.view_for_pull(prof, now, eta)
+            card = self.choose(dev, self.state(dev["id"]), now, False, view)
+            image = self.image(card, now, view) if card is not None else None
+            if image is None:
+                seq, etag, png = 0, "", b""
+            else:
+                seq, etag = card["seq"], image[0]
+                png = self.stamped(card, now, view, now) or image[1]
+                self.record(dev["id"], seq, etag, png, "abgeholt", now)
+            with self.lock:
+                self.pulled[dev["id"]] = (now, seq, etag, png, view)
+        if not etag:
+            status = 204
+        elif if_none_match and etag in if_none_match:
+            status = 304
+        else:
+            status = 200
+        self.v.store.x("INSERT OR REPLACE INTO upload_zustand (geraet, zustand) VALUES (?,?)",
+                       (dev["id"] + PULL_SUFFIX, json.dumps({"ts": now, "status": status, "ansicht": view,
+                                                             "etag": etag[:12], "seq": seq,
+                                                             "ergebnis": "abgeholt"}, sort_keys=True)))
+        log.info("PicPak %s: Abruf %s, Ansicht %s, ETag %s", dev["id"], status, view, etag[:12] or "–")
+        return status, etag, png, view
+
     # ---------- Durchlauf ----------
     def step(self, now: float | None = None) -> None:
+        if self.v.cfg.picpak_mode == "pull":    # Spec 039: der Rahmen holt selbst ab, kein Upload, kein Takt
+            return
         now = self.v.clock() if now is None else now
         for dev in self.devices():
             try:

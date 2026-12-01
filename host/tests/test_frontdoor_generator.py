@@ -508,7 +508,7 @@ def test_devices_public_pairing(tmp_path, home):
     assert "limit_req zone=pdc_geraete" in fetch and "client_max_body_size 4k;" in fetch
     # exakte Treffer stehen vor der Regex-Sperre für den Rest von /geraet/
     assert pub.index("location = /geraet/v1/kopplung {") < pub.index("location ~ ^/(assets|geraet)(/|$)")
-    assert pub.count("location = /geraet/") == 2
+    assert pub.count("location = /geraet/") == 3          # dazu der Bild-Abruf (Spec 039)
     assert "/geraet/v1/kopplung" not in tail   # Tailnet unverändert über die allgemeine Weiterleitung
     # ohne Schalter: keine Kopplung von außen, keine Bremse
     d2 = tmp_path / "aus"
@@ -517,3 +517,33 @@ def test_devices_public_pairing(tmp_path, home):
     assert fd.main(render_args(d2, home, s2)) == 0
     conf2 = conf_of(d2)
     assert "kopplung" not in conf2 and "pdc_kopplung" not in conf2
+
+
+def test_devices_public_picpak_pull(tmp_path, home):
+    """Spec 039 (ADR 73): Bild-Abruf des Rahmens von außen nur mit dem Schalter, nur GET, eigene Bremse mit
+    429 und Retry-After, vor der Sperre für den Rest von /geraet/."""
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--devices-public", "1")) == 0
+    conf = conf_of(tmp_path)
+    tail, pub = blocks(conf)
+    assert "limit_req_zone $binary_remote_addr zone=pdc_picpak:1m rate=6r/m;" in conf
+
+    def loc(head):
+        part = pub[pub.index(head):]
+        return part[:part.index("\n    }")]
+
+    pull = loc("location = /geraet/v1/picpak/bild {")
+    assert "limit_except GET { deny all; }" in pull
+    assert "limit_req zone=pdc_picpak burst=3 nodelay;" in pull and "limit_req_status 429;" in pull
+    assert "error_page 429 = @pdc_picpak_429;" in pull and "client_max_body_size 1k;" in pull
+    assert "proxy_pass http://127.0.0.1:8001;" in pull and "proxy_set_header X-PDC-Zone public;" in pull
+    limited = loc("location @pdc_picpak_429 {")
+    assert 'add_header Retry-After "60" always;' in limited and "return 429" in limited and "rate_limited" in limited
+    assert pub.index("location = /geraet/v1/picpak/bild {") < pub.index("location ~ ^/(assets|geraet)(/|$)")
+    assert "picpak/bild" not in tail and "pdc_picpak" not in tail
+    d2 = tmp_path / "aus"
+    d2.mkdir()
+    s2 = site(d2, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(d2, home, s2)) == 0
+    conf2 = conf_of(d2)
+    assert "picpak/bild" not in conf2 and "pdc_picpak" not in conf2

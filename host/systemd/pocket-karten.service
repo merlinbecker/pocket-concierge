@@ -2,7 +2,8 @@
 # (Identität aus SO_PEERCRED und cgroup), die Frontdoor zeigt /karten/ über web.sock (nur Eigentümer).
 # Eigene Unit, damit der Rechte-Broker den PicPak-Upload als dienst:pocket-karten erkennt (eigene Freigabe).
 # Schalter (pocket-concierge.env): POCKET_CONCIERGE_KARTEN (1 = an, Standard), POCKET_CONCIERGE_KARTEN_PICPAK
-# (schatten = rendern ohne Upload, Standard; upload = hochladen, pocket-frame-push wird abgeschaltet).
+# (schatten = rendern ohne Upload, Standard; upload = hochladen; pull = der Rahmen holt sein Bild selbst ab,
+# Spec 039; bei upload und pull wird pocket-frame-push abgeschaltet).
 # Im Journal stehen Geräte-IDs, Schlüssel der Karten und Ergebnisse, nie Geräteschlüssel oder Karteninhalte.
 
 [Unit]

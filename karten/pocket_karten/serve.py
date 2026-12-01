@@ -90,7 +90,7 @@ def main() -> None:
     threading.Thread(target=background, args=(v, frames, stop), name="takt", daemon=True).start()
     role_sock, web_sock = unix_socket(str(cfg.role_socket)), unix_socket(str(cfg.web_socket))
     common = {"access_log": False, "log_level": "warning", "proxy_headers": False, "server_header": False}
-    role = uvicorn.Server(uvicorn.Config(create_role_app(v), http=identity_protocol(), **common))
+    role = uvicorn.Server(uvicorn.Config(create_role_app(v, frames=frames), http=identity_protocol(), **common))
     web = uvicorn.Server(uvicorn.Config(create_web_app(v), http=identity_protocol(allowed=cfg.web_peer), **common))
     log.info("Kartenverteiler läuft: Rollen %s, Web %s, PicPak %s", cfg.role_socket, cfg.web_socket, cfg.picpak_mode)
 

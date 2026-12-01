@@ -598,7 +598,7 @@ else
 fi
 
 # --- 6c. Bilderrahmen-Upload (Spec 020, Standard aus) und Kartenverteiler (Spec 023) --------
-# pocket-frame-push bleibt zuständig, bis POCKET_CONCIERGE_KARTEN_PICPAK=upload gesetzt ist (nur der Nutzer).
+# pocket-frame-push bleibt zuständig, bis POCKET_CONCIERGE_KARTEN_PICPAK=upload oder pull gesetzt ist (nur der Nutzer).
 if karten_frame_push_wanted; then frame_push_apply || true; fi
 karten_apply || true
 

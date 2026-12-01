@@ -2,7 +2,7 @@
 import asyncio
 import json
 
-from conftest import SERVER, day_card
+from conftest import SERVER, Clock, day_card
 from fastapi.testclient import TestClient
 
 from pocket_karten.app import create_role_app, create_web_app, stream
@@ -202,3 +202,42 @@ def test_vorschau_und_verlauf(make):
     assert w.get(f"/karten/api/fassung/{a['seq']}", headers=TAILNET).json()["key"] == "heute-2025-12-01"
     r = w.get(f"/karten/api/vorschau/{a['seq']}", headers=TAILNET)
     assert r.status_code == 200 and r.content[:4] == b"\x89PNG"
+
+
+def test_inbox_prueft_bei_jedem_abruf(make):
+    """Spec 039 (FR-001): jeder Abruf von /v1/geraet/inbox prüft die Tageskarte (nicht nur offline → online)."""
+    clock = Clock()
+    v = make(token="", clock=clock)
+    dev, key = v.create_device("admin", "pd", "playdate")
+    v.set_matrix("admin", "heute", dev, True)
+    c, _ = role_client(v, SERVER)
+    calls = []
+    orig = v.check
+    v.check = lambda *a, **kw: calls.append(a) or orig(*a, **kw)
+    for _ in range(3):
+        assert c.get("/v1/geraet/inbox", headers={"X-PKK-Schluessel": key}).status_code == 200
+        clock.tick(10)
+    assert len(calls) == 3
+    assert len(v.runner.inbox()) == 1           # fehlende Tageskarte: ein Auftrag
+
+
+def test_sse_prueft_beim_verbinden_und_hoechstens_alle_5_min(make):
+    """Spec 039: Prüfung beim Verbinden und in der Lebenszeichen-Runde höchstens alle 300 s."""
+    clock = Clock()
+    v = make(token="", clock=clock)
+    dev, _ = v.create_device("admin", "web", "web")
+    calls = []
+    v.check = lambda dev_id, *a, **kw: calls.append(clock())
+
+    async def run():
+        n = 0
+        async for x in stream(v, dev, 0, False, None, tick=0.005, ping=0.02):
+            if x.startswith(": ping"):
+                clock.tick(100)              # je Lebenszeichen-Runde 100 s
+                n += 1
+                if n >= 12:
+                    break
+
+    asyncio.run(run())
+    assert len(calls) == 4                   # beim Verbinden, dann nach 300, 600, 900 s (1200 erst nach Runde 12)
+    assert all(b - a >= 300 for a, b in zip(calls, calls[1:]))

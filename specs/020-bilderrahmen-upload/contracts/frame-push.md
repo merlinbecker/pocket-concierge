@@ -1,5 +1,7 @@
 # Vertrag: pocket-frame-push
 
+> **Hinweis (Spec 039):** Der Rahmen kann sein Bild inzwischen auch selbst abholen: Der PikPakFeeder ruft beim Kontakt `GET /geraet/v1/picpak/bild` auf ([Vertrag](../../039-karte-bei-abruf/contracts/picpak-pull.md)). Mit `POCKET_CONCIERGE_KARTEN_PICPAK=pull` endet der Upload; bis dahin gilt dieser Vertrag unverändert.
+
 ## Konfiguration (`/etc/pocket-concierge/pocket-concierge.env`)
 
 | Variable | Standard | Bedeutung |

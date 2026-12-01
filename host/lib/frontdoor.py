@@ -41,6 +41,10 @@ PUBLIC_DEVICE = ("r1", "rec", "task-text", "interaction", "inbox", "events")
 # mit eigener, enger Bremse (hinter Funnel kommt alles von 127.0.0.1, gilt also für alle zusammen).
 PAIRING_START = "/geraet/v1/kopplung"
 PAIRING_FETCH = "/geraet/v1/kopplung/abholen"
+# Bild-Abruf des Bilderrahmens (Spec 039, ADR 73) mit demselben Schalter: nur GET, kein Körper, eigene Bremse;
+# 429 mit Retry-After (contracts/picpak-pull.md), damit der PikPakFeeder nicht sofort erneut fragt.
+PICPAK_PULL = "/geraet/v1/picpak/bild"
+PICPAK_RETRY_AFTER = 60
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
@@ -354,6 +358,15 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
             out += block(f"location = {PAIRING_FETCH}", [
                 "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
                 "client_max_body_size 4k;"] + to_server)
+            out += ["    # Bild-Abruf des Bilderrahmens (Spec 039): nur GET mit Abruf-Schlüssel (prüft der Kartenverteiler)"]
+            out += block(f"location = {PICPAK_PULL}", [
+                "limit_except GET { deny all; }", "limit_req zone=pdc_picpak burst=3 nodelay;",
+                "limit_req_status 429;", "error_page 429 = @pdc_picpak_429;",
+                "client_max_body_size 1k;"] + to_server)
+            out += block("location @pdc_picpak_429", [
+                "default_type application/json;", f'add_header Retry-After "{PICPAK_RETRY_AFTER}" always;',
+                'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
+                "return 429 '{\"error\":\"rate_limited\"}';"])
             rest = [d for d in DEVICE if d not in PUBLIC_DEVICE]
             out += block(f"location ~ ^/({'|'.join(rest)})(/|$)", ["return 404;"])
         else:
@@ -431,7 +444,8 @@ def render(sites: list[Site], a) -> str:
     if devices_public(a):
         # Spec 028 B: Bremse für die Geräte-API von außen (hinter Funnel kommt alles von 127.0.0.1, also gesamt)
         lines += ["  limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;",
-                  "  limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;"]   # Spec 037
+                  "  limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;",   # Spec 037
+                  "  limit_req_zone $binary_remote_addr zone=pdc_picpak:1m rate=6r/m;"]     # Spec 039
     if a.entrance == "shared":
         lines += entry_block(a.port, rt)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",
