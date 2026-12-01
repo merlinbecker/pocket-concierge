@@ -10,7 +10,6 @@ import pytest
 SERVER = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SERVER))
 
-import webauth  # noqa: E402
 
 LOGIN = "nutzer@example.org"
 TOKEN = "geraet-test"
@@ -106,6 +105,18 @@ def tailnet_client(main, login=LOGIN):
     c = TestClient(main.app, base_url=PRIVATE_URL, client=("127.0.0.1", 50003))
     c.headers.update({"Tailscale-User-Login": login, "X-Forwarded-For": "100.64.0.5", "X-Forwarded-Proto": "https"})
     return c
+
+
+def make_wav(tmp_path):
+    """Kurze WAV-Datei (16 kHz, mono, 0,1 s) mit erkennbarem Muster für die STT-Tests."""
+    import wave
+    p = tmp_path / "a.wav"
+    with wave.open(str(p), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x01\x02" * 1600)
+    return p
 
 
 def login(c, account_id=OWNER_ID):

@@ -2,7 +2,7 @@
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from conftest import local_client, login, public_client, tailnet_client
+from conftest import local_client, public_client, tailnet_client
 from test_github_login import github, write_creds  # noqa: F401  (Fixture)
 
 import webauth

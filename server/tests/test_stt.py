@@ -5,21 +5,11 @@ import time
 
 import httpx
 import pytest
+from conftest import make_wav
 
 import stt
 
 KEY = "sk-geheim-1234567890"
-
-
-def make_wav(tmp_path):
-    import wave
-    p = tmp_path / "a.wav"
-    with wave.open(str(p), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(16000)
-        w.writeframes(b"\x00\x00" * 1600)
-    return p
 
 
 def test_voxtral_request_format(tmp_path, monkeypatch):

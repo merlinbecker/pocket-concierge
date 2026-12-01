@@ -20,7 +20,7 @@ SITES = [
 def zones(server, tmp_path):
     (tmp_path / "sites.json").write_text(json.dumps({"sites": SITES}))
     creds = tmp_path / "github-oauth"
-    creds.write_text(f"PDC_GITHUB_CLIENT_ID=Ov23liZONEN\nPDC_GITHUB_CLIENT_SECRET=TEST-ZONEN-SECRET\n")
+    creds.write_text("PDC_GITHUB_CLIENT_ID=Ov23liZONEN\nPDC_GITHUB_CLIENT_SECRET=TEST-ZONEN-SECRET\n")
     os.chmod(creds, 0o600)
     accounts = tmp_path / "github-accounts"
     accounts.write_text(json.dumps({"version": 1, "accounts": [

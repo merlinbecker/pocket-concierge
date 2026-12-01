@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from conftest import LOGIN, csrf, local_client, login, public_client, tailnet_client
+from conftest import LOGIN, csrf, local_client, public_client, tailnet_client
 
 import ghauth
 
