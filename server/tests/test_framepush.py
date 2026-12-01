@@ -202,7 +202,7 @@ def test_same_png_after_replacement_is_not_uploaded(env):
 
 
 def test_changes_between_upload_times_wait_for_next_time(env):
-    """Spec 027: je Zeitfenster ein Upload; Änderungen danach erst zur nächsten Uploadzeit, dann der letzte Stand."""
+    """Spec 027/030: je Zeitfenster (stündlich) ein Upload; Änderungen erst zur nächsten Uploadzeit, letzter Stand."""
     env.add("heute-2026-12-01", "Eins")
     p = env.pusher()
     t0 = ts(2026, 12, 1, 8, 0)
@@ -210,37 +210,45 @@ def test_changes_between_upload_times_wait_for_next_time(env):
     env.add("heute-2026-12-01", "Zwei")
     run(env, p, t0 + 600)
     env.add("heute-2026-12-01", "Drei")
-    run(env, p, ts(2026, 12, 1, 11, 59, 59))
+    run(env, p, ts(2026, 12, 1, 8, 59, 59))
     assert len(env.calls()) == 1
     state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
-    assert state["next"] == ts(2026, 12, 1, 12, 0) and state["slot"] == ts(2026, 12, 1, 5, 30)
-    run(env, p, ts(2026, 12, 1, 12, 0))
+    assert state["next"] == ts(2026, 12, 1, 9, 0) and state["slot"] == ts(2026, 12, 1, 8, 0)
+    run(env, p, ts(2026, 12, 1, 9, 0))
     calls = env.calls()
     assert len(calls) == 2
-    noon = dt.datetime(2026, 12, 1, 12, 0, tzinfo=TZ)
+    nine = dt.datetime(2026, 12, 1, 9, 0, tzinfo=TZ)
     expected = hashlib.sha256(fp.render(fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)),
-                                        "picpak-400x300", noon)).hexdigest()
+                                        "picpak-400x300", nine, "mittag")).hexdigest()
     assert calls[1]["sha"] == expected      # letzter Stand („Drei“)
-    run(env, p, ts(2026, 12, 1, 16, 0))
-    assert len(env.calls()) == 2
+    run(env, p, ts(2026, 12, 1, 10, 0))
+    assert len(env.calls()) == 2            # gleiches Bild: kein Upload
 
 
 def test_upload_times_config_and_windows():
     cfg = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME})
-    assert [t.strftime("%H:%M") for t in cfg.times] == ["05:30", "12:00", "17:00"]
+    names = [t.strftime("%H:%M") for t in cfg.times]
+    assert names == ["05:30"] + [f"{h:02d}:00" for h in range(6, 20)] and cfg.problems == []
     cfg = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME, "POCKET_CONCIERGE_FRAME_PUSH_TIMES": "18:00, 7:15,x"})
     assert [t.strftime("%H:%M") for t in cfg.times] == ["07:15", "18:00"]
     assert any("x" in pr for pr in cfg.problems)
-    bad = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME, "POCKET_CONCIERGE_FRAME_PUSH_TIMES": "25:00"})
-    assert len(bad.times) == 3 and bad.problems
+    cfg = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME,
+                          "POCKET_CONCIERGE_FRAME_PUSH_TIMES": "06:00,08:00-10:00/30,21:00"})
+    assert [t.strftime("%H:%M") for t in cfg.times] == ["06:00", "08:00", "08:30", "09:00", "09:30", "10:00", "21:00"]
+    bad = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME, "POCKET_CONCIERGE_FRAME_PUSH_TIMES": "25:00,08:00-09:00/1"})
+    assert len(bad.times) == 15 and len(bad.problems) == 3
     times = fp.load_config({"POCKET_CONCIERGE_FRAME_PUSH": FRAME}).times
-    assert fp.slot_bounds(ts(2026, 12, 1, 8, 0), TZ, times) == (ts(2026, 12, 1, 5, 30), ts(2026, 12, 1, 12, 0))
-    assert fp.slot_bounds(ts(2026, 12, 1, 17, 0), TZ, times) == (ts(2026, 12, 1, 17, 0), ts(2026, 12, 2, 5, 30))
-    assert fp.slot_bounds(ts(2026, 12, 2, 3, 0), TZ, times) == (ts(2026, 12, 1, 17, 0), ts(2026, 12, 2, 5, 30))
+    assert fp.slot_bounds(ts(2026, 12, 1, 8, 20), TZ, times) == (ts(2026, 12, 1, 8, 0), ts(2026, 12, 1, 9, 0))
+    assert fp.slot_bounds(ts(2026, 12, 1, 5, 45), TZ, times) == (ts(2026, 12, 1, 5, 30), ts(2026, 12, 1, 6, 0))
+    assert fp.slot_bounds(ts(2026, 12, 1, 23, 0), TZ, times) == (ts(2026, 12, 1, 19, 0), ts(2026, 12, 2, 5, 30))
+    assert fp.slot_bounds(ts(2026, 12, 2, 3, 0), TZ, times) == (ts(2026, 12, 1, 19, 0), ts(2026, 12, 2, 5, 30))
+    view = [fp.slot_view(ts(2026, 12, 1, h, m), TZ, times) for h, m in ((5, 30), (6, 0), (12, 0), (18, 0), (19, 0))]
+    assert view == ["morgen", "mittag", "mittag", "mittag", "abend"]
 
 
 def test_phase_from_upload_time_when_card_has_none(env):
-    """Spec 027: Karte ohne phase → Phase aus der Uploadzeit; das Bild ändert sich deshalb zu jeder Uploadzeit."""
+    """Spec 030: Karte ohne phase → Phase der Ansicht (Start morgen, stündlich mittag, Abschluss abend); Upload nur,
+    wenn sich das Bild ändert."""
     raw = day_card("heute-2026-12-01")
     del raw["day"]["phase"]
     card = cardlib.parse_payload(json.dumps(raw), "concierge")[0][0]
@@ -248,18 +256,18 @@ def test_phase_from_upload_time_when_card_has_none(env):
     env.db.execute("INSERT INTO cards(job, body, ts) VALUES('concierge', ?, 0)", (json.dumps(card),))
     env.db.commit()
     p = env.pusher()
-    for h in (6, 12, 17):
-        run(env, p, ts(2026, 12, 1, h, 0))
-    assert len(env.calls()) == 3 and len({c["sha"] for c in env.calls()}) == 3
+    for h, m in ((5, 30), (6, 0), (12, 0), (18, 0), (19, 0)):
+        run(env, p, ts(2026, 12, 1, h, m))
+    assert len(env.calls()) == 3 and len({c["sha"] for c in env.calls()}) == 3   # 05:30, 06:00, 19:00
     c = fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1))
     body = json.loads(c.body)
     assert cardlib.phase_at(body, dt.datetime(2026, 12, 1, 12, 0))["day"]["phase"] == "mittag"
-    assert cardlib.phase_at(body, dt.datetime(2026, 12, 1, 17, 0))["day"]["phase"] == "abend"
-    assert cardlib.phase_at(body, dt.datetime(2026, 12, 1, 5, 30))["day"]["phase"] == "morgen"
+    assert cardlib.phase_at(body, dt.datetime(2026, 12, 1, 7, 0), "mittag")["day"]["phase"] == "mittag"
+    assert cardlib.phase_at(body, None, "abend")["day"]["phase"] == "abend"
     # Karte mit eigener Phase bleibt, wie sie ist
     fixed = cardlib.parse_payload(json.dumps(day_card("heute-2026-12-01")), "concierge")[0][0]
     assert "phase_auto" not in fixed["day"]
-    assert cardlib.phase_at(fixed, dt.datetime(2026, 12, 1, 17, 0)) is fixed
+    assert cardlib.phase_at(fixed, dt.datetime(2026, 12, 1, 17, 0), "abend") is fixed
 
 
 def test_no_card_at_upload_time_is_fetched_later_in_window(env):
@@ -287,29 +295,36 @@ def test_failure_is_retried_at_most_until_next_upload_time(env):
     assert state["slot"] == ts(2026, 12, 1, 12, 0)
 
 
-def test_evening_card_is_not_pushed_and_switch_at_0530(env):
-    """Nachtrag Spec 020 (Vorgabe des Nutzers 2026-12-01): nur die Tageskarte, die Abendkarte bleibt weg."""
+def test_evening_card_only_at_closing_and_quiet_night(env):
+    """Spec 030: Abendkarte nur als Abschluss (letzte Uploadzeit, 19:00); über Nacht bis 05:30 kein Upload."""
     env.add("heute-2026-12-01", "Tag")
     p = env.pusher()
     run(env, p, ts(2026, 12, 1, 8, 0))
     env.add("abend-2026-12-01", "Abend")
-    run(env, p, ts(2026, 12, 1, 21, 0))
-    assert len(env.calls()) == 1
-    # Tageskarte für morgen schon in der Nacht: bis 05:30 bleibt die von heute
+    run(env, p, ts(2026, 12, 1, 18, 0))
+    assert len(env.calls()) == 1                     # tagsüber zählt nur die Tageskarte
+    run(env, p, ts(2026, 12, 1, 19, 0))
+    assert len(env.calls()) == 2                     # Abschluss: Abendkarte
+    env.add("abend-2026-12-01", "Spaeter")
     env.add("heute-2026-12-02", "Neu")
+    for h in (21, 23):
+        run(env, p, ts(2026, 12, 1, h, 0))
     run(env, p, ts(2026, 12, 2, 4, 0))
     run(env, p, ts(2026, 12, 2, 5, 29, 59))
-    assert len(env.calls()) == 1
-    run(env, p, ts(2026, 12, 2, 5, 30))
     assert len(env.calls()) == 2
+    run(env, p, ts(2026, 12, 2, 5, 30))
+    assert len(env.calls()) == 3
 
 
-def test_only_evening_card_uploads_nothing(env):
+def test_only_evening_card_waits_for_closing(env):
     env.add("abend-2026-12-01", "Abend")
     p = env.pusher()
-    run(env, p, ts(2026, 12, 1, 21, 0))
+    run(env, p, ts(2026, 12, 1, 17, 0))
     assert env.calls() == []
     assert fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1)) is None
+    run(env, p, ts(2026, 12, 1, 19, 0))
+    assert len(env.calls()) == 1
+    assert fp.select_card(Path(env.vars["PDC_DATA"]) / "pdc.db", dt.date(2026, 12, 1), closing=True).key.startswith("abend-")
 
 
 def test_newest_day_card_wins(env):
@@ -461,7 +476,7 @@ def test_status_lines(env):
     run(env, p, ts(2026, 12, 1, 8, 0))
     (line,) = fp.status_lines(cfg, ts(2026, 12, 1, 8, 1))
     assert "letzter Upload 01.12. 08:00, heute-2026-12-01" in line
-    assert "Ergebnis ok HTTP 200 (01.12. 08:00)" in line and "nächster geplant 01.12. 12:00" in line
+    assert "Ergebnis ok HTTP 200 (01.12. 08:00)" in line and "nächster geplant 01.12. 09:00" in line
     off = fp.load_config({**env.vars, "POCKET_CONCIERGE_FRAME_PUSH": ""})
     assert fp.status_lines(off)[0].startswith("Bilderrahmen: aus")
     gone = fp.load_config({**env.vars, "POCKET_CONCIERGE_FRAME_PUSH": "", "PDC_FRAME_PUSH_STATE": "/nirgends/x"})

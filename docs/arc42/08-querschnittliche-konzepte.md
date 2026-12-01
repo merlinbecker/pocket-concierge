@@ -100,6 +100,10 @@ Der Server läuft in UTC, der Nutzer denkt in Ortszeit. Alle Zeitangaben des Nut
 - Server: wandelt zu 16-Bit-WAV, Whisper rechnet auf 16 kHz um.
 - Später optional: Tiefpass vor dem Downsampling und IMA-ADPCM in C.
 
+## Ausgangspuffer der Clients (Spec 031)
+
+Jede Aufnahme bekommt beim Aufnehmen eine ID und landet zuerst im Ausgangspuffer des Clients (Web: IndexedDB; Playdate und R1 mit Spec 028). Ein Hintergrund-Worker sendet sie in Chunks, älteste zuerst, mit Backoff bis 5 Minuten und sofort, sobald wieder Netz da ist; die Bedienung blockiert nie, die Fußzeile zeigt Bytes und wartende Aufnahmen. Der Server erkennt Wiederholungen an der ID (Chunks idempotent, `GET /rec/{id}` mit vorhandenen Chunks, doppeltes `done` → `already`), in beiden Weichen der Eingangs-Queue.
+
 ## Agent-Anweisung
 
 Der System-Prompt liegt nicht im Repo, sondern in einer Datei, auf die `PDC_AGENT_PROMPT` zeigt. Eine Beispielanweisung liegt in `server/agent_prompt.example.md`.

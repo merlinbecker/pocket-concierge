@@ -32,10 +32,10 @@ log = logging.getLogger("pkk")
 RANK = {"offen": 0, "vertraulich": 1}
 LEVELS = tuple(RANK)
 # Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
-PICPAK_TYPES = ("heute",)
-# Spec 027 (Vorgabe des Nutzers 2026-12-01): genau drei Uploads am Tag zu festen Zeiten, dazwischen keiner
-PICPAK_PROFILE = {"art": "zeitplan", "zeiten": ["05:30", "12:00", "17:00"], "rotation": ["heute"], "takt_min": 0,
-                  "sofort_bei_abhaken": False}
+PICPAK_TYPES = ("heute", "abend")   # Spec 030: Abendkarte nur als Abschluss (letzte Uploadzeit, Profil „abschluss“)
+# Spec 027/030 (Vorgabe des Nutzers 2026-12-01): Start 05:30, stündlich 06:00–18:00, Abschluss 19:00, nachts nichts
+PICPAK_PROFILE = {"art": "zeitplan", "zeiten": ["05:30"] + [f"{h:02d}:00" for h in range(6, 20)],
+                  "rotation": ["heute"], "takt_min": 0, "sofort_bei_abhaken": False, "abschluss": "abend"}
 # Art → (Profil, interaktiv, Zustellweg, Aktualisierungsprofil)
 ARTS = {
     "web": ("playdate-400x240", 1, "push-sse", {"art": "live"}),
@@ -162,7 +162,7 @@ class Verteiler:
             self._interactive_defaults()
         if not self.store.meta("picpak_nur_heute"):
             self._picpak_only_today()
-        if not self.store.meta("picpak_drei_zeiten"):
+        if not self.store.meta("picpak_stuendlich"):
             self._picpak_fixed_times()
         self.floor_seq()
 
@@ -183,7 +183,8 @@ class Verteiler:
                 except ValueError:
                     prof = {}
                 if isinstance(prof, dict) and isinstance(prof.get("rotation"), list):
-                    rot = [t for t in prof["rotation"] if t in PICPAK_TYPES] or list(PICPAK_TYPES)
+                    keep = PICPAK_PROFILE["rotation"]
+                    rot = [t for t in prof["rotation"] if t in keep] or list(keep)
                     if rot != prof["rotation"]:
                         prof["rotation"] = rot
                         self.store.x("UPDATE geraete SET aktualisierung=? WHERE id=?", (json.dumps(prof), dev["id"]))
@@ -193,15 +194,17 @@ class Verteiler:
             self.store.audit("karten", "matrix-vorgabe", typen=list(PICPAK_TYPES), art="picpak", eintraege=n)
 
     def _picpak_fixed_times(self) -> None:
-        """Spec 027, einmalig: vorhandene PicPak-Geräte auf das langsame Profil mit drei festen Zeiten setzen
-        (Vorgabe des Nutzers). Spätere Änderungen auf /karten/ bleiben."""
+        """Spec 027/030, einmalig: vorhandene PicPak-Geräte auf das Standardprofil (Start, stündlich, Abschluss) und
+        die Typen PICPAK_TYPES setzen (Vorgabe des Nutzers). Spätere Änderungen auf /karten/ bleiben."""
         n = 0
         with self.store.tx():
             for dev in self.store.q("SELECT id FROM geraete WHERE art='picpak'"):
                 self.store.x("UPDATE geraete SET aktualisierung=? WHERE id=?",
                              (json.dumps(PICPAK_PROFILE), dev["id"]))
+                for t in PICPAK_TYPES:
+                    self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev["id"]))
                 n += 1
-            self.store.set_meta("picpak_drei_zeiten", str(self.clock()))
+            self.store.set_meta("picpak_stuendlich", str(self.clock()))
         if n:
             self.store.audit("karten", "aktualisierung-vorgabe", art="picpak", geraete=n,
                              zeiten=PICPAK_PROFILE["zeiten"])
@@ -394,14 +397,18 @@ class Verteiler:
             raise KartenError(400, "aktualisierung", "art muss live oder zeitplan sein")
         if p["art"] == "live":
             return {"art": "live"}
-        times = [t for t in p.get("zeiten", []) if isinstance(t, str) and TIME_RE.fullmatch(t)][:12]
+        times = [t for t in p.get("zeiten", []) if isinstance(t, str) and TIME_RE.fullmatch(t)][:48]
         rot = [t for t in p.get("rotation", []) if isinstance(t, str) and TYPE_RE.fullmatch(t)][:12]
         try:
             takt = max(0, min(int(p.get("takt_min", 0) or 0), 24 * 60))
         except (TypeError, ValueError):
             takt = 0
-        return {"art": "zeitplan", "zeiten": sorted(set(times)), "rotation": rot, "takt_min": takt,
-                "sofort_bei_abhaken": bool(p.get("sofort_bei_abhaken", True))}
+        out = {"art": "zeitplan", "zeiten": sorted(set(times)), "rotation": rot, "takt_min": takt,
+               "sofort_bei_abhaken": bool(p.get("sofort_bei_abhaken", True))}
+        closing = p.get("abschluss")     # Spec 030: Kartentyp für die letzte Zeit (Abschluss), sonst nie gezeigt
+        if isinstance(closing, str) and TYPE_RE.fullmatch(closing):
+            out["abschluss"] = closing
+        return out
 
     def delete_device(self, actor: str, dev: str) -> None:
         if not self.device(dev):

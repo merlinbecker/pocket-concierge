@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Gebaut (2026-12-01), Einspielen nach Okay des Nutzers (zusammen mit dem Nachtrag „nur Tageskarte“ zu Spec 020/023)
+**Status**: Gebaut (2026-12-01), Zeiten ersetzt durch [Spec 030](../030-picpak-stuendlich/spec.md) (Fensterregel bleibt), Einspielen nach Okay des Nutzers (zusammen mit dem Nachtrag „nur Tageskarte“ zu Spec 020/023)
 
 **Input**: Klarstellung des Nutzers (über den Concierge, 01.12.): „Nur Kartentyp Tageskarte bleibt richtig. Der Rahmen soll genau 3-mal am Tag aktualisiert werden, nicht bei jeder Änderung. Feste Upload-Zeiten, Vorgabe 05:30 (Tageswechsel), 12:00 und 17:00, konfigurierbar, dazwischen kein Upload. Zum Zeitpunkt jeweils die neueste Karte heute-T rendern. Die Tagesphase beim Rendern aus der Uploadzeit ableiten, wenn die Karte kein phase-Feld hat. Ein Fehlschlag darf nachgeholt werden (Backoff wie bisher), aber höchstens bis zum nächsten Termin. Im Kartenverteiler das PicPak-Aktualisierungsprofil entsprechend (langsam, 3 feste Zeiten).“
 

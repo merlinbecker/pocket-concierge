@@ -8,7 +8,7 @@ Der Kartenverteiler ([Spec 023](../specs/023-kartenverteiler/spec.md)) entscheid
 
 - **Playdate (Bestand)**: gilt für das bisherige gemeinsame Token (`PDC_TOKEN`), gespeichert nur als Hash. Warnung, solange es aktiv ist.
 - **Web (Bestand)**: angemeldete Browser des Eigentümers ohne eigenes Gerät.
-- **PicPak `<zugang>`**: je Eintrag aus `POCKET_CONCIERGE_FRAME_PUSH`, nur Typ `heute` (Vorgabe: der Rahmen zeigt nur die Tageskarte, keine Rotation), Aktualisierung „Zeitplan“ zu 05:30, 12:00 und 17:00 ohne „sofort beim Abhaken“ (Spec 027: dazwischen kein Upload, Phase aus der Uploadzeit); vorhandene PicPak-Geräte stellt der Dienst einmalig so um. Im Schatten (rendern ohne Upload).
+- **PicPak `<zugang>`**: je Eintrag aus `POCKET_CONCIERGE_FRAME_PUSH`, nur Typ `heute` (Vorgabe: der Rahmen zeigt nur die Tageskarte, keine Rotation), Typen `heute` und `abend`, Aktualisierung „Zeitplan“ mit Start 05:30, stündlich 06:00–18:00 und Abschluss 19:00 (`abschluss: abend`: die Abendkarte nur zur letzten Zeit), ohne „sofort beim Abhaken“ (Spec 027, 030: dazwischen kein Upload, Phase der Ansicht); vorhandene PicPak-Geräte stellt der Dienst einmalig so um. Im Schatten (rendern ohne Upload).
 
 ## 2. Seite `/karten/`
 

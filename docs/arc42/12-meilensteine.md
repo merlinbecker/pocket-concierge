@@ -68,6 +68,7 @@ Server und Karten aus Meilenstein 2 werden weiterverwendet.
 - [x] Quittung nur am Herkunftsgerät mit Knöpfen, Rückkanal zur Queue ([Spec 025](../../specs/025-quittung-am-geraet/spec.md), ADR 63)
 - [x] PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt `day.focus` ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md), ADR 64)
 - [x] Bilderrahmen zu drei festen Zeiten, Phase aus der Uploadzeit ([Spec 027](../../specs/027-picpak-feste-zeiten/spec.md), ADR 65)
+- [x] Bilderrahmen stündlich mit Start und Abschluss ([Spec 030](../../specs/030-picpak-stuendlich/spec.md), ADR 68)
 - [ ] Schalter (Nutzer): Geräte neu koppeln, `PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`
 - [ ] Schalter (Nutzer): `sudo pocket-eingang-mode queue`; danach Import der bisherigen Meldungsdatei in den Ausgang
 - [ ] Step-up von außen für `/karten/` und `/eingang/`

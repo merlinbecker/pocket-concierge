@@ -155,3 +155,23 @@ def test_done_validation(server):
     assert c.post("/rec/r4/done", content='{"format":"mp3"}').status_code == 400
     assert c.post("/rec/r4/done", content='{"chunks":2}').status_code == 409
     assert c.post("/rec/r4/done", content="kein json").status_code == 400
+
+
+def test_buffered_upload_resent_after_done_is_one_job(server, fake_inbox, monkeypatch):
+    """Ausgangspuffer der Clients: dieselbe Aufnahme (gleiche ID) nach einem Verbindungsabbruch noch einmal ganz
+    gesendet ergibt genau einen Auftrag; der Server meldet „already“."""
+    script, out = fake_inbox
+    main, c = server(PDC_AGENT="concierge", PDC_INBOX_CMD=str(script), PDC_STT="voxtral", MISTRAL_API_KEY=KEY)
+    monkeypatch.setattr(stt, "transcribe_voxtral", lambda wav, lang, transport=None: "Einkaufen")
+    pcm = b"".join(struct.pack("<h", (i * 37) % 2000 - 1000) for i in range(20000))
+    meta = json.dumps({"rate": 16000, "format": "s16le"})
+    n = upload(c, "puffer1", pcm)
+    assert c.post("/rec/puffer1/done", content=meta).json() == {"ok": True}
+    wait_cards(c, 1)
+    # Client hat die Antwort nicht gesehen und sendet alles erneut
+    assert upload(c, "puffer1", pcm) == n
+    again = c.post("/rec/puffer1/done", content=meta).json()
+    assert again["ok"] and again["already"]
+    main.process_next()
+    main.process_next()
+    assert len(list(out.glob("*.body"))) == 1
