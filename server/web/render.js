@@ -28,7 +28,10 @@ const Render = (() => {
       nowInline: true, nowJoin: true },
     "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, now: 2, fixed: false },
     // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
+    // paper (Nachtrag 01.12.): Weiß wird zur Gehäusefarbe des R1 (Leuchtorange, Annahme #FF4F00); Schwarz bleibt.
+    // Kontrast Schwarz auf Orange ≈ 6,4:1 (WCAG AA), invertierte Stellen werden Orange auf Schwarz.
     "r1-240x282": { name: "r1-240x282", W: 240, H: 282, interactive: true, now: 2, fixed: false, nowInline: true,
+      paper: [255, 79, 0],
       compact: true, hint: "Taste: Aktionen", open: "Rad wählen · Taste ok", back: true,
       idle: ["Taste halten und sprechen", "Rad: Karten und Einträge"] },
   };
@@ -904,9 +907,10 @@ const Render = (() => {
   function threshold(c) {
     const img = c.getImageData(0, 0, W, H);
     const d = img.data;
+    const paper = prof.paper || [255, 255, 255];
     for (let i = 0; i < d.length; i += 4) {
-      const v = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 140 ? 0 : 255;
-      d[i] = d[i + 1] = d[i + 2] = v;
+      const ink = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 140;
+      d[i] = ink ? 0 : paper[0]; d[i + 1] = ink ? 0 : paper[1]; d[i + 2] = ink ? 0 : paper[2];
       d[i + 3] = 255;
     }
     c.putImageData(img, 0, 0);

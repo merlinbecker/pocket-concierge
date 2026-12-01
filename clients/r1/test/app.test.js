@@ -206,3 +206,15 @@ test("Diktat offline: bleibt im Puffer, geht bei „online“ raus (16 kHz s16le
   const ids = new Set(rec.map((c) => c[1].split("/")[2]));
   assert.equal(ids.size, 1, "eine Aufnahme-ID für alle Versuche");
 });
+
+test("Rad läuft oben um, statt die Karte zu wechseln (Nachtrag 01.12.)", async () => {
+  const app = await start({ stored: KEY });
+  await app.fire("scrollUp");    // vom ersten Eintrag nach oben → letzter Eintrag derselben Karte
+  await app.fire("sideClick");
+  await app.fire("sideClick");
+  const post = app.fetches().filter((c) => c[1] === "/interaction");
+  assert.equal(post.length, 1);
+  const body = JSON.parse(post[0][2].body);
+  assert.equal(body.card, 5, "dieselbe Karte");
+  assert.equal(body.item, "t2");
+});
