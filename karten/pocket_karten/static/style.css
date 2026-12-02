@@ -53,3 +53,7 @@ tr.gewaehlt td { background: var(--kasten); }
   outline: 1px solid rgba(0, 170, 255, .7); }
 .tk-zelle { position: absolute; box-shadow: 0 0 0 2px #0af, 0 0 0 3px #fff; pointer-events: none; }
 .tk-angabe { min-height: 1.4em; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+/* Nachtrag 02.12.: Tileset in eigenem scrollbaren Kasten, damit die Seite am Telefon nicht seitlich scrollt */
+.ts-steuer { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
+.ts-kasten { max-width: 100%; max-height: 70vh; overflow: auto; border: 1px solid var(--rand); }
+.ts-flaeche { max-width: none; overflow: visible; }

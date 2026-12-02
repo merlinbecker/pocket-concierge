@@ -183,6 +183,16 @@
     tk.show(d, API);
   }
 
+  // ---------- Tileset (Nachtrag 02.12. zu Spec 043) ----------
+  // Einmal beim Öffnen laden; das Bild wechselt nur mit Variante oder Stil
+  const ts = TagesVorschau.mountTileset(document, $("ts-kasten"), { variant: $("ts-variante"), style: $("ts-stil"),
+    grid: $("ts-gitter"), info: $("ts-angabe"), legend: $("ts-farben") });
+  window.addEventListener("resize", () => ts.layout());
+  api("GET", "tileset").then((d) => {
+    $("ts-name").textContent = `– ${d.name}, Version ${d.version}, ${d.spalten}×${d.zeilen} Zellen zu ${d.zelle[0]}×${d.zelle[1]}`;
+    ts.show(d, API);
+  }).catch((e) => { const h = $("ts-hinweis"); h.hidden = false; h.textContent = `Tileset nicht ladbar: ${e.message}`; });
+
   // ---------- Protokoll ----------
   async function protocol() {
     const p = await api("GET", "protokoll?n=50");

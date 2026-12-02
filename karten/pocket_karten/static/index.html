@@ -27,6 +27,19 @@
     <p id="tk-hinweis" class="hinweis" hidden></p>
     <div id="tk-bilder" class="tk-bilder"></div>
   </section>
+  <section id="tileset">
+    <h2>Tileset <span id="ts-name" class="leise"></span></h2>
+    <p class="leise">Alle Zellen der Tilemap an ihrer Stelle in der Tabelle, vom Server gerendert in der gewählten Farbvariante und im gewählten Stil. Zeigen oder Tippen auf ein Tile nennt ID, Zelle, Stil und Zeichen bzw. Glyph. Bei mono und r1 sehen die Stile 2–7 aus wie normal bzw. invertiert.</p>
+    <div class="ts-steuer">
+      <label>Variante <select id="ts-variante"></select></label>
+      <label>Stil <select id="ts-stil"></select></label>
+      <label class="tk-schalter"><input type="checkbox" id="ts-gitter" checked> Gitter</label>
+      <span id="ts-farben" class="leise"></span>
+    </div>
+    <p id="ts-hinweis" class="hinweis" hidden></p>
+    <div id="ts-kasten" class="ts-kasten"></div>
+    <p id="ts-angabe" class="tk-angabe leise" aria-live="polite"></p>
+  </section>
   <section>
     <h2>Geräte</h2>
     <div class="tabelle"><table id="geraete"></table></div>
