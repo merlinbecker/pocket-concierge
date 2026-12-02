@@ -14,7 +14,7 @@ Alles andere – Antworten, Rückfragen, Quittungen, Erinnerungen – ist keine 
 
 ## Tilemap als einziges Medium
 
-> **Gebaut am 02.12. ([Spec 042](../../specs/README.md)):** Renderer, Auslieferung, Bild des Rahmens und Playdate. Web und R1 zeichnen noch mit dem bisherigen Renderer im Browser und folgen als Nächstes.
+> **Gebaut am 02.12. ([Spec 042](../../specs/README.md)):** Renderer, Auslieferung, Bild des Rahmens, Playdate, Web und R1. Alle Geräte setzen nur noch Tiles; das alte Format bleibt als Rückfall, bis kein Gerät es mehr abruft.
 
 Drei Renderer für dieselbe Karte liefen auseinander, und der Playdate zeigte die Tageskarte nie im richtigen Layout. Die Antwort ist radikal einfach: **Es gibt nur noch einen Renderer, und er sitzt im Server.** Er macht aus Karte und Geräteprofil ein Raster aus Zellen zu 8 × 16 Pixeln, und jede Zelle ist nur eine Nummer in einer gemeinsamen Tilemap. Schrift, Icons, Linien, Kästchen, Fensterrahmen und die großen Ziffern des Datums sind alle Tiles dieser einen Tilemap. Die Geräte bekommen nur noch Breite, Höhe und die Liste der Nummern und setzen Tiles. Auch das Bild für den Bilderrahmen entsteht aus demselben Raster, mit vier Farben. Nirgends wird mehr Schrift an der Tilemap vorbei gezeichnet.
 

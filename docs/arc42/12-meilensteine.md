@@ -16,7 +16,7 @@ Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwac
 
 ## In Arbeit
 
-Web und R1 werden zu reinen Tile-Setzern wie der Playdate (letzter Teil von Spec 042). Danach folgt ein Playdate-Release, und sobald kein Gerät mehr das alte Format abruft, werden alte Renderer und das alte Format mit Zustimmung des Nutzers entfernt.
+Web und R1 sind seit dem 02.12. reine Tile-Setzer wie der Playdate. Nach dem Playdate-Release 0.5 und der Probe an den Geräten und sobald kein Gerät mehr das alte Format abruft, werden alte Renderer und das alte Format mit Zustimmung des Nutzers entfernt.
 
 ## Offen
 
