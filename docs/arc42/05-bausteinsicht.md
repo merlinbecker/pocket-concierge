@@ -130,7 +130,7 @@ Rel_U(abgl, ein, "neue Fassung")
 
 Das Bild zeigt, warum Auswahl und Rendern getrennt sind: Ob ein Gerät eine Karte sehen darf, hängt nicht davon ab, wie sie gezeichnet wird. Der Renderer ist der einzige im ganzen System; er erzeugt das Tile-Raster für die interaktiven Geräte und daraus auch das Bild des Rahmens. Gerendert wird erst beim Abruf und je Fassung und Profil nur einmal; das Ergebnis hält der Dienst im Speicher. Welches Format ein Gerät zuletzt abgerufen hat, das neue Raster oder das alte Karten-JSON, merkt sich der Kartenverteiler und zeigt es auf seiner Seite. So sieht der Eigentümer, wann kein Gerät mehr das alte Format braucht.
 
-Der Kartenverteiler bewahrt Karteninhalte 7 Tage auf und speichert keine Bilder; das zuletzt gelieferte Bild je Gerät hält er nur im Speicher. Was ein Gerät gerade zeigt, bleibt erhalten, auch wenn es älter ist.
+Der Kartenverteiler hält je Karte nur die aktuelle Fassung, von der Tageskarte nur die letzte und Fenster bis zur Antwort, höchstens einen Tag; er speichert keine Bilder (ADR 79). Was ein Bilderrahmen gerade zeigt, bleibt, bis er weiterblättert.
 
 ### Concierge und Rollen
 

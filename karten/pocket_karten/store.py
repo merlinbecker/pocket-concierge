@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS kopplungen (
   id TEXT PRIMARY KEY, code_hash TEXT, geheim_hash TEXT, art TEXT, name TEXT, zustand TEXT, geraet TEXT,
   schluessel TEXT, ablauf REAL, ts REAL);
 CREATE TABLE IF NOT EXISTS anforderungen (schluessel TEXT PRIMARY KEY, quelle TEXT, geraet TEXT, ts REAL, frist REAL);
+-- Nachtrag Spec 040 (02.12.): nur die Zuordnung gelöschter Fassungen zu ihrer Karte (für veraltete Antworten)
+CREATE TABLE IF NOT EXISTS abgeloest (seq INTEGER PRIMARY KEY, karte INTEGER, ts REAL);
 CREATE TABLE IF NOT EXISTS upload_zustand (geraet TEXT PRIMARY KEY, zustand TEXT);
 CREATE TABLE IF NOT EXISTS protokoll (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, akteur TEXT, ereignis TEXT, daten TEXT, prev TEXT, hash TEXT);
@@ -67,6 +69,9 @@ class Store:
         # Nachtrag Spec 039 (02.12.): vom Verteiler vorgerollte Tageskarte (Schlüssel der Vorlage, '' = geliefert)
         if "vorgerollt" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
             self.db.execute("ALTER TABLE karten ADD COLUMN vorgerollt TEXT DEFAULT ''")
+        # Nachtrag Spec 040 (02.12.): Zeit der letzten echten Lieferung (ältere Fassungen sind dann schon weg)
+        if "geliefert" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
+            self.db.execute("ALTER TABLE karten ADD COLUMN geliefert REAL")
         # Spec 042: zuletzt genutztes Format je Gerät ('' = noch nie abgerufen, 'alt' oder 'tiles-1'); additiv
         if "format" not in [r[1] for r in self.db.execute("PRAGMA table_info(geraete)")]:
             self.db.execute("ALTER TABLE geraete ADD COLUMN format TEXT DEFAULT ''")

@@ -66,9 +66,15 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 
 **Kontext:** Zwischen zwei Lieferungen veraltete die Tageskarte, und der Bilderrahmen bekam sein Bild nach einem Zeitplan, unabhängig davon, wann er aufwacht. Der Nutzer hat entschieden: Der Concierge wird nie von selbst oder nach Uhrzeit tätig. **Entscheidung:** Bei jeder Meldung eines Geräts prüft der Kartenverteiler die Tageskarte, frischt sie ohne Modell auf und bestellt Fehlendes genau einmal je Anlass beim Concierge. Der Bilderrahmen holt sein Bild beim Aufwachen über den PikPakFeeder ab, mit einem Schlüssel, der nur dieses Bild öffnet. **Begründung:** Die Karte stimmt, wenn jemand hinschaut, und der Leerlauf kostet nichts. Ein Timer für den Concierge (Spec 038) wurde verworfen.
 
+### ADR 79 – Der Kartenverteiler hortet nichts
+
+*2026-12-02 · gilt, ersetzt ADR 76 · Entscheidung des Nutzers*
+
+**Kontext:** Nach ADR 76 hielt der Kartenverteiler jede Fassung sieben Tage. Eine oft erneuerte Karte wie die Quota-Karte sammelte so 71 Fassungen, obwohl jedes Gerät nur die letzte zeigt. **Entscheidung:** Je Karte bleibt nur die aktuelle Fassung; ältere fallen schon beim Anlegen der neuen weg, außer ein Bilderrahmen zeigt sie gerade. Von der Tageskarte bleibt nur die letzte, sie ist zugleich die Vorlage für das Vorrollen. Fenster gehen, sobald sie zugestellt und beantwortet sind, spätestens nach einem Tag. Je Gerät und Karte bleibt nur die letzte Zustellung. Ein Lauf alle 15 Minuten holt nach, was beim Anlegen geschützt war. **Begründung:** Geräte brauchen nur das Aktuelle, und der Verteiler ist kein Archiv; das ist allein das Tagebuch des Concierge. Antworten auf eine schon ersetzte Fassung bleiben möglich: Abhaken wirkt auf die aktuelle, eine Auswahl gilt als veraltet, weil die Frage so nicht mehr steht.
+
 ### ADR 76 – Karteninhalte sieben Tage, keine Bilder
 
-*2026-12-01 · gilt · Entscheidung des Nutzers*
+*2026-12-01 · ersetzt durch ADR 79 · Entscheidung des Nutzers*
 
 **Kontext:** Der Kartenverteiler hob jede Fassung und jedes Bild des Rahmens einen Monat auf. **Entscheidung:** Keine Bilder in der Datenbank, nur das zuletzt gelieferte je Gerät im Speicher; Karteninhalte und Zustellungen sieben Tage; was ein Gerät gerade zeigt, bleibt. **Begründung:** Bilder lassen sich jederzeit neu rendern, und nach einer Woche braucht niemand die Inhalte mehr. Das Archiv der Tageskarten führt der Concierge.
 

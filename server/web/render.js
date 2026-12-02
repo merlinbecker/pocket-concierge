@@ -23,10 +23,10 @@ const Render = (() => {
   // back: eigener Eintrag „Zurück“ im Overlay (Gerät ohne Zurück-Taste); idle: Text ohne Karte.
   const IDLE = ["Leertaste halten und sprechen", "oder Text eingeben"];
   const PROFILES = {
-    // nowInline (Nachtrag 01.12.): „Gerade dran“ ohne Abschnittskopf, Symbol vor der ersten Zeile; join: alle
-    // Einträge in einer Zeile. So passt es auch auf 400×240 (Web) und mit 2 Zeilen auf den R1.
+    // nowInline (Nachtrag 01.12.): „Gerade dran“ ohne Abschnittskopf, Symbol vor der ersten Zeile. Seit dem
+    // Nachtrag 02.12. ist „Gerade dran“ überall ein Satz (now = Zeilen dafür, Umbruch an Wortgrenzen).
     "playdate-400x240": { name: "playdate-400x240", W: 400, H: 240, interactive: true, now: 1, fixed: true,
-      nowInline: true, nowJoin: true },
+      nowInline: true },
     "picpak-400x300": { name: "picpak-400x300", W: 400, H: 300, interactive: false, now: 2, fixed: false },
     // Rabbit R1 (Spec 028 B): hochkant, Scrollrad und Seitentaste, keine Zurück-Taste; 3 + 3 + 1 „Gerade dran“
     // fill/on (Nachtrag 01.12.): Flächen (Datumsblock, erster Termin, Fokus, Kopfzeile) in der Gehäusefarbe des R1
@@ -288,12 +288,42 @@ const Render = (() => {
   // Lage des nächsten Abschnitts: fest wie in Spec 013 (y 142) oder direkt unter der Liste davor
   function nextSec(sec, x, p, row) { return sec + row + (p.fixed ? DAY.MIN : Math.max(x, 1)) * row + DAY.GAP; }
 
-  // Einträge von day.now (Spec 032), höchstens p.now
-  function nowRows(day, p) {
-    if (!p.now || !Array.isArray(day.now)) return [];
-    const rows = day.now.filter((r) => r && typeof r === "object" && !Array.isArray(r) && r.s);
-    if (p.nowJoin && rows.length > 1) return [{ s: rows.map((r) => r.s).join(" · ") }];
-    return rows.slice(0, p.now);
+  // „Gerade dran“ als ein Satz (Nachtrag 02.12.): Text bleibt, eine Liste wird zu „A, B und C“ verbunden
+  function nowSentence(now) {
+    if (typeof now === "string") return bare(now).replace(/ +/g, " ").trim();
+    if (!Array.isArray(now)) return "";
+    const parts = now.map((r) => (r && typeof r === "object" && !Array.isArray(r) ? r.s : typeof r === "string" ? r : ""))
+      .map((t) => bare(t).replace(/ +/g, " ").trim()).filter(Boolean);
+    if (parts.length < 2) return parts.join("");
+    const head = parts.slice(0, -1).map((t) => t.replace(/[.;,]+$/, ""));
+    return `${head.join(", ")} und ${parts[parts.length - 1]}`;
+  }
+
+  // Satz auf höchstens n Zeilen der Breite w, Umbruch und Kürzung („…“) an Wortgrenzen
+  function clipWords(s, w, bold, n) {
+    const f = fontFor(bold), words = s.split(/ +/).filter(Boolean), lines = [];
+    let i = 0;
+    while (i < words.length && lines.length < n) {
+      let cur = "";
+      while (i < words.length) {
+        const cand = cur ? `${cur} ${words[i]}` : words[i];
+        if (measure(f, cand) <= w) { cur = cand; i++; } else if (!cur) { cur = fit(words[i], w, bold); i++; break; } else break;
+      }
+      lines.push(cur);
+    }
+    if (i < words.length && lines.length && !lines[lines.length - 1].endsWith("…")) {
+      let last = lines[lines.length - 1];
+      while (measure(f, `${last}…`) > w && last.includes(" ")) last = last.slice(0, last.lastIndexOf(" "));
+      lines[lines.length - 1] = fit(`${last.replace(/[,;:]+$/, "")}…`, w, bold);
+    }
+    return lines;
+  }
+
+  // Zeilen von day.now (Spec 032), höchstens p.now, für die Textbreite w
+  function nowRows(day, p, w) {
+    if (!p.now) return [];
+    const s = nowSentence(day.now);
+    return s ? clipWords(s, w, false, p.now).map((t) => ({ s: t })) : [];
   }
   const WEEK_LETTERS = "MDMDFSS";
 
@@ -446,7 +476,7 @@ const Render = (() => {
   function drawClosing(c, day, list, SEC1, ROW_X) {
     const events = list(day.events), done = list(day.done), later = list(day.postponed);
     const [ne, nd, np] = closingRows(events.length, done.length, later.length);
-    const now = nowRows(day, prof), row = now.length || ne ? DAY.ROW_TIGHT : DAY.ROW;
+    const now = nowRows(day, prof, W - 8 - ROW_X), row = now.length || ne ? DAY.ROW_TIGHT : DAY.ROW;
     const hidden = events.length - ne + done.length - nd + later.length - np;
     let y = SEC1;
     events.slice(0, ne).forEach((e) => {
@@ -484,8 +514,7 @@ const Render = (() => {
     if (!prof.nowInline) daySection(c, SEC3, TILE.NOW, "GERADE DRAN");
     now.forEach((r, i) => {
       const y = prof.nowInline ? SEC3 + i * row : rowY(SEC3, i, row);
-      if (prof.nowInline && i === 0) tile(c, TILE.NOW, 4, y, "#000");
-      else { c.fillStyle = "#000"; c.fillRect(12, y + 6, 4, 4); }
+      if (prof.nowInline && i === 0) tile(c, TILE.NOW, 4, y, "#000");   // Symbol, kein Aufzählungszeichen
       txt(c, fit(r.s, W - 8 - ROW_X, false), ROW_X, y, "#000", false);
     });
   }
@@ -499,7 +528,7 @@ const Render = (() => {
     (compact ? r1Head : dayHead)(c, day);
     if (isClosing(day)) return drawClosing(c, day, list, SEC1, ROW_X);
     const top = list(day.events), bottom = list(day.todos);
-    const now = nowRows(day, prof), row = now.length ? DAY.ROW_TIGHT : DAY.ROW;
+    const now = nowRows(day, prof, W - 8 - ROW_X), row = now.length ? DAY.ROW_TIGHT : DAY.ROW;
     const [nx, ny] = dayRows(top.length, bottom.length);
     const SEC2 = nextSec(SEC1, nx, prof, row);
     const hidden = top.length - nx + bottom.length - ny;
@@ -603,7 +632,7 @@ const Render = (() => {
   // Abschluss (Spec 041), Spiegel von picpak.draw_closing
   function ppClosing(c, day, th, list) {
     const events = list(day.events), done = list(day.done), later = list(day.postponed);
-    const now = nowRows(day, prof);
+    const now = nowRows(day, prof, PP_X1 - 8 - PP.ROW_X);
     const [ne, nd, np] = closingRows(events.length, done.length, later.length);
     const hidden = events.length - ne + done.length - nd + later.length - np;
     const row = now.length || ne ? PP.ROW_TIGHT : PP.ROW;
@@ -640,11 +669,10 @@ const Render = (() => {
   }
 
   function ppNow(c, sec3, now, row, th) {   // Gerade dran (Spec 032)
-    const rx = PP.ROW_X, boxX = PP_X0 + 6;
+    const rx = PP.ROW_X;
     ppSection(c, sec3, TILE.NOW, "GERADE DRAN", th);
-    now.forEach((r, i) => {
+    now.forEach((r, i) => {   // ein Satz über bis zu 2 Zeilen, ohne Aufzählungszeichen (Nachtrag 02.12.)
       const y = ppRowY(sec3, i, row);
-      fill(c, boxX + 6, y + 6, 4, 4, th.icon);
       txt(c, fit(r.s, PP_X1 - 8 - rx, false), rx, y, BLACK, false);
     });
   }
@@ -656,7 +684,7 @@ const Render = (() => {
     ppHead(c, day, th);
     if (isClosing(day)) return ppClosing(c, day, th, list);
     const top = list(day.events), bottom = list(day.todos);
-    const now = nowRows(day, prof), row = now.length ? PP.ROW_TIGHT : PP.ROW;
+    const now = nowRows(day, prof, PP_X1 - 8 - PP.ROW_X), row = now.length ? PP.ROW_TIGHT : PP.ROW;
     const [nx, ny] = dayRows(top.length, bottom.length);
     const sec1 = PP.SEC1, sec2 = sec1 + row + Math.max(nx, 1) * row + PP.GAP;
     const hidden = top.length - nx + bottom.length - ny;
@@ -996,6 +1024,7 @@ const Render = (() => {
 
   return {
     draw, load, icon, checkbox, parseFnt, fitScale, actionsFor, overlayBox, dayRows, closingRows, isClosing, size, themeName,
+    nowSentence,
     ready: () => !!assets,
     THEMES: Object.keys(PP_THEMES),
     TILE, W: DEFAULT.W, H: DEFAULT.H, HEADER, FOOTER, LINE, CONTENT: DEFAULT.H - HEADER - FOOTER,

@@ -98,7 +98,9 @@ def test_fassung_ersetzt_und_idempotent(make):
     assert c["seq"] > a["seq"] and c["id"] == a["id"]
     dev = v.device_by_key(key)
     cards = v.inbox(dev, 0)["cards"]
-    assert [x["key"] for x in cards] == ["heute-2025-12-01", "heute-2025-12-01"]
+    # Nachtrag Spec 040: nur die aktuelle Fassung bleibt, die ältere ist sofort weg
+    assert [(x["key"], x["id"]) for x in cards] == [("heute-2025-12-01", c["seq"])]
+    assert not v.store.one("SELECT 1 FROM fassungen WHERE seq=?", (a["seq"],))
 
 
 def test_schluessel_nur_hash_und_sperren(make):
@@ -254,12 +256,12 @@ def test_testkarte_und_protokollkette(make):
     assert v.protocol()["kette"].startswith("gebrochen")
 
 
-def test_aufraeumen_nach_7_tagen(make):
+def test_aufraeumen_overlay_nach_24_h(make):
     clock = Clock()
     v = make(token="", clock=clock)
     pd, key = device(v, types=("antwort",))
     ingest(v, {"title": "alt", "elements": [{"t": "text", "s": "a"}]})
-    clock.tick(8 * 86400)      # Spec 040: 7 Tage
+    clock.tick(8 * 86400)      # Nachtrag Spec 040: Overlay ohne Antwort höchstens 24 h
     b = ingest(v, {"title": "neu", "elements": [{"t": "text", "s": "b"}]})
     v.cleanup()
     assert [c["id"] for c in v.inbox(v.device_by_key(key), 0)["cards"]] == [b["seq"]]

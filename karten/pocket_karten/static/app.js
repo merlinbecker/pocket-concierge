@@ -146,7 +146,7 @@
   async function history() {
     const g = state.data.geraete.find((x) => x.id === state.selected);
     if (!g) return;
-    $("verlauf-name").textContent = `– ${g.name}, 7 Tage`;
+    $("verlauf-name").textContent = `– ${g.name}, aktuell`;   // Nachtrag Spec 040: nur das Aktuelle
     const data = await api("GET", `verlauf/${g.id}?n=100`);
     const t = $("verlauf");
     t.replaceChildren(el("tr", {}, ["Zeit", "Typ", "Titel", "Quelle", "Vertraulichkeit", "Ergebnis"].map((h) => el("th", {}, h))));

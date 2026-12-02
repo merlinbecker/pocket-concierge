@@ -206,14 +206,14 @@ def test_now_section_below_todos():
     """Mit day.now: dritter Abschnitt GERADE DRAN mit Icon (Zelle 23) unter TO-DO, Zeilen 16 px, über der Fußzeile."""
     d = picpak.DAY
     c = day_card(6, 6)
-    c["day"]["now"] = [{"s": "Erstes Thema"}, {"s": "Zweites Thema"}]
+    c["day"]["now"] = [{"s": "Erstes Thema mit einem längeren Text"}, {"s": "Zweites Thema ebenfalls etwas länger"}]
     canvas = picpak.render_canvas(c, "gelb")
     tight = d["ROW_TIGHT"]
     sec3 = d["SEC1"] + 2 * (tight + 3 * tight + d["GAP"])
     texts = [box for _fg, box in canvas.texts]
     assert any(box[1] == sec3 for box in texts), "Kopf GERADE DRAN"
     assert max(box[3] for box in texts if box[1] < d["FOOT_Y"]) <= d["FOOT_Y"], "über der Fußzeile"
-    assert any(box[1] == sec3 + 2 * tight for box in texts), "zweiter Eintrag"
+    assert any(box[1] == sec3 + 2 * tight for box in texts), "zweite Zeile des Satzes (Nachtrag 02.12.)"
     probe = picpak.Canvas()
     picpak.tile(probe, picpak.NOW, 20, sec3, picpak.BLACK)
     icon = probe.img.crop((20, sec3, 36, sec3 + 16))

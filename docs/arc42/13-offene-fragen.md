@@ -54,7 +54,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 | Bilderrahmen: Upload nach Zeitplan oder Abruf beim Aufwachen? | 2026-12-01 | Abruf beim Aufwachen über den PikPakFeeder (ADR 73) |
 | Darf der Concierge zeitgesteuert geweckt werden? | 2026-12-01 | nein, Auslöser ist immer ein Gerät oder der Nutzer (ADR 73, Spec 038 verworfen) |
 | Zweite Bestätigung für Änderungen von außen? | 2026-12-01 | nein, der Eigentümer darf von außen alles; mit H1 nur ansehen bzw. mindern (ADR 70, 75) |
-| Wie lange Karten und Bilder aufbewahren? | 2026-12-01 | Inhalte sieben Tage, Bilder gar nicht (ADR 76) |
+| Wie lange Karten und Bilder aufbewahren? | 2026-12-02 | nur das Aktuelle: je Karte die aktuelle Fassung, die letzte Tageskarte, Fenster bis zur Antwort (höchstens 24 h), Bilder gar nicht (ADR 79, ersetzt ADR 76 vom 01.12.) |
 | Queue-Technik? | 2026-11-30 | eigene Datenbank in eigenem Dienst (ADR 62) |
 | Passkeys? | 2026-11-30 | nein (ADR 49) |
 | Bilderrahmen in Farbe? | 2026-11-30 | vier Farben, Themes Rot und Gelb (ADR 54) |

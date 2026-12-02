@@ -25,7 +25,7 @@ from .core import Verteiler
 from .picpak_adapter import FrameAdapter
 
 log = logging.getLogger("pkk")
-CLEANUP_EVERY = 6 * 3600
+CLEANUP_EVERY = 15 * 60   # Nachtrag Spec 040: holt nach, was beim Anlegen geschützt war
 
 
 def identity_protocol(identify=peer.from_socket, allowed: str = ""):

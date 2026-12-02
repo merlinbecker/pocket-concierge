@@ -27,3 +27,10 @@
 
 - [x] T011 `CLAUDE.md`, `docs/anleitung-karten.md`
 - [x] T012 arc42 5, 6, 8, 9 (ADR 74–76, ADR 61 abgelöst), 11, 13; Devlog 2026-12-01
+
+## Phase 5: Nachtrag 02.12. – Aufbewahrung minimal (US3)
+
+- [x] T013 [US3] `aufbewahrung.py`: `prune_card` beim Anlegen, `cleanup` mit Regeln 1–4 (aktuelle Fassung, letzte Tageskarte, fertige Overlays, letzte Zustellung), Schutz nur für das Rahmenbild
+- [x] T014 [US3] `store.py`: `abgeloest`, `karten.geliefert`; `core.py`: `_new_version`, `refresh_today`, `_distribute` → `prune_card`, `interaction` mit `_superseded` (409 `veraltet`), `LEGACY_WINDOW`; `serve.py` 15 min
+- [x] T015 [P] [US3] Tests `karten/tests/test_aufbewahrung.py`; bestehende Tests angepasst (`test_core`, `test_raster_weiche`, `test_aufraeumen`)
+- [x] T016 Doku: Spec (Nachtrag), arc42 5, 6, 8, 9 (ADR 79), 11, 13, 15, `CLAUDE.md`, Anleitung, Devlog 2026-12-02

@@ -62,7 +62,7 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Prüfung bei jedem Abruf | Ein eifriges Gerät erzeugt Last oder weckt den Concierge zu oft | Auffrischen ohne Modell, höchstens eine Fassung je Minute, Aufträge je Anlass entprellt |
 | Abschluss hängt an der Lieferung | Liefert der Concierge abends keinen Abschluss, zeigt der Rahmen die offenen To-dos | Auftrag einmal je Tag, Altlieferungen werden umgewandelt |
 | Fenster ohne Schalter | Jede Rolle erreicht mit einem neuen Kartentyp sofort alle interaktiven Geräte | Vertraulichkeit gilt weiter, Rahmen nie, Gerät ganz sperrbar |
-| Aufbewahrung sieben Tage | Ein Gerät, das länger offline war, bekommt alte Antworten nicht mehr | Was ein Gerät zeigt, bleibt; Archiv beim Concierge |
+| Aufbewahrung nur des Aktuellen | Ein Gerät, das länger offline war, bekommt alte Fenster nicht mehr; eine Auswahl auf einer ersetzten Fassung gilt als veraltet | Die aktuelle Fassung kommt immer nach, Abhaken wirkt auf sie; was der Rahmen zeigt, bleibt; Archiv ist das Tagebuch des Concierge |
 | Altes gemeinsames Geräte-Token (Modus „parallel“) | Wer es kennt, sieht alle Karten des Bestandsstroms | Geräte neu koppeln, Bestandsgerät sperren, Kartenweg umstellen |
 | Gemeinsame Herkunft aller Seiten | Eine fehlerhafte Seite einer Rolle könnte die Web-Oberfläche bedienen | nur eigene Seiten anmelden; eigene Subdomains später |
 | Mikrofon und Push in der WebView des R1 ungeprüft | Diktat oder Push gehen nicht | Rückfall auf Abfrage, Test am Gerät |

@@ -1,7 +1,7 @@
 # Feature Specification: Kartenverteiler aufräumen (Matrix, Rechte von außen, Aufbewahrung)
 
-> **Status:** umgesetzt · Stand 2026-12-01  
-> Rechte von außen für den Eigentümer und 7 Tage Aufbewahrung ohne Bilder gelten; die Matrix kennt seit [Spec 041](../041-nur-heute/spec.md) nur noch `heute`.
+> **Status:** umgesetzt · Stand 2026-12-02  
+> Rechte von außen für den Eigentümer gelten; die Aufbewahrung ist seit dem [Nachtrag 02.12.](#nachtrag-0212-aufbewahrung-minimal-ersetzt-die-7-tage) minimal (nur aktuelle Fassungen, ADR 79 ersetzt ADR 76); die Matrix kennt seit [Spec 041](../041-nur-heute/spec.md) nur noch `heute`.
 
 **Feature Branch**: `040-karten-aufraeumen`
 
@@ -82,14 +82,14 @@ Der Nutzer öffnet `/karten/` und sieht je Gerät nur die Schalter `heute` und `
 - **FR-011**: Die Seite DARF von außen keine Knöpfe mehr sperren, außer mit H1.
 - **FR-020**: Der Verteiler DARF keine PNGs in der Datenbank speichern; die Tabelle `bilder` MUSS einmalig entfernt werden.
 - **FR-021**: Das zuletzt gelieferte Bild je Gerät DARF nur im Speicher liegen; `/karten/api/bild/<sha>` liefert es, sonst 404 (die Seite fällt auf die Vorschau zurück).
-- **FR-022**: Aufräumen MUSS Fassungen und Zustellungen älter als 7 Tage löschen, außer den in den Annahmen genannten, und Karten ohne Fassung; es läuft beim Start und alle 6 Stunden.
+- **FR-022** (ersetzt durch FR-024/FR-025, Nachtrag 02.12.): Aufräumen MUSS Fassungen und Zustellungen älter als 7 Tage löschen, außer den in den Annahmen genannten, und Karten ohne Fassung; es läuft beim Start und alle 6 Stunden.
 - **FR-023**: Die Hash-Kette des Protokolls DARF dabei NICHT brechen.
 
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: `/karten/` zeigt zwei Zeilen Matrix; Overlays erscheinen auf Web, Playdate und R1 ohne Einstellung.
 - **SC-002**: Von außen ist ein Gerät in einem Durchgang gekoppelt und eingeschaltet.
-- **SC-003**: Die Datenbank wächst nicht mehr mit Bildern; nach 7 Tagen bleibt je Gerät nur, was es zeigt.
+- **SC-003**: Die Datenbank wächst nicht mehr mit Bildern; ~~nach 7 Tagen bleibt je Gerät nur, was es zeigt~~ (ersetzt durch SC-004).
 
 ## Risiken (wie in Spec 034)
 
@@ -97,6 +97,46 @@ Der Nutzer öffnet `/karten/` und sieht je Gerät nur die Schalter `heute` und `
 - **Was für H1 spricht**: Mit H1 bleibt es von außen beim Ansehen und Mindern; die GitHub-Sitzung, die pocket-server unter der Kennung der Rollen ausstellt, kann dann nicht allein Rechte erweitern (ADR 48). Wer vertrauliche Karten auch bei verlorener Sitzung schützen will, schaltet H1 ein und koppelt nur im Tailnet.
 - **Was für 2FA spricht**: Ohne H1 ist die GitHub-Anmeldung der einzige Faktor von außen. Der Login verlangt 2FA (`PDC_GITHUB_REQUIRE_2FA`, Standard an); ein Hardware-Schlüssel (Passkey/FIDO2) statt TOTP schützt auch gegen Phishing, Wiederherstellungscodes gegen den Verlust des Kontos. Auf fremden Geräten abmelden.
 
+## Nachtrag 02.12.: Aufbewahrung minimal (ersetzt die 7 Tage)
+
+**Entscheidung des Nutzers (02.12.):** Der Kartenverteiler soll nichts horten. Archiv ist allein das Tagebuch des Concierge (Markdown, außerhalb des Verteilers); der Verteiler hält nur, was Geräte gerade brauchen. Anlass: Die Quota-Karte hatte 71 Fassungen, obwohl jedes Gerät nur die letzte zeigt.
+
+### Regeln
+
+1. **Je Karte nur die aktuelle Fassung.** Ältere Fassungen fallen weg, außer ein Bilderrahmen zeigt sie gerade (`upload_zustand`: `shown_seq` bzw. `seq` des Abrufs aus Spec 039). Die Nachlieferung (`_backfill`, `Verteiler.check`) braucht ohnehin nur die aktuelle Fassung.
+2. **Tageskarte `heute`: nur die letzte.** Es bleiben (a) die Tageskarte mit der neuesten Fassung (Nachlieferung), (b) die neueste `heute-T` des Concierge (Vorlage für das Vorrollen aus dem Nachtrag zu Spec 039, `frische.roll_forward`; eine vorgerollte Karte ist selbst eine Karte des Concierge und damit die nächste Vorlage) und (c) die Karte des laufenden Rahmentags. Meist ist das eine einzige Karte; liefert der Concierge abends schon die Karte für morgen, bleiben heute und morgen. Tageskarten anderer Tage fallen weg; stillgelegte Abendkarten (Spec 041) ganz.
+3. **Overlays** (alle anderen Typen, siehe `typen.py`: `antwort`, `frage`, `eingang`, `erinnerung`, `quota`, `test` und neue Typen einer Rolle; Quittungen kommen als `eingang`): weg, sobald die aktuelle Fassung zugestellt **und** beantwortet ist (eine Auswahl `choose` auf genau dieser Fassung, an die Quelle weitergegeben), spätestens **24 h** nach der letzten Fassung. Schließen (B) bleibt am Gerät und kommt beim Server nicht an (Spec 033); ein Fenster ohne Antwort endet deshalb mit der Frist. Wird eine Karte nach der Antwort ersetzt (Quittung → Triage, Status → Antwort), ist die neue Fassung wieder offen.
+4. **Zustellungen**: je Gerät und Karte nur die letzte; Zustellungen zu gelöschten Fassungen fallen weg. Mehr braucht weder die Nachlieferung („neueste zugestellte Fassung je Gerät und Typ“) noch der Abruf (`inbox` ab Cursor).
+5. **Häufige Updates wachsen nicht**: Regel 1 greift schon beim Anlegen, die Quota-Karte hat also immer eine Fassung und je Gerät eine Zustellung.
+
+### Wann aufgeräumt wird (Wahl dieser Spec)
+
+- **Sofort beim Anlegen einer neuen Fassung** (`aufbewahrung.prune_card` am Ende von `Verteiler._distribute`, in derselben Transaktion, nach dem Verteilen): ältere, ungeschützte Fassungen der Karte und überzählige Zustellungen. Begründung: Nur so wächst eine oft erneuerte Karte nie an, und die Regel ist lokal (eine Karte, wenige Zeilen).
+- **Periodisch alle 15 Minuten** und beim Start (`serve.CLEANUP_EVERY`, bisher 6 Stunden): holt nach, was beim Anlegen geschützt war (der Rahmen zeigt inzwischen die neue Fassung), entfernt Tageskarten anderer Tage, fertige und abgelaufene Overlays, verwaiste Zustellungen, Interaktionen und Zuordnungen. 15 Minuten, weil die 24-h-Frist und „beantwortet“ sonst bis zu Stunden nachhängen; der Lauf ist billig und idempotent.
+
+### Annahmen
+
+- **Antwort auf eine ältere Fassung** (ein Gerät zeigt noch die vorige, weil es seit der neuen nicht abgerufen hat): Für diesen Fall merkt sich der Verteiler in `abgeloest (seq, karte, ts)` nur die Zuordnung gelöschte Fassung → Karte, ohne Inhalt, solange die Karte besteht und höchstens 48 h. Abhaken (`check`/`uncheck`) wirkt wie bisher auf die aktuelle Fassung (`mark_item` las schon immer `aktuell`) und antwortet mit `veraltet: true`. Eine **Auswahl** (`choose`) auf einer ersetzten Fassung beantwortet eine Frage, die so nicht mehr steht: **409 `veraltet`**, nichts wird weitergegeben; ebenso, wenn die Karte ganz weg ist. Eine Fassung, die das Gerät nie bekommen hat, bleibt **404 `karte`**. Die Clients zeigen 4xx ohne Wiederholung („nicht gesendet“) und holen ohnehin die neue Fassung.
+- **„Gerade dran“** entfällt 2 h nach der letzten echten Lieferung (Spec 039). Weil die gelieferte Fassung nach der ersten Auffrischung gelöscht ist, steht deren Zeit jetzt in `karten.geliefert`.
+- **Interaktionen** gehen mit ihrer Karte, spätestens nach 48 h (bisher 30 Tage); Kopplungen und Anforderungen weiter nach einem Tag; das **Protokoll** weiter 90 Tage mit Anker-Hash (`prune_audit` unverändert). Die Bestandsübernahme (FR-013 aus Spec 023) liest nur noch Karten der letzten 48 h.
+- **Verlauf und Vorschau auf `/karten/`** zeigen damit je Gerät nur noch, was es gerade hat. Wer frühere Tage sehen will, liest das Tagebuch des Concierge.
+
+### Akzeptanz
+
+1. **Given** zwei Fassungen der Tageskarte, **When** die zweite kommt, **Then** ist die erste sofort weg, außer der Rahmen zeigt sie; dann geht sie im nächsten Lauf, sobald er die neue zeigt.
+2. **Given** Tageskarten mehrerer Tage, **When** aufgeräumt wird, **Then** bleibt nur die letzte; am nächsten Tag rollt der Verteiler sie vor und am übernächsten die vorgerollte.
+3. **Given** eine Frage, zugestellt und beantwortet, **When** aufgeräumt wird, **Then** ist sie samt Interaktion weg; eine unbeantwortete bleibt 24 h.
+4. **Given** 71 Updates der Quota-Karte, **Then** eine Fassung, je Gerät eine Zustellung.
+5. **Given** ein Gerät hakt auf einer gelöschten Fassung ab, **Then** wirkt es auf die aktuelle (`veraltet: true`); eine Auswahl dort ergibt 409 `veraltet`; kein Absturz.
+
+### Anforderungen (ersetzen FR-022, SC-003)
+
+- **FR-024**: Beim Anlegen einer Fassung MUSS der Verteiler ältere Fassungen der Karte löschen, außer sie sind geschützt (Rahmen zeigt sie), und je Gerät nur die letzte Zustellung der Karte behalten.
+- **FR-025**: Der periodische Lauf (Start, alle 15 Minuten) MUSS Regeln 1–4 vollständig durchsetzen und Karten ohne Fassung löschen.
+- **FR-026**: Antworten auf gelöschte Fassungen DÜRFEN NICHT abstürzen: Abhaken wirkt auf die aktuelle Fassung, Auswahl ergibt 409 `veraltet`, nie zugestellt 404.
+- **FR-027**: Die Hash-Kette des Protokolls DARF NICHT brechen (unverändert, FR-023).
+- **SC-004**: Die Zahl der Fassungen ist durch die Zahl der Karten (plus höchstens eine gezeigte je Rahmen) beschränkt, unabhängig davon, wie oft eine Karte erneuert wird.
+
 ## Betroffene arc42-Kapitel
 
-5 (Baustein Kartenverteiler), 6 (Laufzeit: Zustellung, Aufräumen), 8 (Zugang und Rechte, Aufbewahrung), 9 (ADR 74, 75, 76; ADR 61 abgelöst), 11 (Risiken), 13 (offene Fragen).
+5 (Baustein Kartenverteiler), 6 (Laufzeit: Zustellung, Aufräumen), 8 (Zugang und Rechte, Aufbewahrung), 9 (ADR 74, 75, 76; ADR 61 abgelöst; Nachtrag 02.12.: ADR 79 ersetzt ADR 76), 11 (Risiken), 13 (offene Fragen).

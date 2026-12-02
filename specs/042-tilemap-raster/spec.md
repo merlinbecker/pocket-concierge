@@ -81,7 +81,15 @@ Der R1 bekommt ein Raster wie der Playdate (interaktiv: Fokus mit dem Rad, Fenst
 
 ### E9 – „Gerade dran“ einheitlich (entschieden 01.12.)
 
-„Gerade dran“ ist auf allen Profilen ein eigener Abschnitt mit Überschrift (Icon `now`, „GERADE DRAN“, Linie) wie TERMINE und TO-DO. Darunter steht eine Zeile: die Einträge aus `day.now`, mit „ · “ verbunden und gekürzt. Ohne `day.now` bleiben beide Zeilen leer.
+„Gerade dran“ ist auf allen Profilen ein eigener Abschnitt mit Überschrift (Icon `now`, „GERADE DRAN“, Linie) wie TERMINE und TO-DO. Darunter steht ~~eine Zeile: die Einträge aus `day.now`, mit „ · “ verbunden und gekürzt~~ seit dem Nachtrag 02.12. **ein Satz** (siehe E11). Ohne `day.now` bleiben beide Zeilen leer.
+
+### E11 – Nachtrag 02.12.: „Gerade dran“ als ein Satz, Wochentag wie der Monat (Vorgabe des Nutzers)
+
+- **Ein Satz statt Aufzählung**: `day.now` erscheint ohne Aufzählungszeichen (kein „•“, kein „ · “). Ist `day.now` eine Liste, verbindet der Renderer die Einträge zu einem Satz: „A, B und C“ (Komma, „und“ vor dem letzten; ein Satzzeichen am Ende eines vorderen Teils fällt weg). Ein Text bleibt, wie er ist. Den Inhalt formuliert weiter der Concierge.
+- **Zeilen je Profil**: PicPak (46×17) bricht über bis zu **2 Zeilen** um (die Zeile 14 war frei); R1 (30×17), Playdate und Web (50×15) zeigen **1 Zeile**. Umbruch an Wortgrenzen, Rest mit „…“ hinter dem letzten ganzen Wort gekürzt; nur ein Wort, das allein zu lang ist, wird darin gekürzt. Der Text beginnt in Spalte 1 wie „Keine Termine mehr“.
+- **Wochentag im Datumsblock** (z. B. `MI`) sieht aus wie der Monat (`DEZ`): hell auf der Fläche (Stil `ACCENT_AREA`), fett, ohne eigenen Kasten. Bisher stand er als heller Reiter mit dunkler Schrift. Gilt für alle Profile; R1 und PicPak bekommen über die Farbvariante dieselbe Wirkung wie beim Monat.
+- **Gleich in den Altwegen**: `server/web/render.js` (Rückfall ohne `tiles-1`) und `server/picpak.py` (Referenzbilder bis Paket G) zeigen „Gerade dran“ ebenso als Satz ohne Punkt davor; die Rückfall-`elements` schreiben „Gerade dran: A, B und C“ (`cards.now_sentence`). Der Wochentag bleibt dort, wie er war (Altwege entfallen mit Paket G).
+- **Vorschau**: PNG je Profil aus `to_png` mit Beispieldaten (`server/tileraster/tests/cards/heute.json`), als Anhang am PR, nicht im Repo (Verfassung: keine Bilder einchecken).
 
 ### E10 – Tageskarte und Abschluss-Ansicht
 
