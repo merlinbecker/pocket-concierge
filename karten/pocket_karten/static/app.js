@@ -97,7 +97,7 @@
       : `Abruf-Schlüssel für „${g.name}“ ausstellen? Er wird nur einmal angezeigt.`;
     if (!confirm(text)) return;
     act(() => api("POST", `geraete/${g.id}/abrufschluessel`).then((r) =>
-      showKey(`Abruf-Schlüssel für ${g.name} (nur jetzt sichtbar, im PikPakFeeder als Schlüssel der externen Quelle eintragen): ${r.schluessel}`)));
+      showKey(`Abruf-Schlüssel für ${g.name} (nur jetzt sichtbar, im PikPakFeeder als Schlüssel der externen Quelle eintragen):`, r.schluessel)));
   }
 
   function editProfile(g) {
@@ -180,7 +180,32 @@
   }
 
   // ---------- Formulare ----------
-  function showKey(text) { hideR1Qr(); const k = $("schluessel"); k.hidden = false; k.textContent = text; }
+  // Kasten oben fest eingeblendet (sticky) und ins Bild gescrollt, auch am Handy; Schlüssel getrennt vom Text.
+  function showKey(text, key = "") {
+    hideR1Qr();
+    $("schluessel-text").textContent = text;
+    const k = $("schluessel"); k.textContent = key; k.hidden = !key;
+    $("schluessel-kopieren").hidden = !key;
+    $("schluessel-kopiert").textContent = "";
+    const box = $("schluessel-box"); box.hidden = false;
+    box.scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+  function hideKey() {
+    $("schluessel-text").textContent = ""; $("schluessel").textContent = ""; $("schluessel").hidden = true;
+    $("schluessel-kopiert").textContent = "";
+    $("schluessel-box").hidden = true;
+  }
+  async function copyKey() {
+    const k = $("schluessel"), msg = $("schluessel-kopiert");
+    try { await navigator.clipboard.writeText(k.textContent); msg.textContent = "kopiert"; }
+    catch {
+      const r = document.createRange(); r.selectNodeContents(k);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      msg.textContent = document.execCommand && document.execCommand("copy") ? "kopiert" : "markiert – bitte selbst kopieren";
+    }
+  }
+  $("schluessel-kopieren").addEventListener("click", copyKey);
+  $("schluessel-aus").addEventListener("click", () => { hideR1Qr(); hideKey(); });
 
   function form(id, fn) {
     $(id).addEventListener("submit", (ev) => {
@@ -194,11 +219,11 @@
   form("f-browser", (d) => api("POST", "browser", d).then((r) => showKey(`Dieser Browser ist jetzt das Gerät ${r.geraet}. Die Web-UI unter /concierge/ nutzt es nach dem Neuladen.`)));
   form("f-neu", (d) => api("POST", "geraete", Object.assign(d, { gaeste: !!d.gaeste })).then((r) => {
     if (r.schluessel && d.art === "r1") {
-      showKey(`Schlüssel für ${r.geraet} (nur jetzt sichtbar; zum Eintippen am R1, falls der QR-Code nicht geht):\n${r.schluessel}`);
+      showKey(`Schlüssel für ${r.geraet} (nur jetzt sichtbar; zum Eintippen am R1, falls der QR-Code nicht geht; den QR-Code zeigt der Kasten unter „Gerät anmelden“):`, r.schluessel);
       showR1Qr(r.schluessel);
     } else showKey(r.schluessel
-      ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):\n${r.schluessel}`
-      : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`);
+      ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):`
+      : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`, r.schluessel || "");
   }));
 
   // ---------- QR-Code für den Rabbit R1 (Spec 035) ----------
@@ -227,7 +252,7 @@
   $("r1qr-url").addEventListener("input", drawR1Qr);
   $("r1qr-aus").addEventListener("click", () => {
     hideR1Qr();
-    const k = $("schluessel"); k.textContent = ""; k.hidden = true;
+    hideKey();
   });
 
   async function load() {

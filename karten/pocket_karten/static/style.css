@@ -29,7 +29,9 @@ button:disabled, input:disabled, select:disabled { opacity: .45; cursor: not-all
 .punkt { display: inline-block; width: .7em; height: .7em; border-radius: 50%; background: var(--aus); margin-right: 4px; }
 .punkt.an { background: var(--gut); }
 .warn { color: var(--warn); font-size: .85rem; }
-.schluessel { background: var(--kasten); border: 1px dashed var(--warn); padding: 8px; white-space: pre-wrap; word-break: break-all; }
+.schluessel-box { position: sticky; top: 0; z-index: 10; background: var(--bg); border: 2px solid var(--warn); border-radius: 4px; padding: 8px 12px; margin: 0 0 12px; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.schluessel-box p { margin: 0 0 6px; }
+.schluessel { margin: 0 0 6px; font-size: 1.05rem; user-select: all; background: var(--kasten); border: 1px dashed var(--warn); padding: 8px; white-space: pre-wrap; word-break: break-all; }
 .verlauf { display: grid; grid-template-columns: 1fr 420px; gap: 12px; }
 @media (max-width: 900px) { .verlauf { grid-template-columns: 1fr; } }
 .vorschau canvas, .vorschau img { width: 400px; max-width: 100%; image-rendering: pixelated; border: 1px solid var(--rand); background: #fff; }
