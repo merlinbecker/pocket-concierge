@@ -1,6 +1,6 @@
 # 9. Architekturentscheidungen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Hier stehen die fünfzehn Entscheidungen, die das System am stärksten prägen, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
 
@@ -78,11 +78,11 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 
 **Kontext:** Abends gab es eine zweite Übersicht, die Abendkarte. Sie brauchte überall eigene Regeln und zeigte weder den nächsten Termin noch „Gerade dran“. **Entscheidung:** Es gibt nur die Tageskarte „heute“. In der Phase „abend“ und mit geliefertem Abschluss zeigen alle Geräte statt der offenen To-dos Erledigtes und Verschobenes. Ab dem Abend bestellt der Kartenverteiler den Abschluss einmal je Tag. **Begründung:** Eine Karte statt zwei macht Matrix, Zeitplan und Aufträge einfacher, und der Abend behält, was dann noch zählt. Die Ansicht schaltet erst bei geliefertem Abschluss um, damit die To-dos nicht vorher verschwinden.
 
-### ADR 78 – Die Tilemap wird das einzige Medium
+### ADR 78 – Die Tilemap ist das einzige Medium
 
-*2026-12-01 · entschieden, im Bau ([Spec 042](../../specs/README.md)) · Entscheidung des Nutzers · ersetzt nach Abschluss ADR 34 und die eigenen Renderer aus ADR 36 und 54*
+*2026-12-01 · gebaut am 02.12. für Server, Bilderrahmen und Playdate, Web und R1 folgen ([Spec 042](../../specs/README.md)) · Entscheidung des Nutzers · ersetzt ADR 34 und die eigenen Renderer aus ADR 36 und 54*
 
-**Kontext:** Drei Renderer zeichneten dieselbe Karte – im Browser, im Server für den Rahmen und auf dem Playdate mit Systemschrift – und liefen auseinander. **Entscheidung:** Der Server rendert jede Karte je Profil zu einem Raster aus Tile-Nummern in Zellen zu 8 × 16; Geräte setzen nur Tiles, das Bild des Rahmens entsteht aus demselben Raster. Quelle der Tilemap ist das gemeinsam im Pixel-Editor HansDither gepflegte Projekt. Das Aktionsmenü entfällt, A hakt direkt ab. **Begründung:** Ein Renderer statt drei, keine Schrift an der Tilemap vorbei, und die Übertragung wird so einfach, dass auch der Playdate die Tageskarte im richtigen Layout zeigt. Alte Geräte bekommen bis zur Abschaltung weiter das bisherige Format.
+**Kontext:** Drei Renderer zeichneten dieselbe Karte – im Browser, im Server für den Rahmen und auf dem Playdate mit Systemschrift – und liefen auseinander; der Playdate zeigte die Tageskarte nie im Layout. **Entscheidung:** Der Server rendert jede Karte je Geräteprofil zu einem Raster aus Tile-Nummern; Geräte setzen nur Tiles, und das Bild des Rahmens entsteht aus demselben Raster in vier Farben. Eine Zelle ist ein halbes Tile des gemeinsam im Pixel-Editor HansDither gepflegten Projekts, also genau ein Schriftzeichen; ihre Nummer folgt allein aus ihrer Stelle dort. Jedes Profil hat feste Rastermaße und eine Farbvariante. Invertiert wird über ein Stilbit, nicht über eigene Tiles. Fokusziele tragen ihre fertige Interaktion und ihre Vormerkung; ein Aktionsmenü gibt es nicht mehr, A hakt direkt ab. Eine Weiche je Anfrage liefert Raster nur an Geräte, die danach fragen; alle anderen bekommen das bisherige Format, und ein neues Gerät fällt an einem alten Server selbst zurück. **Begründung:** Ein Renderer statt drei, keine Schrift an der Tilemap vorbei, und die Übertragung wird so einfach, dass auch der Playdate die Tageskarte im richtigen Layout zeigt. Das halbe Tile als Zelle macht Schrift ohne Umrechnung setzbar und braucht keine zweite Nummerierung. Die Weiche erlaubt den Umstieg ohne Ausfall und ohne Schalter; das alte Format fällt erst weg, wenn kein Gerät es mehr nutzt und der Nutzer zustimmt. Verworfen wurden Zellen zu 16 × 16 (halb so viel Text je Zeile), ein Fokus auf dem Server (Rundweg je Kurbelrast, offline tot) und ein Bild auch für den R1 (größer, Fokus nur per Rundweg).
 
 ## Zugang
 

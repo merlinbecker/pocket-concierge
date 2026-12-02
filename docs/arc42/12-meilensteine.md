@@ -1,6 +1,6 @@
 # 12. Meilensteine
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Pocket Concierge ist in wenigen Tagen gewachsen, weil der Agent sich seit dem ersten Meilenstein selbst weiterbaut. Die Meilensteine folgen der Vision; was sie im Einzelnen umfassen, steht in den Specs ([Übersicht](../../specs/README.md)).
 
@@ -10,11 +10,13 @@ Der **Bootstrap in der Cloud** steht: Ein Server mit Claude Code, Rollen und Fer
 
 **Zugang und Geheimnisse** sind gebaut: die Frontdoor mit Prüfung vor jeder Seite, die Anmeldung mit GitHub, Gäste mit Seitenrechten, der Rechte-Broker vor OpenBao und GitHub als Fähigkeit über den Broker. Ebenso **Eingang und Karten**: die Eingangs-Queue mit Einordnung und Quittung am Herkunftsgerät, über die seit dem 01.12. alle Geräteeingaben laufen, der Kartenverteiler mit Geräteschlüsseln, Kopplung, Vertraulichkeit und der Prüfung bei jedem Abruf, und seit dem 01.12. nur noch die eine Tageskarte mit Abschluss-Ansicht.
 
+Die **Tilemap als einziges Medium** ([Spec 042](../../specs/README.md)) ist im Kern gebaut: ein Renderer im Server, das Bild des Rahmens aus dem Raster, die Formatweiche für alte Geräte und eine Playdate-App, die nur noch Tiles setzt und damit die Tageskarte erstmals im Layout zeigt. Die Tilemap kommt aus dem HansDither-Projekt des Nutzers.
+
 Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwachen ist auf unserer Seite gebaut. Playdate-App (aus der CI, mit Kopplung per Gerätecode) und Rabbit R1 sind gebaut. Die **Architektur-Seite** zeigt Specs und arc42 aller Bau-Repos mit lokal gerenderten Diagrammen.
 
 ## In Arbeit
 
-Die **Tilemap als einziges Medium** ([Spec 042](../../specs/README.md)): ein Renderer im Server, Geräte setzen nur Tiles, das Bild des Rahmens entsteht aus dem Raster, die Tilemap kommt aus dem HansDither-Projekt. Die ersten Pakete sind gebaut, die übrigen offen.
+Web und R1 werden zu reinen Tile-Setzern wie der Playdate (letzter Teil von Spec 042). Danach folgt ein Playdate-Release, und sobald kein Gerät mehr das alte Format abruft, werden alte Renderer und das alte Format mit Zustimmung des Nutzers entfernt.
 
 ## Offen
 
@@ -27,7 +29,7 @@ Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, de
 Container(m1, "Bootstrap und Betrieb", "erreicht", "Server, Rollen, Wartung, Quota")
 Container(m2, "Zugang und Geheimnisse", "erreicht", "Frontdoor, GitHub-Login, Broker")
 Container(m3, "Eingang und Karten", "erreicht", "Queue, Kartenverteiler, eine Tageskarte")
-Container(m4, "Tilemap als einziges Medium", "in Arbeit", "Spec 042")
+Container(m4, "Tilemap als einziges Medium", "im Kern gebaut", "Web und R1 folgen")
 Container(m5, "Umschalten und Härten", "offen", "Schalter des Nutzers, H1, Hardware-Tests")
 Rel_D(m1, m2, "")
 Rel_D(m2, m3, "")
@@ -42,10 +44,10 @@ Rel_D(m4, m5, "")
 | --- | --- |
 | Bootstrap in der Cloud | erreicht |
 | Web-Simulator | gebaut |
-| Playdate | App aus der CI gebaut, nicht auf Hardware erprobt; Tageskarte im Layout erst mit der Tilemap |
+| Playdate | App aus der CI gebaut (Version 0.5 zeichnet Tiles), nicht auf Hardware erprobt |
 | Dashboard und Scheduler | Wartung und Erinnerungen gebaut; Lagebild-Subagent offen |
 | Queue und Gerätewege | Queue live seit 01.12. für alle Geräteeingaben; Kartenverteiler und Karte bei Abruf gebaut, Kartenweg-Umstellung offen |
 | Broker und Zugang | gebaut; GitHub-Umstellung, Zonenbindung und H1 offen |
 | Weitere Geräte | Bilderrahmen in Betrieb, Bild-Abruf gebaut; Rabbit R1 gebaut, nicht auf Hardware erprobt |
-| Tilemap als einziges Medium | in Arbeit |
+| Tilemap als einziges Medium | Server, Rahmen und Playdate gebaut; Web und R1 folgen; Abbau des alten Formats später |
 | Architektur-Seite | gebaut; andere Repos und GitHub-Status offen |

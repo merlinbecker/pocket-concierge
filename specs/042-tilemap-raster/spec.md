@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-01
 
-**Status**: Spec, Plan, Tasks und Vertrag; Kurswechsel 01.12. (Quelle HansDither-Tilemap); Pakete A und B gebaut, C–F offen
+**Status**: teilweise umgesetzt (D folgt): Pakete A, B, C, E und F gebaut (02.12.), D (Web und R1) in Arbeit, G (Aufräumen) später mit Freigabe des Nutzers
 
 **Input**: Vorgaben des Nutzers (01.12., über den Concierge):
 1. Fehler: Die Playdate-App zeichnet Schrift aus den Rückfall-`elements` mit der Systemschrift statt aus der gemeinsamen Tilemap. Künftig werden alle Karten auf allen Geräten aus der Tilemap gerendert, vor allem auf dem Playdate.

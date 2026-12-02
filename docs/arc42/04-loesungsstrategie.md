@@ -1,6 +1,6 @@
 # 4. Lösungsstrategie
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Die Strategie lässt sich in einem Satz sagen: **Vorne nimmt eine Queue alles sofort an, in der Mitte arbeitet der Agent in seinem eigenen Takt, hinten verteilt ein eigener Dienst eine einzige Karte an dumme Geräte, und alles, was ein Geheimnis braucht, geht durch den Broker.** Die folgenden Abschnitte begründen die einzelnen Teile aus den Qualitätszielen.
 
@@ -33,7 +33,7 @@ Die Geräte sind so verschieden, dass jede Logik auf dem Gerät mehrfach gebaut 
 
 Seit dem 01.12. gibt es nur noch eine Karte, die Tageskarte „heute“. Abends wird sie zur Abschluss-Ansicht mit Erledigtem und Verschobenem; eine eigene Abendkarte gibt es nicht mehr. Antworten und Rückfragen liegen als Fenster über der Tageskarte. Das macht die Geräte ruhig und den Kartenverteiler einfach.
 
-**Zielbild, im Bau:** Die Tilemap wird das einzige Darstellungsmittel. Der Server rendert jede Karte je Geräteprofil zu einem Raster aus Tile-Nummern, die Geräte setzen nur noch Tiles. Auch das Bild für den Bilderrahmen entsteht aus diesem Raster. Damit gibt es nur noch einen Renderer statt drei, und kein Gerät zeichnet Schrift oder Formen an der gemeinsamen Tilemap vorbei ([Kapitel 8](08-querschnittliche-konzepte.md#tilemap-als-einziges-medium-im-bau)).
+**Die Tilemap ist das einzige Darstellungsmittel.** Der Server rendert jede Karte je Geräteprofil zu einem Raster aus Tile-Nummern, die Geräte setzen nur noch Tiles. Auch das Bild für den Bilderrahmen entsteht aus diesem Raster. Damit gibt es nur noch einen Renderer statt drei, und kein Gerät zeichnet Schrift oder Formen an der gemeinsamen Tilemap vorbei. Gebaut sind Renderer, Auslieferung, Bilderrahmen und Playdate; Web und R1 folgen. Alte Geräte bekommen weiter das bisherige Format, bis der Nutzer es abschaltet ([Kapitel 8](08-querschnittliche-konzepte.md#tilemap-als-einziges-medium)).
 
 ## Der Agent wird nie von selbst tätig
 

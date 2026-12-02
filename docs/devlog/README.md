@@ -28,4 +28,4 @@ summary: "Ein Satz, worum es heute ging."
 | [2026-11-29](2026-11-29.md) | Eine Haustür für viele Webseiten |
 | [2026-11-30](2026-11-30.md) | Eine Karte für den Tag, ein Tresor, die GitHub-Anmeldung, Agenten ohne Generalschlüssel und ein Eingangskorb mit Sortierhilfe |
 | [2026-12-01](2026-12-01.md) | Eine Zeile mehr auf dem Bilderrahmen |
-| [2026-12-02](2026-12-02.md) | Aufräumen in der Nacht |
+| [2026-12-02](2026-12-02.md) | Aufräumen, und die Karte besteht nur noch aus Kacheln |
