@@ -127,6 +127,7 @@ Scheitert der Pull (Netz, Timeout, 5xx), zeigt der Rahmen das zuletzt geholte Bi
 - **FR-034 (Auftrag)**: Parallel geht der Auftrag `heute-T` an den Concierge, entprellt wie in FR-005 (einmal je Tag). Eine vorgerollte oder fremde Karte unterdrückt ihn nicht. Aufträge für die Tageskarte gehen immer an den Concierge, nie an die Quelle einer fremden Karte.
 - **FR-035 (ohne Vorlage)**: Gibt es keine Tageskarte des Concierge (frische Installation), bleibt das Verhalten wie bisher: kein Rollover, Gerät zeigt die letzte vorhandene Karte, Auftrag wie FR-005.
 - **FR-036 (Sperre gegen Live-Daten)**: Läuft Code von pocket-server, Kartenverteiler oder Eingangs-Queue unter pytest (`PYTEST_CURRENT_TEST`) und zeigt ein Pfad auf Live-Daten (Sockets unter `/run/pocket-*/`, Daten unter `~/.local/share/pocket-concierge/` des echten Benutzers laut Passwortdatenbank), bricht er mit klarer Meldung ab, vor jedem Lesen oder Schreiben. `pocket-card` und `pocket-inbox` brechen unter pytest mit Exit 70 ab. Die autouse-Fixtures der Testordner bleiben die erste Linie.
+- **FR-037 (Schlüssel sichtbar, Nachtrag 02.12.)**: Jeder einmalig angezeigte Schlüssel (Abruf-Schlüssel, Geräteschlüssel, Hinweis nach Kopplung oder Browser-Anmeldung) erscheint auf `/karten/` in einem Kasten direkt unter der Kopfzeile, der beim Scrollen oben stehen bleibt und ins Bild gescrollt wird. Er hat die Knöpfe „Kopieren“ (nur mit Schlüssel) und „Ausblenden“; Ausblenden löscht den Schlüssel aus dem DOM. Grund: Am Handy lag die alte Anzeige unter „Gerät anmelden“ außerhalb des Bildschirms, der Schlüssel war ausgestellt, aber nicht zu sehen.
 
 ### Annahmen
 
@@ -136,6 +137,7 @@ Scheitert der Pull (Netz, Timeout, 5xx), zeigt der Rahmen das zuletzt geholte Bi
 16. **Kein Warten auf den Concierge**: Mit vorgerollter Karte wartet `/inbox` nicht mehr auf die Frist (`pending_request` sieht eine vorhandene Karte), das Gerät zeigt sofort heute.
 17. **Fremde Einlieferungen bleiben erlaubt.** Jede Rolle darf weiter Karten einliefern; nur als Tageskarte zählen sie nicht. Eine Sperre fremder `heute-T` beim Einliefern wäre ein eigener Schritt (offen).
 18. **Die Sperre gegen Live-Daten ist eine `BaseException`**, damit Rückfallwege mit `except Exception` (Kartenverteiler nicht erreichbar → alter Weg) sie nicht still schlucken. Sie greift nur unter pytest; im Betrieb ändert sie nichts.
+19. **Aufgefrischt wird nur die Tageskarte des Concierge** (`refresh_today`). Eine fremde `heute-T` bekommt keine abgeleitete Fassung und wird dadurch nicht neu verteilt (Nachtrag 02.12., sonst wäre eine Testkarte über das Auffrischen doch auf die Geräte gekommen).
 
 ### Success Criteria
 

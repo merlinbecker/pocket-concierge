@@ -12,6 +12,13 @@
   <p id="wer" class="leise"></p>
   <p id="hinweis" class="hinweis" hidden></p>
 </header>
+<div id="schluessel-box" class="schluessel-box" role="alert" hidden>
+  <p id="schluessel-text"></p>
+  <pre id="schluessel" class="schluessel" hidden></pre>
+  <button id="schluessel-kopieren" type="button" hidden>Kopieren</button>
+  <button id="schluessel-aus" type="button">Ausblenden</button>
+  <span id="schluessel-kopiert" class="leise" aria-live="polite"></span>
+</div>
 <main>
   <section>
     <h2>Geräte</h2>
@@ -47,7 +54,6 @@
         <button class="erweitert">Anlegen</button>
       </form>
     </div>
-    <pre id="schluessel" class="schluessel" hidden></pre>
     <div id="r1qr" class="kasten r1qr" hidden>
       <h3>QR-Code für den Rabbit R1</h3>
       <p class="warn">Mit dem R1 scannen, nicht fotografieren oder teilen: Der Code enthält den Geräteschlüssel. Danach ausblenden.</p>
