@@ -5,6 +5,9 @@
 // Eine Ansicht (Spec 033): Es gibt nur die Übersichtskarte (Tageskarte, layout day; day-summary nur Altbestand, Spec 041).
 // Alle anderen Karten (Quittung, Antwort, Frage, Fehler, Auswahl) erscheinen nacheinander im Interaktionsfenster
 // über ihr; B bzw. eine Auswahl schließt das Fenster, danach ist man wieder auf der Übersichtskarte.
+// Spec 042: Die Web-UI fragt mit X-PDC-Format: tiles-1 und zeichnet nur noch Tile-Raster (tiles.js):
+// Hüllen {id, key, job?, ansicht, r}, Basis plus Fenster, Fokus lokal, A/Enter/Klick schickt f[i].a.
+// Antwortet der Server ohne diesen Kopf (alter Server), zeichnet weiter render.js (bis Paket G).
 "use strict";
 
 (() => {
@@ -20,6 +23,12 @@
   const QUERY = new URLSearchParams(location.search);
   const PROFILE = Render.size(QUERY.get("profile") || "");
   const THEME = Render.themeName(QUERY.get("theme") || "");
+  // Spec 042: Profil und Farbvariante für die Tile-Raster; X-PDC-Profil nur, wenn ?profile= gesetzt ist
+  const TPROFILE = Tiles.profile(PROFILE.name);
+  const VARIANT = Tiles.variantFor(TPROFILE.name, THEME);
+  const TILES = "tiles-1";
+  const FORMAT_HEADERS = Object.assign({ "X-PDC-Format": TILES }, QUERY.get("profile") ? { "X-PDC-Profil": TPROFILE.name } : {});
+  const IDLE = ["Leertaste halten und sprechen", "oder Text eingeben"];
   const fb = document.createElement("canvas");
   fb.width = PROFILE.W; fb.height = PROFILE.H;
   const fbw = document.createElement("canvas");      // Interaktionsfenster (Spec 033)
@@ -40,10 +49,17 @@
     set(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (_) { /* egal */ } },
   };
 
+  // Format: "tiles" (Hüllen, Spec 042) oder "alt" (Karten-JSON, render.js); je Format eigener Speicher
+  const KEYS = { tiles: ["pdc.t.cards", "pdc.t.since"], alt: ["pdc.cards", "pdc.since"] };
+  const startMode = store.get("pdc.mode", "tiles") === "alt" ? "alt" : "tiles";
   const state = {
     csrf: "",
-    cards: store.get("pdc.cards", []),
-    since: store.get("pdc.since", 0),
+    mode: startMode,
+    cards: store.get(KEYS[startMode][0], []),
+    since: store.get(KEYS[startMode][1], 0),
+    tv: { focus: 0, scroll: 0 },   // Fokus und Scrollen im aktiven Raster (lokal)
+    tpend: {},                     // Hülle -> Vormerkungen [[x, y, id], …] bis zur neuen Fassung
+    tlayout: null,
     index: 0,
     view: { scroll: 0, focus: 0, actions: null },   // actions: null oder {focus} = Overlay offen (Spec 012)
     pending: {},          // cardId -> {itemId: 'check'|'uncheck'}
@@ -52,8 +68,9 @@
     recording: null,
     layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
   };
+  const tiles = () => state.mode === "tiles";
   // Spec 033: einmalig den alten Kartenstapel leeren, nur die Übersichtskarte bleibt
-  if (!store.get("pdc.oneview", false)) {
+  if (!tiles() && !store.get("pdc.oneview", false)) {
     state.cards = state.cards.filter(isBase).slice(-1);
     store.set("pdc.cards", state.cards);
     store.set("pdc.oneview", true);
@@ -65,7 +82,11 @@
 
   // ---------- Anzeige ----------
 
-  function isBase(c) { return !!c && (c.layout === "day" || c.layout === "day-summary"); }
+  function isBase(c) {
+    if (!c) return false;
+    if (c.r) return c.ansicht === "basis";
+    return c.layout === "day" || c.layout === "day-summary";
+  }
   function baseCard() { return state.cards.filter(isBase).slice(-1)[0] || null; }
   function windows() { return state.cards.filter((c) => !isBase(c)); }
   // Aktive Karte: das älteste offene Interaktionsfenster, sonst die Übersichtskarte
@@ -75,8 +96,9 @@
   function dismiss(card) {
     if (!card || isBase(card)) return;
     delete state.pending[card.id];
+    delete state.tpend[card.id];
     state.cards = state.cards.filter((c) => c !== card);
-    store.set("pdc.cards", state.cards);
+    store.set(KEYS[state.mode][0], state.cards);
     show();
   }
 
@@ -88,6 +110,7 @@
   }
 
   function draw() {
+    if (tiles()) { drawTiles(); return; }
     const base = baseCard(), open = windows(), top = open[0] || null;
     const card = top || base;
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
@@ -109,7 +132,106 @@
 
   function show() {
     state.view = { scroll: 0, focus: 0, actions: null };
+    state.tv = { focus: 0, scroll: 0 };
     draw();
+  }
+
+  // ---------- Tile-Raster (Spec 042) ----------
+
+  function drawTiles() {
+    const base = baseCard(), open = windows(), top = open[0] || null;
+    const more = open.length > 1 ? `${open.length - 1} weitere · ` : "";
+    state.tlayout = Tiles.draw(fb, {
+      profile: TPROFILE.name, variant: VARIANT,
+      base: base ? base.r : Tiles.idle(TPROFILE.name, IDLE),
+      win: top ? top.r : null,
+      focus: state.tv.focus, scroll: state.tv.scroll,
+      pending: { base: base ? state.tpend[base.id] : null, win: top ? state.tpend[top.id] : null },
+      status: more + footer().replace("●", "•"),
+    });
+    present();
+    $("a").disabled = !state.tlayout.targets;
+    $("b").disabled = !top && !state.recording;
+    $("link").textContent = { live: "Push verbunden", poll: "Abfrage alle 3 s", offline: "offline" }[state.link];
+  }
+
+  // Fokusziel des aktiven Rasters: Interaktion senden und Vormerkung setzen bzw. Fenster schließen
+  function activateTiles() {
+    const card = current();
+    const f = card && card.r && (card.r.f || [])[state.tv.focus];
+    if (!f || !TPROFILE.interactive || !Tiles.shown(state.tlayout, state.tv.focus)) return;
+    if (f.close) { dismiss(card); return; }
+    if (!f.a) return;
+    const a = f.a;
+    const label = a.action === "check" ? "vorgemerkt" : a.action === "uncheck" ? "wieder offen" : String(a.value || a.action);
+    sendInteraction(Object.assign({}, a, { card: card.id }), label);
+    if (Array.isArray(f.p)) state.tpend[card.id] = (state.tpend[card.id] || []).concat(f.p);
+    if (a.action === "choose" && !isBase(card)) dismiss(card); else draw();
+  }
+
+  function moveFocusTiles(d) {
+    const card = current();
+    if (!card || !TPROFILE.interactive) return;
+    state.tv = Tiles.step(TPROFILE.name, card.r, state.tv.focus, state.tv.scroll, d, false, isBase(card));
+    draw();
+  }
+
+  function scrollTiles(rows) {
+    const max = state.tlayout ? state.tlayout.maxScroll : 0;
+    state.tv.scroll = Math.max(0, Math.min(max, state.tv.scroll + rows));
+    draw();
+  }
+
+  // Neue Fassung: Fokus bleibt auf dem Ziel mit gleichem item bzw. value, sonst auf derselben Stelle (begrenzt)
+  function keepFocus(before, target) {
+    const card = current();
+    if (!before || !card || before.key !== card.key || !card.r) { state.tv = { focus: 0, scroll: 0 }; return; }
+    const f = card.r.f || [];
+    const same = target && target.a ? f.findIndex((x) => x.a && x.a.item === target.a.item && x.a.value === target.a.value) : -1;
+    state.tv.focus = same >= 0 ? same : Math.max(0, Math.min(f.length - 1, state.tv.focus));
+    state.tv.scroll = Tiles.reveal(TPROFILE.name, card.r, state.tv.focus, state.tv.scroll, isBase(card));
+  }
+
+  // Hüllen einsortieren (wie die Playdate): gleicher Schlüssel, gleicher Job oder neue Basis ersetzt
+  function addEnvelopes(list) {
+    const before = current();
+    const target = before && before.r ? (before.r.f || [])[state.tv.focus] : null;
+    let added = 0;
+    for (const env of list) {
+      if (!env || typeof env.id !== "number" || !env.r || !Array.isArray(env.r.t)) continue;
+      state.since = Math.max(state.since, env.id);
+      if (state.cards.some((c) => c.id === env.id)) continue;
+      const basis = env.ansicht === "basis";
+      const drop = (c) => (env.key && c.key === env.key) || (env.job && c.job === env.job) || (basis && isBase(c));
+      for (const c of state.cards.filter(drop)) delete state.tpend[c.id];
+      state.cards = state.cards.filter((c) => !drop(c));
+      state.cards.push(env);
+      added++;
+    }
+    store.set(KEYS.tiles[1], state.since);
+    if (!added) return;
+    const open = windows();
+    if (open.length > MAX_CARDS) state.cards = state.cards.filter((c) => !open.slice(0, open.length - MAX_CARDS).includes(c));
+    store.set(KEYS.tiles[0], state.cards);
+    state.info = "";
+    keepFocus(before, target);
+    draw();
+  }
+
+  // Antwortkopf X-PDC-Format entscheidet: tiles-1 = Hüllen, fehlt er = alter Server (render.js).
+  // Wechselt das Format, gilt der Speicher des anderen Formats; true = Antwort verwerfen und neu holen.
+  function setMode(headers) {
+    const fmt = headers && headers.get ? headers.get("X-PDC-Format") : null;
+    const mode = fmt === TILES ? "tiles" : "alt";
+    if (mode === state.mode) return false;
+    state.mode = mode;
+    store.set("pdc.mode", mode);
+    state.cards = store.get(KEYS[mode][0], []);
+    state.since = store.get(KEYS[mode][1], 0);
+    state.tpend = {}; state.pending = {};
+    if (mode === "alt") loadRender();
+    show();
+    return true;
   }
 
   function setInfo(text, ms) {
@@ -120,6 +242,7 @@
 
   // Neue Karten einsortieren: gleicher Schlüssel ersetzt, Ergebnis ersetzt Statuskarten des Jobs.
   function addCards(list) {
+    if (tiles()) { addEnvelopes(list); return; }
     let added = 0;
     for (const card of list) {
       if (!card || typeof card.id !== "number") continue;
@@ -147,13 +270,13 @@
 
   // ---------- Server ----------
 
-  async function api(method, path, body, extra) {
+  async function api(method, path, body, extra, raw) {
     const headers = Object.assign({ "X-PDC-CSRF": state.csrf }, extra || {});
     const r = await fetch(`api${path}`, { method, headers, body, credentials: "same-origin" });
     if (r.status === 401) { relogin(); throw new Error("401"); }
     if (r.status === 403) { setInfo("Kein Zugang (403)"); throw new Error("403"); }
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
+    return raw ? r : r.json();
   }
 
   async function withRetry(fn, tries) {
@@ -173,9 +296,14 @@
   async function stream() {
     if (!state.csrf) return;
     try {
-      const r = await fetch(`api/events?since=${state.since}`, { credentials: "same-origin" });
+      const r = await fetch(`api/events?since=${state.since}`, { headers: FORMAT_HEADERS, credentials: "same-origin" });
       if (r.status === 401) { relogin(); return; }
       if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+      if (setMode(r.headers)) {          // anderes Format als gedacht: mit dem passenden Cursor neu verbinden
+        try { if (r.body.cancel) r.body.cancel(); } catch (_) { /* egal */ }
+        setTimeout(stream, 0);
+        return;
+      }
       state.link = "live"; streamFails = 0; draw();
       const reader = r.body.getReader();
       const dec = new TextDecoder();
@@ -212,7 +340,9 @@
     while (state.link === "poll" && state.csrf) {
       try {
         for (;;) {
-          const res = await api("GET", `/inbox?since=${state.since}&limit=20`);
+          const r = await api("GET", `/inbox?since=${state.since}&limit=20`, null, FORMAT_HEADERS, true);
+          if (setMode(r.headers)) continue;
+          const res = await r.json();
           addCards(res.cards);
           if (res.cards.length < 20) break;
         }
@@ -243,6 +373,7 @@
 
   // A bzw. Enter: Aktionen öffnen; im offenen Overlay die gewählte Aktion ausführen (Spec 012).
   function activate() {
+    if (tiles()) { activateTiles(); return; }
     if (state.view.actions) { confirm(state.view.actions.focus); return; }
     if (!current() || !state.layout.actions.length) return;
     state.view.actions = { focus: 0 };
@@ -253,7 +384,7 @@
   function back() {
     // Vorgabe des Nutzers 01.12.: Zurück beendet ein laufendes Diktat immer; die Aufnahme geht in den Puffer
     if (state.recording) { stopRecording(); return; }
-    if (state.view.actions) { state.view.actions = null; draw(); return; }
+    if (!tiles() && state.view.actions) { state.view.actions = null; draw(); return; }
     const top = windows()[0];
     if (top) dismiss(top);
   }
@@ -275,6 +406,7 @@
   }
 
   function moveFocus(d) {
+    if (tiles()) { moveFocusTiles(d); return; }
     if (state.view.actions) {
       const n = state.layout.actions.length;
       state.view.actions.focus = Math.max(0, Math.min(n - 1, state.view.actions.focus + d));
@@ -292,6 +424,7 @@
   function page() { /* Spec 033: kein Blättern mehr, es gibt nur die Übersichtskarte */ }
 
   function scroll(dy) {
+    if (tiles()) { scrollTiles(Math.sign(dy) * Math.max(1, Math.round(Math.abs(dy) / 20))); return; }
     const max = Math.max(0, state.layout.contentHeight - Render.CONTENT + 6);
     state.view.scroll = Math.max(0, Math.min(max, state.view.scroll + dy));
     draw();
@@ -510,7 +643,7 @@
     try {
       await fetch("/auth/logout", { method: "POST", headers: { "X-PDC-CSRF": state.csrf }, credentials: "same-origin" });
     } catch (_) { /* Cookie verfällt ohnehin */ }
-    for (const k of ["pdc.cards", "pdc.since"]) store.del(k);   // geteilter Rechner: nichts liegen lassen
+    for (const k of [...KEYS.tiles, ...KEYS.alt]) store.del(k);   // geteilter Rechner: nichts liegen lassen
     session.set("pdc.draft", "");
     state.relogin = true;
     location.replace("/login");
@@ -582,8 +715,21 @@
   // Klick und Tippen: offenes Overlay → Eintrag wählen, daneben schließen;
   // sonst Checklistenpunkt fokussieren und Aktionen öffnen (abgehakt wird erst im Overlay).
   // Spec 033: Bei offenem Fenster zählen nur Klicks ins Fenster; ein Klick daneben schließt die Aktionen.
-  canvas.addEventListener("click", (e) => { if (windows().length) { if (state.view.actions) back(); } else onClick(e, canvas); });
+  // Spec 042: Klick auf ein Fokusziel des aktiven Rasters fokussiert es und schickt seine Interaktion.
+  canvas.addEventListener("click", (e) => {
+    if (tiles()) { onClickTiles(e); return; }
+    if (windows().length) { if (state.view.actions) back(); } else onClick(e, canvas);
+  });
   win.addEventListener("click", (e) => onClick(e, win));
+  function onClickTiles(e) {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left - canvas.clientLeft) * (PROFILE.W / canvas.clientWidth);
+    const y = (e.clientY - r.top - canvas.clientTop) * (PROFILE.H / canvas.clientHeight);
+    const i = Tiles.hit(state.tlayout, x, y);
+    if (i < 0) return;
+    state.tv.focus = i;
+    activate();
+  }
   function onClick(e, el) {
     const r = el.getBoundingClientRect();
     const x = (e.clientX - r.left - el.clientLeft) * (PROFILE.W / el.clientWidth);
@@ -626,7 +772,7 @@
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
     c.drawImage(fb, 0, 0, canvas.width, canvas.height);
-    const open = windows().length > 0;
+    const open = !tiles() && windows().length > 0;   // Spec 042: das Fenster liegt im selben Raster
     win.hidden = !open;
     canvas.classList.toggle("dim", open);
     if (!open) return;
@@ -645,6 +791,13 @@
   window.addEventListener("resize", fitScreen);
   window.addEventListener("orientationchange", fitScreen);
 
+  let renderLoading = false;
+  function loadRender() {
+    if (renderLoading) return;
+    renderLoading = true;
+    (function again() { Render.load().then(draw, () => { draw(); setTimeout(again, 5000); }); })();
+  }
+
   // ---------- Start ----------
 
   if (!PROFILE.interactive) {
@@ -655,9 +808,10 @@
   $("text").addEventListener("input", () => session.set("pdc.draft", $("text").value));
   fitScreen();
   draw();
-  // Tiles und Schrift (Spec 010); bis dahin zeigt das Display eine Lademeldung
-  (function loadAssets() {
-    Render.load().then(draw, () => { draw(); setTimeout(loadAssets, 5000); });
+  // Tilemap pocket (Spec 042), für alte Server dazu Tiles und Schrift von render.js (Spec 010); bis dahin „Lade …“
+  (function loadTiles() {
+    Tiles.load("gfx/").then(draw, () => { draw(); setTimeout(loadTiles, 5000); });
   })();
+  if (!tiles()) loadRender();
   startSession();
 })();

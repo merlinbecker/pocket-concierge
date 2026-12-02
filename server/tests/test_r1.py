@@ -15,6 +15,9 @@ def test_r1_seite_im_tailnet(server):
     assert r.headers["referrer-policy"] == "no-referrer"
     assert c.get("/r1/app.js").status_code == 200
     assert "r1-240x282" in c.get("/r1/render.js").text
+    assert "r1-240x282" in c.get("/r1/tiles.js").text   # Spec 042: Tile-Zeichner
+    assert c.get("/r1/gfx/tilemap/pocket.json").status_code == 200
+    assert c.get("/r1/gfx/tilemap/pocket-table-8-16.png").headers["content-type"] == "image/png"
     assert c.get("/r1/gfx/tilemap/std-table-16-16.png").headers["content-type"] == "image/png"
     assert c.get("/r1/gfx/fonts/pocket-8x16.fnt").status_code == 200
     assert c.get("/r1/../main.py").status_code == 404
