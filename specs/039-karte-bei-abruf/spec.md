@@ -137,6 +137,7 @@ Scheitert der Pull (Netz, Timeout, 5xx), zeigt der Rahmen das zuletzt geholte Bi
 16. **Kein Warten auf den Concierge**: Mit vorgerollter Karte wartet `/inbox` nicht mehr auf die Frist (`pending_request` sieht eine vorhandene Karte), das Gerät zeigt sofort heute.
 17. **Fremde Einlieferungen bleiben erlaubt.** Jede Rolle darf weiter Karten einliefern; nur als Tageskarte zählen sie nicht. Eine Sperre fremder `heute-T` beim Einliefern wäre ein eigener Schritt (offen).
 18. **Die Sperre gegen Live-Daten ist eine `BaseException`**, damit Rückfallwege mit `except Exception` (Kartenverteiler nicht erreichbar → alter Weg) sie nicht still schlucken. Sie greift nur unter pytest; im Betrieb ändert sie nichts.
+19. **Aufgefrischt wird nur die Tageskarte des Concierge** (`refresh_today`). Eine fremde `heute-T` bekommt keine abgeleitete Fassung und wird dadurch nicht neu verteilt (Nachtrag 02.12., sonst wäre eine Testkarte über das Auffrischen doch auf die Geräte gekommen).
 
 ### Success Criteria
 

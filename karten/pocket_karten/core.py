@@ -853,8 +853,8 @@ class Verteiler:
         key = self.cfg.refresh_rules.get("heute", "heute-{T}").replace("{T}", day.isoformat())
         with self.store.tx():
             krow = self.store.one("SELECT * FROM karten WHERE schluessel=?", (key,))
-            if not krow or not krow["aktuell"]:
-                return None
+            if not krow or not krow["aktuell"] or krow["quelle"] != CONCIERGE:
+                return None     # nur die Tageskarte des Concierge auffrischen; eine fremde heute-T zählt nicht
             cur = self.store.one("SELECT * FROM fassungen WHERE seq=?", (krow["aktuell"],))
             if not cur:
                 return None
