@@ -55,7 +55,7 @@ ID_RE = re.compile(r"[A-Za-z0-9_-]{1,40}")
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 TIME_RE = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 CONCIERGE = "rolle:concierge"
-RETENTION = 30 * 86400
+LEGACY_WINDOW = 2 * 86400          # Bestandsübernahme: nur Karten der letzten 48 h (Aufbewahrung: aufbewahrung.py)
 AUDIT_RETENTION = 90 * 86400
 REQUEST_PAUSE = 30 * 60            # nur noch für Regeln ohne {T} (Altfälle), Spec 039
 REFILL_PAUSE = 3600                # Spec 039: „Termine nachfüllen“ höchstens stündlich
@@ -272,7 +272,7 @@ class Verteiler:
 
     def _import_legacy_cards(self, devices: list[str]) -> int:
         rows = self._legacy_rows("SELECT seq, job, body, ts FROM cards WHERE ts > ? ORDER BY seq",
-                                 (self.clock() - RETENTION,))
+                                 (self.clock() - LEGACY_WINDOW,))
         n = 0
         for r in rows:
             try:
@@ -629,7 +629,10 @@ class Verteiler:
         nummer = (self.store.one("SELECT MAX(nummer) m FROM fassungen WHERE karte=?", (kid,))["m"] or 0) + 1
         seq = self.store.x("INSERT INTO fassungen (karte, nummer, body, vertraulichkeit, abgeleitet, ts) "
                            "VALUES (?,?,?,?,?,?)", (kid, nummer, body, eff, int(derived), self.clock()))
-        self.store.x("UPDATE karten SET aktuell=? WHERE id=?", (seq, kid))
+        if derived:
+            self.store.x("UPDATE karten SET aktuell=? WHERE id=?", (seq, kid))
+        else:
+            self.store.x("UPDATE karten SET aktuell=?, geliefert=? WHERE id=?", (seq, self.clock(), kid))
         return seq
 
     def allowed(self, dev, typ: str, eff: str) -> str:
@@ -671,6 +674,9 @@ class Verteiler:
                              f"({','.join('?' * len(prev))})", (why, dev["id"], *[p["seq"] for p in prev]))
                 self.removals.setdefault(dev["id"], []).append({"key": key, "id": prev[-1]["seq"]})
                 removed[dev["id"]] = why
+        if only is None:
+            # Nachtrag Spec 040 (02.12.): ältere Fassungen sofort weg, außer ein Bilderrahmen zeigt sie noch
+            aufbewahrung.prune_card(self, kid)
         return {"zugestellt": given, "zurueckgehalten": held, "entfernt": removed}
 
     def _withdraw(self, dev_id: str) -> None:
@@ -864,8 +870,9 @@ class Verteiler:
             body = json.loads(cur["body"])
             if not isinstance(body.get("day"), dict) or body["day"].get("date") != day.isoformat():
                 return None
-            content = self.store.one("SELECT MAX(ts) t FROM fassungen WHERE karte=? AND abgeleitet=0",
-                                     (krow["id"],))["t"]
+            # Nachtrag Spec 040: ältere Fassungen sind gelöscht, die Zeit der letzten Lieferung steht in der Karte
+            content = krow["geliefert"] or self.store.one(
+                "SELECT MAX(ts) t FROM fassungen WHERE karte=? AND abgeleitet=0", (krow["id"],))["t"]
             new = frische.refresh_day(body, self.cards, now, self.tz, day, content, self.cfg.event_minutes)
             if new is body:
                 return None
@@ -1022,8 +1029,15 @@ class Verteiler:
                              "JOIN fassungen f ON f.seq=z.seq JOIN karten k ON k.id=f.karte "
                              "WHERE z.seq=? AND z.geraet=? AND z.ergebnis IN ('zugestellt','entfernt')",
                              (seq, dev["id"]))
+        stale = False
         if not row:
-            raise KartenError(404, "karte", "Karte diesem Gerät nicht zugestellt")
+            row = self._superseded(seq, dev["id"])
+            if row is None:
+                raise KartenError(404, "karte", "Karte diesem Gerät nicht zugestellt")
+            if not row or action == "choose":
+                # Auswahl auf einer ersetzten Fassung beantwortet eine Frage, die so nicht mehr steht
+                raise KartenError(409, "veraltet", "Karte inzwischen ersetzt")
+            stale = True   # Abhaken wirkt ohnehin auf die aktuelle Fassung (mark_item)
         item = self.cards.clean(data.get("item", ""), 64)
         value = self.cards.clean(data.get("value", ""), 64)
         now = self.clock()
@@ -1062,7 +1076,26 @@ class Verteiler:
         out = {"job": iid}
         if derived:
             out["vorgemerkt"] = derived
+        if stale:
+            out["veraltet"] = True
         return out
+
+    def _superseded(self, seq: int, dev_id: str):
+        """Nachtrag Spec 040: Antwort auf eine gelöschte oder nicht mehr zugestellte Fassung. Rückgabe: Zeile der
+        aktuellen Fassung (wie in ``interaction``), ``{}`` = veraltet (Karte weg), ``None`` = nie zugestellt."""
+        hit = (self.store.one("SELECT karte FROM fassungen WHERE seq=?", (seq,))
+               or self.store.one("SELECT karte FROM abgeloest WHERE seq=?", (seq,)))
+        if not hit:
+            top = self.store.one("SELECT seq FROM sqlite_sequence WHERE name='fassungen'")
+            return {} if top and 0 < seq <= top["seq"] else None
+        row = self.store.one("SELECT f.*, k.id kid, k.quelle, k.typ, k.schluessel, k.aktuell, k.thema FROM karten k "
+                             "JOIN fassungen f ON f.seq=k.aktuell WHERE k.id=?", (hit["karte"],))
+        if not row:
+            return {}
+        if not self.store.one("SELECT 1 FROM zustellungen z JOIN fassungen f ON f.seq=z.seq WHERE f.karte=? "
+                              "AND z.geraet=? AND z.ergebnis IN ('zugestellt','entfernt')", (row["kid"], dev_id)):
+            return None
+        return row
 
     def _deliver_answer(self, iid: str, source: str, payload: dict) -> None:
         try:
@@ -1224,5 +1257,6 @@ class Verteiler:
     # ================= Aufräumen =================
 
     def cleanup(self) -> dict:
-        """Spec 040: Fassungen und Zustellungen 7 Tage (``aufbewahrung.cleanup``), Protokoll 90 Tage."""
-        return aufbewahrung.cleanup(self, RETENTION, AUDIT_RETENTION)
+        """Spec 040 (Nachtrag 02.12.): nur aktuelle Fassungen, letzte Tageskarte, offene Overlays
+        (``aufbewahrung.cleanup``); Protokoll 90 Tage."""
+        return aufbewahrung.cleanup(self, AUDIT_RETENTION)

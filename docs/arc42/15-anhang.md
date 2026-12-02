@@ -113,6 +113,7 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 73 | Karte bei Abruf prüfen, Rahmen holt sein Bild | 2026-12-01 | Auslöser ist immer ein Gerät, nie eine Uhr. | gilt (Kapitel 9) |
 | 74 | Matrix nur für die Tageskarte, alles andere Fenster | 2026-12-01 | Antworten und Fragen erreichen jedes interaktive Gerät, den Rahmen nie. | gilt; geändert durch 77 |
 | 75 | Eigentümer darf auf der Kartenseite von außen alles | 2026-12-01 | Kein Unterschied mehr nach Zone, mit H1 nur mindern. | gilt |
-| 76 | Karteninhalte sieben Tage, keine Bilder | 2026-12-01 | Bilder werden bei Bedarf neu gerendert. | gilt (Kapitel 9) |
+| 76 | Karteninhalte sieben Tage, keine Bilder | 2026-12-01 | Bilder werden bei Bedarf neu gerendert. | ersetzt durch 79 |
 | 77 | Nur noch die Tageskarte | 2026-12-01 | Abschluss als Phase „abend“ derselben Karte. | gilt (Kapitel 9) |
 | 78 | Die Tilemap ist das einzige Medium | 2026-12-01 | Ein Renderer im Server, Geräte setzen nur Tiles, Rahmenbild aus dem Raster. | gebaut für Server, Rahmen und Playdate; Web und R1 folgen (Kapitel 9) |
+| 79 | Der Kartenverteiler hortet nichts | 2026-12-02 | Je Karte nur die aktuelle Fassung, letzte Tageskarte, Fenster bis zur Antwort; Archiv ist das Tagebuch. | gilt (Kapitel 9), ersetzt 76 |

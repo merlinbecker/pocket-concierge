@@ -89,9 +89,9 @@ erledigt --> [*]
 
 Das Bild zeigt, warum ein Quota-Ende nichts kaputt macht: Jeder Eintrag ist in genau einem Zustand, und aus „geparkt“ und „fehler“ führt immer ein Weg zurück.
 
-## Aufbewahrung: sieben Tage, keine Bilder
+## Aufbewahrung: nur das Aktuelle, keine Bilder
 
-Der Kartenverteiler hebt Karteninhalte und Zustellungen sieben Tage auf und speichert keine Bilder. Bilder lassen sich jederzeit aus der Karte neu rendern; das zuletzt gelieferte Bild je Gerät hält er nur im Arbeitsspeicher. Was ein Gerät gerade zeigt, bleibt erhalten, auch wenn es älter ist. Ein Archiv der Tageskarten führt der Concierge selbst in seinem Tagebuch. Die Eingangs-Queue bewahrt Einträge länger auf, damit sich nachvollziehen lässt, was wann ankam.
+Der Kartenverteiler ist kein Archiv. Er hält je Karte nur die aktuelle Fassung, von der Tageskarte nur die letzte, und Fenster nur, bis sie beantwortet sind, höchstens einen Tag. Ältere Fassungen verschwinden schon beim Anlegen der neuen; nur die Fassung, die ein Bilderrahmen gerade zeigt, bleibt, bis er weiterblättert. Je Gerät und Karte bleibt nur die letzte Zustellung, denn mehr braucht die Nachlieferung nicht. Bilder speichert er gar nicht: Sie lassen sich jederzeit aus der Karte neu rendern, das zuletzt gelieferte je Gerät hält er nur im Arbeitsspeicher. Das Archiv ist allein das Tagebuch des Concierge, als Markdown außerhalb des Verteilers. Antwortet ein Gerät auf eine schon ersetzte Fassung, wirkt Abhaken auf die aktuelle, eine Auswahl gilt als veraltet. Die Eingangs-Queue bewahrt Einträge länger auf, damit sich nachvollziehen lässt, was wann ankam.
 
 ## Rollen und Gedächtnis
 

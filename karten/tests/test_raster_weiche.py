@@ -126,9 +126,10 @@ def test_sse_mit_huellen_entfernt_unveraendert(make):
     v.set_matrix("admin", "heute", dev, True)
     seq2 = v.ingest("rolle:concierge", json.dumps(day_card(todos=("t9",))).encode())["karten"][0]["seq"]
     chunks = asyncio.run(collect())
-    card = next(x for x in chunks if x.startswith(f"id: {seq2}\nevent: card"))
+    # Nachtrag Spec 040: die Prüfung beim Verbinden frischt auf, die ältere Fassung ist dann schon weg
+    card = [x for x in chunks if "\nevent: card" in x][-1]
     env = json.loads(card.split("data: ", 1)[1])
-    assert set(env) == {"id", "key", "ansicht", "r"} and env["id"] == seq2
+    assert set(env) == {"id", "key", "ansicht", "r"} and env["id"] >= seq2
     # über HTTP: Antwortkopf auch beim Strom
     with c.stream("GET", "/v1/geraet/events?once=1&format=tiles-1", headers=key) as r:
         assert r.headers["x-pdc-format"] == "tiles-1"

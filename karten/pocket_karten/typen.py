@@ -2,7 +2,7 @@
 
 ``heute`` schaltet der Nutzer je Gerät in der Matrix. ``abend`` (die frühere Abendkarte) ist seit Spec 041
 stillgelegt: Der Abschluss am Abend ist die Tageskarte in Phase ``abend``; Karten vom Typ ``abend`` gehen an kein
-Gerät mehr und fallen mit der Aufbewahrungsfrist weg. Jeder andere Typ (``antwort``, ``frage``,
+Gerät mehr und fallen beim nächsten Aufräumen weg (ADR 79). Jeder andere Typ (``antwort``, ``frage``,
 ``eingang``, ``erinnerung``, ``quota``, ``test`` und neue Typen einer Rolle) erscheint bei interaktiven Geräten als
 Fenster über der Übersicht (Spec 033) und ist dort immer an, bei nicht-interaktiven (Bilderrahmen) immer aus.
 """
@@ -52,7 +52,7 @@ def migrate_matrix(v) -> None:
 def migrate_only_today(v) -> None:
     """Spec 041, einmalig (Meta ``nur_heute``): Matrix-Zeilen und Typ ``abend`` entfernen, Abschluss im Profil der
     Bilderrahmen von ``abend`` auf ``heute`` setzen und noch zugestellte Abendkarten an allen Geräten zurücknehmen.
-    Die Karten selbst bleiben bis zur Aufbewahrungsfrist (ADR 76) in der Datenbank."""
+    Die Karten selbst bleiben bis zum nächsten Aufräumen (ADR 79) in der Datenbank."""
     import json  # noqa: PLC0415
 
     store = v.store

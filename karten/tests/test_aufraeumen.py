@@ -1,14 +1,9 @@
-"""Spec 040/041: Matrix nur heute (Migrationen), keine Bilder in der Datenbank, Aufbewahrung 7 Tage."""
+"""Spec 040/041: Matrix nur heute (Migrationen), keine Bilder in der Datenbank (Aufbewahrung: test_aufbewahrung.py)."""
 import json
 import sqlite3
 
-from conftest import Clock, day_card
-
 from pocket_karten.core import Verteiler
-from pocket_karten.picpak_adapter import FrameAdapter
 from pocket_karten.typen import KNOWN_OVERLAYS, MIGRATION_KEY, ONLY_TODAY_KEY
-
-DAY = 86400
 
 
 def on(v, dev):
@@ -104,35 +99,6 @@ def test_alte_tabelle_bilder_wird_entfernt(make, tmp_path):
     assert not v2.store.one("SELECT 1 FROM sqlite_master WHERE name='bilder'")
     assert v2.store.one("SELECT daten FROM protokoll WHERE ereignis='bilder-entfernt'")
     assert v2.store.verify() == "unverändert"
-
-
-def test_aufbewahrung_7_tage_mit_schutz(make):
-    clock = Clock()
-    v = make(token="", clock=clock)
-    pd, key = v.create_device("admin", "PD", "playdate")
-    pp, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
-    fa = FrameAdapter(v)
-    day = v.frame_day().isoformat()
-    first = v.ingest("rolle:concierge", json.dumps(day_card(day)).encode())["karten"][0]
-    second = v.ingest("rolle:concierge", json.dumps(day_card(day, todos=("t1",))).encode())["karten"][0]
-    old = v.ingest("rolle:concierge", b'{"title": "alt", "elements": [{"t": "text", "s": "a"}]}')["karten"][0]
-    clock.tick(6)
-    fa.step()                                     # Rahmen zeigt die Tageskarte (Schatten)
-    shown = json.loads(v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (pp,))["zustand"])
-    assert shown["shown_seq"] == second["seq"]
-    clock.tick(8 * DAY)                           # Concierge still: keine neue Tageskarte
-    young = v.ingest("rolle:concierge", b'{"title": "neu", "elements": [{"t": "text", "s": "b"}]}')["karten"][0]
-    out = v.cleanup()
-    seqs = {r["seq"] for r in v.store.q("SELECT seq FROM fassungen")}
-    assert seqs == {second["seq"], young["seq"]}  # alte Fassung und alte Antwort weg, gezeigte Tageskarte bleibt
-    assert first["seq"] not in seqs and old["seq"] not in seqs
-    assert out["fassungen"] == 2 and out["karten"] == 1
-    cards = [c["id"] for c in v.inbox(v.device_by_key(key), 0)["cards"]]
-    assert cards == [second["seq"], young["seq"]]
-    assert v.store.verify() == "unverändert"
-    entry = v.store.one("SELECT daten FROM protokoll WHERE ereignis='aufgeraeumt'")
-    assert json.loads(entry["daten"])["fassungen"] == 2
-    assert v.cleanup() == {"zustellungen": 0, "fassungen": 0, "karten": 0}   # idempotent
 
 
 def test_bild_endpunkt_nur_aus_dem_cache(make):
