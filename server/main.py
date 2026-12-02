@@ -1173,6 +1173,10 @@ async def interaction(req: Request):
     except (ValueError, AssertionError):
         raise HTTPException(400, "bad json") from None
     card = get_card(data.get("card")) if data.get("card") is not None else None
+    if data.get("card") is not None and card is None and not q("SELECT 1 FROM jobs WHERE id=?",
+                                                                 (str(data.get("id") or ""),)):
+        # Spec 044: Karte gibt es nicht (mehr): nichts an Queue oder Concierge, das Gerät verwirft sie
+        raise HTTPException(410, "Karte gibt es nicht mehr")
     data["geraet_id"] = await run_in_threadpool(device_id_of, req)
     data["geraet"] = device_of(req)
     return await handle_interaction(data, card)
@@ -1220,6 +1224,9 @@ async def handle_interaction(data: dict, card: dict | None):
             out = await run_in_threadpool(eingang_client.answer, {
                 "id": job, "action": action, "value": value, "geraet": geraet, "geraet_id": geraet_id,
                 "card": {"key": card.get("key"), "id": card.get("id")}})
+        except eingang_client.Gone:
+            # Spec 044: Eintrag zur Quittung gibt es nicht (mehr): nicht als neue Eingabe ablegen
+            raise HTTPException(410, "Eintrag gibt es nicht mehr") from None
         except eingang_client.Unreachable as e:
             log.warning("eingang: Antwort %s nicht zugestellt (%s), heutiger Weg", job, e)
         else:

@@ -58,6 +58,12 @@ end
 
 Inbox.onDrop = function(card) pendingByCard[card.id] = nil end
 
+-- Spec 044: Karten, die der Server nicht mehr hat, sind weg (Bestand bzw. 410)
+Inbox.onGone = function()
+  View.dirty = true
+  if not tileMode() then show(index) end
+end
+
 Inbox.onFormat = function()
   pendingByCard, index = {}, 0
   state = { scroll = 0, focus = 1, actions = nil, pending = {} }

@@ -131,7 +131,8 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
   const speak = (blocks) => { for (let i = 0; i < blocks; i++) audio.proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.25) } }); };
   const toSse = (list) => list.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("");
   const push = async (list) => { pending.push(Buffer.from(toSse(list))); wake(); await settle(); };
-  return { calls, els, storage, fire, key, settle, speak, net, push, sandbox, fetches: () => calls.filter((c) => c[0] === "fetch") };
+  const pushBestand = async (ids) => { pending.push(Buffer.from(`event: bestand\ndata: ${JSON.stringify({ ids })}\n\n`)); wake(); await settle(); };
+  return { calls, els, storage, fire, key, settle, speak, net, push, pushBestand, sandbox, fetches: () => calls.filter((c) => c[0] === "fetch") };
 }
 
 test("Schlüssel aus dem Fragment: gespeichert, aus der Adresse entfernt, nur als Kopfzeile gesendet", async () => {
@@ -309,4 +310,22 @@ test("ohne Antwortkopf: Rückfall auf render.js mit eigenem Speicher", async () 
   assert.equal(JSON.parse(app.storage.get("pdc.r1.mode")), "alt");
   assert.equal(JSON.parse(app.storage.get("pdc.r1.since")), 5);
   assert.equal(app.storage.get("pdc.r1.t.cards"), undefined);
+});
+
+test("Spec 044: Bestand im Strom verwirft gelöschte Karten (tiles-1 und alt)", async () => {
+  const app = await start({ stored: KEY, tiles: true, events: [base, frage] });
+  await app.pushBestand([7]);
+  assert.deepEqual(JSON.parse(app.storage.get("pdc.r1.t.cards")).map((c) => c.id), [7]);
+  await app.fire("sideClick");    // Fenster weg: Seitentaste wirkt auf die Tageskarte
+  assert.deepEqual(posts(app).map((b) => b.card), [7]);
+  const alt = await start({ stored: KEY, events: [day, { id: 6, v: 1, title: "Frage", key: "f", elements: [] }] });
+  await alt.pushBestand([6]);
+  assert.deepEqual(JSON.parse(alt.storage.get("pdc.r1.cards")).map((c) => c.id), [6]);
+});
+
+test("Spec 044: 410 verwirft die Karte, keine Wiederholung", async () => {
+  const app = await start({ stored: KEY, tiles: true, status: { "/interaction": 410 } });
+  await app.fire("sideClick");
+  assert.equal(posts(app).length, 1);
+  assert.deepEqual(JSON.parse(app.storage.get("pdc.r1.t.cards")), []);
 });

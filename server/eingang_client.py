@@ -30,6 +30,10 @@ class Unreachable(Exception):
     """Queue nicht erreichbar oder verweigert: pocket-server nimmt den heutigen Weg."""
 
 
+class Gone(Unreachable):
+    """Spec 044: Die Queue kennt den Eintrag nicht (404 ``unbekannt``); kein Rückfall, das Gerät bekommt 410."""
+
+
 def request(method: str, path: str, body: dict | None = None, timeout: float = 5.0) -> dict:
     import httpx  # noqa: PLC0415
     sock = socket_path()   # Sperre außerhalb von try: im Test kein stiller Rückfall
@@ -46,6 +50,8 @@ def request(method: str, path: str, body: dict | None = None, timeout: float = 5
         out = {}
     if r.status_code == 409:
         return {**out, "konflikt": True}
+    if r.status_code == 404 and out.get("error") == "unbekannt":
+        raise Gone("HTTP 404 unbekannt")
     if r.status_code != 200:
         raise Unreachable(f"HTTP {r.status_code} {out.get('error', '')}".strip())
     return out

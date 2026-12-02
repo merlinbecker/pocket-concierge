@@ -23,7 +23,7 @@ function element(tag) {
   };
 }
 
-async function start({ tiles = true, events = [base], search = "" } = {}) {
+async function start({ tiles = true, events = [base], search = "", bestand = null, interaction = 200 } = {}) {
   const calls = [], storage = new Map(), docListeners = {}, log = [];
   const screen = Object.assign(fakeCanvas(null), { width: 400, height: 240, clientWidth: 400, clientHeight: 240, clientLeft: 0, clientTop: 0, classList: { toggle() {} } });
   const els = new Proxy({ screen, window: Object.assign(fakeCanvas(null), { classList: { toggle() {} } }),
@@ -31,7 +31,8 @@ async function start({ tiles = true, events = [base], search = "" } = {}) {
     get: (t, k) => (k in t ? t[k] : (t[k] = element())),
   });
   const headers = { get: (k) => (tiles && k.toLowerCase() === "x-pdc-format" ? "tiles-1" : null) };
-  const sse = events.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("");
+  const sse = events.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("") +
+    (bestand ? `event: bestand\ndata: ${JSON.stringify({ ids: bestand })}\n\n` : "");
   const gfx = assetFetch("gfx/");
   const sandbox = {
     console, URLSearchParams, TextDecoder, Uint8Array, Uint8ClampedArray, Math, JSON, Promise, Date,
@@ -59,6 +60,7 @@ async function start({ tiles = true, events = [base], search = "" } = {}) {
         return { ok: true, status: 200, headers, body: { getReader: () => ({ read: () => (sent ? new Promise(() => {})
           : (sent = true, Promise.resolve({ value: Buffer.from(sse), done: false }))) }) } };
       }
+      if (url === "api/interaction" && interaction !== 200) return { ok: false, status: interaction, headers, json: async () => ({}) };
       return { ok: true, status: 200, headers, json: async () => ({ ok: true }) };
     },
   };
@@ -126,4 +128,19 @@ test("ohne Antwortkopf: Rückfall auf render.js (altes Format, eigener Speicher)
   assert.equal(JSON.parse(app.storage.get("pdc.mode")), "alt");
   assert.equal(JSON.parse(app.storage.get("pdc.since")), 5);
   assert.equal(app.storage.get("pdc.t.cards"), undefined);
+});
+
+test("Spec 044: Bestand im Strom verwirft Karten, die der Server nicht mehr hat", async () => {
+  const app = await start({ events: [base, frage], bestand: [21] });
+  const kept = JSON.parse(app.storage.get("pdc.t.cards")).map((c) => c.id);
+  assert.deepEqual(kept, [21]);
+  await app.key("a");                // Fenster ist weg: A wirkt auf die Tageskarte
+  assert.deepEqual(app.posts().map((p) => p.card), [21]);
+});
+
+test("Spec 044: 410 auf eine Interaktion verwirft die Karte und wiederholt nicht", async () => {
+  const app = await start({ events: [base], interaction: 410 });
+  await app.key("a");
+  assert.equal(app.posts().length, 1, "keine Wiederholung");
+  assert.deepEqual(JSON.parse(app.storage.get("pdc.t.cards")), []);
 });

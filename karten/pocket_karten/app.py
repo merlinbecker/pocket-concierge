@@ -194,12 +194,14 @@ CHECK_EVERY = 300.0   # Spec 039: Prüfung im offenen Strom höchstens alle 5 mi
 async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Request | None = None,
                  tick: float = 0.25, ping: float = 15.0, fmt: str = "alt", profil: str = ""):
     """SSE je Gerät: neue Fassungen (``card``) und Rücknahmen (``entfernt``); endet bei Sperre binnen Sekunden.
-    Spec 039: Prüfung der Tageskarte beim Verbinden und danach höchstens alle ``CHECK_EVERY`` Sekunden."""
+    Spec 039: Prüfung der Tageskarte beim Verbinden und danach höchstens alle ``CHECK_EVERY`` Sekunden.
+    Spec 044: nach dem Aufholen und bei jeder Änderung ``bestand`` mit den gültigen Fassungen (``{"ids": […]}``);
+    geprüft wird bei jeder Runde (neue Fassung oder Lebenszeichen), Aufräumen wirkt also spätestens nach ``ping``."""
     v.stream_open(dev_id, +1)
     v.touch(dev_id)
     await run_in_threadpool(v.check, dev_id)
     checked = v.clock()
-    last, idle = since, 0.0
+    last, idle, sent = since, 0.0, None
     try:
         yield "retry: 3000\n\n"
         while True:
@@ -215,6 +217,9 @@ async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Req
             for c in out["cards"]:
                 last = max(last, c["id"])
                 yield f"id: {c['id']}\nevent: card\ndata: {json.dumps(c, ensure_ascii=False)}\n\n"
+            if len(out["cards"]) < 20 and out["bestand"] != sent:   # aufgeholt: Bestand melden, wenn neu
+                sent = out["bestand"]
+                yield f"event: bestand\ndata: {json.dumps({'ids': sent})}\n\n"
             if once or (request is not None and await request.is_disconnected()):
                 break
             if out["cards"]:

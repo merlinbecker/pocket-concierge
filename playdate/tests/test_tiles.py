@@ -95,7 +95,7 @@ def test_sc002_no_text_or_shape_calls():
 
 def test_pdxinfo_version():
     info = (SRC / "pdxinfo").read_text(encoding="utf-8")
-    assert re.search(r"^version=0\.5$", info, re.M)
+    assert re.search(r"^version=0\.5\.1$", info, re.M)   # Spec 044: Bestand und 410
 
 
 @pytest.fixture()
@@ -145,8 +145,8 @@ def golden(name):
     return json.loads((GOLDEN / f"{name}-playdate-400x240.json").read_text(encoding="utf-8"))
 
 
-def receive(lua, envelopes, fmt="tiles-1"):
-    body = json.dumps({"cards": envelopes, "next": max([e["id"] for e in envelopes] or [0])})
+def receive(lua, envelopes, fmt="tiles-1", **extra):
+    body = json.dumps({"cards": envelopes, "next": max([e["id"] for e in envelopes] or [0]), **extra})
     headers = lua.table_from({"x-pdc-format": fmt}) if fmt else None
     return lua.globals().Inbox.receive(body, headers)
 
@@ -305,3 +305,50 @@ def test_fake_playdate_accepts_golden_envelopes():
         mod.check_envelope({"id": 1, "key": name, "ansicht": ansicht, "r": golden(name)})
     with pytest.raises(SystemExit):
         mod.check_envelope({"id": 2, "ansicht": "basis", "r": {"v": 1, "w": 2, "h": 2, "t": [0]}})
+
+
+def test_bestand_verwirft_geloeschte_karten(lua):
+    """Spec 044: Die Antwort trägt den Bestand; Karten, die der Server nicht mehr hat, fliegen raus.
+    Ohne Feld (alter Server) bleibt alles."""
+    g = lua.globals()
+    gone = []
+    g.Inbox.onGone = lambda n: gone.append(n)
+    receive(lua, [
+        {"id": 1, "key": "heute-x", "ansicht": "basis", "r": golden("heute")},
+        {"id": 2, "key": "frage-1", "ansicht": "fenster", "r": golden("frage")},
+        {"id": 3, "key": "frage-2", "ansicht": "fenster", "r": golden("frage")},
+    ])
+    assert len(g.Inbox.cards) == 3
+    receive(lua, [])                                   # ohne bestand: nichts verworfen
+    assert len(g.Inbox.cards) == 3 and gone == []
+    receive(lua, [], bestand=[1, 3])
+    assert [g.Inbox.cards[i].id for i in range(1, len(g.Inbox.cards) + 1)] == [1, 3] and gone == [1]
+    assert g.View.windows()[1].id == 3
+    receive(lua, [], bestand=[])
+    assert len(g.Inbox.cards) == 0 and g.View.hasCards() is False
+
+
+def test_410_verwirft_karte_und_auftrag(lua):
+    """Spec 044: 410 auf eine Interaktion: Auftrag aus dem Puffer, Karte weg, keine Wiederholung. Andere 4xx
+    blockieren den Puffer nicht mehr; Netzfehler (0) und 5xx bleiben im Puffer."""
+    g = lua.globals()
+    receive(lua, [
+        {"id": 1, "key": "heute-x", "ansicht": "basis", "r": golden("heute")},
+        {"id": 2, "key": "frage-1", "ansicht": "fenster", "r": golden("frage")},
+    ])
+    answers = []
+    g.Net.request = lambda method, path, body, cb, *a: answers.append(cb)
+    g.Outbox.addInteraction(2, lua.table_from({"action": "choose", "value": "ja"}))
+    g.Outbox.addInteraction(1, lua.table_from({"action": "check", "item": "t1"}))
+    g.Outbox.update()
+    answers.pop()(False, 503)                          # Server weg: bleibt
+    assert len(g.Outbox["items"]) == 2
+    g.Outbox.retryAt = 0
+    g.Outbox.update()
+    answers.pop()(False, 410)
+    assert len(g.Outbox["items"]) == 1 and g.Outbox.info == "Karte nicht mehr aktuell"
+    assert [g.Inbox.cards[i].id for i in range(1, len(g.Inbox.cards) + 1)] == [1]
+    g.Outbox.update()
+    answers.pop()(False, 404)                          # nie zugestellt: nicht endlos wiederholen
+    assert len(g.Outbox["items"]) == 0
+    assert [g.Inbox.cards[i].id for i in range(1, len(g.Inbox.cards) + 1)] == [1]

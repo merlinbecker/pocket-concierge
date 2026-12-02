@@ -4,8 +4,10 @@
 -- alten Karten-JSON und zeichnet mit renderer.lua (Rückfall bis Paket G).
 -- Wechselt das Format, wird der Stapel verworfen und von vorn geholt.
 
+-- Spec 044: Die Antwort trägt „bestand“ (gültige Fassungen dieses Geräts); alles andere fliegt raus.
+
 Inbox = { cards = {}, since = 0, nextPoll = 0, format = nil, wantTiles = false,
-  onNew = nil, onDrop = nil, onFormat = nil }
+  onNew = nil, onDrop = nil, onFormat = nil, onGone = nil }
 
 local MAX_CARDS <const> = 30
 local STORE_VERSION <const> = 2   -- 1: Karten ohne Format (bis 0.4); 2: mit format, Hüllen möglich
@@ -37,6 +39,38 @@ function Inbox.remove(card)
     if Inbox.cards[i] == card then table.remove(Inbox.cards, i) end
   end
   Inbox.save()
+end
+
+-- Spec 044: Karten verwerfen, die der Server nicht mehr hat. keep(c) = true behält die Karte.
+-- Rückgabe: Zahl der verworfenen Karten; onGone meldet der App, dass sich die Ansicht ändert.
+local function dropUnless(keep)
+  local n = 0
+  for i = #Inbox.cards, 1, -1 do
+    local c = Inbox.cards[i]
+    if not keep(c) then
+      table.remove(Inbox.cards, i)
+      n = n + 1
+      if Inbox.onDrop then Inbox.onDrop(c) end
+    end
+  end
+  if n > 0 then
+    Inbox.save()
+    if Inbox.onGone then Inbox.onGone(n) end
+  end
+  return n
+end
+
+-- Bestand aus GET /inbox: nur diese Fassungen (IDs) bleiben. Ohne Feld (alter Server) bleibt alles.
+function Inbox.applyBestand(ids)
+  if type(ids) ~= "table" then return 0 end
+  local set = {}
+  for _, id in ipairs(ids) do set[id] = true end
+  return dropUnless(function(c) return set[c.id] == true end)
+end
+
+-- Antwort 410 auf eine Interaktion: diese Fassung gibt es nicht mehr
+function Inbox.forget(id)
+  return dropUnless(function(c) return c.id ~= id end)
 end
 
 -- Hülle (tiles-1) einsortieren: gleicher Schlüssel ersetzt (neue Fassung), gleicher Job ersetzt
@@ -100,6 +134,7 @@ function Inbox.receive(body, headers)
   end
   while #Inbox.cards > MAX_CARDS do table.remove(Inbox.cards, 1) end
   Inbox.since = res.next or Inbox.since
+  Inbox.applyBestand(res.bestand)
   if added > 0 then
     Inbox.save()
     if Inbox.onNew then Inbox.onNew(added) end

@@ -44,14 +44,16 @@ def test_concierge_gets_card_context(server, fake_inbox):
     seq = c.get("/inbox").json()["cards"][-1]["id"]
     c.post("/interaction", content=json.dumps({"id": "ia3", "card": seq, "action": "check", "item": "a"}))
     c.post("/interaction", content=json.dumps({"id": "ia4", "card": seq, "value": "later"}))
-    c.post("/interaction", content=json.dumps({"id": "ia5", "card": 999, "value": "x"}))
+    # Spec 044: Karte gibt es nicht (mehr): 410, kein Auftrag an den Concierge
+    assert c.post("/interaction", content=json.dumps({"id": "ia5", "card": 999, "value": "x"})).status_code == 410
     for _ in range(3):
         main.process_next()
-    b0, b1, b2 = ((out / f"{i}.body").read_text() for i in range(3))
+    b0, b1 = ((out / f"{i}.body").read_text() for i in range(2))
+    assert not (out / "2.body").exists()
+    assert not main.q("SELECT 1 FROM jobs WHERE id='ia5'")
     assert "„Heute: To-dos“" in b0 and "todos-heute" in b0 and "Thema todos" in b0
     assert "„Spülmaschine“ (a) abgehakt" in b0 and "Job ia3" in b0
     assert "Auswahl „Später“ (Wert later)" in b1
-    assert "nicht mehr vorhanden" in b2
 
 
 def test_bad_interaction(server):
