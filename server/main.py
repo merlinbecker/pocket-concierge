@@ -190,6 +190,7 @@ GFX_PREFIX = "/concierge/gfx/"
 # Dateien der Web-UI, der Anmelde- und der Startseite (Pfad → Datei in server/web)
 WEB_FILES = {
     UI: "index.html", UI + "index.html": "index.html", UI + "app.js": "app.js", UI + "render.js": "render.js",
+    UI + "tiles.js": "tiles.js",
     UI + "style.css": "style.css", "/login": "login.html", "/auth/login.js": "login.js",
     "/auth/style.css": "style.css", "/auth/home.js": "home.js",
 }
@@ -1772,7 +1773,7 @@ for _path, _name in WEB_FILES.items():
 # PDC_PUBLIC_DEVICES=1 (check_access).
 
 R1_FILES = {"index.html": R1_DIR / "index.html", "app.js": R1_DIR / "app.js", "style.css": R1_DIR / "style.css",
-            "render.js": WEB_DIR / "render.js"}
+            "render.js": WEB_DIR / "render.js", "tiles.js": WEB_DIR / "tiles.js"}
 R1_HEADERS = {
     "Cache-Control": "no-cache",
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "

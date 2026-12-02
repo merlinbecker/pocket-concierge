@@ -2,7 +2,8 @@
 # kein Claude, kein Concierge), eine Syntaxprüfung der JavaScript-Dateien und die
 # Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010) und die
 # Renderer-Tests der Web-UI in node mit einer Canvas-Nachbildung (Spec 012) und die Tests der
-# R1-Creation (clients/r1, Spec 028 B) mit Attrappen für DOM, fetch und die Ereignisse des R1.
+# R1-Creation (clients/r1, Spec 028 B) mit Attrappen für DOM, fetch und die Ereignisse des R1;
+# dazu der Tile-Zeichner server/web/tiles.js mit den Golden-Rastern (Spec 042).
 
 name: Server
 
@@ -38,5 +39,7 @@ jobs:
         run: for f in server/web/*.js clients/r1/*.js; do node --check "$f"; done
       - name: Renderer-Tests (node, ohne Browser)
         run: node --test server/web/test/render.test.js
+      - name: Tile-Zeichner und Web-UI (node, Golden-Raster aus server/tileraster, Spec 042)
+        run: node --test server/web/test/tiles.test.js server/web/test/app.test.js
       - name: R1-Creation (node, ohne Browser und Gerät)
         run: node --test clients/r1/test/app.test.js

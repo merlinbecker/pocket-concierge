@@ -39,10 +39,11 @@
 
 ## Paket D – Web und R1 als Tile-Zeichner (parallel)
 
-- [ ] D001 `server/web/tiles.js`: `load`, Atlas je Variante und Stil, `draw` (Versatz, Rand, Fokus-XOR, Scrollen mit `fix`), `compose` (Basis + Fenster), `text(str, bold)` über `chars`. Tests `server/web/test/tiles.test.js` mit Fixture-Rastern (zuerst von Hand, später Golden aus B).
-- [ ] D002 `server/web/app.js` und `index.html`: Kopf `X-PDC-Format`, Hüllen, Basis plus Fensterstapel (Spec 033), Fokus lokal, A/Enter = `f[i].a` senden + `p`, B/Esc = Fenster schließen, Status ins Feld `st`, Hinweis „Server zu alt“. Kein Aktionen-Overlay. `?profile=` schickt `X-PDC-Profil` und zeichnet das Raster mit der Variante des Profils (PicPak mit allen Stilen aus § 5).
-- [ ] D003 `clients/r1/app.js`, `index.html`, `style.css`: dasselbe mit Variante `r1`, Rad = Fokus (läuft um, wie PR #24), Seitentaste = aktivieren, Fenster schließen über eigenes Fokusziel des Fensters bzw. langes Drücken (wie heute „Zurück“). Tests `clients/r1/test/app.test.js`.
-- [ ] D004 Grep-Test (SC-002): keine `fillText`, `fillRect`, `strokeRect`, `arcTo` in `tiles.js`, `app.js` und `clients/r1/app.js` außer dem Ladehinweis.
+- [x] D001 `server/web/tiles.js`: `load`, Atlas je Variante und Stil, `draw` (Versatz, Rand, Fokus-XOR, Scrollen mit `fix`), `compose` (Basis + Fenster), `text(str, bold)` über `chars`. Tests `server/web/test/tiles.test.js` mit Fixture-Rastern (zuerst von Hand, später Golden aus B).
+- [x] D002 `server/web/app.js` und `index.html`: Kopf `X-PDC-Format`, Hüllen, Basis plus Fensterstapel (Spec 033), Fokus lokal, A/Enter = `f[i].a` senden + `p`, B/Esc = Fenster schließen, Status ins Feld `st`, Hinweis „Server zu alt“. Kein Aktionen-Overlay. `?profile=` schickt `X-PDC-Profil` und zeichnet das Raster mit der Variante des Profils (PicPak mit allen Stilen aus § 5).
+- [x] D003 `clients/r1/app.js`, `index.html`, `style.css`: dasselbe mit Variante `r1`, Rad = Fokus (läuft um, wie PR #24), Seitentaste = aktivieren, Fenster schließen über eigenes Fokusziel des Fensters bzw. langes Drücken (wie heute „Zurück“). Tests `clients/r1/test/app.test.js`.
+- [x] D004 Grep-Test (SC-002): keine `fillText`, `fillRect`, `strokeRect`, `arcTo` in `tiles.js`, `app.js` und `clients/r1/app.js` außer dem Ladehinweis.
+- Umsetzungsnotizen D: Format je Antwortkopf; fehlt `X-PDC-Format: tiles-1`, zeichnen Web und R1 weiter mit `render.js` (eigener Speicher je Format, `pdc.mode` bzw. `pdc.r1.mode`) statt „Server zu alt“, bis G. R1 schickt `X-PDC-Profil: r1-240x282` (wirkt nur ohne Kartenverteiler). Fenster liegt im selben Canvas wie die Basis (das zweite Canvas der Web-UI nur noch im Altformat). Schließen am R1: Fokusziel `close`, Escape bzw. Backspace; langes Drücken bleibt Diktat. Ohne Tageskarte zeichnet der Client einen eigenen Leerlauf aus Schrift-Glyphs. `server/main.py` liefert `tiles.js` unter `/concierge/` und `/r1/` aus (einzige Zeile außerhalb von D).
 
 ## Paket E – Playdate als Tile-Zeichner (parallel)
 
