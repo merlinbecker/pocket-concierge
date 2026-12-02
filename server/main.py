@@ -38,6 +38,7 @@ from starlette.requests import cookie_parser
 import cards as cardlib
 import eingang_client
 import ghauth
+import livesperre
 import stt
 import webauth
 
@@ -64,6 +65,9 @@ WEB_DIR = Path(__file__).with_name("web")
 # nur Geräteschlüssel pkd_… und gekoppelte Browser gehen an den Kartenverteiler; karten = alles dorthin.
 KARTEN_MODE = os.environ.get("PDC_KARTEN_MODE", "parallel").strip() or "parallel"
 KARTEN_SOCKET = os.environ.get("PDC_KARTEN_SOCKET") or "/run/pocket-karten/rolle.sock"
+# Nachtrag Spec 039 (02.12.): unter pytest nie Live-Daten (zweite Linie hinter den Fixtures)
+livesperre.guard(DATA, "PDC_DATA")
+livesperre.guard(KARTEN_SOCKET, "PDC_KARTEN_SOCKET")
 DEVICE_COOKIE = "__Host-pdc-geraet"
 # Liste der Seiten der Frontdoor für die Startseite (Spec 011), erzeugt von host/lib/frontdoor.py
 SITES_FILE = Path(os.environ.get("PDC_SITES_FILE") or "/etc/pocket-concierge/frontdoor/sites.json")
@@ -416,6 +420,7 @@ def karten_request(method: str, path: str, headers: dict | None = None, content:
                    timeout: float = 10.0):
     """Anfrage an den Rollen-Socket des Kartenverteilers; pocket-server gilt dort als dienst:pocket-server."""
     import httpx  # noqa: PLC0415
+    livesperre.guard(KARTEN_SOCKET, "PDC_KARTEN_SOCKET")
     transport = httpx.HTTPTransport(uds=KARTEN_SOCKET)
     with httpx.Client(transport=transport, base_url="http://karten", timeout=timeout) as c:
         return c.request(method, path, headers=headers or {}, content=content)
@@ -1297,6 +1302,7 @@ async def events(request: Request, since: int = 0, once: int = 0,
 async def karten_events(target: dict, since: int, once: int, tiles: bool = False):
     """SSE vom Kartenverteiler durchreichen (Spec 023); endet, wenn er die Verbindung schließt (z. B. Sperre)."""
     import httpx  # noqa: PLC0415
+    livesperre.guard(KARTEN_SOCKET, "PDC_KARTEN_SOCKET")
     client = httpx.AsyncClient(transport=httpx.AsyncHTTPTransport(uds=KARTEN_SOCKET), base_url="http://karten",
                                timeout=httpx.Timeout(10.0, read=None))
     try:

@@ -57,3 +57,11 @@ pocket-concierge: Python 3.11, FastAPI, SQLite, nginx-Generator; Tests `pytest -
 - `migrations/007_pull_source.sql`, `src/Db/PullSourceRepository.php`, `src/Device/PullFrameSource.php`, `src/Device/FrameSource.php` (+ Weckzeit), `src/Device/FrameEndpoint.php`, `src/Device/ModeFrameSource.php`, `src/Push/PushEndpoint.php` (→ `LiveSlot`), `src/Image/LiveSlot.php` (neu), `src/Pull/PullClient.php` (neu, curl), `src/Util/SecretBox.php` (neu), `src/Config.php`, `config/config.example.php` (`pull_secret`), `src/App.php`, `src/Admin/FrameController.php`, `templates/frames/…`
 - Tests: `tests/…PullFrameSourceTest`, `PullClientTest` (lokaler Test-Server bzw. Attrappe), `FrameEndpointTest`
 - Doku: arc42 3, 5, 6, 8, 9, 11; `docs/betrieb.md`; Vertrag Geräte-API unverändert
+
+## Nachtrag 2026-12-02: Rollover und Sperre gegen Live-Daten
+
+- **Rollover in `frische.py`** (`roll_day` rein, `valid_today` und `roll_forward` über den Verteiler), damit `core.py` nur wenige Zeilen ändert: `check` ruft `roll_forward` vor `refresh_today`, `_requests` prüft für `heute` die Gültigkeit statt der bloßen Existenz, `_ask` schickt Aufträge zur Tageskarte immer an den Concierge, `_karte_for` leert `vorgerollt`. Grund: Spec 042 ändert parallel `core.py`, `app.py` und den PicPak-Adapter; kleine, abgegrenzte Eingriffe lassen sich sauber zusammenführen.
+- **Schema**: `karten.vorgerollt TEXT DEFAULT ''`, additiv in `store.py`.
+- **Sperre**: `livesperre.py` gleich in `server/`, `karten/pocket_karten/`, `eingang/pocket_eingang/` (die Pakete laufen getrennt, ein Test prüft die Gleichheit). Aufrufe: pocket-server beim Laden (`PDC_DATA`, `PDC_KARTEN_SOCKET`) und vor jeder Verbindung zum Kartenverteiler bzw. zur Eingangs-Queue; Kartenverteiler und Eingangs-Queue im Store, beim Binden der Sockets, beim Lesen der Bestands-DB und am Antwort-Socket. Host: `pocket-card`, `pocket-inbox` (Exit 70).
+- **Verworfen**: Markierung im Kartenkörper (ginge an alle Geräte und an den Vergleich in `_accept`); fremde `heute-T` beim Einliefern ablehnen (ändert den Vertrag von `pocket-card` für alle Rollen, eigener Schritt); Sperre über `$HOME` (die Fixtures biegen HOME um, darum die Passwortdatenbank).
+- **arc42**: 6 (Ablauf 3), 8 (Karte bei Abruf, Tests ohne Live-Daten), 11 (Risiko: Testlauf schreibt in Live-Daten, behoben).

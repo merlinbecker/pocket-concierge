@@ -32,6 +32,14 @@
 - [x] A013 `docs/karten-dsl.md` 1.8 (Auslegung `time`, Auffrischung beim Abruf), `docs/anleitung-karten.md` (Abruf-Schlüssel, Umstellen, Rückweg), Hinweis in `specs/020-bilderrahmen-upload/contracts/frame-push.md`, `CLAUDE.md` (Abschnitte Kartenverteiler, Bilderrahmen)
 - [x] A014 arc42 5, 6 (PlantUML-Sequenz „Rahmen meldet sich“), 7, 8, 9 (ADR 73: Karte bei Abruf, Pull statt Push), 11 (Risiko: Feeder hängt an unserem Timeout; Schlüssel im Feeder), 13; Devlog des Tages; `PLANTUML_JAR=… python3 tools/plantuml/pumldoc.py check`
 
+### Phase A5: Nachtrag 2026-12-02 (Karte immer ausliefern, Sperre gegen Live-Daten)
+
+- [x] A015 `livesperre.py` in `server/`, `karten/pocket_karten/`, `eingang/pocket_eingang/` (FR-036); Aufrufe in `server/main.py`, `server/eingang_client.py`, `store.py` und `serve.py` beider Dienste, `core._legacy_rows`, `core._forward_unix`; Tests `test_livesperre.py` je Testordner
+- [x] A016 `host/bin/pocket-card`, `host/bin/pocket-inbox`: Abbruch unter pytest (Exit 70); `host/tests/test-pocket-card.sh` setzt die Variable zurück und prüft die Sperre
+- [x] A017 `store.py`: Spalte `karten.vorgerollt`; `frische.py`: `roll_day`, `valid_today`, `roll_forward` (FR-030 bis FR-035); `core.py`: `check`, `_requests`, `_ask`, `_karte_for`
+- [x] A018 Tests `karten/tests/test_rollover.py` (SC-005), Anpassung `test_frische.py` (gestrige Karte: heute vorgerollt)
+- [x] A019 Doku: arc42 6, 8, 11; Devlog 2026-12-02; `CLAUDE.md` (Kartenverteiler)
+
 ## Teil B – PikPakFeeder (nur im Repo PikPakFeeder)
 
 - [ ] B001 Eigene Spec `specs/014-externe-quelle/` nach dem Spec Kit des Feeders; Vertrag `contracts/picpak-pull.md` übernehmen (Quelle: pocket-concierge Spec 039)
@@ -45,5 +53,6 @@
 
 ## Abhängigkeiten
 
+- A015/A016 unabhängig; A017 → A018 → A019.
 - A001 → A002 → A003/A004; A006 + A007 → A008 → A009 → A010; A011/A012 nach A008; A013/A014 zuletzt.
 - Teil B hängt nur am Vertrag. Umstellen auf `pull` (US4) erst, wenn A und B eingespielt sind und „Quelle testen“ grün ist.

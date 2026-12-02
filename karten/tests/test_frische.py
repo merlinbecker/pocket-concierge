@@ -148,7 +148,9 @@ def test_fremde_karte_und_gesperrtes_geraet(make):
     v, dev, clock = setup(make, local(14, 0))
     v.ingest("rolle:concierge", json.dumps({"layout": "day", "day": {"date": "2025-11-30", "events": [
         ev("09:00")]}}).encode())
-    assert v.check(dev).derived is None                  # gestrige Karte: nicht anfassen
+    rolled = v.check(dev).derived                         # gestrige Karte bleibt, wie sie ist ...
+    assert current(v, "heute-2025-11-30")[0]["abgeleitet"] == 0
+    assert current(v, "heute-2025-12-01")[1]["day"]["events"] == [] and rolled   # ... heute: vorgerollt (02.12.)
     v.update_device("admin", dev, zustand="gesperrt")
     assert v.check(dev).asked == []
 

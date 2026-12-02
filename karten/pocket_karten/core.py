@@ -25,7 +25,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import aufbewahrung, frische, secrets_scan, typen
+from . import aufbewahrung, frische, livesperre, secrets_scan, typen
 from .config import Config, server_modules
 from .store import Store
 
@@ -299,6 +299,7 @@ class Verteiler:
         db = self.cfg.legacy_db
         if not db or not db.exists():
             return []
+        livesperre.guard(db, "Bestands-Datenbank von pocket-server")
         try:
             con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
             try:
@@ -583,7 +584,7 @@ class Verteiler:
         if isinstance(key, str) and self.cards.KEY_RE.fullmatch(key):
             row = self.store.one("SELECT id FROM karten WHERE schluessel=?", (key,))
             if row:
-                self.store.x("UPDATE karten SET quelle=?, typ=?, thema=?, job=? WHERE id=?",
+                self.store.x("UPDATE karten SET quelle=?, typ=?, thema=?, job=?, vorgerollt='' WHERE id=?",
                              (source, typ, thema, job, row["id"]))
                 return row["id"]
             return self.store.x("INSERT INTO karten (schluessel, quelle, typ, thema, job) VALUES (?,?,?,?,?)",
@@ -837,7 +838,10 @@ class Verteiler:
         now = self.clock() if now is None else now
         day = self.frame_day(now)
         try:
-            derived = self.refresh_today(day, now)
+            # Nachtrag 02.12.: ohne Tageskarte des Concierge die letzte auf heute vorrollen (frische.roll_forward)
+            rolled = frische.roll_forward(self, day, now, self.cfg.refresh_rules.get("heute", "heute-{T}")
+                                          .replace("{T}", day.isoformat()))
+            derived = self.refresh_today(day, now) or rolled
         except Exception:  # noqa: BLE001  Auffrischung darf den Abruf nie scheitern lassen
             log.exception("Auffrischen der Tageskarte gescheitert")
             derived = None
@@ -897,7 +901,8 @@ class Verteiler:
             if start and not frische.after_start(start, now, self.tz):
                 continue
             key = pattern.replace("{T}", T)
-            if key == closing_key or self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,)):
+            if key == closing_key or (frische.valid_today(self, key) if typ == "heute" else   # Nachtrag 02.12.
+                                      self.store.one("SELECT 1 FROM karten WHERE schluessel=?", (key,))):
                 continue   # Spec 041: am Abend deckt der Auftrag „Abschluss“ eine fehlende Tageskarte mit ab
             asked.append(key)
             prev = self.store.one("SELECT ts FROM anforderungen WHERE schluessel=?", (key,))
@@ -963,7 +968,7 @@ class Verteiler:
         """Auftrag an die Quelle der letzten Karte dieses Typs (sonst Concierge) und Anforderung vermerken."""
         last = self.store.one("SELECT quelle FROM karten WHERE typ=? AND quelle LIKE 'rolle:%' "
                               "ORDER BY id DESC LIMIT 1", (typ,))
-        source = last["quelle"] if last else CONCIERGE
+        source = last["quelle"] if last and typ != "heute" else CONCIERGE   # Nachtrag 02.12.: Tageskarte nur Concierge
         self.store.x("INSERT OR REPLACE INTO anforderungen (schluessel, quelle, geraet, ts, frist) VALUES (?,?,?,?,?)",
                      (key, source, dev["id"], now, now + self.cfg.request_deadline_s))
         ok = self._inbox(source.split(":", 1)[1], text)
@@ -1092,6 +1097,7 @@ class Verteiler:
     @staticmethod
     def _forward_unix(path: str, payload: dict, timeout: float = 15) -> bool:
         """POST /v1/karten/antwort an einen Rollen-Socket; dort gilt der Kartenverteiler als dienst:pocket-karten."""
+        livesperre.guard(path, "Antwort-Socket")
         conn = _UnixHTTP(path, timeout)
         try:
             conn.request("POST", "/v1/karten/antwort", body=json.dumps(payload, ensure_ascii=False).encode(),

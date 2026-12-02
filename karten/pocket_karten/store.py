@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import livesperre
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS quellen (id TEXT PRIMARY KEY, vorgabe TEXT NOT NULL, erstmals REAL);
@@ -52,6 +54,7 @@ def chain_hash(prev: str, ts: float, actor: str, event: str, data: str) -> str:
 
 class Store:
     def __init__(self, path: Path):
+        livesperre.guard(path, "Datenbank des Kartenverteilers")
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
@@ -61,6 +64,9 @@ class Store:
         # Spec 025: Zielgerät je Karte (leer = alle Geräte nach Matrix); ältere Datenbanken nachziehen
         if "ziel" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
             self.db.execute("ALTER TABLE karten ADD COLUMN ziel TEXT")
+        # Nachtrag Spec 039 (02.12.): vom Verteiler vorgerollte Tageskarte (Schlüssel der Vorlage, '' = geliefert)
+        if "vorgerollt" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
+            self.db.execute("ALTER TABLE karten ADD COLUMN vorgerollt TEXT DEFAULT ''")
         # Spec 042: zuletzt genutztes Format je Gerät ('' = noch nie abgerufen, 'alt' oder 'tiles-1'); additiv
         if "format" not in [r[1] for r in self.db.execute("PRAGMA table_info(geraete)")]:
             self.db.execute("ALTER TABLE geraete ADD COLUMN format TEXT DEFAULT ''")

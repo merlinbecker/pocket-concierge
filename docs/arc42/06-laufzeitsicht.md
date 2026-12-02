@@ -74,6 +74,8 @@ Der Concierge wird nie nach Uhrzeit tätig. Trotzdem soll die Tageskarte mittags
 
 Was sich ausrechnen lässt, rechnet er selbst aus, ohne Modell: die Tageszeit, welche Termine mit einer Uhrzeit vorbei sind, ob „Gerade dran“ nach zwei Stunden noch stimmt. Daraus entsteht eine abgeleitete Fassung der Karte, höchstens eine je Minute. Fehlt dagegen Inhalt, den nur der Concierge liefern kann – morgens die Tageskarte, ab dem Abend der Abschluss –, bestellt er ihn genau einmal je Anlass, egal wie oft danach noch Geräte fragen.
 
+Fehlt die Tageskarte des Concierge, wartet das Gerät trotzdem nicht: Der Kartenverteiler rollt die letzte Tageskarte des Concierge auf heute vor, ohne die Termine von gestern, und liefert sie im selben Abruf aus, während die Bestellung beim Concierge parallel läuft. Eine Karte aus anderer Quelle unter demselben Namen zählt dabei nicht als geliefert.
+
 ```plantuml
 @startuml
 !include C4_Sequence.puml
@@ -84,7 +86,7 @@ Container(k, "Kartenverteiler")
 Container(c, "Concierge")
 Rel(g, s, "meldet sich")
 Rel(s, k, "weiter")
-Rel(k, k, "auffrischen ohne Modell")
+Rel(k, k, "auffrischen oder vorrollen, ohne Modell")
 Rel(k, c, "nur wenn Inhalt fehlt, einmal je Anlass")
 Rel(k, g, "aktuelle Fassung")
 @enduml

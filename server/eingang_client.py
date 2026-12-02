@@ -10,6 +10,8 @@ import json
 import logging
 import os
 
+import livesperre
+
 log = logging.getLogger("pdc.eingang")
 
 
@@ -19,7 +21,9 @@ def mode() -> str:
 
 
 def socket_path() -> str:
-    return os.environ.get("PDC_EINGANG_SOCKET") or "/run/pocket-eingang/rolle.sock"
+    path = os.environ.get("PDC_EINGANG_SOCKET") or "/run/pocket-eingang/rolle.sock"
+    livesperre.guard(path, "PDC_EINGANG_SOCKET")
+    return path
 
 
 class Unreachable(Exception):
@@ -28,8 +32,9 @@ class Unreachable(Exception):
 
 def request(method: str, path: str, body: dict | None = None, timeout: float = 5.0) -> dict:
     import httpx  # noqa: PLC0415
+    sock = socket_path()   # Sperre außerhalb von try: im Test kein stiller Rückfall
     try:
-        transport = httpx.HTTPTransport(uds=socket_path())
+        transport = httpx.HTTPTransport(uds=sock)
         with httpx.Client(transport=transport, base_url="http://eingang", timeout=timeout) as c:
             r = c.request(method, path, content=json.dumps(body).encode() if body is not None else None,
                           headers={"Content-Type": "application/json"} if body is not None else {})
