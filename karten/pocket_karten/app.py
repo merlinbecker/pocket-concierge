@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
-from .core import RANK, KartenError, Verteiler
+from .core import RANK, TILES, KartenError, Verteiler, wire_format
 
 STATIC = Path(__file__).with_name("static")
 UI_FILES = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "style.css": "style.css",
@@ -103,22 +103,35 @@ def create_role_app(v: Verteiler, identify=peer_of, frames=None) -> FastAPI:
         v.touch(dev["id"])
         return {"geraet": dev["id"], "name": dev["name"], "art": dev["art"]}
 
+    def format_of(request: Request, dev) -> tuple[str, str]:
+        """Spec 042: Format aus ``X-PDC-Format`` bzw. ``?format=``, Profil aus dem Gerät; Format je Gerät merken."""
+        fmt = wire_format(request.headers.get("x-pdc-format") or request.query_params.get("format"))
+        v.note_format(dev, fmt)
+        return fmt, v.device_profile(dev, (request.headers.get("x-pdc-profil") or "")[:40])
+
     @app.get("/v1/geraet/inbox")
     def inbox(request: Request, since: int = 0, limit: int = 10):
         dev = device_of(request)
+        fmt, profil = format_of(request, dev)
         v.touch(dev["id"])
         v.check(dev["id"])           # Spec 039 (FR-001): jede Meldung prüft die Tageskarte
-        return v.inbox(dev, since, limit)
+        out = v.inbox(dev, since, limit, fmt, profil)
+        if fmt != TILES:
+            return out
+        return JSONResponse(out, headers={"X-PDC-Format": TILES})
 
     @app.get("/v1/geraet/events")
     async def events(request: Request, since: int = 0, once: int = 0):
         dev = device_of(request)
+        fmt, profil = format_of(request, dev)
         last_id = request.headers.get("last-event-id", "")
         if last_id.isdigit():
             since = max(since, int(last_id))
-        return StreamingResponse(stream(v, dev["id"], since, bool(once), request),
-                                 media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        if fmt == TILES:
+            headers["X-PDC-Format"] = TILES
+        return StreamingResponse(stream(v, dev["id"], since, bool(once), request, fmt=fmt, profil=profil),
+                                 media_type="text/event-stream", headers=headers)
 
     @app.post("/v1/geraet/interaktion")
     async def interaktion(request: Request):
@@ -178,7 +191,7 @@ CHECK_EVERY = 300.0   # Spec 039: Prüfung im offenen Strom höchstens alle 5 mi
 
 
 async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Request | None = None,
-                 tick: float = 0.25, ping: float = 15.0):
+                 tick: float = 0.25, ping: float = 15.0, fmt: str = "alt", profil: str = ""):
     """SSE je Gerät: neue Fassungen (``card``) und Rücknahmen (``entfernt``); endet bei Sperre binnen Sekunden.
     Spec 039: Prüfung der Tageskarte beim Verbinden und danach höchstens alle ``CHECK_EVERY`` Sekunden."""
     v.stream_open(dev_id, +1)
@@ -195,7 +208,7 @@ async def stream(v: Verteiler, dev_id: str, since: int, once: bool, request: Req
             seen = v.versions.get(dev_id, 0)
             for item in v.pop_removals(dev_id):
                 yield f"event: entfernt\ndata: {json.dumps(item)}\n\n"
-            out = v.inbox(dev, last, 20)
+            out = v.inbox(dev, last, 20, fmt, profil)
             if since > 0 and out["next"] < last:   # Zukunfts-Cursor: Rückfall in v.inbox
                 last = out["next"]
             for c in out["cards"]:
@@ -394,16 +407,19 @@ def create_web_app(v: Verteiler) -> FastAPI:
         return Response(png, media_type="image/png", headers=SECURITY)
 
     @app.get("/karten/api/vorschau/{seq}")
-    def vorschau(seq: int, request: Request, theme: str = ""):
+    def vorschau(seq: int, request: Request, theme: str = "", profil: str = "picpak-400x300"):
+        """Spec 042 (C004/C005): Vorschau jeder Fassung als PNG aus dem Tile-Raster, in jedem Profil."""
         who(request)
         card = v.version(seq)
         if card is None:
             raise KartenError(404, "fassung")
+        import tileraster  # noqa: PLC0415  (server/)
+        if profil not in tileraster.PROFILES:
+            raise KartenError(400, "profil")
         try:
-            import picpak  # noqa: PLC0415  (server/, Pillow)
+            png = tileraster.to_png(tileraster.render(card, profil), tileraster.variant_for(profil, theme or None))
         except ImportError:
             raise KartenError(503, "pillow") from None
-        png = picpak.render_png(card, theme if theme in picpak.THEMES else None)
         return Response(png, media_type="image/png", headers=SECURITY)
 
     @app.post("/karten/api/test/{dev}")

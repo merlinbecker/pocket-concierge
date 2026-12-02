@@ -239,11 +239,11 @@ def render(card: Card, profile: str, at: dt.datetime | None = None, phase: str |
     if profile != DEFAULT_PROFILE:
         raise ValueError(f"Profil {profile} unbekannt")
     import cards as cardlib  # noqa: PLC0415
-    import picpak  # Pillow erst hier: status kommt ohne aus
+    import tileraster  # Spec 042: Bild nur aus dem Tile-Raster; Pillow erst in to_png, status kommt ohne aus
     body = json.loads(card.body)
     if at or phase:
         body = cardlib.phase_at(body, at, phase, force=phase == "abend")
-    return picpak.render_png(body, stamp=stamp)
+    return tileraster.to_png(tileraster.render(body, profile, stamp=stamp), tileraster.variant_for(profile))
 
 
 # ---------- Ergebnis von pocket-secret ----------

@@ -6,7 +6,6 @@
   const API = "api/";
   const $ = (id) => document.getElementById(id);
   const state = { data: null, selected: "", tailnet: false };
-  let renderReady = null;
 
   function el(tag, attrs, ...kids) {
     const n = document.createElement(tag);
@@ -46,7 +45,7 @@
   // ---------- Geräte ----------
   function devices() {
     const d = state.data, t = $("geraete");
-    t.replaceChildren(el("tr", {}, ["Gerät", "Art", "Präsenz", "Zuletzt", "Nächstes Aufwachen", "Letzte Zustellung", "Freigabe", "Aktualisierung", ""].map((h) => el("th", {}, h))));
+    t.replaceChildren(el("tr", {}, ["Gerät", "Art", "Format", "Präsenz", "Zuletzt", "Nächstes Aufwachen", "Letzte Zustellung", "Freigabe", "Aktualisierung", ""].map((h) => el("th", {}, h))));
     for (const g of d.geraete) {
       const freigabe = el("select", { on: { change: (e) => act(() => api("POST", `geraete/${g.id}`, { freigabe: e.target.value })) } },
         ["offen", "vertraulich"].map((f) => el("option", { value: f, selected: f === g.freigabe }, f)));
@@ -66,6 +65,7 @@
           g.gaeste ? el("div", { class: "leise" }, "für Gastkonten") : null, g.zustand !== "aktiv" ? el("div", { class: "warn" }, "gesperrt") : null),
         el("td", {}, ART[g.art] || g.art, g.zugang ? el("div", { class: "leise" }, g.zugang) : null,
           g.art === "picpak" ? el("div", { class: "leise" }, pullText(g)) : null),
+        el("td", {}, formatText(g)),
         el("td", {}, el("span", { class: g.online ? "punkt an" : "punkt" }), g.online ? "online" : "offline"),
         el("td", {}, fmt(g.zuletzt)), el("td", {}, fmt(g.naechstes_wecken)), el("td", {}, fmt(g.letzte_zustellung)),
         el("td", {}, freigabe, g.art !== "picpak" && g.freigabe === "offen"
@@ -75,6 +75,13 @@
     for (const sel of document.querySelectorAll("select.vorlage")) {
       sel.replaceChildren(el("option", { value: "" }, "alle Typen aus"), d.geraete.map((g) => el("option", { value: g.id }, `wie ${g.name}`)));
     }
+  }
+
+  // Spec 042: zuletzt genutztes Format je Gerät (alt = Karten-JSON, tiles-1 = Tile-Raster); der Rahmen holt ein Bild
+  function formatText(g) {
+    if (g.art === "picpak") return "Bild";
+    if (g.format === "tiles-1") return "tiles-1";
+    return g.format === "alt" ? el("span", { class: "warn" }, "alt") : el("span", { class: "leise" }, "–");
   }
 
   // Spec 039: Bild-Abruf durch den Rahmen (PikPakFeeder)
@@ -152,23 +159,14 @@
     }
   }
 
-  async function preview(g, e) {
-    const cv = $("vorschau-canvas"), img = $("vorschau-bild");
-    if (g.profil === "picpak-400x300") {
-      cv.hidden = true; img.hidden = false;
-      // Spec 040: Bild nur, solange es das zuletzt gelieferte ist (Speicher des Dienstes), sonst neu gerendert
-      img.onerror = () => { img.onerror = null; img.src = `${API}vorschau/${e.seq}`; };
-      img.src = e.bild ? `${API}bild/${e.bild}` : `${API}vorschau/${e.seq}`;
-      return;
-    }
-    img.hidden = true;
-    if (typeof Render === "undefined") return;
-    renderReady = renderReady || Render.load("/concierge/gfx/");
-    await renderReady;
-    const card = await api("GET", `fassung/${e.seq}`);
-    const size = Render.size(g.profil);
-    cv.width = size.W; cv.height = size.H; cv.hidden = false;
-    Render.draw(cv, card, {}, { index: 0, total: 1, info: "" }, size.name);
+  // Spec 042: Vorschau jedes Profils als PNG aus dem Tile-Raster des Servers (kein Zeichnen im Browser)
+  function preview(g, e) {
+    const img = $("vorschau-bild");
+    const fresh = `${API}vorschau/${e.seq}?profil=${encodeURIComponent(g.profil)}`;
+    img.hidden = false;
+    // Spec 040: Bild nur, solange es das zuletzt gelieferte ist (Speicher des Dienstes), sonst neu gerendert
+    img.onerror = () => { img.onerror = null; img.src = fresh; };
+    img.src = g.profil === "picpak-400x300" && e.bild ? `${API}bild/${e.bild}` : fresh;
   }
 
   // ---------- Protokoll ----------

@@ -21,6 +21,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from collections import OrderedDict
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -66,6 +67,14 @@ CLOSING_MARK = "#abschluss"        # Spec 041: Vermerk in anforderungen (<heute-
 MAX_PAIRINGS = 5
 PAIRING_TTL = 600
 MAX_BODY = 64 * 1024
+# Spec 042 (contracts/tile-raster.md § 3): Formatweiche; ohne Kopf bleibt alles wie bisher („alt“)
+TILES = "tiles-1"
+RASTER_CACHE = 512                 # gerenderte Hüllen je (seq, profil), nur im Speicher
+
+
+def wire_format(value) -> str:
+    """Kopf ``X-PDC-Format`` bzw. ``?format=`` → ``tiles-1`` oder ``alt`` (alles Unbekannte = alt)."""
+    return TILES if str(value or "").strip().lower() == TILES else "alt"
 
 
 @dataclass
@@ -155,6 +164,8 @@ class Verteiler:
         self.removals: dict[str, list[dict]] = {}
         self.listeners: list = []          # Rückrufe bei neuen Fassungen (PicPak-Adapter)
         self.last_image: dict[str, tuple[str, bytes]] = {}   # Spec 040: zuletzt geliefertes Bild je Gerät, nur RAM
+        self.raster_cache: OrderedDict[tuple[int, str], dict] = OrderedDict()   # Spec 042: LRU der Hüllen
+        self.raster_lock = threading.Lock()
         try:
             self.tz = ZoneInfo(cfg.tz)
         except (ZoneInfoNotFoundError, ValueError):
@@ -717,7 +728,9 @@ class Verteiler:
 
     # ================= Zustellung an Geräte =================
 
-    def card_out(self, row, dev) -> dict:
+    def card_out(self, row, dev, fmt: str = "alt", profil: str = "") -> dict:
+        if fmt == TILES:
+            return self.envelope(row, dev, profil or dev["profil"])
         card = json.loads(row["body"])
         card.update({"id": row["seq"], "ts": int(row["ts"])})
         if row["job"]:
@@ -726,17 +739,55 @@ class Verteiler:
             card.pop("choices", None)
         return card
 
-    def inbox(self, dev, since: int, limit: int = 10) -> dict:
+    def envelope(self, row, dev, profil: str) -> dict:
+        """Spec 042: Hülle ``{id, key, job?, ansicht, r}`` mit dem Raster der Fassung im Profil (Vertrag § 3).
+        ``render`` ist rein und die Fassung unveränderlich: LRU je ``(seq, profil)``."""
+        tag = (int(row["seq"]), profil)
+        with self.raster_lock:
+            hit = self.raster_cache.get(tag)
+            if hit is not None:
+                self.raster_cache.move_to_end(tag)
+                return dict(hit)
+        import tileraster  # noqa: PLC0415  (server/, nur Standardbibliothek)
+        card = json.loads(row["body"])
+        if not dev["interaktiv"]:
+            card.pop("choices", None)
+        out = {"id": row["seq"], "key": card.get("key") or row["schluessel"] or ""}
+        if row["job"]:
+            out["job"] = row["job"]
+        out["ansicht"] = tileraster.ansicht(card)
+        out["r"] = tileraster.to_wire(tileraster.render(card, profil))
+        with self.raster_lock:
+            self.raster_cache[tag] = out
+            while len(self.raster_cache) > RASTER_CACHE:
+                self.raster_cache.popitem(last=False)
+        return dict(out)
+
+    def device_profile(self, dev, wanted: str = "") -> str:
+        """Profil aus ``geraete.profil``; nur die Web-Vorschau (Art web) darf per ``X-PDC-Profil`` abweichen."""
+        if wanted and dev["art"] == "web":
+            import tileraster  # noqa: PLC0415
+            if wanted in tileraster.PROFILES:
+                return wanted
+        return dev["profil"]
+
+    def note_format(self, dev, fmt: str) -> None:
+        """Spec 042 (FR-005): zuletzt genutztes Format je Gerät für /karten/ (nur bei Änderung schreiben)."""
+        if (dev["format"] if "format" in dev.keys() else "") != fmt:
+            self.store.x("UPDATE geraete SET format=? WHERE id=?", (fmt, dev["id"]))
+
+    def inbox(self, dev, since: int, limit: int = 10, fmt: str = "alt", profil: str = "") -> dict:
         limit = max(1, min(int(limit), 20))
         top = self.store.one("SELECT MAX(seq) m FROM zustellungen WHERE geraet=? AND ergebnis='zugestellt'",
                              (dev["id"],))["m"] or 0
-        sql = ("SELECT f.seq, f.body, f.ts, k.job FROM zustellungen z JOIN fassungen f ON f.seq=z.seq "
+        sql = ("SELECT f.seq, f.body, f.ts, k.job, k.schluessel FROM zustellungen z JOIN fassungen f ON f.seq=z.seq "
                "JOIN karten k ON k.id=f.karte WHERE z.geraet=? AND z.ergebnis='zugestellt' ")
         if since > top:   # Cursor aus der Zukunft (z. B. Wechsel vom Bestandsstrom): letzte Karten, gültiger Cursor
             rows = list(reversed(self.store.q(sql + "ORDER BY f.seq DESC LIMIT ?", (dev["id"], limit))))
-            return {"cards": [self.card_out(r, dev) for r in rows], "next": top}
+            return {"cards": [self.card_out(r, dev, fmt, profil) for r in rows], "next": top}
         rows = self.store.q(sql + "AND f.seq>? ORDER BY f.seq LIMIT ?", (dev["id"], since, limit))
-        return {"cards": [self.card_out(r, dev) for r in rows], "next": rows[-1]["seq"] if rows else since}
+        return {"cards": [self.card_out(r, dev, fmt, profil) for r in rows],
+                "next": rows[-1]["seq"] if rows else since}
 
     # ================= Präsenz und Aktivieren =================
 
@@ -1123,7 +1174,8 @@ class Verteiler:
                 "letzter_abruf": self.pull_state(dev["id"]) if dev["art"] == "picpak" else {},
                 "zugang": dev["zugang"] or "", "online": self.online(dev), "zuletzt": dev["zuletzt"],
                 "naechstes_wecken": dev["naechstes_wecken"], "letzte_zustellung": dev["letzte_zustellung"],
-                "aktualisierung": json.loads(dev["aktualisierung"] or "{}")}
+                "aktualisierung": json.loads(dev["aktualisierung"] or "{}"),
+                "format": (dev["format"] if "format" in dev.keys() else "") or ""}
 
     def overview(self) -> dict:
         devices = [self.device_view(d) for d in self.store.q("SELECT * FROM geraete ORDER BY angelegt")]
