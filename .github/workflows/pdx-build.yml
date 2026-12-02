@@ -25,10 +25,12 @@ on:
     tags: ["playdate-v*"]
     paths:
       - "playdate/**"
+      - "assets/tilemap/pocket*"
       - ".github/workflows/pdx-build.yml"
   pull_request:
     paths:
       - "playdate/**"
+      - "assets/tilemap/pocket*"
       - ".github/workflows/pdx-build.yml"
   workflow_dispatch:
 
@@ -72,6 +74,21 @@ jobs:
           echo "PLAYDATE_SDK_PATH=$sdk_dir" >> "$GITHUB_ENV"
           echo "$sdk_dir/bin" >> "$GITHUB_PATH"
 
+      - name: Lua-Tests (Tile-Zeichner, headless mit lupa)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/luatest"
+          "$RUNNER_TEMP/luatest/bin/pip" install --quiet "lupa==2.8" "pytest==9.2.0"
+          "$RUNNER_TEMP/luatest/bin/python" -m pytest -q playdate/tests
+
+      - name: Tilemap in die App kopieren (Spec 042)
+        run: |
+          set -euo pipefail
+          # Quelle der Wahrheit ist assets/tilemap/ (Paket A); im Repo liegt keine Kopie unter playdate/.
+          mkdir -p "$SRC_DIR/images"
+          cp assets/tilemap/pocket-table-8-16.png "$SRC_DIR/images/pocket-table-8-16.png"
+          cp assets/tilemap/pocket.json "$SRC_DIR/pocket.json"
+
       - name: pdc
         run: |
           set -euo pipefail
@@ -83,6 +100,8 @@ jobs:
           pdc "$SRC_DIR" "$PDX_NAME"
           test -f "$PDX_NAME/main.pdz"
           test -f "$PDX_NAME/pdxinfo"
+          test -f "$PDX_NAME/pocket.json" || { echo "::error::pocket.json fehlt im pdx"; ls -laR "$PDX_NAME"; exit 1; }
+          ls "$PDX_NAME/images/" | grep -E '^pocket.*\.pdt$' || { echo "::error::Bildtabelle pocket fehlt im pdx"; ls -laR "$PDX_NAME"; exit 1; }
           if [ -e "$PDX_NAME/config.pdz" ]; then
             echo "::error::config.pdz im Build"; exit 1
           fi
@@ -151,6 +170,8 @@ jobs:
           unzip -Z1 "dist/$ZIP" > entries.txt
           grep -qx -F "$PDX_NAME/main.pdz" entries.txt
           grep -qx -F "$PDX_NAME/pdxinfo" entries.txt
+          grep -qx -F "$PDX_NAME/pocket.json" entries.txt
+          grep -qE "^$PDX_NAME/images/pocket.*\.pdt$" entries.txt
           if grep -v -F "$PDX_NAME/" entries.txt; then
             echo "::error::Einträge außerhalb von $PDX_NAME/"; exit 1
           fi

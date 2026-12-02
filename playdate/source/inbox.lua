@@ -1,29 +1,68 @@
 -- Holt neue Karten vom Server und hält einen lokalen Cache für die Offline-Ansicht.
+-- Spec 042: Mit geladener Tilemap fragt die App mit „X-PDC-Format: tiles-1“ und bekommt Hüllen
+-- {id, key, job, ansicht, r}. Antwortet der Server ohne diesen Kopf (alter Server), bleibt sie beim
+-- alten Karten-JSON und zeichnet mit renderer.lua (Rückfall bis Paket G).
+-- Wechselt das Format, wird der Stapel verworfen und von vorn geholt.
 
-Inbox = { cards = {}, since = 0, nextPoll = 0, onNew = nil, onDrop = nil }
+Inbox = { cards = {}, since = 0, nextPoll = 0, format = nil, wantTiles = false,
+  onNew = nil, onDrop = nil, onFormat = nil }
 
 local MAX_CARDS <const> = 30
+local STORE_VERSION <const> = 2   -- 1: Karten ohne Format (bis 0.4); 2: mit format, Hüllen möglich
+local TILES <const> = "tiles-1"
 
 function Inbox.load()
   local s = playdate.datastore.read("inbox") or {}
+  if s.v ~= STORE_VERSION then s = {} end   -- alter Stapel: verwerfen, neu holen
   Inbox.cards = s.cards or {}
   Inbox.since = s.since or 0
+  Inbox.format = s.format
 end
 
-local function save()
-  playdate.datastore.write({ cards = Inbox.cards, since = Inbox.since }, "inbox")
+function Inbox.save()
+  playdate.datastore.write({ v = STORE_VERSION, format = Inbox.format, cards = Inbox.cards, since = Inbox.since }, "inbox")
 end
 
 -- Neu koppeln bzw. Server ändern (Spec 037): Karten und Abrufstand gehören zum alten Gerät
 function Inbox.reset()
-  Inbox.cards, Inbox.since, Inbox.nextPoll = {}, 0, 0
+  Inbox.cards, Inbox.since, Inbox.nextPoll, Inbox.format = {}, 0, 0, nil
   playdate.datastore.delete("inbox")
+end
+
+function Inbox.tiles() return Inbox.format == TILES end
+
+-- Eine Karte bzw. Hülle aus dem Stapel nehmen (Fenster geschlossen, Spec 033)
+function Inbox.remove(card)
+  for i = #Inbox.cards, 1, -1 do
+    if Inbox.cards[i] == card then table.remove(Inbox.cards, i) end
+  end
+  Inbox.save()
+end
+
+-- Hülle (tiles-1) einsortieren: gleicher Schlüssel ersetzt (neue Fassung), gleicher Job ersetzt
+-- (Status → Antwort), eine neue Basis ersetzt die alte. false = schon vorhanden oder unbrauchbar.
+local function addEnvelope(env)
+  if type(env.r) ~= "table" or type(env.r.t) ~= "table" or not env.r.w or not env.r.h then return false end
+  for _, c in ipairs(Inbox.cards) do
+    if c.id == env.id then return false end
+  end
+  local basis = env.ansicht == "basis"
+  for i = #Inbox.cards, 1, -1 do
+    local c = Inbox.cards[i]
+    if (env.key and c.key == env.key) or (env.job and c.job == env.job) or (basis and c.ansicht == "basis") then
+      table.remove(Inbox.cards, i)
+      if Inbox.onDrop then Inbox.onDrop(c) end
+    end
+  end
+  table.insert(Inbox.cards, env)
+  return true
 end
 
 -- Neue Karte einsortieren wie die Web-UI: gleicher Schlüssel ersetzt (neue Fassung, z. B. nach dem
 -- Abhaken), ein Ergebnis ersetzt die Statuskarten seines Jobs. false = schon vorhanden bzw. überholt.
 function Inbox.add(card)
   if type(card) ~= "table" or card.id == nil then return false end
+  if Inbox.tiles() then return addEnvelope(card) end
   for _, c in ipairs(Inbox.cards) do
     if c.id == card.id then return false end
     if card.kind == "status" and card.job and c.job == card.job and c.kind ~= "status" then return false end
@@ -39,25 +78,43 @@ function Inbox.add(card)
   return true
 end
 
+-- Antwort von GET /inbox verarbeiten (auch für Tests ohne Netz)
+function Inbox.receive(body, headers)
+  local fmt = Net.header(headers, "X-PDC-Format") == TILES and TILES or "alt"
+  if Inbox.format ~= fmt then
+    local first = Inbox.format == nil and Inbox.since == 0 and #Inbox.cards == 0
+    Inbox.format = fmt
+    if Inbox.onFormat then Inbox.onFormat(fmt) end
+    if not first then
+      -- Server umgestellt: alten Stapel verwerfen und von vorn holen
+      Inbox.cards, Inbox.since, Inbox.nextPoll = {}, 0, 0
+      Inbox.save()
+      return 0
+    end
+  end
+  local ok, res = pcall(json.decode, body or "")
+  if not ok or type(res) ~= "table" or type(res.cards) ~= "table" then return 0 end
+  local added = 0
+  for _, c in ipairs(res.cards) do
+    if Inbox.add(c) then added = added + 1 end
+  end
+  while #Inbox.cards > MAX_CARDS do table.remove(Inbox.cards, 1) end
+  Inbox.since = res.next or Inbox.since
+  if added > 0 then
+    Inbox.save()
+    if Inbox.onNew then Inbox.onNew(added) end
+    if added >= 10 then Inbox.nextPoll = 0 end -- es gibt wohl noch mehr
+  end
+  return added
+end
+
 function Inbox.update()
   if Net.busy then return end
   local now = playdate.getCurrentTimeMilliseconds()
   if now < Inbox.nextPoll then return end
   Inbox.nextPoll = now + Config.pollSeconds * 1000
-  Net.request("GET", "/inbox?since=" .. Inbox.since, nil, function(ok, _, body)
-    if not ok then return end
-    local res = json.decode(body)
-    if not res or not res.cards then return end
-    local added = 0
-    for _, c in ipairs(res.cards) do
-      if Inbox.add(c) then added = added + 1 end
-    end
-    while #Inbox.cards > MAX_CARDS do table.remove(Inbox.cards, 1) end
-    Inbox.since = res.next or Inbox.since
-    if added > 0 then
-      save()
-      if Inbox.onNew then Inbox.onNew(added) end
-      if added >= 10 then Inbox.nextPoll = 0 end -- es gibt wohl noch mehr
-    end
-  end)
+  local extra = Inbox.wantTiles and { ["X-PDC-Format"] = TILES } or nil
+  Net.request("GET", "/inbox?since=" .. Inbox.since, nil, function(ok, _, body, headers)
+    if ok then Inbox.receive(body, headers) end
+  end, extra)
 end

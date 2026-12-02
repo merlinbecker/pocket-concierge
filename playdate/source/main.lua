@@ -1,7 +1,9 @@
--- Pocket Concierge: Playdate-Client (Karten, Aktionen, Diktat)
--- A halten = sprechen, A tippen = Aktionen öffnen bzw. im Overlay bestätigen, B = Overlay schließen,
--- ◀ ▶ = Karten blättern, ▲ ▼ und Kurbel = Fokus über die Einträge bzw. Auswahl im Overlay
--- (ohne Einträge scrollt die Kurbel). Bedienung wie Web (Spec 012), Kurbel mit Rastung (Spec 028 A).
+-- Pocket Concierge: Playdate-Client (Karten, Diktat)
+-- Spec 042 (Tile-Raster, view.lua): Tageskarte als Basis, andere Karten als Fenster darüber.
+-- A halten = sprechen, A tippen = Fokusziel aktivieren (abhaken, wieder offen, wählen),
+-- B = Fenster schließen bzw. Diktat beenden, ▲ ▼ und Kurbel = Fokus (läuft um), hohe Fenster scrollen.
+-- Rückfall für alte Server ohne tiles-1 (bis Paket G): renderer.lua mit Overlay „Aktionen“,
+-- ◀ ▶ = Karten blättern (Spec 012, Kurbel mit Rastung Spec 028 A).
 -- Ohne Schlüssel zuerst die Kopplung am Gerät (Spec 037): Adresse eingeben, Code auf /karten/ bestätigen.
 -- Systemmenü: „Neu koppeln“, „Server ändern“.
 
@@ -14,7 +16,9 @@ import "pairing"
 import "recorder"
 import "outbox"
 import "inbox"
-import "renderer"
+import "tiles"
+import "view"
+import "renderer"   -- Rückfall für alte Server (Paket G entfernt ihn)
 
 local HOLD_MS <const> = 250
 local CRANK_STEP <const> = 40   -- Grad je Rastschritt (9 Schritte je Umdrehung)
@@ -29,6 +33,9 @@ local crankAcc = 0
 
 local function current() return Inbox.cards[index] end
 
+-- Tile-Modus: Tilemap geladen und der Server liefert tiles-1 (oder hat noch nicht geantwortet)
+local function tileMode() return Tiles.ready and Inbox.format ~= "alt" end
+
 local function show(i)
   index = math.max(1, math.min(i, #Inbox.cards))
   local c = current()
@@ -37,6 +44,11 @@ local function show(i)
 end
 
 Inbox.onNew = function()
+  if tileMode() then
+    View.dirty = true
+    playdate.sound.synth.new(playdate.sound.kWaveSine):playNote(880, 0.3, 0.08)
+    return
+  end
   local old, focus = current(), state.focus
   show(#Inbox.cards) -- neueste Karte anzeigen
   local c = current()
@@ -45,6 +57,12 @@ Inbox.onNew = function()
 end
 
 Inbox.onDrop = function(card) pendingByCard[card.id] = nil end
+
+Inbox.onFormat = function()
+  pendingByCard, index = {}, 0
+  state = { scroll = 0, focus = 1, actions = nil, pending = {} }
+  View.dirty = true
+end
 
 local function scrollBy(dy)
   local max = math.max(0, (layout.contentHeight or 0) - Renderer.CONTENT + 6)
@@ -103,7 +121,7 @@ local aInOverlay = false   -- A wurde bei offenem Overlay gedrückt: Loslassen b
 
 function playdate.AButtonDown()
   if Pairing.active then return end
-  aInOverlay = state.actions ~= nil
+  aInOverlay = not tileMode() and state.actions ~= nil
   if aInOverlay then return end
   holdTimer = playdate.timer.performAfterDelay(HOLD_MS, function()
     holdTimer = nil
@@ -119,7 +137,7 @@ function playdate.AButtonUp()
   elseif holdTimer then -- kurzer Tipp
     holdTimer:remove()
     holdTimer = nil
-    activate()
+    if tileMode() then View.activate() else activate() end
   else
     Recorder.stop()
   end
@@ -129,25 +147,31 @@ end
 function playdate.BButtonDown()
   if holdTimer then holdTimer:remove(); holdTimer = nil end
   if Recorder.recording then Recorder.stop(); return end
-  state.actions = nil
+  if Pairing.active then return end
+  if tileMode() then View.close() else state.actions = nil end
 end
-function playdate.leftButtonDown() if not state.actions and not Pairing.active then show(index - 1) end end
-function playdate.rightButtonDown() if not state.actions and not Pairing.active then show(index + 1) end end
-function playdate.upButtonDown() if not Pairing.active then step(-1) end end
-function playdate.downButtonDown() if not Pairing.active then step(1) end end
+local function legacy() return not Pairing.active and not tileMode() end
+function playdate.leftButtonDown() if legacy() and not state.actions then show(index - 1) end end
+function playdate.rightButtonDown() if legacy() and not state.actions then show(index + 1) end end
+local function move(d)
+  if Pairing.active then return end
+  if tileMode() then View.step(d) else step(d) end
+end
+function playdate.upButtonDown() move(-1) end
+function playdate.downButtonDown() move(1) end
 
 -- Kurbel: je CRANK_STEP Grad ein Schritt wie ▲ ▼; ohne Einträge und ohne Overlay stufenlos scrollen
 local function crank()
   local change = playdate.getCrankChange()
   if change == 0 or Recorder.recording or Pairing.active then return end
-  if not state.actions and #layout.focusables == 0 then
+  if not tileMode() and not state.actions and #layout.focusables == 0 then
     scrollBy(change)
     return
   end
   if (crankAcc > 0 and change < 0) or (crankAcc < 0 and change > 0) then crankAcc = 0 end -- Richtungswechsel
   crankAcc = crankAcc + change
-  while crankAcc >= CRANK_STEP do crankAcc = crankAcc - CRANK_STEP; step(1) end
-  while crankAcc <= -CRANK_STEP do crankAcc = crankAcc + CRANK_STEP; step(-1) end
+  while crankAcc >= CRANK_STEP do crankAcc = crankAcc - CRANK_STEP; move(1) end
+  while crankAcc <= -CRANK_STEP do crankAcc = crankAcc + CRANK_STEP; move(-1) end
 end
 
 local function footer()
@@ -181,19 +205,26 @@ local function repair(changeServer)
   pendingByCard, index = {}, 0
   state = { scroll = 0, focus = 1, actions = nil, pending = {} }
   Net.unauthorized = false
+  View.dirty = true
   Pairing.begin(changeServer)
 end
 
 Pairing.onDone = function()
   Inbox.nextPoll = 0   -- gleich die Karten des neuen Geräts holen
+  View.dirty = true
 end
+
+-- nach Systemmenü bzw. Pause neu zeichnen
+function playdate.gameWillResume() View.dirty = true end
 
 local function init()
   math.randomseed(playdate.getSecondsSinceEpoch())
   Settings.load()
   Outbox.load()
   Inbox.load()
-  if #Inbox.cards > 0 then show(#Inbox.cards) end
+  if not Tiles.load() then print("Tiles: " .. tostring(Tiles.error)) end
+  Inbox.wantTiles = Tiles.ready
+  if #Inbox.cards > 0 and not tileMode() then show(#Inbox.cards) end
   local menu = playdate.getSystemMenu()
   menu:addMenuItem("Neu koppeln", function() repair(false) end)
   menu:addMenuItem("Server ändern", function() repair(true) end)
@@ -214,6 +245,10 @@ function playdate.update()
     Inbox.update()
   end
   crank()
+  if tileMode() then
+    View.update(footer())
+    return
+  end
   layout = Renderer.draw(current(), state, { index = index, total = #Inbox.cards, info = footer() })
   if state.actions and #layout.actions == 0 then state.actions = nil end
   if #layout.focusables > 0 and state.focus > #layout.focusables then state.focus = #layout.focusables end
