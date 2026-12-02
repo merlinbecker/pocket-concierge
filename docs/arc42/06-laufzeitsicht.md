@@ -232,4 +232,6 @@ Warum so: Wecken während der Pause erzeugt nur Fehlversuche, pauschales Warten 
 
 **Die Nachtwartung** aktualisiert nachts Claude Code und das System und startet den Server bei Bedarf neu. Eine Rolle wird nur neu gestartet, wenn sie im Leerlauf ist, und der Concierge kann alles verschieben. Nach einem Neustart ist der Tresor versiegelt; Rollen bekommen dann sofort eine klare Fehlermeldung statt zu hängen, und der Concierge bittet den Nutzer, ihn zu entsperren.
 
+**Gelöschte Karten** verschwinden auch am Gerät. Geräte speichern ihre Karten lokal und holen sonst nur, was seit ihrem Cursor neu ist; dass der Verteiler eine Karte gelöscht hat, erführen sie so nie. Darum trägt jeder Abruf den Bestand, die Liste der Fassungen, die das Gerät gerade zeigen darf, und der Strom schickt ihn nach dem Verbinden und bei jeder Änderung, spätestens mit dem nächsten Lebenszeichen. Das Gerät wirft alles andere weg. Drückt jemand doch noch auf eine gelöschte Karte, etwa offline, antwortet der Server 410: Die Antwort geht weder an die Eingangs-Queue noch an den Concierge, das Gerät verwirft die Karte und versucht es nicht noch einmal (ADR 80).
+
 **Die Architektur-Seite** baut sich jede Minute neu, aber nur, wenn ein Repo einen neuen Commit hat, und nur aus dem committeten Stand.

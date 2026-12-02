@@ -147,14 +147,16 @@ Ein Aktionen-Overlay gibt es nicht mehr (Entscheidung des Nutzers vom 01.12.): A
     {"id": 812, "key": "heute-2026-12-01", "ansicht": "basis", "r": {"v": 1, "w": 50, "h": 15, "t": ["…"]}},
     {"id": 815, "key": "eingang-ab12", "job": "ab12", "ansicht": "fenster", "r": {"v": 1, "w": 46, "h": 9, "t": ["…"], "fix": [2, 2]}}
   ],
-  "next": 815
+  "next": 815,
+  "bestand": [812, 815]
 }
 ```
 
 - Hülle: `id` (Fassung, `seq`), `key`, `job` (falls vorhanden), `ansicht`, `r` (Raster). Sonst nichts.
 - `ansicht`: `basis` = Tageskarte, `fenster` = alles andere. Ein Fenster ist eine zweite Ansicht über der Basis (Spec 033); `choices` stehen darin als Zeilen.
-- `/events` (SSE): je Ereignis `card` eine Hülle wie oben. Entfernen-Ereignisse und Cursor bleiben, wie sie sind.
-- `POST /interaction`: unverändert.
+- `bestand` (Spec 044): gültige `id`s des Geräts; Hüllen mit anderer `id` verwirft der Client (Vertrag in `specs/023-kartenverteiler/contracts/geraete-api.md`).
+- `/events` (SSE): je Ereignis `card` eine Hülle wie oben, Ereignis `bestand` mit `{"ids": […]}` (Spec 044). Entfernen-Ereignisse und Cursor bleiben, wie sie sind.
+- `POST /interaction`: unverändert; 410 = Karte gelöscht, verwerfen (Spec 044).
 - Caching: Der Server rendert je `(seq, profil, format)` einmal und hält das Ergebnis im Speicher (LRU). Es gibt keinen neuen Endpunkt und kein ETag. Die Auslieferung läuft über den Cursor; ETag bleibt nur beim Bild des Rahmens (Spec 039).
 
 ## 4. Profile

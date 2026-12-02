@@ -66,6 +66,24 @@ def test_parallel_altes_token_wie_bisher_neuer_schluessel_zum_verteiler(server, 
     assert r.status_code == 200 and r.json() == {"job": "i1"}
 
 
+def test_bestand_und_410_gehen_durch(server, karten):
+    """Spec 044: ``bestand`` kommt unverändert beim Gerät an, 410 des Verteilers auch; nichts wird weitergegeben."""
+    v, sock = karten
+    main, c = server(PDC_KARTEN_SOCKET=sock)
+    dev, key = v.create_device("admin", "pd", "playdate")
+    a, b = card(v), card(v)
+    assert c.get("/inbox?since=0", headers={"X-Token": key}).json()["bestand"] == [a["seq"], b["seq"]]
+    v.store.x("DELETE FROM zustellungen WHERE seq=?", (a["seq"],))
+    v.store.x("DELETE FROM fassungen WHERE seq=?", (a["seq"],))
+    v.store.x("DELETE FROM karten WHERE aktuell=?", (a["seq"],))
+    r = c.get(f"/inbox?since={b['seq']}", headers={"X-Token": key})
+    assert r.json() == {"cards": [], "next": b["seq"], "bestand": [b["seq"]]}
+    r = c.post("/interaction", headers={"X-Token": key}, json={"id": "i410", "card": a["seq"], "value": "ja"})
+    assert r.status_code == 410 and r.json()["error"] == "geloescht"
+    assert v.forwarded == []
+    assert not main.q("SELECT 1 FROM jobs WHERE id='i410'")
+
+
 def test_modus_karten_bestandstoken_sperrbar(server, karten):
     v, sock = karten
     main, c = server(PDC_KARTEN_SOCKET=sock, PDC_KARTEN_MODE="karten")

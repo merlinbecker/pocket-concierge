@@ -19,12 +19,13 @@ Ingest (`/rec/*`, `/task-text`) bleibt in pocket-server; `pkd_…`-Schlüssel pr
 
 ```json
 {"cards": [{"v": 1, "id": 1234, "key": "heute-2026-12-01", "job": "…", "ts": 1764570000, "title": "Heute", …}],
- "next": 1234}
+ "next": 1234, "bestand": [1201, 1234]}
 ```
 
 - nur Karten, die diesem Gerät zugestellt wurden, in `seq`-Reihenfolge; `id` = `seq` der Fassung;
 - neue Fassung derselben Karte = neue `id`, gleicher `key` (Client ersetzt);
 - Cursor größer als der höchste eigene (Wechsel vom Bestandsstrom): die letzten 20 zugestellten Fassungen und `next` = höchster eigener Wert;
+- `bestand` (Spec 044): aufsteigende `id`s aller Fassungen, die das Gerät gerade zeigen darf (zugestellt, nicht gelöscht, nicht zurückgehalten); der Client verwirft alles andere. Fehlt das Feld (alter Server, Bestandsweg ohne Kartenverteiler), bleibt alles;
 - nicht interaktive Geräte bekommen Karten ohne `choices`;
 - jeder Abruf setzt „zuletzt gesehen“; nach einer Pause > `PKK_ONLINE_S` (120 s) gilt das Gerät als neu aktiv (Aktivieren, siehe Rollen-API).
 
@@ -42,11 +43,15 @@ data: {…Karte wie beim Abruf…}
 event: entfernt
 data: {"key": "notiz-17", "id": 1200}
 
+event: bestand
+data: {"ids": [1201, 1234]}
+
 : ping
 ```
 
 - Ereignis `card` sofort (≤ 2 s) bei neuer Fassung oder Vormerkung;
 - Ereignis `entfernt`, wenn eine aktuelle Karte dem Gerät nicht mehr zusteht (Typ AUS, Freigabe gesenkt, Fassung vertraulicher);
+- Ereignis `bestand` (Spec 044) nach dem Aufholen und bei jeder Änderung, geprüft bei jeder neuen Fassung und jedem Lebenszeichen (15 s); ohne `id:`, der Cursor bleibt; Bedeutung wie `bestand` beim Abruf;
 - gesperrtes Gerät: Strom endet binnen 5 s;
 - offene Verbindung = Gerät online.
 
@@ -59,7 +64,7 @@ data: {"key": "notiz-17", "id": 1200}
 {"id": "<kennung>", "card": 1234, "action": "choose", "value": "ok"}
 ```
 
-Antworten: `200 {"job": "<kennung>"}`, `200 {"job": …, "already": true}` (doppelt), `200 {"already": "beantwortet"}` (Auswahl schon beantwortet), `403` (Gerät nicht interaktiv), `404` (Karte diesem Gerät nicht zugestellt), `401` (gesperrt, unbekannt).
+Antworten: `200 {"job": "<kennung>"}`, `200 {"job": …, "already": true}` (doppelt), `200 {"already": "beantwortet"}` (Auswahl schon beantwortet), `200 {…, "veraltet": true}` (Abhaken auf einer ersetzten Fassung wirkt auf die aktuelle, Spec 040), `409 veraltet` (Auswahl auf einer ersetzten Fassung), `410 geloescht` (Karte gelöscht oder unbekannt, Spec 044: nichts wird weitergegeben; der Client verwirft die Karte und wiederholt nicht), `403` (Gerät nicht interaktiv), `404` (bestehende Karte diesem Gerät nicht zugestellt), `401` (gesperrt, unbekannt). pocket-server antwortet auf dem Bestandsweg ohne Kartenverteiler ebenfalls 410, wenn die Kartennummer unbekannt ist oder die Eingangs-Queue den Eintrag einer Quittung nicht kennt.
 
 ## Kopplung mit Gerätecode (Geräte mit Anzeige)
 

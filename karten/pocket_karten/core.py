@@ -790,10 +790,20 @@ class Verteiler:
                "JOIN karten k ON k.id=f.karte WHERE z.geraet=? AND z.ergebnis='zugestellt' ")
         if since > top:   # Cursor aus der Zukunft (z. B. Wechsel vom Bestandsstrom): letzte Karten, gültiger Cursor
             rows = list(reversed(self.store.q(sql + "ORDER BY f.seq DESC LIMIT ?", (dev["id"], limit))))
-            return {"cards": [self.card_out(r, dev, fmt, profil) for r in rows], "next": top}
+            return {"cards": [self.card_out(r, dev, fmt, profil) for r in rows], "next": top,
+                    "bestand": self.bestand(dev["id"])}
         rows = self.store.q(sql + "AND f.seq>? ORDER BY f.seq LIMIT ?", (dev["id"], since, limit))
         return {"cards": [self.card_out(r, dev, fmt, profil) for r in rows],
-                "next": rows[-1]["seq"] if rows else since}
+                "next": rows[-1]["seq"] if rows else since, "bestand": self.bestand(dev["id"])}
+
+    def bestand(self, dev_id: str) -> list[int]:
+        """Spec 044: Fassungen, die dieses Gerät gerade zeigen darf (aufsteigend). Alles andere verwirft der Client.
+
+        Seit ADR 79 gibt es je Gerät und Karte nur eine Zustellung; zurückgehaltene, entfernte und gelöschte
+        Fassungen fehlen hier, also auch alles, was ``aufbewahrung`` aufgeräumt hat."""
+        return [r["seq"] for r in self.store.q(
+            "SELECT z.seq FROM zustellungen z JOIN fassungen f ON f.seq=z.seq "
+            "WHERE z.geraet=? AND z.ergebnis='zugestellt' ORDER BY z.seq", (dev_id,))]
 
     # ================= Präsenz und Aktivieren =================
 
@@ -1034,7 +1044,10 @@ class Verteiler:
             row = self._superseded(seq, dev["id"])
             if row is None:
                 raise KartenError(404, "karte", "Karte diesem Gerät nicht zugestellt")
-            if not row or action == "choose":
+            if not row:
+                # Spec 044: Karte gelöscht oder nie gewesen: nichts weitergeben, Gerät verwirft sie (410)
+                raise KartenError(410, "geloescht", "Karte gibt es nicht mehr")
+            if action == "choose":
                 # Auswahl auf einer ersetzten Fassung beantwortet eine Frage, die so nicht mehr steht
                 raise KartenError(409, "veraltet", "Karte inzwischen ersetzt")
             stale = True   # Abhaken wirkt ohnehin auf die aktuelle Fassung (mark_item)
@@ -1082,12 +1095,12 @@ class Verteiler:
 
     def _superseded(self, seq: int, dev_id: str):
         """Nachtrag Spec 040: Antwort auf eine gelöschte oder nicht mehr zugestellte Fassung. Rückgabe: Zeile der
-        aktuellen Fassung (wie in ``interaction``), ``{}`` = veraltet (Karte weg), ``None`` = nie zugestellt."""
+        aktuellen Fassung (wie in ``interaction``), ``{}`` = Karte gelöscht oder unbekannt (Spec 044: 410),
+        ``None`` = Karte besteht, wurde diesem Gerät aber nie zugestellt (404)."""
         hit = (self.store.one("SELECT karte FROM fassungen WHERE seq=?", (seq,))
                or self.store.one("SELECT karte FROM abgeloest WHERE seq=?", (seq,)))
         if not hit:
-            top = self.store.one("SELECT seq FROM sqlite_sequence WHERE name='fassungen'")
-            return {} if top and 0 < seq <= top["seq"] else None
+            return {}
         row = self.store.one("SELECT f.*, k.id kid, k.quelle, k.typ, k.schluessel, k.aktuell, k.thema FROM karten k "
                              "JOIN fassungen f ON f.seq=k.aktuell WHERE k.id=?", (hit["karte"],))
         if not row:

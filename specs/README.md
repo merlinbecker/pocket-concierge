@@ -57,3 +57,4 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 | [041](041-nur-heute/spec.md) | Nur noch die Tageskarte (Abschluss als Phase „abend“) | umgesetzt | – | Nur `heute` für alle Geräte; Abendkarte und `day-summary` entfallen, der Abschluss wird Phase `abend`. |
 | [042](042-tilemap-raster/spec.md) | Karten als Tile-Raster | umgesetzt (G später) | – | Server rendert ein Raster aus Tile-IDs, Geräte zeichnen nur Tiles, das PicPak-Bild entsteht aus der Tilemap. |
 | [043](043-tageskarte-vorschau/spec.md) | Tageskarte als Vorschau auf /karten/ | umgesetzt | – | Aktuelle Tageskarte je Profil als Bild aus der Tilemap, Zellgitter mit Tile-Angaben; Nachtrag: ganzes Tileset je Farbvariante und Stil. |
+| [044](044-bestand-abgleich/spec.md) | Bestandsabgleich, gelöschte Karten sind 410 | umgesetzt | – | Abruf und Strom tragen den Bestand, Geräte verwerfen gelöschte Karten; Antworten darauf ergeben 410 und gehen nirgends hin. |

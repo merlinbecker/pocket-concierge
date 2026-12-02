@@ -94,3 +94,18 @@ def test_spiegel_mit_ziel(server, karten, monkeypatch):  # noqa: F811
     main.karten_mirror("j1", {"title": "x"}, "gabc")
     main.karten_mirror("j2", {"title": "x"}, "../x")
     assert calls == ["/v1/karten?job=j1&an_geraet=gabc", "/v1/karten?job=j2"]
+
+
+def test_knopf_auf_unbekannter_quittung_ist_410_nicht_in_der_queue(server, eingang):  # noqa: F811
+    """Spec 044: Quittung zu einem Eintrag, den die Queue nicht kennt, bzw. auf eine Karte, die es nicht gibt:
+    410, kein neuer Eintrag in der Queue, kein Auftrag an den Concierge."""
+    svc, esock = eingang
+    main, c = server(PDC_EINGANG_MODE="queue", PDC_EINGANG_SOCKET=esock)
+    main.emit("j9", {"v": 1, "title": "Abgelegt", "kind": "status", "key": "eingang-gibtesnicht",
+                     "elements": [], "choices": [{"label": "Parken", "value": "eingang:parken"}]}, mirror=False)
+    seq = c.get("/inbox?since=0").json()["cards"][-1]["id"]
+    before = svc.queue.listing("", "", True)
+    assert c.post("/interaction", json={"id": "k9", "card": seq, "value": "eingang:parken"}).status_code == 410
+    assert c.post("/interaction", json={"id": "k8", "card": seq + 1000, "value": "eingang:parken"}).status_code == 410
+    assert svc.queue.listing("", "", True) == before
+    assert not main.q("SELECT 1 FROM jobs WHERE id IN ('k8', 'k9')")

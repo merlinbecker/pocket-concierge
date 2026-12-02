@@ -163,7 +163,7 @@ def test_quota_karte_waechst_nicht(make):
 
 def test_antwort_auf_alte_fassung(make):
     """Gerät zeigt noch eine ältere Fassung: Abhaken wirkt auf die aktuelle (``veraltet``), eine Auswahl ist
-    veraltet (409), eine ganz gelöschte Karte auch; nie zugestellt bleibt 404. Nie ein Absturz."""
+    veraltet (409); eine ganz gelöschte oder unbekannte Karte ist 410 (Spec 044); nie zugestellt bleibt 404."""
     v = make(token="")
     pd, key = v.create_device("admin", "PD", "playdate")
     dev = v.device_by_key(key)
@@ -184,17 +184,17 @@ def test_antwort_auf_alte_fassung(make):
     with pytest.raises(KartenError) as e:
         v.interaction(v.device_by_key(okey), {"id": "c5", "card": q1["seq"], "value": "ja"})
     assert e.value.status == 404 and other
-    v.store.x("DELETE FROM abgeloest")            # Zuordnung abgelaufen (48 h) oder Karte weg
+    v.store.x("DELETE FROM abgeloest")            # Zuordnung abgelaufen (48 h) oder Karte weg: Spec 044, 410
     with pytest.raises(KartenError) as e:
         v.interaction(dev, {"id": "c3", "card": q1["seq"], "action": "check", "item": "t1"})
-    assert e.value.status == 409
+    assert e.value.status == 410 and e.value.code == "geloescht"
     with pytest.raises(KartenError) as e:
         v.interaction(dev, {"id": "c4", "card": 99999, "value": "ja"})
-    assert e.value.status == 404
+    assert e.value.status == 410
     c = TestClient(create_role_app(v, identify=lambda _r: "dienst:pocket-server"))
     res = c.post("/v1/geraet/interaktion", headers={"X-PKK-Schluessel": key},
                  json={"id": "c6", "card": q1["seq"], "action": "choose", "value": "ja"})
-    assert res.status_code == 409 and "veraltet" in res.text
+    assert res.status_code == 410 and "geloescht" in res.text   # Zuordnung weg: Spec 044
 
 
 def test_jetzt_entfaellt_auch_ohne_alte_fassung(make):

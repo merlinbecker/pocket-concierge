@@ -268,6 +268,23 @@
     show();
   }
 
+  // Spec 044: Bestand des Servers (gültige Fassungen dieses Geräts); alles andere verwerfen. Ohne Feld (alter
+  // Server, Bestandsweg ohne Kartenverteiler) bleibt alles, wie es ist.
+  function applyBestand(ids) {
+    if (!Array.isArray(ids)) return;
+    const keep = new Set(ids);
+    const gone = state.cards.filter((c) => !keep.has(c.id));
+    if (gone.length) forget(gone);
+  }
+
+  function forget(gone) {
+    for (const c of gone) { delete state.pending[c.id]; delete state.tpend[c.id]; }
+    const before = current();
+    state.cards = state.cards.filter((c) => !gone.includes(c));
+    store.set(KEYS[state.mode][0], state.cards);
+    if (current() !== before) show(); else draw();
+  }
+
   // ---------- Server ----------
 
   async function api(method, path, body, extra, raw) {
@@ -322,6 +339,7 @@
             else if (ln.startsWith("data: ")) data += ln.slice(6);
           }
           if (event === "card" && data) { try { addCards([JSON.parse(data)]); } catch (_) { /* kaputtes Ereignis */ } }
+          if (event === "bestand" && data) { try { applyBestand(JSON.parse(data).ids); } catch (_) { /* kaputt */ } }
         }
       }
       throw new Error("Strom beendet");
@@ -344,6 +362,7 @@
           if (setMode(r.headers)) continue;
           const res = await r.json();
           addCards(res.cards);
+          applyBestand(res.bestand);
           if (res.cards.length < 20) break;
         }
       } catch (_) { /* nächster Versuch */ }
@@ -368,7 +387,14 @@
     try {
       await withRetry(() => api("POST", "/interaction", JSON.stringify(payload), { "Content-Type": "application/json" }), 6);
       setInfo(`gesendet: ${label}`, 5000);
-    } catch (e) { setInfo(`nicht gesendet (${e.message})`); }
+    } catch (e) {
+      if (e.message === "HTTP 410") {   // Spec 044: Karte gibt es nicht mehr: verwerfen, nicht wiederholen
+        forget(state.cards.filter((c) => c.id === payload.card));
+        setInfo("Karte nicht mehr aktuell", 5000);
+        return;
+      }
+      setInfo(`nicht gesendet (${e.message})`);
+    }
   }
 
   // A bzw. Enter: Aktionen öffnen; im offenen Overlay die gewählte Aktion ausführen (Spec 012).

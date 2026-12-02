@@ -117,3 +117,4 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 77 | Nur noch die Tageskarte | 2026-12-01 | Abschluss als Phase „abend“ derselben Karte. | gilt (Kapitel 9) |
 | 78 | Die Tilemap ist das einzige Medium | 2026-12-01 | Ein Renderer im Server, Geräte setzen nur Tiles, Rahmenbild aus dem Raster. | gebaut für Server, Rahmen und Playdate; Web und R1 folgen (Kapitel 9) |
 | 79 | Der Kartenverteiler hortet nichts | 2026-12-02 | Je Karte nur die aktuelle Fassung, letzte Tageskarte, Fenster bis zur Antwort; Archiv ist das Tagebuch. | gilt (Kapitel 9), ersetzt 76 |
+| 80 | Geräte gleichen ihren Bestand ab, gelöschte Karten sind 410 | 2026-12-02 | Abruf und Strom tragen die gültigen Fassungen, Geräte verwerfen den Rest; Antworten auf gelöschte Karten gehen nirgends hin. | gilt (Spec 044) |
