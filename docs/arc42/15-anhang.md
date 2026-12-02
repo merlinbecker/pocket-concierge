@@ -71,7 +71,7 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 31 | Tiles und Schrift im Playdate-Format | 2026-11-28 | Grafik als Dateien, die der Playdate ohne Umwandlung lädt. | gilt; Quelle ist das HansDither-Projekt (78) |
 | 32 | Frontdoor als eigene nginx-Instanz | 2026-11-29 | Ein Eingang mit Prüfung vor jeder Seite. | gilt; geändert durch 40, 45 |
 | 33 | Quota passiv aus drei Quellen | 2026-11-29 | Limit-Meldung, Terminal, Statuszeile. | gilt (Kapitel 9) |
-| 34 | Aktionen-Overlay statt Knöpfen | 2026-11-29 | A öffnet ein Menü für Auswahl und Abhaken. | ersetzt durch 78 (Web und R1 bis zu ihrer Umstellung) |
+| 34 | Aktionen-Overlay statt Knöpfen | 2026-11-29 | A öffnet ein Menü für Auswahl und Abhaken. | ersetzt durch 78 |
 | 35 | Feste Layouts als DSL-Form | 2026-11-30 | Der Agent liefert Daten, der Server gestaltet die Tageskarte. | gilt; Abendlayout seit 77 nur Altlast |
 | 36 | Kartenprofil für den Bilderrahmen | 2026-11-30 | Der Server zeichnet das Bild für den Rahmen. | geändert durch 54 und 78 (Bild aus dem Raster) |
 | 37 | Rechte-Broker vor OpenBao | 2026-11-30 | Geheimnisse nur im Tresor, Nutzung stellvertretend. | gilt (Kapitel 9) |

@@ -68,4 +68,4 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme auf dem Playdate | schrittweise oder in C |
 | Pixel-Editor als Quelle der Tilemap | Ein verschobenes Tile ändert die Nummern im Raster | Tiles bleiben an ihrem Platz, Neues nur in freie Felder; Importwerkzeug prüft |
 | Playdate mit älterer Tilemap als der Server | Neue Zeichen erscheinen als leere Zellen | neue Tiles nur in freie Felder, ein verschobenes Tile erhöht die Formatversion |
-| Web und R1 noch auf dem alten Renderer | Bis Paket D fertig ist, sehen Browser und R1 eine andere Darstellung als Playdate und Rahmen | Formatweiche, Umstellung als nächster Schritt |
+| Rückfall auf das alte Format | Fehlt einem Gerät das neue Format, zeichnet es mit dem alten Renderer und sieht anders aus | Spalte „Format“ auf der Kartenseite zeigt es; Altformat entfällt erst, wenn kein Gerät es mehr abruft |

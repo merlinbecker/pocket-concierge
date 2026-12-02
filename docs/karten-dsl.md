@@ -84,7 +84,7 @@ Ohne Formatänderung der DSL (Spec 042). Verbindlich ist der Vertrag [`specs/042
 - **Text**: `*fett*` setzt die fette Schrift, `_kursiv_` wird normal gesetzt; Erledigtes zeigt das Kästchen „erledigt“ statt Durchstreichen. Zeichen außerhalb der Schrift erscheinen ohne Akzent oder als `U+FFFD`.
 - **Formatweiche**: Ein Gerät, das Raster versteht, sendet `X-PDC-Format: tiles-1` und bekommt Hüllen (`id`, `key`, `job`, `ansicht`, Raster `r`) statt Karten. Ohne den Kopf liefert der Server weiter Karten-JSON mit Rückfall-`elements` (**Altformat**). Für den Agenten ändert sich nichts.
 
-| Taste | Playdate (ab Version 0.5) | R1 (folgt) | Web (folgt) |
+| Taste | Playdate (ab Version 0.5) | R1 | Web |
 | --- | --- | --- | --- |
 | Fokus | ▲ ▼, Kurbel; läuft um | Rad, läuft um | ↑ ↓ |
 | Aktivieren (abhaken, wählen) | A kurz | Seitentaste | A oder Enter, Klick |
@@ -93,7 +93,7 @@ Ohne Formatänderung der DSL (Spec 042). Verbindlich ist der Vertrag [`specs/042
 
 ### Altformat: Aktionen-Overlay (bis zur Umstellung aller Geräte)
 
-Clients, die noch Karten-JSON zeichnen – Web und R1 bis zu ihrer Umstellung (Spec 042, Paket D) und Playdate-Builds vor 0.5 –, zeigen `choices` und das Abhaken weiter in einem Overlay „Aktionen“ (Spec 012): A öffnet es, ein ausgewählter Checklisten-Eintrag ist vorgewählt (Abhaken = A, A), B schließt. Layout-Karten zeigen alte Playdate-Builds über ihre Rückfall-`elements`. Das Altformat mit Overlay, `server/web/render.js`, `server/picpak.py` und `playdate/source/renderer.lua` entfällt, wenn kein Gerät mehr ohne `tiles-1` abruft und der Nutzer zustimmt (Paket G).
+Clients, die noch Karten-JSON zeichnen – Playdate-Builds vor 0.5 und Web oder R1 gegen einen Server ohne `tiles-1` –, zeigen `choices` und das Abhaken weiter in einem Overlay „Aktionen“ (Spec 012): A öffnet es, ein ausgewählter Checklisten-Eintrag ist vorgewählt (Abhaken = A, A), B schließt. Layout-Karten zeigen alte Playdate-Builds über ihre Rückfall-`elements`. Das Altformat mit Overlay, `server/web/render.js`, `server/picpak.py` und `playdate/source/renderer.lua` entfällt, wenn kein Gerät mehr ohne `tiles-1` abruft und der Nutzer zustimmt (Paket G).
 
 Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche: ganzzahlige Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos ohne Glättung (Spec 012).
 

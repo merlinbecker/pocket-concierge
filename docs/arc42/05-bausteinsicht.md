@@ -61,7 +61,7 @@ Das Bild zeigt, warum Geheimnisse und root-Rechte eigene Kennungen bekommen: Die
 
 Die Clients sind dünn. Sie nehmen Sprache, Text und Tasten auf, legen jede Eingabe zuerst in einen eigenen Ausgangspuffer und schicken sie im Hintergrund los. Angezeigt wird, was der Server liefert. Der Browser bekommt neue Karten per Push, Playdate und Bilderrahmen fragen ab. Der Rabbit R1 ist eine kleine Webseite in der WebView des Geräts, die der Server selbst ausliefert.
 
-Gezeichnet wird nur noch mit Tiles aus der gemeinsamen Tilemap. Der Playdate setzt seit Version 0.5 die Tiles, die der Server ihm als Raster schickt, und invertiert für den Fokus; eigene Zeichenlogik hat er nicht mehr. Nur wenn ein Server das neue Format noch nicht kennt oder die Tilemap nicht lädt, zeichnet er wie bisher mit seinem alten Code. Der Bilderrahmen bekommt ein Bild, das der Server aus demselben Raster erzeugt. Web und R1 zeichnen noch mit dem bisherigen Renderer im Browser; sie folgen als Nächstes und werden dann ebenso zu reinen Tile-Setzern.
+Gezeichnet wird nur noch mit Tiles aus der gemeinsamen Tilemap. Der Playdate setzt seit Version 0.5 die Tiles, die der Server ihm als Raster schickt, und invertiert für den Fokus; eigene Zeichenlogik hat er nicht mehr. Nur wenn ein Server das neue Format noch nicht kennt oder die Tilemap nicht lädt, zeichnet er wie bisher mit seinem alten Code. Der Bilderrahmen bekommt ein Bild, das der Server aus demselben Raster erzeugt. Web und R1 sind ebenso reine Tile-Setzer: Sie zeichnen dasselbe Raster in ein Canvas, der R1 in der Farbvariante Leuchtorange, und fallen nur ohne neues Format auf ihren alten Renderer zurück.
 
 ### Tilemap
 

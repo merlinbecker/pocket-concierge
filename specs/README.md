@@ -6,7 +6,7 @@ Stand 2026-12-02. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere T
 
 Es gibt nur noch eine Karte, die Tageskarte `heute`, und zwar für alle Geräte. Die Abendkarte und das Layout `day-summary` entfallen; der Abschluss am Abend ist eine Ansicht derselben Karte in der Phase `abend` (Spec 041). Die Tilemap ist das einzige Medium: Der Server rendert jede Karte zu einem Raster aus Tile-IDs, die Geräte zeichnen nur noch Tiles, das Bild für den Bilderrahmen entsteht ebenfalls aus der Tilemap, und das Aktionsmenü fällt weg (Spec 042; gebaut für Server, Bilderrahmen und Playdate, Web und R1 folgen). Karten werden geprüft, wenn sich ein Gerät meldet, nicht nach einem Timer; der Concierge wird nie von selbst tätig, einen eigenen Wecker für ihn gibt es nicht (Spec 039, Spec 038 verworfen). Zwischen Tailnet und außen gibt es für den Eigentümer keinen Unterschied mehr: Wer als GitHub-Eigentümer angemeldet ist, darf im Broker und im Kartenverteiler alles (Spec 034, 040). Die Eingangs-Queue hat Vorrang vor allem anderen (Spec 024). Karteninhalte bleiben 7 Tage, Bilder werden nicht gespeichert (Spec 040).
 
-Spec 042 ist teilweise umgesetzt: Import der Tilemap, Renderer, Auslieferung mit Formatweiche, Bild des Rahmens und Playdate (Pakete A, B, C, E) und die Doku (F) sind gebaut; Web und R1 (Paket D) folgen, das Aufräumen des Altformats (G) kommt später mit Zustimmung des Nutzers. Spec 041 ist seit dem Abend des 01.12. auf `main`.
+Spec 042 ist umgesetzt: Import der Tilemap, Renderer, Auslieferung mit Formatweiche, Bild des Rahmens, Playdate, Web und R1 (Pakete A–F); das Entfernen des Altformats (G) folgt mit Zustimmung des Nutzers. Spec 041 ist seit dem Abend des 01.12. auf `main`.
 
 ## Alle Specs
 
@@ -55,4 +55,4 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 | [039](039-karte-bei-abruf/spec.md) | Karte bei Abruf prüfen | teilweise umgesetzt | – | Karte bei jeder Gerätemeldung prüfen, Bilderrahmen holt sein Bild selbst. |
 | [040](040-karten-aufraeumen/spec.md) | Kartenverteiler aufräumen (Matrix, Rechte von außen, Aufbewahrung) | umgesetzt | – | Kartenverteiler aufräumen: Matrix, Rechte von außen, 7 Tage ohne Bilder. |
 | [041](041-nur-heute/spec.md) | Nur noch die Tageskarte (Abschluss als Phase „abend“) | umgesetzt | – | Nur `heute` für alle Geräte; Abendkarte und `day-summary` entfallen, der Abschluss wird Phase `abend`. |
-| [042](042-tilemap-raster/spec.md) | Karten als Tile-Raster | teilweise umgesetzt (D folgt) | – | Server rendert ein Raster aus Tile-IDs, Geräte zeichnen nur Tiles, das PicPak-Bild entsteht aus der Tilemap. |
+| [042](042-tilemap-raster/spec.md) | Karten als Tile-Raster | umgesetzt (G später) | – | Server rendert ein Raster aus Tile-IDs, Geräte zeichnen nur Tiles, das PicPak-Bild entsteht aus der Tilemap. |

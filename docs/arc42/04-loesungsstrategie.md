@@ -33,7 +33,7 @@ Die Geräte sind so verschieden, dass jede Logik auf dem Gerät mehrfach gebaut 
 
 Seit dem 01.12. gibt es nur noch eine Karte, die Tageskarte „heute“. Abends wird sie zur Abschluss-Ansicht mit Erledigtem und Verschobenem; eine eigene Abendkarte gibt es nicht mehr. Antworten und Rückfragen liegen als Fenster über der Tageskarte. Das macht die Geräte ruhig und den Kartenverteiler einfach.
 
-**Die Tilemap ist das einzige Darstellungsmittel.** Der Server rendert jede Karte je Geräteprofil zu einem Raster aus Tile-Nummern, die Geräte setzen nur noch Tiles. Auch das Bild für den Bilderrahmen entsteht aus diesem Raster. Damit gibt es nur noch einen Renderer statt drei, und kein Gerät zeichnet Schrift oder Formen an der gemeinsamen Tilemap vorbei. Gebaut sind Renderer, Auslieferung, Bilderrahmen und Playdate; Web und R1 folgen. Alte Geräte bekommen weiter das bisherige Format, bis der Nutzer es abschaltet ([Kapitel 8](08-querschnittliche-konzepte.md#tilemap-als-einziges-medium)).
+**Die Tilemap ist das einzige Darstellungsmittel.** Der Server rendert jede Karte je Geräteprofil zu einem Raster aus Tile-Nummern, die Geräte setzen nur noch Tiles. Auch das Bild für den Bilderrahmen entsteht aus diesem Raster. Damit gibt es nur noch einen Renderer statt drei, und kein Gerät zeichnet Schrift oder Formen an der gemeinsamen Tilemap vorbei. Gebaut sind Renderer, Auslieferung, Bilderrahmen, Playdate, Web und R1. Alte Geräte bekommen weiter das bisherige Format, bis der Nutzer es abschaltet ([Kapitel 8](08-querschnittliche-konzepte.md#tilemap-als-einziges-medium)).
 
 ## Der Agent wird nie von selbst tätig
 
