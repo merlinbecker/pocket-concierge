@@ -1,5 +1,8 @@
 # Feature Specification: Web-UI als erster Geräte-POC
 
+> **Status:** umgesetzt, teils ersetzt durch Spec 033 und 042 · Stand 2026-12-01  
+> Die Web-UI als Gerät gilt. Sie zeigt nur noch eine Ansicht mit Fenster ([Spec 033](../033-eine-ansicht/spec.md)) und zeichnet künftig nur das Tile-Raster (Spec 042); den Zugang regeln Spec 011, 015 und 034.
+
 **Feature Branch**: `main` (kein eigener Branch, wie Spec 001)
 
 **Created**: 2026-11-28

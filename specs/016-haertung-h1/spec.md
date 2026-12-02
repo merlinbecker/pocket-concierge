@@ -1,5 +1,8 @@
 # Feature Specification: Härtung H1 – Agenten ohne allgemeines sudo, privilegierte Aktionen über den Broker
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt, standardmäßig aus; Einschalten bleibt ein Schritt des Nutzers.
+
 **Feature Branch**: `main`
 
 **Created**: 2026-11-30 (Skizze), ausgearbeitet 2026-11-30

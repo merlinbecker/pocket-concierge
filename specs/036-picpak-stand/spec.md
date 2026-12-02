@@ -1,5 +1,8 @@
 # Feature Specification: „Stand HH:MM“ in der Fußzeile des Bilderrahmens
 
+> **Status:** umgesetzt · Stand 2026-12-01  
+> Gilt; mit Spec 042 entsteht auch die Fußzeile aus der Tilemap.
+
 **Feature Branch**: `picpak-stand` | **Created**: 2026-12-01 | **Status**: Gebaut
 
 **Input**: Wunsch des Nutzers (über den Concierge, 01.12.): „In der Fußzeile rechts die Uhrzeit des Uploads anzeigen (z. B. ‚Stand 13:00‘), damit man sieht, wie alt das Bild ist. Links bleibt ‚+n weitere‘. Zeit = Zeitpunkt des Renderns für den Upload (Ortszeit), nicht der Karte. Gleiches gern auf R1 (falls Platz), Web/Playdate nicht nötig.“

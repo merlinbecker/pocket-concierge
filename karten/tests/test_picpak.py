@@ -11,8 +11,7 @@ def setup(make, mode="schatten", profile=None, clock=None):
     clock = clock or Clock()
     v = make(token="", picpak=mode, clock=clock)
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
-    for t in ("heute", "abend"):
-        v.set_matrix("admin", t, dev, True)
+    v.set_matrix("admin", "heute", dev, True)
     v.update_device("admin", dev, aktualisierung=profile or {"art": "live"})
     return v, dev, FrameAdapter(v), clock
 
@@ -90,14 +89,12 @@ def test_keine_freigabe_einmal_anfragen_und_melden(make):
 
 def test_zeitplan_mit_rotation(make):
     clock = Clock(dt.datetime(2025, 12, 1, 11, 0, tzinfo=dt.timezone.utc).timestamp())   # 12:00 Ortszeit
-    profile = {"art": "zeitplan", "zeiten": ["12:30", "18:00"], "rotation": ["heute", "abend"],
+    profile = {"art": "zeitplan", "zeiten": ["12:30", "18:00"], "rotation": ["heute"],
                "sofort_bei_abhaken": False}
     v, dev, fa, clock = setup(make, "upload", profile, clock)
     v.runner.answers["http"] = (0, "HTTP 200\n", b"{}")
     day = today(v)
     v.ingest("rolle:concierge", json.dumps(day_card(day)).encode())
-    v.ingest("rolle:concierge", json.dumps({"layout": "day-summary", "day": {"date": day, "done": [
-        {"id": "d1", "s": "fertig"}]}}).encode())
     clock.tick(6)
     fa.step()
     assert len(uploads(v)) == 1                   # erster Start: eine Karte zeigen
@@ -111,34 +108,33 @@ def test_zeitplan_mit_rotation(make):
 
 
 def test_vorgabe_picpak_heute_und_abschluss(make):
-    """Spec 023/030 (Vorgabe des Nutzers 2026-12-01): PicPak mit Tageskarte, Abendkarte nur als Abschluss."""
+    """Spec 023/030/041: PicPak nur mit der Tageskarte; Abschluss = Tageskarte in Phase abend."""
     from pocket_karten.core import ARTS, PICPAK_TYPES
-    assert PICPAK_TYPES == ("heute", "abend")
-    assert ARTS["picpak"][3]["rotation"] == ["heute"] and ARTS["picpak"][3]["abschluss"] == "abend"
+    assert PICPAK_TYPES == ("heute",)
+    assert ARTS["picpak"][3]["rotation"] == ["heute"] and ARTS["picpak"][3]["abschluss"] == "heute"
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
     on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
-    assert on == {"heute", "abend"}
+    assert on == {"heute"}
 
 
 def test_migration_setzt_bestehende_picpak_auf_heute(make):
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
-    v.set_matrix("admin", "abend", dev, True)
     v.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES ('antwort', ?, 1)", (dev,))   # Altbestand
     v.update_device("admin", dev,
                     aktualisierung={"art": "zeitplan", "zeiten": ["05:30"], "rotation": ["heute", "abend"]})
     v.store.x("DELETE FROM meta WHERE k='picpak_nur_heute'")
     v._picpak_only_today()
     on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
-    assert on == {"heute", "abend"}
+    assert on == {"heute"}
     assert json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])["rotation"] == ["heute"]
     assert v.store.meta("picpak_nur_heute")
 
 
 def test_stuendlich_mit_abschluss_und_phase(make):
-    """Spec 030: Standardprofil lädt stündlich hoch (nur bei neuem Bild), Abendkarte nur zum Abschluss um 19:00,
-    Karte ohne eigene Tagesphase bekommt die Phase der Ansicht."""
+    """Spec 030/041: Standardprofil lädt stündlich hoch (nur bei neuem Bild), um 19:00 Abschluss: Auftrag an den
+    Concierge, kurz warten, dann die Tageskarte in Phase abend mit Erledigtem."""
     from pocket_karten.core import PICPAK_PROFILE
     assert PICPAK_PROFILE["zeiten"][0] == "05:30" and PICPAK_PROFILE["zeiten"][-1] == "19:00"
     assert len(PICPAK_PROFILE["zeiten"]) == 15 and PICPAK_PROFILE["sofort_bei_abhaken"] is False
@@ -164,15 +160,22 @@ def test_stuendlich_mit_abschluss_und_phase(make):
 
     at(8)
     assert len(uploads(v)) == 2                   # 08:00: neuester Stand
-    v.ingest("rolle:concierge", json.dumps({"layout": "day-summary", "day": {"date": day, "done": [
-        {"id": "d1", "s": "fertig"}]}}).encode())
     at(9)
     at(18)
-    assert len(uploads(v)) == 2                   # gleiches Bild, Abendkarte tagsüber nicht
-    at(19)
-    assert len(uploads(v)) == 3                   # Abschluss: Abendkarte
+    assert len(uploads(v)) == 2                   # gleiches Bild
+    clock.t = local(19, 0)
+    fa.step()
+    assert len(uploads(v)) == 2                   # Abschluss angefordert, wartet auf den Concierge
+    assert any("Abschluss für heute-" in c[-1] for c in v.runner.inbox())
+    closing = day_card(day)
+    closing["day"]["done"] = [{"s": "fertig"}]
+    v.ingest("rolle:concierge", json.dumps(closing).encode())
+    for _ in range(2):
+        clock.tick(6)
+        fa.step()
+    assert len(uploads(v)) == 3                   # Abschluss: Tageskarte in Phase abend
     fs = json.loads(v.store.one("SELECT zustand FROM upload_zustand WHERE geraet=?", (dev,))["zustand"])
-    assert fs["card"].startswith("abend-") and fs["slot_open"] == 0
+    assert fs["card"].startswith("heute-") and fs["slot_open"] == 0
 
 
 def test_migration_setzt_bestehende_picpak_auf_standardprofil(make):
@@ -180,9 +183,9 @@ def test_migration_setzt_bestehende_picpak_auf_standardprofil(make):
     v = make(token="", picpak="schatten")
     dev, _ = v.create_device("admin", "Rahmen", "picpak", zugang="rahmen-beispiel", freigabe="offen")
     v.update_device("admin", dev, aktualisierung={"art": "live"})
-    v.set_matrix("admin", "abend", dev, False)
+    v.set_matrix("admin", "heute", dev, False)
     v.store.x("DELETE FROM meta WHERE k='picpak_stuendlich'")
     v._picpak_fixed_times()
     prof = json.loads(v.store.one("SELECT aktualisierung FROM geraete WHERE id=?", (dev,))["aktualisierung"])
     on = {r["typ"] for r in v.store.q("SELECT typ FROM matrix WHERE geraet=? AND an=1", (dev,))}
-    assert prof == PICPAK_PROFILE and on == {"heute", "abend"} and v.store.meta("picpak_stuendlich")
+    assert prof == PICPAK_PROFILE and on == {"heute"} and v.store.meta("picpak_stuendlich")

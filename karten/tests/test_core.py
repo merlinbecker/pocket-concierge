@@ -31,7 +31,7 @@ def test_vertraulich_nie_auf_offenem_geraet(make):
     pp, _ = device(v, "picpak", "offen")
     a = ingest(v, day_card(), typ="heute")
     assert own(v, a["zugestellt"]) == {pd, pp}
-    b = ingest(v, {"title": "Notiz", "elements": [{"t": "text", "s": "privat"}]}, typ="abend",
+    b = ingest(v, {"title": "Notiz", "elements": [{"t": "text", "s": "privat"}]}, typ="heute",
                vertraulichkeit="vertraulich")
     assert own(v, b["zugestellt"]) == {pd}
     assert b["zurueckgehalten"][pp] == "vertraulichkeit"
@@ -57,7 +57,7 @@ def test_neuer_typ_ist_overlay(make):
     r = ingest(v, {"title": "Wetter", "elements": [{"t": "text", "s": "sonnig"}]}, typ="wetter")
     assert own(v, r["zugestellt"]) == {pd} and r["zurueckgehalten"][pp] == "typ-aus"
     assert v.store.one("SELECT 1 FROM typen WHERE name='wetter'")
-    assert [t["name"] for t in v.overview()["typen"]] == ["abend", "heute"]
+    assert [t["name"] for t in v.overview()["typen"]] == ["heute"]
     assert "wetter" in [t["name"] for t in v.overview()["overlays"]]
 
 

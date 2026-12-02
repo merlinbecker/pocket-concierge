@@ -52,30 +52,34 @@ def test_startzeit_im_rahmentag():
 
 
 def test_regeln_mit_startzeit():
-    rules, starts = parse_rules("heute=heute-{T},abend=abend-{T}@19:00")
-    assert rules == {"heute": "heute-{T}", "abend": "abend-{T}"} and starts == {"abend": "19:00"}
+    rules, starts = parse_rules("heute=heute-{T},abschluss=heute-{T}@19:00")
+    assert rules == {"heute": "heute-{T}", "abschluss": "heute-{T}"} and starts == {"abschluss": "19:00"}
     assert parse_rules("heute=heute-{T}") == ({"heute": "heute-{T}"}, {})
-    assert parse_rules("kaputt,=x,abend=abend-{T}@25:00") == ({"abend": "abend-{T}"}, {})
+    assert parse_rules("kaputt,=x,abschluss=heute-{T}@25:00") == ({"abschluss": "heute-{T}"}, {})
+    # Spec 041: alter Wert mit Abendkarte gilt als Abschluss der Tageskarte
+    assert parse_rules("heute=heute-{T},abend=abend-{T}@18:30") == (
+        {"heute": "heute-{T}", "abschluss": "heute-{T}"}, {"abschluss": "18:30"})
 
 
 # ---------- im Verteiler ----------
 
-def setup(make, at, types=("heute", "abend")):
+def setup(make, at, types=("heute",)):
     clock = Clock(at)
     v = make(token="", clock=clock)
     dev, key = v.create_device("admin", "Web", "web")
-    for t in ("heute", "abend"):                   # Spec 040: neue Geräte haben beide an
-        v.set_matrix("admin", t, dev, t in types)
+    v.set_matrix("admin", "heute", dev, "heute" in types)   # Spec 041: nur heute ist schaltbar
     return v, dev, clock
 
 
-def deliver(v, events=("09:30", "15:00"), more=0, now=None, phase=None):
+def deliver(v, events=("09:30", "15:00"), more=0, now=None, phase=None, done=None):
     day = {"date": v.frame_day().isoformat(), "events": [ev(t, f"T {t}") for t in events],
            "todos": [{"id": "t1", "s": "Punkt"}], "more": more}
     if now:
         day["now"] = now
     if phase:
         day["phase"] = phase
+    if done is not None:
+        day["done"] = done
     return v.ingest("rolle:concierge", json.dumps({"layout": "day", "day": day}).encode())["karten"][0]
 
 
@@ -150,7 +154,8 @@ def test_fremde_karte_und_gesperrtes_geraet(make):
 
 
 def test_simulierter_tag_je_anlass_ein_auftrag(make):
-    """SC-002: Abrufe alle 5 min über einen Rahmentag (05:30 bis 05:25) ohne Karten → 1 × heute, 1 × abend."""
+    """SC-002: Abrufe alle 5 min über einen Rahmentag (05:30 bis 05:25) ohne Karten → 1 × heute, 1 × Abschluss
+    (Spec 041: für heute-T, nicht mehr abend-T)."""
     v, dev, clock = setup(make, local(5, 30))
     t = local(5, 30)
     while t < local(5, 30, day=2):
@@ -159,12 +164,42 @@ def test_simulierter_tag_je_anlass_ein_auftrag(make):
         t += 300
     sent = [c[-1] for c in v.runner.inbox()]
     heute = [s for s in sent if "„heute-2025-12-01“" in s]
-    abend = [s for s in sent if "„abend-2025-12-01“" in s]
-    assert len(heute) == 1 and len(abend) == 1, sent
-    assert len(sent) == 2
-    # der Abend-Auftrag kam erst ab 19:00
-    row = v.store.one("SELECT ts FROM anforderungen WHERE schluessel='abend-2025-12-01'")
+    closing = [s for s in sent if "Abschluss für heute-2025-12-01" in s]
+    assert len(heute) == 1 and len(closing) == 1, sent
+    assert len(sent) == 2 and not any("abend-" in s for s in sent)
+    # der Abschluss-Auftrag kam erst ab 19:00
+    row = v.store.one("SELECT ts FROM anforderungen WHERE schluessel='heute-2025-12-01#abschluss'")
     assert row["ts"] >= local(19, 0)
+
+
+def test_abschluss_einmal_und_nicht_wenn_geliefert(make):
+    """Spec 041: ab 19:00 einmal „Abschluss für heute-T“; wartet, bis die Tageskarte done/postponed trägt."""
+    v, dev, clock = setup(make, local(8, 0))
+    deliver(v)
+    clock.t = local(18, 59)
+    assert v.check(dev).asked == [] and v.runner.inbox() == []
+    clock.t = local(19, 0)
+    asked = v.check(dev).asked
+    assert asked == ["heute-2025-12-01#abschluss"] and v.pending_request(asked)
+    sent = [c[-1] for c in v.runner.inbox()]
+    assert len(sent) == 1 and "pocket-card --typ heute" in sent[0] and "day.done" in sent[0]
+    clock.t = local(21, 0)
+    v.check(dev)
+    assert len(v.runner.inbox()) == 1                     # einmal je Tag
+    deliver(v, events=(), phase="abend", done=["Punkt"])
+    assert not v.pending_request(asked)                   # Abschluss geliefert: nicht mehr warten
+    assert v.check(dev).asked == []
+    # Altlieferung: --typ abend mit day-summary landet als heute-T
+    out = v.ingest("rolle:concierge", json.dumps({"layout": "day-summary", "day": {
+        "date": "2025-12-01", "done": ["a"], "postponed": [{"s": "b", "to": "Mo"}]}}).encode(), typ="abend")
+    card = out["karten"][0]
+    assert card["typ"] == "heute" and card["schluessel"] == "heute-2025-12-01" and dev in card["zugestellt"]
+
+
+def test_abschluss_mit_leerem_done_gilt_als_geliefert(make):
+    v, dev, clock = setup(make, local(19, 30))
+    deliver(v, events=(), done=[])
+    assert v.check(dev).asked == [] and v.runner.inbox() == []
 
 
 def test_kein_auftrag_ohne_abruf_und_typ_aus(make):
@@ -173,7 +208,10 @@ def test_kein_auftrag_ohne_abruf_und_typ_aus(make):
     assert v.runner.inbox() == []                         # die Uhr allein löst nichts aus
     v.check(dev)
     sent = [c[-1] for c in v.runner.inbox()]
-    assert len(sent) == 1 and "heute-" in sent[0]         # abend ist für dieses Gerät aus
+    assert len(sent) == 1 and "Abschluss für heute-" in sent[0]   # Spec 041: am Abend ein Auftrag, der beides deckt
+    v2, dev2, clock2 = setup(make, local(20, 0), types=())
+    v2.check(dev2)
+    assert v2.runner.inbox() == []                        # heute aus: weder Tageskarte noch Abschluss
 
 
 def test_nachfuellen_hoechstens_stuendlich(make):

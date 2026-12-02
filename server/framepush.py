@@ -17,9 +17,10 @@ Feste Zeiten (Spec 027, Takt Spec 030): Hochgeladen wird nur in Zeitfenstern, di
 der nächsten enden; je Fenster höchstens ein
 erfolgreicher Upload. Gibt es zur Uploadzeit noch keine Tageskarte oder scheitert der Upload, holt der Dienst ihn
 im selben Fenster nach (Backoff wie bisher, höchstens bis zur nächsten Uploadzeit); dazwischen kein Upload.
-Ansicht je Uploadzeit (Spec 030): die erste Zeit des Tages ist „morgen“ (Start), die letzte „abend“ (Abschluss:
-neueste Abendkarte ``abend-T``, sonst die Tageskarte), alle dazwischen „mittag“. Hat die Tageskarte keine eigene
-Tagesphase, bekommt sie die Phase der Ansicht (``cards.phase_at``). Über Nacht (nach dem Abschluss bis zum Start)
+Ansicht je Uploadzeit (Spec 030): die erste Zeit des Tages ist „morgen“ (Start), die letzte „abend“ (Abschluss),
+alle dazwischen „mittag“. Hat die Tageskarte keine eigene Tagesphase, bekommt sie die Phase der Ansicht
+(``cards.phase_at``); im Abschluss immer Phase „abend“, dann zeigt sie Erledigtes und Verschobenes (Spec 041, keine
+Abendkarte mehr). Über Nacht (nach dem Abschluss bis zum Start)
 kein weiterer Upload.
 Nur bei geändertem SHA-256 des PNG, je Rahmen höchstens ein Upload in 60 s. Hochgeladen wird das Bild mit
 „Stand HH:MM“ (Ortszeit des Uploads) rechts in der Fußzeile (Spec 036); der Hash für die Änderungsprüfung kommt
@@ -211,9 +212,9 @@ class Card:
     body: str
 
 
-def select_card(db: Path, day: dt.date, closing: bool = False) -> Card | None:
-    """Neueste Karte heute-<T> (nur lesend). Beim Abschluss (Spec 030) zuerst die neueste Abendkarte abend-<T>."""
-    keys = ([f"abend-{day.isoformat()}"] if closing else []) + [f"heute-{day.isoformat()}"]
+def select_card(db: Path, day: dt.date) -> Card | None:
+    """Neueste Karte heute-<T> (nur lesend). Seit Spec 041 auch zum Abschluss, keine Abendkarte mehr."""
+    keys = [f"heute-{day.isoformat()}"]
     con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
     try:
         for key in keys:
@@ -233,13 +234,16 @@ def stamp_text(now: float, tz: ZoneInfo) -> str:
 
 def render(card: Card, profile: str, at: dt.datetime | None = None, phase: str | None = None,
            stamp: str = "") -> bytes:
-    """PNG der Karte; eine Karte ohne eigene Tagesphase bekommt ``phase`` (Ansicht) bzw. die Phase der Zeit ``at``."""
+    """PNG der Karte; eine Karte ohne eigene Tagesphase bekommt ``phase`` (Ansicht) bzw. die Phase der Zeit ``at``,
+    im Abschluss (``phase == "abend"``, Spec 041) auch eine Karte mit eigener Phase."""
     if profile != DEFAULT_PROFILE:
         raise ValueError(f"Profil {profile} unbekannt")
     import cards as cardlib  # noqa: PLC0415
-    import picpak  # Pillow erst hier: status kommt ohne aus
+    import tileraster  # Spec 042: Bild nur aus dem Tile-Raster; Pillow erst in to_png, status kommt ohne aus
     body = json.loads(card.body)
-    return picpak.render_png(cardlib.phase_at(body, at, phase) if at or phase else body, stamp=stamp)
+    if at or phase:
+        body = cardlib.phase_at(body, at, phase, force=phase == "abend")
+    return tileraster.to_png(tileraster.render(body, profile, stamp=stamp), tileraster.variant_for(profile))
 
 
 # ---------- Ergebnis von pocket-secret ----------
@@ -376,7 +380,7 @@ class Pusher:
         start, end = slot_bounds(now, self.cfg.tz, self.cfg.times)
         view = slot_view(start, self.cfg.tz, self.cfg.times)
         try:
-            card = select_card(self.cfg.db, day, closing=view == "abend")
+            card = select_card(self.cfg.db, day)
         except sqlite3.Error as e:
             self._error(f"Karten nicht lesbar ({type(e).__name__}: {str(e)[:80]}), neuer Versuch gleich")
             card = None

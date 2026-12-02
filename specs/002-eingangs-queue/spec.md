@@ -1,5 +1,8 @@
 # Feature Specification: Eingangs-Queue
 
+> **Status:** ersetzt durch Spec 024 · Stand 2026-12-01  
+> Die Anforderungen leben im eigenen Dienst mit Triage aus [Spec 024](../024-eingangs-queue-triage/spec.md) weiter (`prepared` heißt dort `triaged`).
+
 **Feature Branch**: `002-eingangs-queue` (Branch wählt der Nutzer; Spec-Ordner und Branch sind unabhängig)
 
 **Created**: 2026-11-28

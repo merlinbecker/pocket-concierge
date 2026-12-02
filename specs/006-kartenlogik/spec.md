@@ -1,5 +1,8 @@
 # Feature Specification: Kartenlogik
 
+> **Status:** teilweise umgesetzt, teils ersetzt durch Spec 023 und 042 · Stand 2026-12-01  
+> Prüfung, Reparatur und Textkarte gelten. Geräteadapter liegen beim Kartenverteiler; gezeichnet wird künftig nur aus dem Tile-Raster (Spec 042).
+
 > **Teilweise ersetzt durch [Spec 023 (Kartenverteiler)](../023-kartenverteiler/spec.md):** Geräteunabhängigkeit, Adapter und Geräteprofil (FR-018–020) liegen jetzt beim Kartenverteiler. Prüfung, Reparatur, Textkarte und Versionierung (FR-001–011, 021–026) gelten weiter und werden vom Kartenverteiler aufgerufen.
 
 **Feature Branch**: `006-kartenlogik` (nur Spec, noch kein eigener Branch)

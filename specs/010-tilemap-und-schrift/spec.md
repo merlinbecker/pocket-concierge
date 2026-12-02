@@ -1,5 +1,8 @@
 # Feature Specification: Tilemap und Bitmap-Schrift als Dateien
 
+> **Status:** umgesetzt, erweitert durch Spec 042 · Stand 2026-12-01  
+> Tilemap und Bitmap-Schrift gelten. Mit Spec 042 wird die Tilemap das einzige Medium: Geräte bekommen ein Raster aus Tile-IDs.
+
 **Feature Branch**: `main` (kleines Vorhaben, kein eigener Branch, wie Spec 001)
 
 **Created**: 2026-11-28

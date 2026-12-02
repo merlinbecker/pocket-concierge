@@ -2,7 +2,7 @@
 
     python -m pocket_karten.cli status
     python -m pocket_karten.cli geraet list|add --name N --art web|playdate|picpak [--zugang Z]|sperren ID|entsperren ID
-    python -m pocket_karten.cli matrix heute|abend <geraet> an|aus   (Spec 040: nur diese zwei)
+    python -m pocket_karten.cli matrix heute <geraet> an|aus   (Spec 041: nur die Tageskarte)
     python -m pocket_karten.cli pruefen            Protokollkette prüfen
 
 Arbeitet direkt auf der Datenbank (gleiche Kennung wie der Dienst); Akteur im Protokoll ``admin``.
