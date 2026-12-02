@@ -431,6 +431,26 @@ def create_web_app(v: Verteiler) -> FastAPI:
         from .vorschau import day_preview  # noqa: PLC0415
         return JSONResponse(day_preview(v), headers=SECURITY)
 
+    @app.get("/karten/api/tileset")
+    def tileset(request: Request):
+        """Nachtrag 02.12. zu Spec 043: Tileset der Tilemap (Größe, Varianten, Stile, Namen der Zellen)."""
+        who(request)
+        from .vorschau import tileset_info  # noqa: PLC0415
+        return JSONResponse(tileset_info(), headers=SECURITY)
+
+    @app.get("/karten/api/tileset/bild")
+    def tileset_bild(request: Request, variante: str = "mono", stil: str = "0"):
+        """Ganze Tabelle der Tilemap als PNG in Variante und Stil; nur im Speicher gecacht."""
+        who(request)
+        from .vorschau import tileset_png  # noqa: PLC0415
+        try:
+            png = tileset_png(variante, stil)
+        except ImportError:
+            raise KartenError(503, "pillow") from None
+        if png is None:
+            raise KartenError(400, "variante")
+        return Response(png, media_type="image/png", headers=SECURITY)
+
     @app.post("/karten/api/test/{dev}")
     def test(dev: str, request: Request):
         return {"seq": v.test_card(change(request, "testkarte"), dev)}

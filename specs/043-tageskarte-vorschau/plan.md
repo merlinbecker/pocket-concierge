@@ -39,3 +39,18 @@ Python 3.11, FastAPI, SQLite (nur lesen), `server/tileraster/` (Spec 042, unver�
 | `karten/tests/test_tageskarte.py`, `karten/tests/js/tageskarte.test.js` | neu |
 | `.github/workflows/karten.yml` | node-Test ergänzen |
 | `specs/023-kartenverteiler/contracts/ui-api.md`, `docs/anleitung-karten.md`, arc42 5 und 8, `CLAUDE.md`, `specs/README.md`, Devlog | Doku |
+
+## Nachtrag 02.12.: Tileset
+
+1. **Server** in `vorschau.py` (nicht `core.py`): `tileset_info()` (Metadaten und Namen aus `Tilemap`, Varianten aus `variant_for`) und `tileset_png(variant, style)` mit `functools.lru_cache(32)`, Schlüssel inklusive Pfad der Tilemap. Das Bild entsteht mit `to_png` aus einem `Raster` mit einem eigenen `Profile` in Tabellengröße (Bildschirm = `columns·cw × rows·ch`, Versatz 0), Tile-IDs `n | s << 12`. Keine Änderung an `server/tileraster/`.
+2. **Routen** in `app.py`: `GET /karten/api/tileset` und `GET /karten/api/tileset/bild`, je `who()`, sonst nichts (parallele Arbeit an `app.py`).
+3. **Seite**: `tageskarte.js` bekommt `tilesetRaster(cols, rows, style)` und `hansTile(cell)` (rein) und `mountTileset(doc, box, controls)`, das `scaleFor`, `cellAt` und `describe` nutzt. `describe` nennt zusätzlich die Schrift, wenn sie nicht normal oder fett ist. Gitter und Markierung mit denselben Klassen wie die Tageskarte (`tk-gitter`, `tk-zelle`).
+4. **Größe**: Faktor `max(2, scaleFor(Breite))`; der Kasten `.ts-kasten` scrollt in beide Richtungen (höchstens 70 % der Fensterhöhe), die Angabe steht unter dem Kasten.
+
+| Datei | Änderung |
+| --- | --- |
+| `karten/pocket_karten/vorschau.py` | `tileset_info`, `tileset_png` |
+| `karten/pocket_karten/app.py` | zwei Routen |
+| `static/index.html`, `style.css`, `tageskarte.js`, `app.js` | Abschnitt „Tileset“ |
+| `karten/tests/test_tileset.py`, `karten/tests/js/tageskarte.test.js` | Tests |
+| `contracts/ui-api.md` (023), `docs/anleitung-karten.md`, arc42 5 und 8, Devlog | Doku |

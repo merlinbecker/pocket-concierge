@@ -30,6 +30,8 @@ Web-Socket `PKK_WEB_SOCKET` (Standard `/run/pocket-karten/web.sock`). Die Frontd
 | `GET /bild/<sha>` | – | PNG (hochgeladenes bzw. im Schatten gerendertes Bild) |
 | `GET /vorschau/<seq>?profil=picpak-400x300` | – | PNG, frisch gerendert |
 | `GET /tageskarte` | – | Spec 043: `{tag, zelle: [8, 16], karte: null \| {seq, schluessel, quelle, vorgerollt, abgeleitet, ts, von_heute}, hinweis?, profile: [{profil, titel, variante, bildschirm, versatz, raster (wie to_wire), bild: "vorschau/<seq>?profil=…", zeichen: {"<zelle>": {zeichen, fett} \| {glyph}}}]}`; nur lesen, nichts gespeichert |
+| `GET /tileset` | – | Spec 043, Nachtrag 02.12.: `{name, version, zelle: [8, 16], spalten, zeilen, stile: {"<s>": name}, varianten: [{name, farben: {"<s>": [Tinte, Papier]}}], standard, zeichen: {"<zelle>": {zeichen, fett, schrift} \| {glyph}}, bild: "tileset/bild"}`; Varianten `mono`, `r1` und die PicPak-Varianten aus `variant_for` |
+| `GET /tileset/bild?variante=mono&stil=0` | – | PNG der ganzen Tabelle der Tilemap (400×240), Zelle `n` als Tile-ID `n \| stil << 12`; 400 `variante` bei unbekannter Variante oder unbekanntem Stil, 503 ohne Pillow; nur im Speicher gecacht |
 | `POST /test/<geraet>` | – | `{seq}`: Testkarte (Typ `test`, offen) nur an dieses Gerät |
 | `GET /protokoll?n=100` | – | `{eintraege, kette: "unverändert" \| "gebrochen bei <id>"}` |
 
@@ -37,4 +39,4 @@ Fehler: `400` (Eingabe), `403 {"error": "tailnet" | "csrf"}`, `404`.
 
 ## Seite
 
-`GET /karten/` liefert `index.html`, `app.js`, `style.css` (ohne Bibliotheken). Bereiche: Tageskarte (Spec 043: je Profil ein Bild, Schalter „Raster“), Geräte (online/offline, zuletzt gesehen, nächstes Aufwachen, letzte Zustellung, Bestandswarnung, Sperren, Testkarte), Gerät anmelden (Code bestätigen, Diesen Browser, PicPak mit Zugang, Schlüssel einmal), Matrix (Schalter, Freigabe je Gerät, Vorgabe je Quelle), Verlauf je Gerät mit Vorschau, Protokoll. Von außen sind rechte-erweiternde Knöpfe ausgegraut mit Hinweis „nur im Tailnet“.
+`GET /karten/` liefert `index.html`, `app.js`, `style.css` (ohne Bibliotheken). Bereiche: Tageskarte (Spec 043: je Profil ein Bild, Schalter „Raster“), Tileset (Nachtrag 02.12.: ganze Tabelle der Tilemap, Variante, Stil, Gitter), Geräte (online/offline, zuletzt gesehen, nächstes Aufwachen, letzte Zustellung, Bestandswarnung, Sperren, Testkarte), Gerät anmelden (Code bestätigen, Diesen Browser, PicPak mit Zugang, Schlüssel einmal), Matrix (Schalter, Freigabe je Gerät, Vorgabe je Quelle), Verlauf je Gerät mit Vorschau, Protokoll. Von außen sind rechte-erweiternde Knöpfe ausgegraut mit Hinweis „nur im Tailnet“.

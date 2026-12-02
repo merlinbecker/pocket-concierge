@@ -61,3 +61,27 @@ Der Nutzer schaltet „Raster“ ein, zeigt auf eine Zelle und liest „Spalte 1
 - **SC-001** Nutzer und Concierge können eine Stelle der Tageskarte mit Spalte, Zeile und Tile benennen, ohne Code zu lesen.
 - **SC-002** Kein neuer Speicher: Datenbankgröße und Dateien ändern sich durch Aufrufe der Vorschau nicht.
 - **SC-003** Tests: Endpunkt (Zugang, leer, je Profil, Rasterdaten, Rückfall auf ältere Karte, keine Seiteneffekte), Rechenfunktionen der Seite in node.
+
+## Nachtrag 02.12.: Tileset ansehen
+
+**Input**: Wunsch des Nutzers (02.12., über den Concierge): Unter der Vorschau der Tageskarte soll ein Abschnitt „Tileset“ das ganze Tileset zeigen, also alle Zellen der Tilemap als Raster (Bild und Gitter). Zeigen oder Tippen auf ein Tile nennt ID (dezimal und hex), Zeichen bzw. Name und Stil. Umschaltbar zwischen den Farbvarianten `mono`, `r1` und den PicPak-Varianten. Nur serverseitig aus der Tilemap gerendert, nichts auf Platte oder in der Datenbank, Zugriff wie die übrigen lesenden Endpunkte; kein Auftrag, kein externer Dienst.
+
+### Annahmen
+
+- **Was „das Tileset“ ist:** die Bildtabelle der Tilemap (`pocket.json`: `columns` × `rows` Zellen zu `cell` Pixeln, heute 50×15 Zellen zu 8×16, 750 Zellen). Das Bild zeigt die Tabelle an ihrer Stelle: Zelle `n` liegt bei Spalte `(n − 1) mod columns`, Zeile `(n − 1) div columns`. Leere Felder der Tabelle bleiben sichtbar leer. Begründung: So sieht man auch, wo noch Platz für neue Tiles ist (Vertrag 042, § 1, Bereiche).
+- **Stile:** Die Tilemap kennt die Stile aus `pocket.json` (`styles`: 0 normal, 1 invertiert, 2 Akzent, 3 Akzentfläche, 5 markiert, 7 heute). Die Seite hat einen Schalter „Stil“; das ganze Tileset wird in diesem Stil gerendert, und die Angabe zum Tile nennt die Tile-ID mit diesem Stil (`zelle | stil << 12`). Bei den Varianten mit zwei Farben (`mono`, `r1`) sehen die Stile 2–7 aus wie 0 bzw. 1, so wie die Farbtabelle der Variante es festlegt; die Seite rendert genau diese Tabelle und bildet nichts eigenmächtig ab.
+- **Varianten:** `mono` und `r1` (Farbvarianten der Profile mit zwei Farben) und die PicPak-Varianten, wie `variant_for("picpak-400x300", theme)` sie für die bekannten Themes liefert (`picpak-rot`, `picpak-gelb`); nur Varianten, die in `pocket.json` stehen. Vorauswahl `mono`.
+- **Namen:** Zu jeder belegten Zelle liefert der Server das Zeichen mit Schrift (normal, fett und, nur zum Ansehen, fett invertiert, Vertrag 042 § 1) oder den Glyph-Namen; dazu nennt die Seite das HansDither-Tile (`T = ⌈n / 2⌉`, links oder rechts), weil Tiles dort bearbeitet werden.
+- **Speicher:** Das PNG je (Variante, Stil) entsteht beim ersten Abruf und bleibt im Speicher des Dienstes (LRU, höchstens 32 Bilder, je wenige KB); kein Cache auf Platte oder in der Datenbank. Die Tilemap ändert sich nur mit einem Update, das den Dienst neu startet.
+
+### US4 – Tileset ansehen (P2)
+
+Der Nutzer scrollt unter die Tageskarte, wählt „r1“ und „invertiert“ und tippt auf ein Tile: „Spalte 2, Zeile 0 (ab 0, Index 2) · ID 4099 (0x1003) · Zelle 3 · Stil 1 (invertiert) · Glyph check · HansDither-Tile 2 links“.
+
+**Abnahme:** (1) `GET /karten/api/tileset` liefert Zellgröße, Spalten, Zeilen, Varianten mit Farben je Stil, Stilnamen und Namen der Zellen. (2) `GET /karten/api/tileset/bild?variante=…&stil=…` liefert ein PNG in Tabellengröße (400×240) mit der Palette der Variante; unbekannte Variante oder Stil → 400. (3) Zugang wie `/karten/api/tageskarte` (ohne Zone 404, Tailnet und Eigentümer von außen 200, auch mit H1). (4) Keine neuen Zeilen in der Datenbank, keine Dateien. (5) Am Telefon scrollt nur der Kasten des Tilesets, nicht die Seite.
+
+### Requirements (Nachtrag)
+
+- **FR-007** `GET /karten/api/tileset` (nur lesen, `who()`): `{name, version, zelle, spalten, zeilen, stile: {"<s>": name}, varianten: [{name, farben: {"<s>": [Tinte, Papier]}}], standard: "mono", zeichen: {"<zelle>": {zeichen, fett, schrift} | {glyph}}, bild: "tileset/bild"}`.
+- **FR-008** `GET /karten/api/tileset/bild?variante=<v>&stil=<s>`: PNG der ganzen Tabelle, jede Zelle `n` als Tile-ID `n | s << 12` über `to_png`; 400 bei unbekannter Variante oder unbekanntem Stil, 503 ohne Pillow. Cache nur im Speicher.
+- **FR-009** Seite: Abschnitt „Tileset“ unter der Tageskarte mit Auswahl „Variante“ und „Stil“, Schalter „Gitter“ (an), Bild ganzzahlig vergrößert (mindestens 2, damit Tiles am Telefon antippbar sind, höchstens 3) mit `image-rendering: pixelated` in einem eigenen scrollbaren Kasten; Angaben beim Zeigen und Tippen über dieselben Funktionen wie bei der Tageskarte (`scaleFor`, `cellAt`, `describe`). Geladen einmal beim Öffnen der Seite, nicht alle 30 s.
