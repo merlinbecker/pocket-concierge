@@ -169,6 +169,20 @@
     img.src = g.profil === "picpak-400x300" && e.bild ? `${API}bild/${e.bild}` : fresh;
   }
 
+  // ---------- Tageskarte (Spec 043) ----------
+  // Raster je Profil vom Server; Bilder aus vorschau/<seq>, neu geladen nur bei geänderter Fassung
+  const tk = TagesVorschau.mount(document, $("tk-bilder"), $("tk-raster"));
+  window.addEventListener("resize", () => tk.layout());
+
+  async function dayCard() {
+    const d = await api("GET", "tageskarte");
+    const k = d.karte, h = $("tk-hinweis");
+    h.hidden = !d.hinweis;
+    h.textContent = d.hinweis || "";
+    $("tk-karte").textContent = k ? `– ${k.schluessel}, Fassung ${k.seq} vom ${fmt(k.ts)}${k.vorgerollt ? `, vorgerollt aus ${k.vorgerollt}` : ""}${k.abgeleitet ? ", abgeleitet" : ""}, Quelle ${k.quelle}` : "";
+    tk.show(d, API);
+  }
+
   // ---------- Protokoll ----------
   async function protocol() {
     const p = await api("GET", "protokoll?n=50");
@@ -264,6 +278,7 @@
     h.textContent = state.tailnet ? "" : "Härtung H1: von außen nur ansehen und Rechte mindern (sperren, ausschalten). Anmelden, Einschalten und Freigaben erhöhen im Tailnet.";
     for (const b of document.querySelectorAll(".erweitert")) b.disabled = !state.tailnet;
     devices(); matrix();
+    dayCard().catch((e) => { const h = $("tk-hinweis"); h.hidden = false; h.textContent = `Tageskarte nicht ladbar: ${e.message}`; });
     if (state.selected) history().catch(() => {});
     protocol().catch(() => {});
   }

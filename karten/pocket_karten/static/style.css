@@ -39,3 +39,17 @@ tr.gewaehlt td { background: var(--kasten); }
 .r1qr { margin-top: 12px; max-width: 420px; }
 .r1qr-bild svg { display: block; width: 100%; max-width: 360px; height: auto; background: #fff; }
 .r1qr-bild:empty { display: none; }
+/* Spec 043: Tageskarte als Vorschau, ganzzahlig vergrößert, Gitter der Tilemap-Zellen */
+.tk-schalter { display: inline-block; }
+.tk-bilder { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.tk { margin: 0; max-width: 100%; }
+.tk figcaption { font-size: .85rem; color: var(--leise); margin-bottom: 4px; }
+.tk-flaeche { position: relative; max-width: 100%; overflow: auto hidden; }
+.tk-flaeche img { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.tk-gitter { position: absolute; }
+.raster-an .tk-gitter { cursor: crosshair;
+  background-image: linear-gradient(to right, rgba(0, 170, 255, .7) 1px, transparent 1px),
+                    linear-gradient(to bottom, rgba(0, 170, 255, .7) 1px, transparent 1px);
+  outline: 1px solid rgba(0, 170, 255, .7); }
+.tk-zelle { position: absolute; box-shadow: 0 0 0 2px #0af, 0 0 0 3px #fff; pointer-events: none; }
+.tk-angabe { min-height: 1.4em; margin: 4px 0 0; font-variant-numeric: tabular-nums; }
