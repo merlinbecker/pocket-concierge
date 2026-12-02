@@ -46,6 +46,8 @@ export POCKET_CARD_ENV="$WORK/card.env"
 unset PDC_CARD_TOKEN PDC_URL
 # Umgebung isolieren: nie die echten Sockets des Servers (Kartenverteiler) erwischen
 export PKK_ROLE_SOCKET="$WORK/karten-rolle.sock"
+# Diese Tests rufen die echten Skripte (mit Attrappe für curl): nie mit der Variable aus einem pytest-Lauf
+unset PYTEST_CURRENT_TEST
 
 # 1. Karte von stdin, Token und URL aus card.env
 out="$(echo '{"v":1,"title":"Hallo","elements":[]}' | "$CARD" --job abc123 2>&1)"; rc=$?
@@ -89,6 +91,19 @@ check "Server aus: Exit 1" "[[ $rc -eq 1 ]]"
 rm -f "$WORK/down"
 POCKET_CARD_ENV="$WORK/fehlt" "$CARD" --job a --text x >/dev/null 2>&1; rc=$?
 check "kein Token: Exit 1" "[[ $rc -eq 1 ]]"
+
+# 5. Sperre gegen Live-Daten (Nachtrag Spec 039): unter pytest brechen pocket-card und pocket-inbox ab
+rm -f "$WORK/url"
+out="$(PYTEST_CURRENT_TEST="x.py::t (call)" "$CARD" --job a --text x 2>&1)"; rc=$?
+check "pytest: pocket-card Exit 70" "[[ $rc -eq 70 ]]"
+check "pytest: pocket-card Meldung" "[[ \"\$out\" == *'PYTEST_CURRENT_TEST'* ]]"
+check "pytest: pocket-card ruft nichts auf" "[[ ! -f \"$WORK/url\" ]]"
+mkdir -p "$WORK/home/roles/x/inbox"
+out="$(HOME="$WORK/home" PYTEST_CURRENT_TEST="x.py::t (call)" "$HERE/../bin/pocket-inbox" --to x "Auftrag" 2>&1)"; rc=$?
+check "pytest: pocket-inbox Exit 70" "[[ $rc -eq 70 ]]"
+check "pytest: pocket-inbox legt nichts ab" "[[ -z \$(ls -A \"$WORK/home/roles/x/inbox\") ]]"
+out="$(HOME="$WORK/home" "$HERE/../bin/pocket-inbox" --to x --from test "Auftrag" 2>&1)"; rc=$?
+check "ohne pytest: pocket-inbox legt ab" "[[ $rc -eq 0 && \$(ls \"$WORK/home/roles/x/inbox\" | wc -l) -eq 1 ]]"
 
 if ((fails)); then
   printf '\n%d Fehler\n' "$fails"

@@ -6,6 +6,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from . import livesperre
+
 VERSION = "1"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -28,6 +30,7 @@ CREATE TABLE IF NOT EXISTS ausgang (
 
 class Store:
     def __init__(self, path: Path):
+        livesperre.guard(path, "Datenbank der Eingangs-Queue")
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row

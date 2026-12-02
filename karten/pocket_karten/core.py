@@ -25,7 +25,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import aufbewahrung, frische, secrets_scan, typen
+from . import aufbewahrung, frische, livesperre, secrets_scan, typen
 from .config import Config, server_modules
 from .store import Store
 
@@ -299,6 +299,7 @@ class Verteiler:
         db = self.cfg.legacy_db
         if not db or not db.exists():
             return []
+        livesperre.guard(db, "Bestands-Datenbank von pocket-server")
         try:
             con = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
             try:
@@ -1092,6 +1093,7 @@ class Verteiler:
     @staticmethod
     def _forward_unix(path: str, payload: dict, timeout: float = 15) -> bool:
         """POST /v1/karten/antwort an einen Rollen-Socket; dort gilt der Kartenverteiler als dienst:pocket-karten."""
+        livesperre.guard(path, "Antwort-Socket")
         conn = _UnixHTTP(path, timeout)
         try:
             conn.request("POST", "/v1/karten/antwort", body=json.dumps(payload, ensure_ascii=False).encode(),

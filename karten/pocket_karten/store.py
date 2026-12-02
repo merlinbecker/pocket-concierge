@@ -8,6 +8,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import livesperre
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS quellen (id TEXT PRIMARY KEY, vorgabe TEXT NOT NULL, erstmals REAL);
@@ -52,6 +54,7 @@ def chain_hash(prev: str, ts: float, actor: str, event: str, data: str) -> str:
 
 class Store:
     def __init__(self, path: Path):
+        livesperre.guard(path, "Datenbank des Kartenverteilers")
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row

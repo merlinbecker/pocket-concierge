@@ -18,7 +18,7 @@ import time
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from . import peer
+from . import livesperre, peer
 from .app import create_role_app, create_web_app
 from .config import Config
 from .core import Verteiler
@@ -54,6 +54,7 @@ def identity_protocol(identify=peer.from_socket, allowed: str = ""):
 
 
 def unix_socket(path: str) -> socket.socket:
+    livesperre.guard(path, "Socket")
     try:
         os.unlink(path)
     except FileNotFoundError:

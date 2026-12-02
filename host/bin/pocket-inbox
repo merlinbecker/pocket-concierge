@@ -9,6 +9,13 @@
 
 set -euo pipefail
 
+# Sperre gegen Live-Daten (Nachtrag Spec 039, 02.12.): ein Testlauf hatte über dieses Werkzeug eine Karte in den
+# echten Kartenverteiler gelegt. Unter pytest gibt es nur Attrappen, nie das echte Werkzeug.
+if [[ -n ${PYTEST_CURRENT_TEST:-} ]]; then
+  echo "pocket-inbox: Abbruch, läuft unter pytest (PYTEST_CURRENT_TEST gesetzt). Tests nutzen eine Attrappe." >&2
+  exit 70
+fi
+
 to="" from="${POCKET_CONCIERGE_ROLE:-$(basename "$PWD")}" priority="normal" reply_to="" kind=""
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
