@@ -20,6 +20,13 @@
   <span id="schluessel-kopiert" class="leise" aria-live="polite"></span>
 </div>
 <main>
+  <section id="tageskarte">
+    <h2>Tageskarte <span id="tk-karte" class="leise"></span></h2>
+    <p class="leise">So rendert der Server die aktuelle Tageskarte aus der Tilemap, je Profil ein Bild (ohne „Stand HH:MM“ des Bilderrahmens). Mit „Raster“ liegt das Zellgitter (8×16) darüber; Zeigen oder Tippen auf eine Zelle nennt Spalte, Zeile und Tile.</p>
+    <label class="tk-schalter"><input type="checkbox" id="tk-raster"> Raster</label>
+    <p id="tk-hinweis" class="hinweis" hidden></p>
+    <div id="tk-bilder" class="tk-bilder"></div>
+  </section>
   <section>
     <h2>Geräte</h2>
     <div class="tabelle"><table id="geraete"></table></div>
@@ -91,6 +98,7 @@
 </main>
 <script src="qrcode.js"></script>
 <script src="r1qr.js"></script>
+<script src="tageskarte.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

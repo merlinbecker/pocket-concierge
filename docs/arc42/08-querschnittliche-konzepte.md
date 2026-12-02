@@ -46,6 +46,8 @@ Das Bild zeigt, warum es nur noch einen Weg gibt: Jede Form auf jedem Gerät sta
 
 **Kein Aktionsmenü.** Jedes Fokusziel im Raster trägt seine fertige Interaktion und die Tiles der Vormerkung. A bzw. die Seitentaste hakt ein To-do direkt ab, ein zweiter Druck macht es wieder offen. Auswahlmöglichkeiten einer Rückfrage sind Zeilen im Fenster. Den Fokus bewegt das Gerät selbst, ohne Rundweg zum Server, damit es auch offline flüssig bleibt. Das Gerät braucht dafür kein Wissen über Karten: Es invertiert die Zellen des Fokusziels, schickt dessen Interaktion und setzt dessen Vormerkung.
 
+**Über das Layout sprechen.** Weil jede Stelle der Karte eine Zelle mit einer Nummer ist, lässt sie sich eindeutig benennen. Die Seite des Kartenverteilers zeigt die aktuelle Tageskarte in allen Profilen als Bild des Servers und legt auf Wunsch das Zellgitter darüber; Zeigen auf eine Zelle nennt Spalte, Zeile, Tile und Stil (Spec 043). Bild und Gitter kommen aus demselben Raster, darum passen sie Zelle für Zelle, und der Browser rendert dafür nichts selbst.
+
 **Formatweiche mit Rückfall.** Der Umstieg geschieht ohne Ausfall. Ein Gerät sagt bei jeder Anfrage, ob es Raster versteht; nur dann bekommt es Raster, sonst die Karten wie bisher. Ein neues Gerät an einem alten Server merkt das an der Antwort und fällt selbst auf seinen alten Zeichenweg zurück. Der Kartenverteiler zeigt je Gerät, welches Format es zuletzt genutzt hat. Das alte Format, der Renderer im Browser, der alte Zeichencode des Playdate und das alte Rahmenbild werden erst entfernt, wenn kein Gerät mehr das alte Format nutzt und der Nutzer zustimmt.
 
 ## Der Agent wird nie von selbst tätig

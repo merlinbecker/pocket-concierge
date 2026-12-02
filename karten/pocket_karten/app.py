@@ -24,7 +24,8 @@ from .core import RANK, TILES, KartenError, Verteiler, wire_format
 
 STATIC = Path(__file__).with_name("static")
 UI_FILES = {"": "index.html", "index.html": "index.html", "app.js": "app.js", "style.css": "style.css",
-            "r1qr.js": "r1qr.js", "qrcode.js": "vendor/qrcode.js"}   # Spec 035: QR-Code für den R1, lokal
+            "r1qr.js": "r1qr.js", "qrcode.js": "vendor/qrcode.js",   # Spec 035: QR-Code für den R1, lokal
+            "tageskarte.js": "tageskarte.js"}                         # Spec 043: Vorschau der Tageskarte
 CSRF_COOKIE = "__Host-pkk"
 DEVICE_COOKIE = "__Host-pdc-geraet"
 SECURITY = {"Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
@@ -421,6 +422,14 @@ def create_web_app(v: Verteiler) -> FastAPI:
         except ImportError:
             raise KartenError(503, "pillow") from None
         return Response(png, media_type="image/png", headers=SECURITY)
+
+    @app.get("/karten/api/tageskarte")
+    def tageskarte(request: Request):
+        """Spec 043: aktuelle Tageskarte als Tile-Raster je Profil (JSON), Bilder über ``vorschau/<seq>``.
+        Nur lesen, nichts gespeichert, keine Prüfung beim Concierge."""
+        who(request)
+        from .vorschau import day_preview  # noqa: PLC0415
+        return JSONResponse(day_preview(v), headers=SECURITY)
 
     @app.post("/karten/api/test/{dev}")
     def test(dev: str, request: Request):
