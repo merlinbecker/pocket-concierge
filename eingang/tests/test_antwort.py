@@ -1,20 +1,13 @@
 """Spec 025: Quittung an das Herkunftsgerät, Knöpfe passend zum Zustand, Antworten über den Rollen-Socket."""
 import json
 
-import pytest
-from conftest import CONCIERGE, SERVER, make_cfg
+from conftest import CONCIERGE, SERVER
 from fastapi.testclient import TestClient
-from test_service import fake_run
+from test_service import svc  # noqa: F401  (Fixture)
 
 from pocket_eingang.app import create_role_app
-from pocket_eingang.worker import Service
 
 KARTEN = "dienst:pocket-karten"
-
-
-@pytest.fixture
-def svc(tmp_path, clock):
-    return Service(make_cfg(tmp_path), run=fake_run(), clock=clock)
 
 
 def cards(svc):

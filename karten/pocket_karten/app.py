@@ -342,7 +342,7 @@ def create_web_app(v: Verteiler) -> FastAPI:
 
     @app.post("/karten/api/geraete/{dev}/abrufschluessel")
     def abrufschluessel(dev: str, request: Request):
-        """Spec 039 (FR-021): Abruf-Schlüssel für einen Bilderrahmen (nur im Tailnet, einmal angezeigt)."""
+        """Spec 039 (FR-021): Abruf-Schlüssel für einen Bilderrahmen (einmal angezeigt; mit H1 nur im Tailnet)."""
         return {"geraet": dev, "schluessel": v.issue_pull_key(change(request, "abrufschluessel"), dev)}
 
     @app.delete("/karten/api/geraete/{dev}")

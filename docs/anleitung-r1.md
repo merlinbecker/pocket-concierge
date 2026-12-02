@@ -12,7 +12,7 @@ Der Rabbit R1 zeigt die Karten des Kartenverteilers, vor allem die Tageskarte, a
 
 ## 1. Öffentliche Geräte-API einschalten (nur durch dich)
 
-Standard ist aus: Von außen gibt es weder `/r1/` noch die Geräte-API. Für den R1 brauchst du **beide** Schalter; jeder allein öffnet nichts ([ADR 66](arc42/09-architekturentscheidungen.md#adr-66--r1-creation-im-repo-zugang-von-außen-nur-mit-geräteschlüssel)).
+Standard ist aus: Von außen gibt es weder `/r1/` noch die Geräte-API. Für den R1 brauchst du **beide** Schalter; jeder allein öffnet nichts ([ADR 66](arc42/15-anhang.md#b-alle-architekturentscheidungen)).
 
 | Schalter | Datei | Wirkung |
 | --- | --- | --- |

@@ -77,11 +77,9 @@ def source_key(entrance: str, forwarded_for: str | None, login: str | None) -> s
 class WebAuth:
     """Zustand in SQLite über q(sql, args); Uhr über self.now (in Tests ersetzbar)."""
 
-    def __init__(self, q, session_days: float = 30, not_before: float = 0, unlock_at: float = 0, now=time.time,
-                 github_days: float = 7):
+    def __init__(self, q, not_before: float = 0, unlock_at: float = 0, now=time.time, github_days: float = 7):
         self.q = q
         self.github_tags: dict = {}   # Tag → Konto (ghauth.Account); setzt main.py aus der aktuellen Kontenliste
-        self.lifetime = max(1.0, min(float(session_days), 365.0)) * 86400
         self.github_lifetime = max(1.0, min(float(github_days), 365.0)) * 86400
         self.not_before = float(not_before or 0)
         self.unlock_at = float(unlock_at or 0)

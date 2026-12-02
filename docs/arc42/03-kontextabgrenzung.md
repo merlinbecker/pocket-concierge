@@ -1,44 +1,65 @@
 # 3. Kontextabgrenzung
 
-> Teil der [Architektur nach arc42](README.md).
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
 
-Das Bild zeigt, warum es nur zwei Wege hinein gibt: Geräte und Browser kommen immer über Tailscale (Tailnet mit Identität oder öffentlich über Funnel mit GitHub-Anmeldung), und alles, was ein Geheimnis braucht, geht nach außen nur über den Broker.
+## Fachlicher Kontext
+
+Fachlich hat Pocket Concierge nur einen Gegenüber, den Nutzer. Er erreicht den Assistenten über vier Geräte, die sich stark unterscheiden. Der Browser kann alles, der Playdate und der Rabbit R1 nehmen Sprache auf und lassen To-dos abhaken, der Bilderrahmen zeigt nur an. Gemeinsam ist ihnen, dass sie dieselbe Tageskarte zeigen und Eingaben in dieselbe Eingangs-Queue legen.
+
+Auf der anderen Seite stehen die Dienste, die der Assistent für seine Arbeit braucht: GitHub für Code-Projekte, eine Transkription für Sprache, der Dienst des Bilderrahmens und Anthropic als Anbieter der Modelle. Alles, was dafür ein Zugangsdatum braucht, geht über den Rechte-Broker. Die Rollen selbst kennen keine Schlüssel.
 
 ```plantuml
 @startuml
 !include C4_Context.puml
 !include stil.puml
-Person(user, "Nutzer", "lädt Ideen ab, liest das Lagebild")
-System_Ext(ts, "Tailscale", "Tailnet mit Identität; Funnel als öffentlicher Eingang")
-System_Ext(mentra, "MentraOS", "Brille G1")
-System(pc, "Pocket Concierge", "Always-on-Agent auf Claude Code, eigener Server")
-System_Ext(anthropic, "Anthropic", "Claude-Modelle")
-System_Ext(stt, "Transkription", "lokal oder Voxtral")
-System_Ext(dienste, "Kalender, Mail, To-do, GitHub", "Dienste mit Geheimnis")
-System_Ext(gh, "GitHub-Anmeldung", "einziger Login von außen")
-Rel(user, ts, "Sprache, Text, Auswahl")
-Rel(ts, pc, "Identität oder Zone öffentlich")
-Rel(mentra, pc, "Sprache, Tasten")
-Rel(pc, anthropic, "Modell")
-Rel(pc, stt, "Audio, optional")
-Rel(pc, dienste, "nur über den Broker")
-Rel(pc, gh, "OAuth")
-Lay_D(anthropic, dienste)
-Lay_D(stt, gh)
+Person(n, "Nutzer")
+System_Ext(web, "Browser", "Web-Oberfläche, alle Funktionen")
+System_Ext(klein, "Playdate, Rabbit R1", "sprechen, abhaken")
+System_Ext(rahmen, "Bilderrahmen", "zeigt nur an")
+System(pc, "Pocket Concierge", "nimmt auf, ordnet, zeigt den Tag")
+System_Ext(dienste, "Dienste mit Zugangsdaten", "GitHub, Transkription, Rahmen-Dienst")
+Rel_D(n, web, "")
+Rel_D(n, klein, "")
+Rel_D(n, rahmen, "schaut hin")
+Rel_D(web, pc, "")
+Rel_D(klein, pc, "")
+Rel_D(rahmen, pc, "holt sein Bild")
+Rel_D(pc, dienste, "über den Broker")
 @enduml
 ```
 
-| Nachbar | Richtung | Inhalt |
+## Technischer Kontext
+
+Technisch gibt es genau zwei Wege hinein, beide über Tailscale. Aus dem eigenen Tailnet bringt jede Anfrage eine Identität mit, die der Tailscale-Dienst bezeugt. Über Funnel kommt man aus dem Internet; dort zählt nur die Anmeldung mit GitHub, oder, für Geräte, ein eigener Geräteschlüssel. Für den Eigentümer macht es seit dem 01.12. keinen Unterschied mehr, auf welchem Weg er kommt: Mit GitHub angemeldet darf er von außen alles, was er auch im Tailnet darf (siehe [Kapitel 8](08-querschnittliche-konzepte.md#zugang-und-rechte)).
+
+```plantuml
+@startuml
+!include C4_Context.puml
+!include stil.puml
+System_Ext(ts, "Tailscale", "Tailnet mit Identität, Funnel öffentlich")
+System_Ext(ghl, "GitHub-Anmeldung", "einzige Anmeldung von außen")
+System_Ext(feeder, "PikPakFeeder", "fragt beim Aufwachen des Rahmens")
+System(pc, "Pocket Concierge", "ein Server ohne offenen Port")
+System_Ext(anth, "Anthropic", "Claude-Modelle über das Abo")
+System_Ext(stt, "Transkription", "lokal oder Voxtral")
+System_Ext(gh, "GitHub", "Repos, API, Git")
+Rel_D(ts, pc, "Browser und Geräte")
+Rel_U(pc, ghl, "OAuth")
+Rel_D(feeder, ts, "Bild-Abruf")
+Rel_D(pc, anth, "Rollen, Triage")
+Rel_D(pc, stt, "Audio, optional")
+Rel_D(pc, gh, "über den Broker")
+@enduml
+```
+
+Die Nachbarn im Einzelnen:
+
+| Nachbar | Was fließt | Warum so |
 | --- | --- | --- |
-| Geräte | ↔ | Eingaben (Audio, Text, Auswahl) hin, Ansichten zurück |
-| Anthropic | ↔ | Prompts und Antworten von Claude Code (Rollen mit dem Abo); seit Spec 024 auch die Triage der Eingangs-Queue (`claude -p` mit Haiku, ohne Werkzeuge) |
-| Transkription | ↔ | Audio hin, Text zurück; lokal oder Voxtral |
-| Kalender, Mail, To-do, GitHub | ↔ | Nur über den Rechte- und Tool-Broker |
-| GitHub (Repos, API, Git) | ↔ | Nach der Umstellung nur über den Broker ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58): `gh` über `gh.sock`, `git` über das Git-Gateway auf `127.0.0.1`; das PAT liegt nur im Broker, Kritisches braucht eine Freigabe. Bis der Nutzer mit `pocket-github-mode broker` umstellt, arbeiten die Rollen direkt mit dem PAT (ADR 22) |
-| Externe Dienste mit Geheimnis (zuerst der Bilderrahmen-Dienst) | → | Nur über den Rechte-Broker: Er setzt das Token ein und schickt den Request an das freigegebene Ziel; Rollen sehen kein Token ([Spec 005](../../specs/005-rechte-broker/spec.md), gebaut). Uploads auf den Rahmen machen Dienste mit eigener Identität (`pocket-frame-push` bzw. der PicPak-Adapter des Kartenverteilers), beide standardmäßig aus bzw. im Schatten |
-| OpenBao (lokal) | ↔ | Tresor für Geheimniswerte auf demselben Server, nur Unix-Socket, nur für den Broker; Binärdatei von GitHub-Releases (Signatur und Prüfsumme geprüft) |
-| MentraOS | → | Miniapp auf dem Handy leitet Brillen-Eingaben weiter und zeigt Ansichten an (**nicht gebaut**; braucht eine öffentliche Geräte-API, die es bewusst noch nicht gibt, Kapitel 13) |
-| Tailscale Funnel | → | Öffentlicher Eingang für Browser ohne Tailscale; erreicht nur den öffentlichen Eingang der Frontdoor (Anmeldung, Web-UI, öffentliche Seiten), Anmeldung nur über GitHub, ohne GitHub-Werte zu ([Spec 008](../../specs/008-zugang-von-aussen/spec.md), [Spec 011](../../specs/011-frontdoor/spec.md)) |
-| Tailscale | ↔ | Tailnet mit Identität der Geräte; `tailscale serve` setzt `Tailscale-User-Login`. Im Tailnet reicht diese Identität aus der Allowlist für alles, auch für `/broker/` (ADR 45, 47); von außen ist `/broker/` nur für den Eigentümer, ohne Step-up (ADR 52, 70) |
-| GitHub (Anmeldung) | ↔ | Einzige Anmeldung aus dem Internet: Browser wird zu GitHub geleitet, pocket-server tauscht den Code gegen ein Token, liest `GET /user` und widerruft das Token sofort ([Spec 015](../../specs/015-frontdoor-github-login/spec.md)). Der Broker löst beim Zulassen weiterer Konten Logins über `api.github.com/users/<login>` zur Konto-ID auf, ohne Token ([Spec 017](../../specs/017-web-konten/spec.md)) |
-| Webseiten von Rollen | ← | Rollen bzw. Projekte stellen statische Seiten (Build-Ordner) oder lokale Dienste bereit; der Browser erreicht sie nur über die Frontdoor unter `/<name>/` mit dem gemeinsamen Zugang ([Spec 011](../../specs/011-frontdoor/spec.md)) |
+| Tailscale | Alle Anfragen von Browsern und Geräten | Kein offener Port, Identität ohne eigenes Passwort, Zugriff von allen eigenen Geräten. |
+| GitHub-Anmeldung | Kurzer OAuth-Ablauf, danach nur die Konto-ID | Einziger Login von außen; der Server speichert kein Passwort und verwirft das Token sofort. |
+| Anthropic | Prompts und Antworten der Rollen; die kurze Einordnung neuer Eingaben | Abo statt Abrechnung je Token, damit die Kosten planbar bleiben. |
+| Transkription | Audio hin, Text zurück | Standard ist lokal; Audio geht nur an Mistral (Voxtral), wenn die Instanz das ausdrücklich so konfiguriert, und dann mit dem Schlüssel im Broker. |
+| GitHub (Repos) | Code der Bau-Rolle | Ziel ist „Fähigkeit statt Geheimnis“: Werkzeuge der Rolle enden im Broker, der das Token einsetzt. Bis der Nutzer umstellt, arbeitet die Bau-Rolle noch mit eigenem Token. |
+| PikPakFeeder und Bilderrahmen | Beim Aufwachen des Rahmens fragt der Feeder nach dem aktuellen Bild | Der Server braucht keinen Zeitplan, der Rahmen zeigt den Stand seiner Weckzeit. Der Abruf-Schlüssel öffnet nur dieses eine Bild. Umgestellt wird erst durch den Nutzer; bis dahin lädt ein Dienst das Bild zu festen Zeiten hoch. |
+| Rabbit R1 und Playdate | Geräte-API mit Geräteschlüssel, Kopplung per Gerätecode | Beide können kein Tailscale; sie kommen über den öffentlichen Eingang, aber nur, wenn der Nutzer das mit zwei Schaltern erlaubt. |

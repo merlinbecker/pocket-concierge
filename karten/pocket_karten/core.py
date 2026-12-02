@@ -32,7 +32,6 @@ from .store import Store
 log = logging.getLogger("pkk")
 
 RANK = {"offen": 0, "vertraulich": 1}
-LEVELS = tuple(RANK)
 # Vorgabe des Nutzers (2026-12-01, Nachtrag Spec 023): der Bilderrahmen zeigt nur die Tageskarte, keine Rotation
 PICPAK_TYPES = ("heute",)   # Spec 041: nur die Tageskarte; Abschluss = heute in Phase abend (Profil „abschluss“)
 # Spec 027/030 (Vorgabe des Nutzers 2026-12-01): Start 05:30, stündlich 06:00–18:00, Abschluss 19:00, nachts nichts

@@ -1,112 +1,51 @@
 # 12. Meilensteine
 
-> Teil der [Architektur nach arc42](README.md). Stand: Gesamtdurchgang 2026-11-30.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
 
-Legende: [x] gebaut (im Repo, wirksam nach `sudo pocket-update`); [ ] offen. **Schalter (Nutzer)** heißt: gebaut, wirkt erst, wenn der Nutzer umschaltet ([Kapitel 7](07-verteilungssicht.md#schalter-und-standardwerte)). **Im Betrieb prüfen** heißt: gebaut und getestet, aber noch nicht im echten Betrieb bestätigt.
+Pocket Concierge ist in wenigen Tagen gewachsen, weil der Agent sich seit dem ersten Meilenstein selbst weiterbaut. Die Meilensteine folgen der Vision; was sie im Einzelnen umfassen, steht in den Specs ([Übersicht](../../specs/README.md)).
 
-## Überblick
+## Erreicht
 
-| Nr. | Meilenstein | Stand |
-| --- | --- | --- |
-| 1 | Bootstrap in der Cloud | erreicht; der Agent baut am eigenen Repo weiter |
-| 2 | Web-Kartensimulator | gebaut; Betriebsprüfungen offen |
-| 3 | POC Playdate | Server-Teil gebaut, Client nicht auf Hardware erprobt |
-| 4 | Dashboard und Scheduler | Wartungsfenster und Erinnerungen gebaut; Lagebild offen |
-| 5 | Queue, Gerätewege und Lagebild | Quota, Kartenverteiler, Eingangs-Queue gebaut; Umschalten durch den Nutzer offen |
-| 6 | Broker und Zugang | gebaut; GitHub-Werte, GitHub-Umstellung, Zonenbindung und H1 offen |
-| 7 | Weitere Geräte | PicPak gebaut; G1, E-Ink mit Abruf, Rabbit R1 offen |
-| 8 | Architektur-Seite und Diagramm-Regel | gebaut; andere Repos und GitHub-Status offen |
+Der **Bootstrap in der Cloud** steht: Ein Server mit Claude Code, Rollen und Fernsteuerung, angelegt mit Pulumi, und der Agent baut am eigenen Repo weiter. Die **Web-Oberfläche** dient als Simulator für die kleinen Geräte und zeigt die Tageskarte im Layout. **Betrieb und Zeitsteuerung** sind gebaut: nächtliche Wartung, Erinnerungen ohne Modell und eine Quota-Steuerung, die bei Limits pausiert und geordnet weitermacht.
 
-## 1. Bootstrap in der Cloud
+**Zugang und Geheimnisse** sind gebaut: die Frontdoor mit Prüfung vor jeder Seite, die Anmeldung mit GitHub, Gäste mit Seitenrechten, der Rechte-Broker vor OpenBao und GitHub als Fähigkeit über den Broker. Ebenso **Eingang und Karten**: die Eingangs-Queue mit Einordnung und Quittung am Herkunftsgerät, über die seit dem 01.12. alle Geräteeingaben laufen, der Kartenverteiler mit Geräteschlüsseln, Kopplung, Vertraulichkeit und der Prüfung bei jedem Abruf, und seit dem 01.12. nur noch die eine Tageskarte mit Abschluss-Ansicht.
 
-[`bootstrap.md`](../bootstrap.md), [`infra/README.md`](../../infra/README.md)
+Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwachen ist auf unserer Seite gebaut. Playdate-App (aus der CI, mit Kopplung per Gerätecode) und Rabbit R1 sind gebaut. Die **Architektur-Seite** zeigt Specs und arc42 aller Bau-Repos mit lokal gerenderten Diagrammen.
 
-- [x] Claude Code installiert und in jeder Rolle mit dem Abo angemeldet
-- [x] Concierge und Rollen laufen als systemd-Dienste mit Remote Control, Watcher aktiv
-- [x] Erste echte Aufgabe: Der Agent baut am eigenen Repo weiter
-- [ ] Im Betrieb bestätigen (Nutzer): Server per Pulumi über den GitHub-Workflow angelegt, Zugang nur über Tailscale; Bedienung vom Handy mit Diktat, Trusted Devices an
+## In Arbeit
 
-## 2. Web-Kartensimulator
+Die **Tilemap als einziges Medium** ([Spec 042](../../specs/README.md)): ein Renderer im Server, Geräte setzen nur Tiles, das Bild des Rahmens entsteht aus dem Raster, die Tilemap kommt aus dem HansDither-Projekt. Die ersten Pakete sind gebaut, die übrigen offen.
 
-[Spec 007](../../specs/007-web-poc/spec.md) und Folgende
+## Offen
 
-- [x] Webseite in Playdate-Größe (400×240, 1 Bit), Sprachaufnahme, Upload, Transkription (Voxtral oder lokal)
-- [x] Concierge bekommt Eingaben über seine Inbox und antwortet mit Karten (`pocket-card`, [Karten-DSL](../karten-dsl.md))
-- [x] Interaktion wie auf dem Playdate: Auswahl, Abhaken (sofort vorgemerkt), Blättern
-- [x] Zugang im Tailnet mit Allowlist; von außen zuerst Passwort ([Spec 008](../../specs/008-zugang-von-aussen/spec.md)), seit 2026-11-30 nur GitHub (ADR 45)
-- [x] Tileset und Bitmapschrift im Playdate-Format ([Spec 010](../../specs/010-tilemap-und-schrift/spec.md))
-- [x] Frontdoor für mehrere Webseiten unter Unterpfaden ([Spec 011](../../specs/011-frontdoor/spec.md))
-- [x] Karte bildschirmfüllend, Aktionen-Overlay statt Knöpfen ([Spec 012](../../specs/012-kartendarstellung/spec.md))
-- [x] Karte „Heute“ und Ergebniskarte am Abend, DSL 1.3 ([Spec 013](../../specs/013-karte-heute/spec.md))
-- [ ] Im Betrieb prüfen: Frontdoor im Tailnet und über Funnel, erste Seite einer Rolle, HTTPS im Tailnet, Mikrofon auf Handy und Laptop, Antwortzeit des Concierge, Tageskarte im Einsatz durch den Concierge
-- [ ] Später: Beispielkatalog mit Referenzbildern, Android-App für die G1
+Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, der Bild-Abruf durch den Rahmen über den PikPakFeeder, alle Geräte über den Kartenverteiler, der gemeinsame Eingang auf dem Standardport. Die Härtung H1 braucht vorher die nicht fälschbare Tailnet-Zone. Playdate und R1 müssen sich auf echter Hardware beweisen. Nicht gebaut sind ein eigener Lagebild-Subagent, die Anbindung fremder MCP-Server über den Broker und der Status aus GitHub auf der Architektur-Seite.
 
-## 3. POC Playdate
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Container(m1, "Bootstrap und Betrieb", "erreicht", "Server, Rollen, Wartung, Quota")
+Container(m2, "Zugang und Geheimnisse", "erreicht", "Frontdoor, GitHub-Login, Broker")
+Container(m3, "Eingang und Karten", "erreicht", "Queue, Kartenverteiler, eine Tageskarte")
+Container(m4, "Tilemap als einziges Medium", "in Arbeit", "Spec 042")
+Container(m5, "Umschalten und Härten", "offen", "Schalter des Nutzers, H1, Hardware-Tests")
+Rel_D(m1, m2, "")
+Rel_D(m2, m3, "")
+Rel_D(m3, m4, "")
+Rel_D(m4, m5, "")
+@enduml
+```
 
-Server und Karten aus Meilenstein 2 werden weiterverwendet.
+## Anhang: Überblick
 
-- [x] Chunk-Ingest und Transkription auf dem Server; `tools/fake_playdate.py` für Tests ohne Hardware
-- [x] Playdate-Client mit Aktionen-Overlay, Checkliste, Abhaken und Kurbel-Rastung, eigener Geräteschlüssel über den Kartenverteiler ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) A, ohne Hardware geprüft)
-- [ ] Playdate auf echter Hardware: Aufnahme mit A, Downsampling, Outbox mit Chunks und Retry, Bedienung aus Spec 028 A
-- [x] Rabbit R1: Creation unter `/r1/`, Profil `r1-240x282`, Diktat, Zugang von außen nur mit Geräteschlüssel ([Spec 028](../../specs/028-tageskarte-playdate-r1/spec.md) B, ohne Hardware geprüft)
-- [ ] Rabbit R1 am Gerät: Mikrofon, Rad, Seitentaste, Push
-- [ ] Inbox-Abruf und Renderer mit Tileset und Schrift aus `assets/`; Aktionen-Overlay (DSL 1.2); Layout-Karten (DSL 1.3, bis dahin Rückfall-Elemente)
-- [ ] Kopplung mit eigenem Geräteschlüssel (Spec 023)
-- [ ] Messung: Zeit vom Loslassen bis zur ersten Karte
-
-## 4. Dashboard und Scheduler
-
-- [x] Nächtliches Wartungsfenster ([Spec 001](../../specs/001-wartungsfenster/), [`backlog/erledigt/wartungsfenster.md`](../backlog/erledigt/wartungsfenster.md))
-- [x] Erinnerungen: Timer, dringender Auftrag, Rückfallkarte, Antworten ohne Modell ([Spec 009](../../specs/009-erinnerungen/spec.md)); im Betrieb prüfen
-- [ ] Lagebild und Terminal im Web-Dashboard, Lagebild-Subagent
-
-## 5. Queue, Gerätewege und Lagebild
-
-- [x] Quota-Management: Pause bis zum echten Reset, geordnetes Wecken, Warnung und Sparbetrieb, Statistik, Quota-Karte ([Spec 003](../../specs/003-quota-management/spec.md)); im Betrieb prüfen (Statuszeilen-Daten, echtes Wochenlimit)
-- [x] Kartenverteiler: Matrix, Vertraulichkeit, Geräteschlüssel mit Kopplung, Abgleich beim Abhaken, Präsenz und Zeitplan, `/karten/` ([Spec 023](../../specs/023-kartenverteiler/spec.md), ersetzt Spec 004)
-- [x] Eingangs-Queue mit Triage, Themen-Batches, Ausgang, `/eingang/` ([Spec 024](../../specs/024-eingangs-queue-triage/spec.md), setzt Spec 002 um)
-- [x] Quittung nur am Herkunftsgerät mit Knöpfen, Rückkanal zur Queue ([Spec 025](../../specs/025-quittung-am-geraet/spec.md), ADR 63)
-- [x] PicPak-Tageskarte mit 8 Listenzeilen und Schwerpunkt `day.focus` ([Spec 026](../../specs/026-picpak-acht-zeilen/spec.md), ADR 64; abgelöst durch Spec 032)
-- [x] Tageskarte fest 3 + 3 mit „Gerade dran“ (`day.now`) auf Bilderrahmen, R1 und Playdate ([Spec 032](../../specs/032-tageskarte-gerade-dran/spec.md), ADR 69)
-- [x] Bilderrahmen zu drei festen Zeiten, Phase aus der Uploadzeit ([Spec 027](../../specs/027-picpak-feste-zeiten/spec.md), ADR 65)
-- [x] Bilderrahmen stündlich mit Start und Abschluss ([Spec 030](../../specs/030-picpak-stuendlich/spec.md), ADR 68)
-- [x] Nur noch die Tageskarte, Abschluss am Abend als Phase `abend` mit Erledigt/Verschoben, DSL 1.9 ([Spec 041](../../specs/041-nur-heute/spec.md), ADR 77)
-- [ ] Schalter (Nutzer): Geräte neu koppeln, `PDC_KARTEN_MODE=karten`, `POCKET_CONCIERGE_KARTEN_PICPAK=upload`
-- [ ] Schalter (Nutzer): `sudo pocket-eingang-mode queue`; danach Import der bisherigen Meldungsdatei in den Ausgang
-- [ ] Step-up von außen für `/karten/` und `/eingang/`
-- [ ] Adapter für E-Ink mit Abruf, G1 und Rabbit R1 (braucht eine Entscheidung zur öffentlichen Geräte-API, Kapitel 13)
-
-## 6. Broker und Zugang
-
-[Spec 005](../../specs/005-rechte-broker/spec.md) und Folgende. Entschieden und gebaut am 2026-11-30.
-
-- [x] `pocket-broker` vor OpenBao: Einrichtung und Entsperren per Webseite, Anfragen, Freigaben, stellvertretender HTTP-Request, Dienst-Zugänge, verkettetes Protokoll; Ende-zu-Ende gegen eine Attrappe des Bilderrahmen-Dienstes
-- [x] Anmeldung über GitHub (Spec 015 Teil A und B), Notzugang lokal, gemeinsamer Eingang auf 443 hinter Schalter
-- [x] Tailnet ohne Web-Anmeldung, öffentlich nur GitHub, kein Passwort, keine Passkeys (ADR 45, 49, 50); im Tailnet volle Rechte im Broker (ADR 47)
-- [x] Weitere GitHub-Konten mit Seitenrechten ([Spec 017](../../specs/017-web-konten/spec.md))
-- [x] Broker von außen nur für den Eigentümer (bis 2026-12-01 mit eigenem Step-up, seitdem ohne, [Spec 034](../../specs/034-broker-ohne-stepup/spec.md)); Seitenzonen; Grundsatz „keine Seite ohne Anmeldung“ im Test ([Spec 018](../../specs/018-broker-oeffentlich/spec.md))
-- [x] Bilderrahmen-Upload als eigene Unit ([Spec 020](../../specs/020-bilderrahmen-upload/spec.md), Standard aus)
-- [x] Härtung H1 ([Spec 016](../../specs/016-haertung-h1/spec.md), Standard aus; [Anleitung](../anleitung-haertung.md))
-- [x] GitHub über den Broker ([Spec 022](../../specs/022-github-ueber-broker/spec.md), ADR 58)
-- [ ] Nutzer: GitHub-Werte im Broker, Probe-Anmeldung, auf Wunsch Schalter für 443
-- [ ] Nutzer: echtes Token für den Bilderrahmen, Freigabe, Upload einschalten (`pocket-frame-push` oder PicPak-Adapter)
-- [ ] Nutzer: GitHub umstellen (PAT im Broker, Repo-Listen, Probe, `pocket-github-mode broker`), danach Rotation ([Anleitung](../anleitung-github-broker.md))
-- [ ] Bauen: nicht fälschbare Tailnet-Zone, `tailscale serve` auf einen Unix-Socket (ADR 48); erst danach H1 einschaltbar
-- [ ] Später: GitHub App als Token-Quelle (Spec 022, Phase 7), MCP-Server Dritter, Bestätigung je Aufruf über Geräte-Karten, eigene Kennung für pocket-server (H1b)
-
-## 7. Weitere Geräte
-
-- [x] Kartenprofil `picpak-400x300` mit eigenem Layout und vier Farben, Vorschau im Web ([Spec 014](../../specs/014-profil-picpak/spec.md), [Spec 021](../../specs/021-picpak-farbe/spec.md)); erster Test auf dem echten Rahmen hat Spec 021 ausgelöst
-- [ ] Even Realities G1 über MentraOS, E-Ink-Mini-Dashboard
-- [ ] Erinnerungen auch auf diesen Geräten
-
-## 8. Architektur-Seite und Diagramm-Regel
-
-[Spec 019](../../specs/019-architektur-ui/spec.md)
-
-- [x] Verfassung 1.2.0 mit Prinzip VIII, Vorlage der Bau-Rolle (ADR 56)
-- [x] Werkzeugkette `tools/plantuml/`, CI „Docs“; alle Mermaid-Diagramme umgestellt, Abläufe verdichtet
-- [x] Architektur-Seite `/architektur/` mit Generator, Timer, Paketen und Jar (ADR 55)
-- [x] arc42-Gesamtdurchgang 2026-11-30 (ADRs strukturiert, Gesamtbild, Schalter, Lesepfad)
-- [ ] Diagramm-Regel in den anderen Repos der Bau-Rolle (je eigene kleine Spec)
-- [ ] Status aus GitHub über den Broker: Profil „nur lesen“ für `dienst:pocket-architektur` (Spec 022, Phase 6; ADR 57, 58)
+| Meilenstein | Stand |
+| --- | --- |
+| Bootstrap in der Cloud | erreicht |
+| Web-Simulator | gebaut |
+| Playdate | App aus der CI gebaut, nicht auf Hardware erprobt; Tageskarte im Layout erst mit der Tilemap |
+| Dashboard und Scheduler | Wartung und Erinnerungen gebaut; Lagebild-Subagent offen |
+| Queue und Gerätewege | Queue live seit 01.12. für alle Geräteeingaben; Kartenverteiler und Karte bei Abruf gebaut, Kartenweg-Umstellung offen |
+| Broker und Zugang | gebaut; GitHub-Umstellung, Zonenbindung und H1 offen |
+| Weitere Geräte | Bilderrahmen in Betrieb, Bild-Abruf gebaut; Rabbit R1 gebaut, nicht auf Hardware erprobt |
+| Tilemap als einziges Medium | in Arbeit |
+| Architektur-Seite | gebaut; andere Repos und GitHub-Status offen |

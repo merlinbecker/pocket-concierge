@@ -3,7 +3,6 @@ Web-Sitzung, öffentlich nur GitHub, kein Passwort; CSRF, Trennung der Eingänge
 Broker."""
 import time
 
-import pytest
 from conftest import (CARD_TOKEN, LOGIN, OWNER_ID, PUBLIC_PORT, TOKEN, csrf, local_client, login, public_client,
                       tailnet_client)
 
