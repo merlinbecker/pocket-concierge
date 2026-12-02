@@ -262,7 +262,7 @@ def test_now_is_checked():
     card, rep = check(c)
     assert card["day"]["now"] == [{"s": "Spec bauen"}, {"s": "x" * 39 + "…"}]
     assert any("day.now gekürzt" in r for r in rep)
-    assert card["elements"][-1] == {"t": "text", "s": "Gerade dran: Spec bauen · " + "x" * 39 + "…"}
+    assert card["elements"][-1] == {"t": "text", "s": "Gerade dran: Spec bauen und " + "x" * 39 + "…"}
     c["day"]["now"] = "Nur ein Text"
     card, rep = check(c)
     assert card["day"]["now"] == [{"s": "Nur ein Text"}] and rep == []

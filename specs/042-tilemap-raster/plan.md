@@ -31,14 +31,14 @@ Python 3.11 (FastAPI, SQLite, Pillow nur für PNG-Ein- und Ausgabe), JavaScript 
 
    | Zeile | `playdate-400x240` (50×15) | `r1-240x282` (30×17) | `picpak-400x300` (46×17) |
    | --- | --- | --- | --- |
-   | 0–2 | Datumsblock (12 Sp., invertiert, Ziffern 3×3, Wochentag, Monat), Schräge 2×3, Woche 7×3 Sp. (Buchstabe, Tag, Punkte), rechts Stempel, Phase, Thema | Datumsblock, Schräge, rechts Stempel, Phase, Thema 2 Zeilen | wie Playdate, Stile 3/7 für Rot bzw. Gelb |
+   | 0–2 | Datumsblock (12 Sp., invertiert, Ziffern 3×3, Wochentag und Monat hell auf der Fläche), Schräge 2×3, Woche 7×3 Sp. (Buchstabe, Tag, Punkte), rechts Stempel, Phase, Thema | Datumsblock, Schräge, rechts Stempel, Phase, Thema 2 Zeilen | wie Playdate, Stile 3/7 für Rot bzw. Gelb |
    | 3 | Schraffur | Woche in einer Zeile (7×4 Sp.) | Schraffur |
    | 4 | TERMINE (Icon, Titel, Linie) | Schraffur | TERMINE |
    | 5–7 | 3 Termine, erster invertiert | 5: TERMINE, 6–8: 3 Termine | 3 Termine, erster Stil 5 |
    | 8 | TO-DO | 9: TO-DO | TO-DO |
    | 9–11 | 3 To-dos (Fokusziele) | 10–12: 3 To-dos | 3 To-dos |
    | 12 | GERADE DRAN (Icon, Titel, Linie) | 13: GERADE DRAN | 12: GERADE DRAN |
-   | 13 | eine Zeile „Gerade dran“, unten `rule-bottom` | 14: eine Zeile; 15: `rule-bottom` | 13: eine Zeile; 14 leer; 15: `rule-bottom` |
+   | 13 | eine Zeile „Gerade dran“ (ein Satz, Nachtrag 02.12.), unten `rule-bottom` | 14: eine Zeile; 15: `rule-bottom` | 13–14: ein Satz über bis zu 2 Zeilen; 15: `rule-bottom` |
    | 14 | Fußzeile: `st` links, `+n weitere` rechts | 16: Fußzeile | 16: `+n weitere`, Stempel rechts |
 
    Die Abschluss-Ansicht (Spec 041) ersetzt TERMINE/TO-DO durch ERLEDIGT/VERSCHOBEN, ohne Fokusziele.

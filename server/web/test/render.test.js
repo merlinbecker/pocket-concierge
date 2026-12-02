@@ -473,7 +473,10 @@ test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 Kopf + 1, Web 400×2
   assert.equal(out.focusables.length, 3);
   const r0 = [];
   Render.draw(fakeCanvas(r0), day, { scroll: 0, focus: 0, actions: null }, nav, "r1");
-  assert.equal(texts(r) - texts(r0), "GERADE DRAN".length + "Erstes Thema".length - 2, "Kopf und erster Eintrag");
+  // Nachtrag 02.12.: ein Satz („Erstes Thema, Zweites Thema und Drittes“), an der Wortgrenze gekürzt
+  const glyphs = texts(r) - texts(r0) - ("GERADE DRAN".length - 2);
+  assert.ok(glyphs > "Erstes Thema".length && glyphs <= "Erstes Thema, Zweites Thema und Drittes".length, `${glyphs}`);
+  assert.equal(r.filter((l) => l[0] === "fillRect" && l[3] === 4 && l[4] === 4).length, 0, "kein Aufzählungspunkt");
   // picpak: zwei Einträge, Icon bei y 213
   const p = [];
   Render.draw(fakeCanvas(p), now, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
@@ -489,6 +492,26 @@ test("Gerade dran (Spec 032, Nachtrag 01.12.): picpak 2, R1 Kopf + 1, Web 400×2
     const rows = profile === "picpak" ? 3 : profile === "r1" ? 2 : 1;
     assert.ok(t[0].dy + rows * 16 <= foot, `über der Fußzeile (${profile || "web"}): ${t[0].dy}`);
   }
+});
+
+test("Gerade dran als ein Satz (Nachtrag 02.12.): Liste verbunden, kein Aufzählungszeichen", async () => {
+  const { Render } = await loadRender();
+  assert.equal(Render.nowSentence([{ s: "Kaffee" }, { s: "Mails" }, { s: "Planung." }]), "Kaffee, Mails und Planung.");
+  assert.equal(Render.nowSentence([{ s: "Nur eins" }]), "Nur eins");
+  assert.equal(Render.nowSentence("  Schon ein   Satz "), "Schon ein Satz");
+  assert.equal(Render.nowSentence([{ s: "" }, "Text", null]), "Text");
+  assert.equal(Render.nowSentence(undefined), "");
+  // picpak: langer Satz über zwei Zeilen, ohne Punkt davor
+  const long = { ...day, day: { ...day.day, now: [{ s: "Steuererklärung fertig machen" },
+    { s: "Unterlagen für das Treffen sortieren" }, { s: "Rückruf beim Handwerker" }] } };
+  const p = [];
+  Render.draw(fakeCanvas(p), long, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
+  const ys = new Set(p.filter((l) => l[0] === "drawImage" && l[3] !== 16 && l[6] >= 213 + 16).map((l) => l[6]));
+  assert.ok(ys.size >= 2, "zwei Zeilen unter GERADE DRAN");
+  const dots = (log) => log.filter((l) => l[0] === "fillRect" && l[3] === 4 && l[4] === 4).length;
+  const p0 = [];
+  Render.draw(fakeCanvas(p0), day, { scroll: 0, focus: 0, actions: null }, nav, "picpak");
+  assert.equal(dots(p), dots(p0), "kein Aufzählungspunkt");
 });
 
 test("Abschluss (Spec 041): Tageskarte in Phase abend mit done/postponed statt To-dos", async () => {

@@ -188,6 +188,19 @@ def _now(raw, report: Report) -> list[dict]:
     return out[:MAX_NOW]
 
 
+def now_sentence(now) -> str:
+    """„Gerade dran“ als ein Satz (Nachtrag 02.12.): Text bleibt; eine Liste ({"s"} oder Text) wird zu
+    „A, B und C“ verbunden, ohne Aufzählungszeichen."""
+    if isinstance(now, str):
+        return clean(now, MAX_TEXT)
+    parts = [clean(x.get("s") if isinstance(x, dict) else x if isinstance(x, str) else None, MAX_TEXT)
+             for x in now] if isinstance(now, list) else []
+    parts = [p for p in parts if p]
+    if len(parts) < 2:
+        return "".join(parts)
+    return ", ".join(p.rstrip(".;,") for p in parts[:-1]) + " und " + parts[-1]
+
+
 def _phase_now(now: dt.datetime) -> str:
     h = now.hour
     return "morgen" if 5 <= h < 11 else "mittag" if 11 <= h < 17 else "abend" if 17 <= h < 22 else "nacht"
@@ -319,7 +332,7 @@ def _fallback_elements(layout: str, day: dict) -> list[dict]:
     if more:
         out.append({"t": "text", "s": f"_+{more} weitere_"})
     if day.get("now"):
-        out.append({"t": "text", "s": clean("Gerade dran: " + " · ".join(r["s"] for r in day["now"]), MAX_TEXT)})
+        out.append({"t": "text", "s": clean("Gerade dran: " + now_sentence(day["now"]), MAX_TEXT)})
     return out
 
 

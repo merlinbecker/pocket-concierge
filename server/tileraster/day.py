@@ -1,7 +1,7 @@
 """Tageskarte und Abschluss-Ansicht als Raster (Spec 042, plan.md Entscheidung 3; Spec 013, 032, 041).
 
 Inhalt und Reihenfolge wie `server/picpak.py` und `server/web/render.js`, aber auf Zellen zu 8×16:
-Kopf (Datumsblock, Woche, Stempel, Phase, Thema), Schraffur, TERMINE (3), TO-DO (3), GERADE DRAN (1),
+Kopf (Datumsblock, Woche, Stempel, Phase, Thema), Schraffur, TERMINE (3), TO-DO (3), GERADE DRAN (ein Satz, PicPak bis zu 2 Zeilen),
 Fußzeile mit Statusfeld und „+n weitere“. Am Abend mit `done`/`postponed`: Abschluss-Ansicht.
 """
 from __future__ import annotations
@@ -15,11 +15,14 @@ WEEK_LETTERS = "MDMDFSS"
 PHASE = {"morgen": "phase-morning", "mittag": "phase-noon", "abend": "phase-evening", "nacht": "phase-night"}
 
 # Lage je Profil: Woche als Raster (3 Zeilen) oder als eine Zeile (R1); erste Zeile nach dem Kopf;
-# Zeile der Fußzeile; Linie über der Fußzeile (None = keine, Playdate hat dafür keine Zeile frei)
+# Zeile der Fußzeile; Linie über der Fußzeile (None = keine, Playdate hat dafür keine Zeile frei);
+# Zeilen für den Satz unter GERADE DRAN (Nachtrag 02.12.: PicPak hat Platz für zwei)
 LAYOUT = {
-    "playdate-400x240": {"week": "grid", "right": 36, "hatch": 3, "sec": 4, "foot": 14, "rule": None, "time_x": 7},
-    "picpak-400x300": {"week": "grid", "right": 36, "hatch": 3, "sec": 4, "foot": 16, "rule": 15, "time_x": 7},
-    "r1-240x282": {"week": "row", "right": 15, "hatch": 4, "sec": 5, "foot": 16, "rule": 15, "time_x": 0},
+    "playdate-400x240": {"week": "grid", "right": 36, "hatch": 3, "sec": 4, "foot": 14, "rule": None, "time_x": 7,
+                         "now": 1},
+    "picpak-400x300": {"week": "grid", "right": 36, "hatch": 3, "sec": 4, "foot": 16, "rule": 15, "time_x": 7,
+                       "now": 2},
+    "r1-240x282": {"week": "row", "right": 15, "hatch": 4, "sec": 5, "foot": 16, "rule": 15, "time_x": 0, "now": 1},
 }
 
 
@@ -46,10 +49,8 @@ def head(r: Raster, day: dict, lay: dict) -> None:
     if d is not None and 0 <= d <= 99:
         for i, ch in enumerate(f"{d:02d}"):
             r.glyph(1 + 3 * i, 0, f"digit-{ch}", ACCENT_AREA)
-    wd = fit(bare(cal.get("wd")), 3)
-    if wd:
-        r.fill(8, 0, 3, 1, NORMAL)
-        r.text(8, 0, wd, True, NORMAL, 3)
+    # Nachtrag 02.12.: Wochentag wie der Monat, hell auf der Fläche, ohne eigenen Kasten
+    r.text(8, 0, fit(bare(cal.get("wd")), 3), True, ACCENT_AREA, 3)
     r.text(8, 1, fit(bare(cal.get("mon")), 3), True, ACCENT_AREA, 3)
     r.glyph(12, 0, "slant", ACCENT, rows=3)
 
@@ -127,14 +128,51 @@ def todo_row(r: Raster, y: int, it: dict) -> None:
              p=[[0, y, pend[0]], [1, y, pend[1]], [r.w - 2, y, clock[0]], [r.w - 1, y, clock[1]]])
 
 
-def now_rows(r: Raster, y: int, day: dict) -> None:
-    """GERADE DRAN (Spec 032, Entscheidung 01.12.): Überschrift und eine Zeile darunter."""
-    now = [bare(x.get("s")) for x in _rows(day.get("now")) if bare(x.get("s"))]
-    if not now:
+def now_sentence(now) -> str:
+    """GERADE DRAN als ein Satz (Nachtrag 02.12.): Text bleibt, wie er ist; eine Liste wird verbunden
+    („A, B und C“), ohne Aufzählungszeichen."""
+    if isinstance(now, str):
+        return bare(now)
+    parts = [bare(x.get("s") if isinstance(x, dict) else x) for x in now] if isinstance(now, list) else []
+    parts = [p for p in parts if p]
+    parts = [p.rstrip(".;,") for p in parts[:-1]] + parts[-1:]
+    if len(parts) < 2:
+        return "".join(parts)
+    return ", ".join(parts[:-1]) + " und " + parts[-1]
+
+
+def clip_words(s: str, n: int, lines: int) -> list[str]:
+    """Höchstens ``lines`` Zeilen zu ``n`` Zeichen, Umbruch an Wortgrenzen; was nicht passt, endet mit „…“ hinter
+    dem letzten ganzen Wort (nur ein überlanges Wort wird darin gekürzt)."""
+    words, out, i = s.split(), [], 0
+    while i < len(words) and len(out) < lines:
+        cur = ""
+        while i < len(words):
+            cand = f"{cur} {words[i]}" if cur else words[i]
+            if len(cand) <= n:
+                cur, i = cand, i + 1
+            elif not cur:
+                cur, i = fit(words[i], n), i + 1
+                break
+            else:
+                break
+        out.append(cur)
+    if i < len(words) and out and not out[-1].endswith("…"):
+        last = out[-1]
+        while len(last) + 1 > n and " " in last:
+            last = last.rsplit(" ", 1)[0]
+        out[-1] = fit(last.rstrip(",;:") + "…", n)
+    return out
+
+
+def now_rows(r: Raster, y: int, day: dict, lines: int = 1) -> None:
+    """GERADE DRAN (Spec 032; Nachtrag 02.12.): Überschrift und ein Satz darunter, ohne Aufzählungszeichen."""
+    text = now_sentence(day.get("now"))
+    if not text:
         return
     section(r, y, "now", "GERADE DRAN")
-    r.text(1, y + 1, "•")
-    r.text(3, y + 1, " · ".join(now), n=r.w - 4)
+    for i, line in enumerate(clip_words(text, r.w - 2, lines)):
+        r.text(1, y + 1 + i, line, n=r.w - 2)
 
 
 def day_card(r: Raster, card: dict, stamp: str = "") -> None:
@@ -183,7 +221,7 @@ def day_card(r: Raster, card: dict, stamp: str = "") -> None:
             r.text(1, y + 1, "Nichts offen")
         for i, it in enumerate(todos[:ROWS]):
             todo_row(r, y + 1 + i, it)
-    now_rows(r, lay["sec"] + 2 * (1 + ROWS), day)
+    now_rows(r, lay["sec"] + 2 * (1 + ROWS), day, lay["now"])
     more = (_int(day.get("more")) or 0)
     more = (more if more > 0 else 0) + hidden
     footer(r, lay, f"+{more} weitere" if more else "", stamp)

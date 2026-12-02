@@ -384,6 +384,36 @@ def fit(s, w, bold: bool) -> str:
     return t.rstrip() + "…"
 
 
+def clip_words(s: str, w, bold: bool, n: int) -> list[str]:
+    """Satz auf höchstens n Zeilen der Breite w, Umbruch und Kürzung („…“) an Wortgrenzen (Nachtrag 02.12.)."""
+    f = font_for(bold)
+    words, lines, i = [x for x in re.split(r" +", s) if x], [], 0
+    while i < len(words) and len(lines) < n:
+        cur = ""
+        while i < len(words):
+            cand = f"{cur} {words[i]}" if cur else words[i]
+            if f.measure(cand) <= w:
+                cur, i = cand, i + 1
+            elif not cur:
+                cur, i = fit(words[i], w, bold), i + 1
+                break
+            else:
+                break
+        lines.append(cur)
+    if i < len(words) and lines and not lines[-1].endswith("…"):
+        last = lines[-1]
+        while f.measure(f"{last}…") > w and " " in last:
+            last = last[:last.rindex(" ")]
+        lines[-1] = fit(last.rstrip(",;:") + "…", w, bold)
+    return lines
+
+
+def now_lines(day: dict) -> list[dict]:
+    """GERADE DRAN als ein Satz (``cards.now_sentence``) auf höchstens ``NOW_ROWS`` Zeilen."""
+    s = bare(cardlib.now_sentence(day.get("now")))
+    return [{"s": t} for t in clip_words(s, X1 - 8 - DAY["ROW_X"], False, NOW_ROWS)] if s else []
+
+
 def wrap(s, w, bold: bool, n: int) -> list[str]:
     f = font_for(bold)
     lines: list[str] = []
@@ -502,7 +532,7 @@ def draw_closing(c: Canvas, day: dict, th: dict, entries) -> int:
     """Spec 041: Abschluss am Abend: nächster Termin als eine Zeile (Symbol, ohne Kopf), ERLEDIGT, VERSCHOBEN,
     GERADE DRAN. Zeilen nach ``cards.closing_rows``; Rückgabe: Zahl der nicht gezeigten Einträge."""
     events, done, later = entries(day.get("events")), entries(day.get("done")), entries(day.get("postponed"))
-    now = [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
+    now = now_lines(day)
     ne, nd, np_ = cardlib.closing_rows(len(events), len(done), len(later))
     hidden = len(events) - ne + len(done) - nd + len(later) - np_
     row = DAY["ROW_TIGHT"] if now or ne else DAY["ROW"]
@@ -541,13 +571,11 @@ def draw_closing(c: Canvas, day: dict, th: dict, entries) -> int:
 
 
 def draw_now(c: Canvas, sec: int, now: list, row: int, th: dict):
-    """Abschnitt GERADE DRAN (Spec 032): Lage, kein To-do; Punkt statt Kästchen."""
-    rx, box_x = DAY["ROW_X"], X0 + 6
+    """Abschnitt GERADE DRAN (Spec 032; Nachtrag 02.12.): ein Satz über bis zu 2 Zeilen, ohne Aufzählungszeichen."""
+    rx = DAY["ROW_X"]
     day_section(c, sec, NOW, "GERADE DRAN", th)
     for i, r in enumerate(now):
-        y = row_y(sec, i, row)
-        c.fill(box_x + 6, y + 6, 4, 4, th["icon"])
-        txt(c, fit(r.get("s"), X1 - 8 - rx, False), rx, y, BLACK, False)
+        txt(c, fit(r.get("s"), X1 - 8 - rx, False), rx, row_y(sec, i, row), BLACK, False)
 
 
 def draw_layout(c: Canvas, card: dict, th: dict) -> int:
@@ -562,7 +590,7 @@ def draw_layout(c: Canvas, card: dict, th: dict) -> int:
     if cardlib.is_closing(day):
         return draw_closing(c, day, th, entries)
     top, bottom = entries(day.get("events")), entries(day.get("todos"))
-    now = [r for r in entries(day.get("now")) if r.get("s")][:NOW_ROWS]
+    now = now_lines(day)
     nx, ny = day_rows(len(top), len(bottom))
     row = DAY["ROW_TIGHT"] if now else DAY["ROW"]
     sec1 = DAY["SEC1"]

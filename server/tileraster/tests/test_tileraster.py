@@ -77,14 +77,65 @@ def test_date_always_two_digits():
     assert r.get(4, 0) == tm.glyph("digit-1")[0][0] | 0x1000
 
 
-def test_now_has_heading_and_one_line():
+def now_lines(c, prof):
+    rows = dump(render(c, prof)).split("\n\n")[0].splitlines()
+    i = next(k for k, line in enumerate(rows) if "GERADE DRAN" in line)
+    return [line.strip("·") for line in rows[i + 1:i + 3]]
+
+
+def test_now_has_heading_and_one_sentence():
+    """Nachtrag 02.12.: ein Satz ohne Aufzählungszeichen; PicPak bis zu 2 Zeilen, sonst eine."""
+    for prof in PROFILES:
+        lines = now_lines(card("heute"), prof)
+        assert lines[0].startswith("Tageskarte mit Gerade")
+        assert "•" not in "".join(lines) and " · " not in "".join(lines)
+    assert now_lines(card("heute"), "picpak-400x300") == [
+        "Tageskarte mit Gerade dran bauen und Urlaub", "im Frühjahr besprechen, mit sehr…"]
+    assert now_lines(card("heute"), "r1-240x282")[0] == "Tageskarte mit Gerade dran…"
+    assert now_lines(card("heute"), "r1-240x282")[1].startswith("─")       # nur eine Zeile
+
+
+def test_now_sentence_from_list_or_text():
+    from tileraster.day import clip_words, now_sentence
+    assert now_sentence([{"s": "Kaffee"}, {"s": "Mails"}, {"s": "Planung."}]) == "Kaffee, Mails und Planung."
+    assert now_sentence([{"s": "Nur eins"}]) == "Nur eins"
+    assert now_sentence("  Schon ein   Satz ") == "Schon ein Satz"
+    assert now_sentence([{"s": ""}, "Text", None]) == "Text"
+    assert now_sentence(None) == "" and now_sentence(42) == ""
+    # Umbruch und Kürzung an Wortgrenzen, nur ein überlanges Wort wird darin gekürzt
+    assert clip_words("eins zwei drei vier", 9, 2) == ["eins zwei", "drei vier"]
+    assert clip_words("eins zwei drei vier fünf", 9, 2) == ["eins zwei", "drei…"]
+    assert clip_words("eins, zwei", 6, 1) == ["eins…"]
+    assert clip_words("Donaudampfschifffahrt", 8, 1)[0].endswith("…")
+    assert clip_words("", 8, 2) == []
+
+
+def test_now_picpak_two_lines_r1_one_line():
+    c = card("heute")
+    c["day"]["now"] = [{"s": "Steuererklärung fertig machen"}, {"s": "Unterlagen für das Treffen sortieren"},
+                       {"s": "Rückruf beim Handwerker"}]
+    pp = now_lines(c, "picpak-400x300")
+    assert pp == ["Steuererklärung fertig machen, Unterlagen", "für das Treffen sortieren und Rückruf beim…"]
+    assert all(len(line) <= 44 for line in pp)
+    r1 = now_lines(c, "r1-240x282")
+    assert r1[0] == "Steuererklärung fertig…" and r1[1].startswith("─")
+    pd = now_lines(c, "playdate-400x240")
+    assert pd[0] == "Steuererklärung fertig machen, Unterlagen für…"
+    short = card("heute")
+    short["day"]["now"] = "Kurz und gut"
+    assert now_lines(short, "picpak-400x300")[0] == "Kurz und gut"
+    assert now_lines(short, "picpak-400x300")[1] == ""                       # zweite Zeile bleibt frei
+
+
+def test_weekday_like_month_on_the_area():
+    """Nachtrag 02.12.: Wochentag wie der Monat hell auf der Fläche (ACCENT_AREA), ohne eigenen Kasten."""
+    from tileraster.grid import ACCENT_AREA
     for prof in PROFILES:
         r = render(card("heute"), prof)
-        text = dump(r)
-        rows = text.split("\n\n")[0].splitlines()
-        i = next(k for k, line in enumerate(rows) if "GERADE DRAN" in line)
-        assert "Tageskarte mit Gerade" in rows[i + 1]
-        assert "Tageskarte" not in rows[i + 2]
+        style = lambda x, y: r.get(x, y) >> 12   # noqa: E731
+        want = r.style(ACCENT_AREA)
+        assert [style(x, 0) for x in range(8, 11)] == [want] * 3, prof
+        assert [style(x, 1) for x in range(8, 11)] == [want] * 3, prof
 
 
 def test_closing_view_phase_abend():

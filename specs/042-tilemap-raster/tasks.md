@@ -68,6 +68,13 @@
 - [ ] I002 Ende-zu-Ende lokal: Server mit `PDC_AGENT=echo`, Web und `fake_playdate.py --format tiles-1`, Tageskarte, Abhaken, Frage mit Auswahl.
 - [ ] I003 PR nach `main`, nach dem Merge `sudo pocket-update`, Playdate-Release `playdate-v*`.
 
+## Nachtrag 02.12. – „Gerade dran“ als ein Satz, Wochentag wie der Monat (E11)
+
+- [x] N001 `server/tileraster/day.py`: `now_sentence`, `clip_words`, `LAYOUT[…]["now"]` (PicPak 2, sonst 1), kein „•“; Wochentag in `ACCENT_AREA` ohne Kasten; Golden-Dateien neu.
+- [x] N002 Tests `server/tileraster/tests/test_tileraster.py`: ein Satz, PicPak 2 Zeilen mit Umbruch, R1 und Playdate 1 Zeile, Kürzung an Wortgrenzen, Wochentag wie Monat in allen Profilen.
+- [x] N003 Altwege gleichgezogen: `server/web/render.js` (`nowSentence`, Umbruch an Wortgrenzen, kein Punkt) mit Tests, `server/picpak.py` (Referenzbilder neu), `server/cards.py` (`now_sentence` für die Rückfall-`elements`), `docs/karten-dsl.md`.
+- [x] N004 Vorschaubilder je Profil als Anhang am PR.
+
 ## Paket G – Aufräumen (später, Freigabe des Nutzers)
 
 - [ ] G001 Wenn auf `/karten/` kein Gerät mehr „Format: alt“ zeigt: Altformat abschalten, `_fallback_elements`, `server/web/render.js` (+ Tests), `server/picpak.py` (+ Paritäts-Fixtures), `playdate/source/renderer.lua` und das Tileset `std` entfernen. arc42 und DSL nachziehen.
