@@ -633,3 +633,16 @@ def test_upload_has_stand_stamp_but_hash_without(env):
     state = json.loads(Path(env.vars["PDC_FRAME_PUSH_STATE"]).read_text())["frames"][FRAME]
     assert state["hash"] == hashlib.sha256(plain).hexdigest()
     assert fp.stamp_text(ts(2026, 12, 1, 13, 0), TZ) == "Stand 13:00"
+
+
+def test_render_nur_aus_tile_raster(monkeypatch):
+    """Spec 042 (FR-008): das hochgeladene Bild entsteht über to_png(render(…)), Variante aus PDC_PICPAK_THEME."""
+    import tileraster
+    body = {"v": 1, "layout": "day", "day": {"date": "2026-12-02", "phase": "morgen", "todos": [{"id": "t1", "s": "A"}]}}
+    card = fp.Card(seq=1, key="heute-2026-12-02", body=json.dumps(body))
+    monkeypatch.delenv("PDC_PICPAK_THEME", raising=False)
+    png = fp.render(card, "picpak-400x300", stamp="Stand 07:00")
+    assert png == tileraster.to_png(tileraster.render(body, "picpak-400x300", stamp="Stand 07:00"), "picpak-rot")
+    monkeypatch.setenv("PDC_PICPAK_THEME", "gelb")
+    assert fp.render(card, "picpak-400x300") == tileraster.to_png(tileraster.render(body, "picpak-400x300"),
+                                                                  "picpak-gelb")

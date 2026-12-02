@@ -22,7 +22,7 @@
           <button id="up" type="button" title="Hoch (↑)" aria-label="Hoch">▲</button>
           <button id="down" type="button" title="Runter (↓)" aria-label="Runter">▼</button>
           <button id="next" type="button" title="Nächste Karte (→)" aria-label="Nächste Karte" hidden>▶</button>
-          <button id="a" type="button" class="a" title="Aktionen öffnen bzw. wählen (A, Enter)"><span class="long">Aktionen</span><span class="short" aria-hidden="true">A</span></button>
+          <button id="a" type="button" class="a" title="Fokusziel ausführen (A, Enter)"><span class="long">A</span><span class="short" aria-hidden="true">A</span></button>
           <button id="b" type="button" class="b" title="Zurück (B, Esc)" aria-label="Zurück">B</button>
         </div>
         <button id="rec" type="button" class="rec" title="Halten und sprechen (Leertaste)"><span class="long">● Halten und sprechen</span><span class="short" aria-hidden="true">●</span></button>
@@ -45,10 +45,11 @@
     </div>
     <p class="status"><span id="link" class="link">offline</span> · <span id="profile" class="profile">Kartenprofil 400×240, 1 Bit</span></p>
     <p id="mic-hint" class="msg" hidden>Das Mikrofon geht nur über HTTPS. Die Texteingabe funktioniert trotzdem.</p>
-    <p class="keys">Eine Ansicht: die Übersichtskarte; Antworten, Fragen und Quittungen erscheinen im Fenster darüber · ↑ ↓ Fokus bzw. Auswahl · A oder Enter: Aktionen · B oder Esc: Aktionen bzw. Fenster schließen · T: Text eingeben · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
+    <p class="keys">Eine Ansicht: die Übersichtskarte; Antworten, Fragen und Quittungen erscheinen im Fenster darüber · ↑ ↓ Fokus · A, Enter oder Klick: abhaken bzw. wählen · B oder Esc: Fenster schließen bzw. Aufnahme beenden · T: Text eingeben · Leertaste halten = sprechen · Bild ↑↓ oder Mausrad = scrollen</p>
     <button id="logout" type="button" class="logout">Abmelden</button>
   </div>
   <script src="render.js"></script>
+  <script src="tiles.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

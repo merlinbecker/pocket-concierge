@@ -5,6 +5,7 @@ Beispiele:
   python3 tools/fake_playdate.py --text "Wie spät ist es?"
   python3 tools/fake_playdate.py --wav aufnahme.wav --drop-after 3
   python3 tools/fake_playdate.py --choose again
+  python3 tools/fake_playdate.py --format tiles-1 --text "Hallo"   # Hüllen mit Raster (Spec 042)
 """
 import argparse
 import json
@@ -14,12 +15,40 @@ import uuid
 import wave
 
 CHUNK = 8 * 1024
+FORMAT = None  # "tiles-1": Hüllen statt Karten anfordern (Spec 042, Vertrag § 3)
 
 
 def call(base, token, method, path, data=None):
-    req = urllib.request.Request(base + path, data=data, method=method, headers={"X-Token": token})
+    headers = {"X-Token": token}
+    if FORMAT and path.startswith("/inbox"):
+        headers["X-PDC-Format"] = FORMAT
+    req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read() or b"{}")
+        res = json.loads(r.read() or b"{}")
+        if FORMAT and path.startswith("/inbox"):
+            got = r.headers.get("X-PDC-Format")
+            if got != FORMAT:
+                raise SystemExit(f"Server antwortet ohne X-PDC-Format: {FORMAT} (zu alt?), Kopf: {got!r}")
+            for c in res.get("cards", []):
+                check_envelope(c)
+        return res
+
+
+def check_envelope(c):
+    """Hülle nach Vertrag § 3 prüfen: id, key, ansicht, Raster mit w·h Tile-IDs."""
+    r = c.get("r") or {}
+    problems = []
+    if c.get("ansicht") not in ("basis", "fenster"):
+        problems.append(f"ansicht {c.get('ansicht')!r}")
+    if r.get("v") != 1 or len(r.get("t", [])) != r.get("w", 0) * r.get("h", 0):
+        problems.append("Raster passt nicht zu w·h")
+    if any(not isinstance(i, int) or i < 0 or i > 0x7FFF for i in r.get("t", [])):
+        problems.append("Tile-ID außerhalb von 0..0x7FFF")
+    for f in r.get("f", []):
+        if ("a" in f) == bool(f.get("close")):
+            problems.append(f"Fokusziel ohne genau eins von a/close: {f}")
+    if problems:
+        raise SystemExit(f"Hülle {c.get('id')}: " + "; ".join(problems))
 
 
 def wav_to_raw8(path, step=5):
@@ -64,6 +93,13 @@ def poll(base, token, since, seconds):
     while time.time() < end:
         res = call(base, token, "GET", f"/inbox?since={since}")
         for c in res["cards"]:
+            if FORMAT:
+                r = c["r"]
+                print(f"\n[{c['id']}] {c.get('key')} {c['ansicht']} {r['w']}×{r['h']}, "
+                      f"{len(r.get('f', []))} Fokusziele (Hülle ok)")
+                if c["ansicht"] == "fenster" and c.get("job"):
+                    return res["next"]
+                continue
             print(f"\n[{c['id']}] {c.get('title')} ({c.get('kind', '')})")
             for e in c.get("elements", []):
                 print("   ", {k: v for k, v in e.items()})
@@ -85,7 +121,10 @@ def main():
     p.add_argument("--choose")
     p.add_argument("--drop-after", type=int)
     p.add_argument("--wait", type=int, default=120)
+    p.add_argument("--format", choices=["tiles-1"], help="Hüllen mit Tile-Raster anfordern und prüfen")
     a = p.parse_args()
+    global FORMAT
+    FORMAT = a.format
 
     since = call(a.base, a.token, "GET", "/inbox?since=0&limit=20")["next"]
     while True:  # bis zum Ende der Inbox vorspulen

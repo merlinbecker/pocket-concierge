@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -12,33 +12,41 @@ Seit dem 01.12. gibt es nur noch eine einzige Übersichtskarte, die **Tageskarte
 
 Alles andere – Antworten, Rückfragen, Quittungen, Erinnerungen – ist keine eigene Ansicht, sondern ein **Fenster** über der Tageskarte. Es erscheint, wird gelesen oder beantwortet und verschwindet wieder. Interaktive Geräte bekommen diese Fenster immer, der Bilderrahmen nie.
 
-## Tilemap als einziges Medium (im Bau)
+## Tilemap als einziges Medium
 
-> **Zielbild, entschieden am 01.12., in Arbeit ([Spec 042](../../specs/README.md)).** Der folgende Abschnitt beschreibt, wohin die Darstellung geht. Heute zeichnen noch drei Renderer: einer im Browser für Web und R1, einer im Server für das Bild des Rahmens, und der Playdate zeichnet mit eigener Systemschrift.
+> **Gebaut am 02.12. ([Spec 042](../../specs/README.md)):** Renderer, Auslieferung, Bild des Rahmens, Playdate, Web und R1. Alle Geräte setzen nur noch Tiles; das alte Format bleibt als Rückfall, bis kein Gerät es mehr abruft.
 
-Drei Renderer für dieselbe Karte laufen auseinander, und der Playdate zeigte die Tageskarte nie im richtigen Layout. Die Antwort ist radikal einfach: **Es gibt nur noch einen Renderer, und er sitzt im Server.** Er macht aus Karte und Geräteprofil ein Raster aus Zellen zu 8 × 16 Pixeln, und jede Zelle ist nur eine Nummer in einer gemeinsamen Tilemap. Schrift, Icons, Linien, Kästchen und die großen Ziffern des Datums sind alle Tiles dieser einen Tilemap. Die Geräte bekommen nur noch Breite, Höhe und die Liste der Nummern und setzen Tiles; für den Fokus invertieren sie eine Zelle. Auch das Bild für den Bilderrahmen entsteht aus demselben Raster, mit vier Farben. Nirgends wird mehr Schrift an der Tilemap vorbei gezeichnet.
+Drei Renderer für dieselbe Karte liefen auseinander, und der Playdate zeigte die Tageskarte nie im richtigen Layout. Die Antwort ist radikal einfach: **Es gibt nur noch einen Renderer, und er sitzt im Server.** Er macht aus Karte und Geräteprofil ein Raster aus Zellen zu 8 × 16 Pixeln, und jede Zelle ist nur eine Nummer in einer gemeinsamen Tilemap. Schrift, Icons, Linien, Kästchen, Fensterrahmen und die großen Ziffern des Datums sind alle Tiles dieser einen Tilemap. Die Geräte bekommen nur noch Breite, Höhe und die Liste der Nummern und setzen Tiles. Auch das Bild für den Bilderrahmen entsteht aus demselben Raster, mit vier Farben. Nirgends wird mehr Schrift an der Tilemap vorbei gezeichnet.
 
 ```plantuml
 @startuml
 !include C4_Component.puml
 !include stil.puml
-Component(karte, "Tageskarte", "Daten", "Termine, To-dos, Gerade dran")
-Component(r, "Ein Renderer im Server", "je Geräteprofil", "Karte zu Raster aus Tile-Nummern")
 ComponentDb(tm, "Tilemap", "aus dem HansDither-Projekt", "Schrift, Icons, Linien")
-Component(geraete, "Web, Playdate, R1", "setzen nur Tiles", "Fokus durch Invertieren")
+Component(karte, "Tageskarte, Fenster", "Daten", "Termine, To-dos, Antworten")
+Component(r, "Ein Renderer im Server", "je Geräteprofil", "Karte zu Raster aus Tile-Nummern")
+Component(weiche, "Formatweiche", "je Anfrage", "Raster oder altes Karten-JSON")
+Component(geraete, "Playdate, später Web und R1", "setzen nur Tiles", "Fokus durch Invertieren")
 Component(bild, "Bild für den Rahmen", "aus demselben Raster", "vier Farben")
+Rel_D(tm, r, "")
 Rel_D(karte, r, "")
-Rel_R(tm, r, "")
-Rel_D(r, geraete, "Raster")
+Rel_D(r, weiche, "Raster")
+Rel_D(weiche, geraete, "Hülle mit Raster")
 Rel_D(r, bild, "Raster")
 @enduml
 ```
 
 Das Bild zeigt, warum es nur noch einen Weg gibt: Jede Form auf jedem Gerät stammt aus derselben Tilemap und demselben Raster. Ein Fehler wird an einer Stelle behoben, und ein Abgleich zwischen mehreren Renderern entfällt.
 
-Einige Folgen sind bewusst gewählt. Die **Quelle der Tilemap** ist ein gemeinsam im Pixel-Editor HansDither gepflegtes Projekt; der Nutzer bearbeitet dort die Tiles, und ein Importwerkzeug bringt sie ins Repo. Die Nummer einer Zelle hängt nur an ihrer Stelle in der Tilemap, darum bleiben Tiles an ihrem Platz, und Neues kommt in freie Felder. **Das Aktionsmenü entfällt:** Jedes Fokusziel im Raster trägt seine fertige Interaktion, A bzw. die Seitentaste hakt direkt ab, ein zweiter Druck macht es rückgängig. Den Fokus bewegt das Gerät selbst, ohne Rundweg zum Server, damit es auch offline flüssig bleibt. Das **Layout des Bilderrahmens rastet auf die Zellen ein** und ändert sich dadurch etwas. Der **Rabbit R1** bekommt seine Leuchtorange als Farbvariante der Tilemap.
+**Die Zelle ist ein halbes Tile.** Die Tilemap stammt aus einem gemeinsam im Pixel-Editor HansDither gepflegten Projekt mit Tiles zu 16 × 16 Pixeln. Dort liegt die Schrift schon mit zwei Zeichen je Tile. Schneidet man jedes Tile in eine linke und eine rechte Hälfte, ist jedes Zeichen genau eine Zelle, ein Icon zwei Zellen nebeneinander und eine große Ziffer drei mal drei Zellen. Die Nummer einer Zelle ergibt sich allein aus ihrer Stelle im Projekt; es gibt keine zweite Zählung, die auseinanderlaufen könnte. Darum bleiben Tiles an ihrem Platz, und Neues kommt nur in freie Felder. Der Nutzer bearbeitet die Tiles im Editor, ein Importwerkzeug bringt sie ins Repo und prüft, dass alles da ist, was der Renderer braucht.
 
-Der Umstieg geschieht ohne Ausfall: Ein Gerät, das das neue Format nicht anfragt, bekommt weiter die bisherigen Karten. Das alte Format wird erst abgeschaltet, wenn kein Gerät es mehr nutzt und der Nutzer zustimmt.
+**Invertieren statt doppelter Tiles.** Jede Nummer im Raster trägt neben der Zelle einige Bits für den Stil. Das wichtigste kehrt Tinte und Papier um: So entstehen der Datumsblock, der erste Termin, der heutige Wochentag und der Fokus, ohne dass die Tilemap jedes Zeichen ein zweites Mal enthält. Die übrigen Stilbits nutzt nur das Bild des Rahmens für Rot und Gelb; Geräte mit zwei Farben setzen sie nie.
+
+**Ein Raster je Profil.** Jedes Geräteprofil hat feste Rastermaße und eine Farbvariante der Tilemap (siehe Anhang). Der Playdate und der Browser bekommen 50 × 15 Zellen in Schwarz und Weiß, der R1 30 × 17 Zellen mit Leuchtorange als Papier, der Rahmen 46 × 17 Zellen mit weißem Rand. Das Layout des Rahmens rastet dadurch auf die Zellen ein und wirkt etwas gröber als früher; das ist der Preis dafür, dass es keine Formen am Raster vorbei mehr gibt. Antworten und Rückfragen kommen als eigenes, kleineres Raster mit Rahmen und Titel, das das Gerät als Fenster über die Tageskarte legt; ist es höher als der Bildschirm, scrollt es zeilenweise, Titel und Fußzeile bleiben stehen.
+
+**Kein Aktionsmenü.** Jedes Fokusziel im Raster trägt seine fertige Interaktion und die Tiles der Vormerkung. A bzw. die Seitentaste hakt ein To-do direkt ab, ein zweiter Druck macht es wieder offen. Auswahlmöglichkeiten einer Rückfrage sind Zeilen im Fenster. Den Fokus bewegt das Gerät selbst, ohne Rundweg zum Server, damit es auch offline flüssig bleibt. Das Gerät braucht dafür kein Wissen über Karten: Es invertiert die Zellen des Fokusziels, schickt dessen Interaktion und setzt dessen Vormerkung.
+
+**Formatweiche mit Rückfall.** Der Umstieg geschieht ohne Ausfall. Ein Gerät sagt bei jeder Anfrage, ob es Raster versteht; nur dann bekommt es Raster, sonst die Karten wie bisher. Ein neues Gerät an einem alten Server merkt das an der Antwort und fällt selbst auf seinen alten Zeichenweg zurück. Der Kartenverteiler zeigt je Gerät, welches Format es zuletzt genutzt hat. Das alte Format, der Renderer im Browser, der alte Zeichencode des Playdate und das alte Rahmenbild werden erst entfernt, wenn kein Gerät mehr das alte Format nutzt und der Nutzer zustimmt.
 
 ## Der Agent wird nie von selbst tätig
 
@@ -152,8 +160,8 @@ Jedes Feature beginnt als Spec mit Plan, und jede Umsetzung zieht arc42 im selbe
 
 ## Anhang: Geräteprofile
 
-| Profil | Gerät | Darstellung heute | Im Zielbild der Tilemap |
-| --- | --- | --- | --- |
-| 400 × 240, 1 Bit | Browser, Playdate | Browser zeichnet die Tageskarte im Layout; Playdate zeigt eine vereinfachte Liste | Raster 50 × 15 Zellen, Fokus durch Invertieren |
-| 240 × 282, hochkant | Rabbit R1 | schmaler Kopf, 3 + 3 Einträge, eine Zeile „Gerade dran“, Leuchtorange | Raster 30 × 17 Zellen, Farbvariante Orange |
-| 400 × 300, vier Farben | Bilderrahmen | eigenes Layout mit weißem Rand, Themes Rot und Gelb, nur Anzeige | Raster 46 × 17 Zellen, Bild aus dem Raster |
+| Profil | Gerät | Raster | Farben | Darstellung heute |
+| --- | --- | --- | --- | --- |
+| 400 × 240, 1 Bit | Playdate, Browser | 50 × 15 Zellen, ohne Rand; Fenster 46 Zellen breit | Schwarz, Weiß | Playdate zeichnet Tiles (ab Version 0.5); Browser folgt |
+| 240 × 282, hochkant | Rabbit R1 | 30 × 17 Zellen, schmaler Rand oben und unten; Fenster 28 Zellen breit | Schwarz, Leuchtorange | bisheriger Renderer im Browser; Tiles folgen |
+| 400 × 300, vier Farben | Bilderrahmen | 46 × 17 Zellen mit weißem Rand, ohne Fenster | Themes Rot und Gelb | Bild aus dem Raster, nur Anzeige |

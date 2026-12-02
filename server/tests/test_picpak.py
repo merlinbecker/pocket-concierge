@@ -8,6 +8,7 @@ from PIL import Image
 
 import cards
 import picpak
+import tileraster
 from conftest import CARD_TOKEN, local_client, public_client
 from test_concierge import send_cards
 
@@ -289,9 +290,21 @@ def test_endpoint_local_with_token(server):
     newest = c.get("/inbox").json()["cards"][-1]
     assert r.headers["x-pdc-card"] == str(newest["id"])
     body = {k: v for k, v in newest.items() if k not in ("id", "job", "ts")}
-    assert r.content == picpak.render_png(body, "rot") and r.headers["x-pdc-theme"] == "rot"
+    # Spec 042 (FR-008): Bild nur noch aus dem Tile-Raster
+    raster = tileraster.render(body, "picpak-400x300")
+    assert r.content == tileraster.to_png(raster, "picpak-rot") and r.headers["x-pdc-theme"] == "rot"
     r = lc.get("/internal/render/picpak?key=heute-2026-12-02&theme=gelb", headers={"X-Card-Token": CARD_TOKEN})
-    assert r.status_code == 200 and r.content == picpak.render_png(body, "gelb") and r.headers["x-pdc-theme"] == "gelb"
+    assert r.status_code == 200 and r.content == tileraster.to_png(raster, "picpak-gelb")
+    assert r.headers["x-pdc-theme"] == "gelb" and r.headers["x-pdc-variante"] == "picpak-gelb"
+    # jedes Profil, Variante wählbar
+    r = lc.get("/internal/render/r1-240x282?key=heute-2026-12-02", headers={"X-Card-Token": CARD_TOKEN})
+    assert r.status_code == 200 and r.headers["x-pdc-variante"] == "r1"
+    assert r.content == tileraster.to_png(tileraster.render(body, "r1-240x282"), "r1")
+    r = lc.get("/internal/render/playdate-400x240?key=heute-2026-12-02&variante=mono",
+               headers={"X-Card-Token": CARD_TOKEN})
+    assert r.status_code == 200 and "x-pdc-theme" not in r.headers
+    assert lc.get("/internal/render/playdate-400x240?key=heute-2026-12-02&variante=lila",
+                  headers={"X-Card-Token": CARD_TOKEN}).status_code == 400
     assert lc.get("/internal/render/picpak?key=heute-2026-12-02&theme=lila",
                   headers={"X-Card-Token": CARD_TOKEN}).status_code == 400
     assert lc.get("/internal/render/picpak-400x300?key=heute-2026-12-02",

@@ -1,6 +1,6 @@
 # 14. Glossar
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 | Begriff | Bedeutung |
 | --- | --- |
@@ -24,7 +24,7 @@
 | Fähigkeit statt Geheimnis | Grundsatz für GitHub: Rollen dürfen GitHub benutzen, besitzen aber kein Token; ihre Werkzeuge enden im Broker. |
 | Fassung | Stand einer Karte; eine neue Fassung ersetzt die alte auf allen Geräten, Auffrischen und Abhaken erzeugen abgeleitete Fassungen. |
 | Fenster | Darstellung jeder Karte außer der Tageskarte: erscheint über der Tageskarte und verschwindet nach Lesen oder Antwort. |
-| Fokusziel | Stelle im Tile-Raster, die der Nutzer anwählen kann; trägt im Zielbild die fertige Interaktion und die Tiles der Vormerkung. |
+| Fokusziel | Stelle im Tile-Raster, die der Nutzer anwählen kann; trägt die fertige Interaktion und die Tiles der Vormerkung. |
 | Freigabe | Erlaubnis des Nutzers für genau eine Identität, ein Geheimnis, eine Nutzungsart und eine Dauer; jederzeit entziehbar. |
 | Frontdoor | Eigene nginx-Instanz vor allen Webseiten, die vor jeder Seite fragt, ob die Anfrage durch darf. |
 | Funnel | Tailscale-Funktion, die den Server auf wenigen festen Ports aus dem Internet erreichbar macht. |
@@ -33,7 +33,7 @@
 | Geräteprofil | Darstellung für eine Geräteklasse mit Größe, Farben und Bedienung, z. B. 400 × 240 in 1 Bit für Browser und Playdate. |
 | Geräteschlüssel | Eigener Schlüssel je Gerät, auf dem Server nur als Hash gespeichert und einzeln sperrbar. |
 | H0, H1 | Härtungsstufen: H0 (heute) Rollen mit allgemeinem root-Recht; H1 Rollen ohne, root nur über einen Katalog freigegebener Aktionen. |
-| HansDither | Pixel-Editor, in dem der Nutzer die gemeinsame Tilemap pflegt; Quelle der Tilemap im Zielbild. |
+| HansDither | Pixel-Editor, in dem der Nutzer die gemeinsame Tilemap pflegt; Quelle der Tilemap. |
 | Hash-Kette | Form der Protokolle: Jeder Eintrag enthält einen Hash über seinen Vorgänger, sodass Lücken und Änderungen auffallen. |
 | Identität | Welche Rolle oder welcher Dienst einen lokalen Socket aufruft, erkannt am Prozess, nie an Angaben der Anfrage. |
 | Karten-DSL | Format der Karten, die der Agent liefert ([Beschreibung](../karten-dsl.md)). |
@@ -56,8 +56,8 @@
 | Store-and-forward | Eingaben werden zuerst gespeichert und dann weitergereicht; jeder Schritt darf wiederholt werden. |
 | Tageskarte | Die eine Übersichtskarte „heute“ mit Terminen, To-dos und „Gerade dran“, abends mit Abschluss-Ansicht. |
 | Tailnet | Privates Netz der eigenen Geräte über Tailscale. |
-| Tilemap | Bildtabelle mit allen Tiles: Schrift, Icons, Linien, Kästchen. Im Zielbild das einzige Darstellungsmittel. |
-| Tile-Raster | Breite, Höhe und Liste von Tile-Nummern, die ein Gerät nur noch setzen muss; im Bau. |
+| Tilemap | Bildtabelle mit allen Tiles: Schrift, Icons, Linien, Kästchen. Das einzige Darstellungsmittel. |
+| Tile-Raster | Breite, Höhe und Liste von Tile-Nummern, die ein Gerät nur noch setzen muss, dazu Fokusziele. |
 | Tresor | OpenBao; versiegelt nach jedem Neustart. |
 | Vertraulichkeit | „offen“ oder „vertraulich“ je Karte und als Höchstwert je Gerät. |
 | Vormerkung | Sofortige Anzeige „abgehakt, aber noch nicht bestätigt“ auf allen Geräten. |

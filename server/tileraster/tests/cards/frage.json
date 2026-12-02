@@ -1,0 +1,25 @@
+{
+ "v": 1,
+ "title": "Rückfrage",
+ "kind": "question",
+ "elements": [
+  {
+   "t": "text",
+   "s": "Soll ich dich heute um 18:00 an *Müll rausbringen* erinnern?"
+  }
+ ],
+ "choices": [
+  {
+   "label": "Ja, heute 18:00",
+   "value": "ja"
+  },
+  {
+   "label": "Morgen früh",
+   "value": "morgen"
+  },
+  {
+   "label": "Nein, danke",
+   "value": "nein"
+  }
+ ]
+}

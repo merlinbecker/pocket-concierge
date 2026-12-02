@@ -146,12 +146,16 @@ def test_sprache_ohne_stt_endgueltig_und_wiederaufnahme(server, eingang, monkeyp
         calls.append(1)
         raise main.stt.SttError("Dienst weg")
     monkeypatch.setattr(main.stt, "transcribe", boom)
+    before = set(threading.enumerate())
     c.put("/rec/v2/chunk/0", content=b"\x80" * 100)
     c.post("/rec/v2/done", json={"rate": 8820, "chunks": 1})
     for _ in range(100):
         if calls and svc.queue.show("v2")["versuche"] == 1:
             break
         time.sleep(0.05)
+    # den ersten Transkriptions-Thread ganz auslaufen lassen, sonst überschreibt sein Fehlerpfad den zweiten Versuch
+    for t in set(threading.enumerate()) - before:
+        t.join(5)
     assert svc.queue.show("v2")["zustand"] == "received"
     monkeypatch.setattr(main.stt, "transcribe", lambda wav, transport=None: "zweiter Versuch")
     monkeypatch.setattr(main.eingang_client, "open_audio", lambda min_age=120: [{"id": "v2"}])

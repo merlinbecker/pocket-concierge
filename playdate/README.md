@@ -1,6 +1,16 @@
 # Playdate-App „Pocket Concierge“
 
-Dünner Client für Karten, Aktionen und Diktat (Lua, Playdate SDK 3.x). Alle Logik liegt auf dem Server; die App zeigt Karten nach der Karten-DSL (`docs/karten-dsl.md`), nimmt Sprache auf und lädt sie in Stücken hoch.
+Dünner Client für Karten, Aktionen und Diktat (Lua, Playdate SDK 3.x). Alle Logik liegt auf dem Server; die App zeichnet nur Tile-Raster ([Spec 042](../specs/042-tilemap-raster/spec.md), [Vertrag](../specs/042-tilemap-raster/contracts/tile-raster.md)), nimmt Sprache auf und lädt sie in Stücken hoch.
+
+## Tile-Raster (ab Version 0.5)
+
+- Die App ruft `/inbox` mit `X-PDC-Format: tiles-1` ab und bekommt Hüllen `{id, key, job, ansicht, r}`. Sie zeichnet jedes Raster mit `gfx.tilemap` aus der Tilemap `pocket` (Zellen 8×16, Bit 12 = invertiert über eine zweite, beim Start invertierte Hälfte der Bildtabelle).
+- **Ansicht**: Die Tageskarte ist die Basis, alle anderen Karten liegen als Fenster darüber, älteste zuerst (Spec 033).
+- **Bedienung**: ▲ ▼ oder Kurbel wählen ein Fokusziel und laufen um, hohe Fenster scrollen zeilenweise. A tippen hakt ab, macht wieder offen oder wählt; die Vormerkung erscheint sofort, auch offline. A halten = Diktat. B schließt das Fenster bzw. beendet das Diktat.
+- **Eigener Text** (Status in der Fußzeile, Leerlauf, Kopplung) entsteht nur aus den Schrift-Glyphs der Tilemap.
+- **Alter Server**: Antwortet der Server ohne den Kopf `X-PDC-Format: tiles-1`, zeigt die App die Karten wie bis 0.4 mit `renderer.lua` (Rückfall bis Paket G). Stellt der Server um, verwirft die App den Kartenstapel und holt ihn neu. Lädt die Tilemap nicht, zeigt die Kopplung ihren Code ebenfalls über `renderer.lua`.
+- **Noch offen**: Die Hand-Probe auf echtem Gerät (Tageskarte, Abhaken mit Vormerkung, Fenster mit Auswahl; Spec 042, SC-005). Bis dahin gilt das Zeichnen mit `gfx.tilemap` und das Lesen der Antwortköpfe als ungeprüft.
+- **Tilemap im Build**: Die CI kopiert `assets/tilemap/pocket-table-8-16.png` nach `source/images/` und `assets/tilemap/pocket.json` nach `source/`. Im Repo liegt keine Kopie unter `playdate/`.
 
 ## Bauen: in der CI, nicht lokal
 
@@ -29,6 +39,9 @@ Wer selbst mit dem SDK baut, kann [`config.example.lua`](config.example.lua) nac
 
 ```bash
 cp playdate/config.example.lua playdate/source/config.lua   # anpassen
+mkdir -p playdate/source/images                              # Tilemap wie in der CI
+cp assets/tilemap/pocket-table-8-16.png playdate/source/images/
+cp assets/tilemap/pocket.json playdate/source/
 pdc playdate/source "Pocket Concierge.pdx"
 ```
 
@@ -41,6 +54,13 @@ pdc playdate/source "Pocket Concierge.pdx"
 | `source/pairing.lua` | Adresseingabe und Gerätecode-Kopplung |
 | `source/net.lua` | eine HTTP-Anfrage gleichzeitig, Netzwerk-Erlaubnis, `401` |
 | `source/inbox.lua`, `source/outbox.lua` | Karten abholen, Puffer für Aufnahmen und Interaktionen |
-| `source/recorder.lua`, `source/renderer.lua` | Aufnahme, Karten zeichnen |
+| `source/tiles.lua` | Tilemap laden, Raster mit `gfx.tilemap` zeichnen, Text aus Schrift-Glyphs |
+| `source/view.lua` | Basis plus Fenster, Fokus, Aktivieren mit Vormerkung, Scrollen |
+| `source/recorder.lua` | Aufnahme |
+| `source/renderer.lua` | Rückfall für alte Server (Karten-JSON, Systemschrift), entfällt mit Paket G |
+
+## Tests
+
+`pytest -q playdate/tests` lädt die Lua-Dateien headless in Lua 5.4 ([lupa](https://pypi.org/project/lupa/), ohne lupa nur die Grep-Prüfung) mit einer Attrappe der Playdate-API und zeichnet die Golden-Raster aus `server/tileraster/tests/golden/`. Die CI führt sie vor `pdc` aus. Gegen einen laufenden Server prüft `python3 tools/fake_playdate.py --format tiles-1 --text "Hallo"` die Hüllen.
 
 Netzwerk und Mikrofon gelten erst nach einem Test auf echter Hardware als bestätigt.

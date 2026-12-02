@@ -121,6 +121,46 @@ def check_json(js: Path, table: pngio.Table, png: Path) -> tuple[list[str], list
                 errors.append(f"{js.name}: Meta-Tile „{name}“ hat Zelle {c}, das Bild hat 1–{table.count}")
     if meta.get("meta"):
         notes.append(f"{len(meta['meta'])} Meta-Tiles")
+    if isinstance(meta.get("glyphs"), dict):
+        e, n = check_pocket(meta, table, js)
+        errors += e
+        notes += n
+    return errors, notes
+
+
+def check_pocket(meta: dict, table: pngio.Table, js: Path) -> tuple[list[str], list[str]]:
+    """Tilemap `pocket` (Spec 042): Pflicht-Glyphs, Schriften und Farbvarianten nach dem Vertrag."""
+    import hansdither
+    errors, notes = [], []
+    glyphs = meta["glyphs"]
+    for name, (w, h) in hansdither.REQUIRED.items():
+        rows = glyphs.get(name)
+        if not isinstance(rows, list) or len(rows) != h or any(not isinstance(r, list) or len(r) != w for r in rows):
+            errors.append(f"{js.name}: Pflicht-Glyph „{name}“ fehlt oder hat nicht {w}×{h} Zellen")
+    for name, rows in glyphs.items():
+        ids = [n for r in rows for n in r] if isinstance(rows, list) else []
+        if any(not isinstance(n, int) or not 1 <= n <= table.count for n in ids):
+            errors.append(f"{js.name}: Glyph „{name}“ hat Zellen außerhalb 1–{table.count}")
+        elif ids and all(table.empty(n - 1) for n in ids):
+            errors.append(f"{js.name}: Glyph „{name}“ ist leer (Zellen {ids})")
+    chars = meta.get("chars") or ""
+    fnt = js.parent.parent / "fonts" / "pocket-8x16.fnt"
+    if fnt.exists():
+        order = "".join(c for c, _ in pngio.parse_fnt(fnt.read_text(encoding="utf-8")).glyphs)
+        if order != chars:
+            errors.append(f"{js.name}: chars passt nicht zur Reihenfolge in {fnt.name}")
+    for font in ("regular", "bold"):
+        base = (meta.get("fonts") or {}).get(font)
+        if not isinstance(base, int) or base < 1 or base + len(chars) - 1 > table.count:
+            errors.append(f"{js.name}: Schrift „{font}“ fehlt oder passt nicht ins Bild")
+        elif "A" in chars and table.empty(base + chars.index("A") - 1):
+            errors.append(f"{js.name}: Schrift „{font}“: Zelle von „A“ ist leer")
+    for name in ("mono", "r1", "picpak-rot", "picpak-gelb"):
+        styles = (meta.get("variants") or {}).get(name) or {}
+        missing = [s for s in ("0", "1", "2", "3", "5", "7") if s not in styles]
+        if missing:
+            errors.append(f"{js.name}: Farbvariante „{name}“ ohne Stil {', '.join(missing)}")
+    notes.append(f"Tilemap pocket Version {meta.get('version')}: {len(glyphs)} Glyphs, {len(chars)} Zeichen")
     return errors, notes
 
 

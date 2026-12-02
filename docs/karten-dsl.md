@@ -1,6 +1,6 @@
 # Karten-DSL (Version 1, Stand 1.9)
 
-Der Agent beschreibt jede Antwort als kleine Szene in JSON. Playdate und Web-UI rendern sie mit einem generischen Renderer im Kartenprofil 400×240, 1 Bit. Referenz ist die Web-UI (`server/web/render.js`, Spec 007). Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen. Seit 1.2 gehört die Karte ganz dem Inhalt: `choices` erscheinen als **Aktionen** in einem Overlay, nicht mehr als Knöpfe auf der Karte (siehe [Darstellung und Bedienung](#darstellung-und-bedienung-ab-12)). Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ (seit 1.9 am Abend mit Abschluss) schickt der Agent nur Daten, der Renderer zeichnet ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es ein zweites **Kartenprofil** `picpak-400x300` für einen E-Ink-Bilderrahmen; der Server zeichnet die Karte dafür selbst als PNG (siehe [Kartenprofile](#kartenprofile-ab-14)).
+Der Agent beschreibt jede Antwort als kleine Szene in JSON. Er liefert Daten, keine Pixel: Der Server prüft die Karte und rendert sie je Kartenprofil. Seit 1.3 gibt es **Layout-Karten**: Für die Tageskarte „Heute“ (seit 1.9 am Abend mit Abschluss) schickt der Agent nur Daten, der Renderer setzt ein festes Layout (siehe [Layout-Karten](#layout-karten-ab-13)). Seit 1.4 gibt es mehrere **Kartenprofile**, darunter `picpak-400x300` für einen E-Ink-Bilderrahmen (siehe [Kartenprofile](#kartenprofile-ab-14)). Seit Spec 042 (ohne Formatänderung der DSL) rendert **ein Renderer im Server** (`server/tileraster/`) jede Karte je Profil zu einem **Tile-Raster** aus der Tilemap `pocket`; Geräte setzen nur noch Tiles, und das Bild des Bilderrahmens entsteht aus demselben Raster (siehe [Darstellung: Tile-Raster](#darstellung-tile-raster-ab-19)). `choices` sind dort Zeilen in einem Fenster, To-dos werden direkt abgehakt; ein Aktionen-Overlay gibt es nicht mehr. Unbekannte Elementtypen werden übersprungen, damit ältere Clients nicht abstürzen.
 
 ## Aufbau einer Karte
 
@@ -32,13 +32,13 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `v` | ja | Version, aktuell `1` |
 | `title` | ja | Max. 30 Zeichen |
 | `kind` | nein | `status`, `result`, `question`, `error` – steuert das Icon im Kopf |
-| `tileset` | nein | Name oder Hash eines Tilesets, Standard `std` |
+| `tileset` | nein | Name oder Hash eines Tilesets, Standard `std`; im Tile-Raster ohne Wirkung (immer Tilemap `pocket`) |
 | `key` | nein | Kartenschlüssel, `[A-Za-z0-9_.:-]`, max. 64 Zeichen. Eine neue Karte mit demselben Schlüssel ersetzt die alte (z. B. `todos-2026-11-28`) |
 | `topic` | nein | Thema, max. 24 Zeichen, z. B. `todos`, `kalender`, `projekt` |
 | `elements` | ja | Liste von Elementen, von oben nach unten gesetzt (bei Layout-Karten erzeugt sie der Server) |
 | `layout` | nein | Ab 1.3: `day` = festes Layout aus den Daten in `day`; andere Werte entfallen. `day-summary` (1.3 bis 1.8) wird ab 1.9 als `day` in Phase `abend` übernommen (Hinweis im Prüfbericht) |
 | `day` | bei `layout` | Ab 1.3: Daten der Layout-Karte, siehe [Layout-Karten](#layout-karten-ab-13) |
-| `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte. Ab 1.2 als Aktionen im Overlay, nicht im Inhalt |
+| `choices` | nein | Max. 4 Auswahlmöglichkeiten, je `label` (max. 24 Zeichen) und `value`; die Antwort-Vorlagen der Karte. Im Tile-Raster Zeilen am Ende des Fensters (Fokusziele, A wählt); im Altformat Aktionen im Overlay (ab 1.2) |
 
 ## Elementtypen
 
@@ -50,7 +50,7 @@ Der Server ergänzt `id`, `job` und `ts`.
 | `bar` | `value` (0–1), `label` | Fortschrittsbalken |
 | `kv` | `k`, `val` | Schlüssel links, Wert rechts |
 | `sep` | – | Trennlinie |
-| `checklist` | `items`: Liste aus `{"id", "s", "done"}` | Abhakbare Einträge, max. 6; ↑↓ fokussiert einen Eintrag, abgehakt wird über die Aktionen (ab 1.2); Abhaken wird sofort „vorgemerkt“ angezeigt und als Interaktion gesendet (ab 1.1, ältere Clients überspringen es) |
+| `checklist` | `items`: Liste aus `{"id", "s", "done"}` | Abhakbare Einträge, max. 6; ↑↓ fokussiert einen Eintrag, A hakt direkt ab, ein zweites A macht ihn wieder offen (Tile-Raster; im Altformat über die Aktionen, ab 1.2); Abhaken wird sofort „vorgemerkt“ angezeigt und als Interaktion gesendet (ab 1.1, ältere Clients überspringen es) |
 | `image` | `hash`, `w`, `h` | 1-Bit-Bitmap aus dem Asset-Service (ab V2) |
 | `anim` | `tiles`, `fps` | Tile-Folge als Animation (ab V2) |
 
@@ -73,27 +73,27 @@ Jede Karte läuft durch den Adapter „Kartenprofil 400×240“ (`server/cards.p
 
 Was nicht als Karte taugt (kein JSON, abgeschnitten, leer), wird zur Textkarte; jede Reparatur steht im Protokoll.
 
-## Darstellung und Bedienung (ab 1.2)
+## Darstellung: Tile-Raster (ab 1.9)
 
-Die Karte zeigt nur Kopf, Inhalt und Fußzeile. Hat sie Aktionen, steht rechts in der Fußzeile „A Aktionen“. A öffnet ein Overlay „Aktionen“ über dem Inhalt (1 Bit, Kasten mit Rand und Schatten, unten bündig über der Fußzeile, fokussierter Eintrag invertiert; Fußzeile dann „↑↓ wählen · A ok · B zurück“). Gezeichnet wird es vom Renderer selbst, damit es auf allen Geräten des Profils gleich aussieht.
+Ohne Formatänderung der DSL (Spec 042). Verbindlich ist der Vertrag [`specs/042-tilemap-raster/contracts/tile-raster.md`](../specs/042-tilemap-raster/contracts/tile-raster.md) (Format `tiles-1`); hier steht, was der Agent und wer Karten liest davon wissen muss.
 
-**Aktionen einer Karte**, in dieser Reihenfolge:
+- **Ein Renderer**: `server/tileraster/` macht aus Karte und Profil ein Raster aus Zellen zu 8×16. Jede Zelle ist eine Tile-ID: Zell-ID in der Tilemap `pocket` (12 Bit, `0` = leer) plus Stil (Bit 12 = invertiert, Bits 13–14 nur für vier Farben). Schrift, Icons, Kästchen, Linien, Fensterrahmen und große Ziffern sind Glyphs dieser einen Tilemap; kein Gerät zeichnet Schrift oder Formen daran vorbei.
+- **Basis und Fenster**: Die Tageskarte ist die **Basis** (volles Raster des Profils). Jede andere Karte ist ein **Fenster** über der Basis, vom Server mit Rahmen, Titelzeile (invertiert, Icon der Art) und Fußzeile gerendert, höchstens 64 Zeilen. Ist ein Fenster höher als der Bildschirm, scrollt das Gerät zeilenweise; Titel und Fußzeile bleiben stehen. Der Bilderrahmen hat keine Fenster: Dort wird jede Karte ganzflächig gerendert.
+- **Fokusziele**: Jedes To-do (Tageskarte, `checklist`) und jede `choices`-Zeile ist ein Fokusziel. Es trägt die fertige Interaktion (`check`, `uncheck` bzw. `choose` mit `value`) und die Zellen der Vormerkung. Das Gerät bewegt den Fokus selbst (invertiert die Zeile), schickt beim Aktivieren die Interaktion unverändert an `POST /interaction` und setzt die Vormerkung sofort, auch offline.
+- **Kein Aktionen-Overlay**: A bzw. die Seitentaste hakt ein To-do direkt ab, ein zweiter Druck auf ein erledigtes oder vorgemerktes macht es wieder offen. `choices` stehen als Zeilen `‹ Label ›` am Ende des Fensters; eine Auswahl sendet `choose` und schließt das Fenster. B (R1: eigenes Fokusziel „Zurück“) schließt ein Fenster ohne Auswahl.
+- **Text**: `*fett*` setzt die fette Schrift, `_kursiv_` wird normal gesetzt; Erledigtes zeigt das Kästchen „erledigt“ statt Durchstreichen. Zeichen außerhalb der Schrift erscheinen ohne Akzent oder als `U+FFFD`.
+- **Formatweiche**: Ein Gerät, das Raster versteht, sendet `X-PDC-Format: tiles-1` und bekommt Hüllen (`id`, `key`, `job`, `ansicht`, Raster `r`) statt Karten. Ohne den Kopf liefert der Server weiter Karten-JSON mit Rückfall-`elements` (**Altformat**). Für den Agenten ändert sich nichts.
 
-1. Ist ein Eintrag einer `checklist` fokussiert: „✓ Abhaken: …“ bzw. „Wieder offen: …“ (sendet `check` bzw. `uncheck`). Er ist vorgewählt; Abhaken ist also A, A.
-2. Die `choices` der Karte (sendet `choose` mit `value`).
-
-Hat eine Karte weder `choices` noch `checklist` (z. B. Statuskarte), gibt es keine Aktionen; der Knopf ist aus.
-
-| Taste | Web (Tastatur bzw. Knöpfe) | Playdate | Overlay offen |
+| Taste | Playdate (ab Version 0.5) | R1 | Web |
 | --- | --- | --- | --- |
-| Aktionen / bestätigen | A oder Enter, Knopf „Aktionen“, Tippen auf einen Checklisten-Eintrag | A kurz | gewählte Aktion senden, Overlay schließt |
-| Zurück | B, Escape oder Rücktaste, Tippen neben das Overlay | B | Overlay schließen |
-| Fokus bzw. Auswahl | ↑ ↓ | ▲ ▼, Kurbel (je 40° ein Schritt) | Auswahl im Overlay |
-| Blättern | ← → | ◀ ▶ | gesperrt |
-| Scrollen | Bild ↑↓, Mausrad | Kurbel stufenlos, wenn die Karte keine Einträge zum Fokussieren hat | – |
-| Sprechen | Leertaste halten, Knopf „Halten und sprechen“ | A halten (ab 250 ms) | Overlay schließt |
+| Fokus | ▲ ▼, Kurbel; läuft um | Rad, läuft um | ↑ ↓ |
+| Aktivieren (abhaken, wählen) | A kurz | Seitentaste | A oder Enter, Klick |
+| Fenster schließen | B | Fokusziel „Zurück“ bzw. lang drücken | B, Escape |
+| Sprechen | A halten | wie bisher | Leertaste halten |
 
-Ohne fokussierbaren Eintrag scrollt ↑↓ den Inhalt. Eine neue Karte oder Blättern schließt das Overlay. Der Playdate-Client setzt das seit Spec 028 A um (nicht auf echter Hardware erprobt); A bei offenem Overlay startet keine Aufnahme. Layout-Karten zeigt er über ihre Rückfall-`elements`.
+### Altformat: Aktionen-Overlay (bis zur Umstellung aller Geräte)
+
+Clients, die noch Karten-JSON zeichnen – Playdate-Builds vor 0.5 und Web oder R1 gegen einen Server ohne `tiles-1` –, zeigen `choices` und das Abhaken weiter in einem Overlay „Aktionen“ (Spec 012): A öffnet es, ein ausgewählter Checklisten-Eintrag ist vorgewählt (Abhaken = A, A), B schließt. Layout-Karten zeigen alte Playdate-Builds über ihre Rückfall-`elements`. Das Altformat mit Overlay, `server/web/render.js`, `server/picpak.py` und `playdate/source/renderer.lua` entfällt, wenn kein Gerät mehr ohne `tiles-1` abruft und der Nutzer zustimmt (Paket G).
 
 Die Web-UI skaliert die Karte auf die größte freie 5:3-Fläche: ganzzahlige Gerätepixel je Kartenpixel, wenn das höchstens 15 % Größe kostet, sonst stufenlos ohne Glättung (Spec 012).
 
@@ -117,7 +117,7 @@ Für Karten mit fester Gestalt liefert der Agent nur Daten, der Renderer gestalt
          "more": 4}}
 ```
 
-Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit „+n weitere“ und „A Aktionen“. Die To-dos sind abhakbar wie eine `checklist` (↑↓ fokussiert, als Rahmen gezeichnet; A, A hakt ab). Ab 1.7 (Spec 032) zeigen Bilderrahmen und R1 unter den To-dos den Abschnitt „GERADE DRAN“ (Sprechblase, Zelle 23) mit `day.now`: was Nutzer und Concierge gerade tun oder besprechen, ohne Kästchen und nicht abhakbar.
+Aufbau (Profil 400×240): oben links ein schräger schwarzer Datumsblock mit großer Tageszahl, Wochentag als Reiter und Monat; daneben die Woche (Montag bis Sonntag) mit Punkten für Termine, heute invertiert; rechts Stempel (URLAUB, ARBEIT, FREI), Tagesphase als Tile und das Thema des Tages; darunter ein Schraffurband, drei Termine (der erste = der nächste, invertiert), drei To-dos mit Kästchen und die Fußzeile mit Statusfeld und „+n weitere“. Die To-dos sind abhakbar wie eine `checklist` (Fokus invertiert, A hakt direkt ab). Darunter steht auf allen Profilen der Abschnitt „GERADE DRAN“ (Icon `now`, Überschrift und Linie wie TERMINE und TO-DO) und eine Zeile darunter `day.now`, Einträge mit „ · “ verbunden und gekürzt: was Nutzer und Concierge gerade tun oder besprechen, ohne Kästchen und nicht abhakbar (Spec 032, im Tile-Raster einheitlich nach Spec 042). Die Zeilenaufteilung je Profil steht in `specs/042-tilemap-raster/plan.md` (Entscheidung 3).
 
 ### Abschluss am Abend (ab 1.9)
 
@@ -156,38 +156,43 @@ Eine eigene Abendkarte gibt es nicht mehr (Spec 041). Den Abschluss des Tages li
 
 **Auffrischung beim Abruf (ab 1.8, Spec 039):** Meldet sich ein Gerät beim Kartenverteiler (Abruf, Verbinden, Bild-Abruf des Rahmens), frischt er die Tageskarte des Tages ohne Modell auf und verteilt sie als abgeleitete Fassung (wie beim Abhaken): Bei `phase_auto` setzt er die Phase der Uhrzeit; vergangene Termine fallen weg, die übrigen rücken nach; `now` entfällt, wenn die letzte Lieferung der Karte 2 h oder älter ist. **Auslegung von `time`:** vergangen ist ein Termin nur mit `HH:MM` (vorbei 60 min nach Beginn, `PKK_TERMIN_DAUER_MIN`) oder `HH:MM-HH:MM` (auch mit `–`; vorbei am Ende). Zeiten vor 05:30 gehören zum Folgetag (nach Mitternacht). Jede andere Form (`Fr 18:00`, `ganztags`, leer) bleibt stehen, bis der Agent eine neue Karte liefert. Sind alle Termine vorbei und `more > 0`, bittet der Kartenverteiler den Agenten höchstens stündlich um eine Karte mit den nächsten Terminen. Kein neues Feld; ältere Karten bleiben gültig.
 
-Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigen der Bilderrahmen (bis zu 2, mit Abschnittskopf), der R1 (Abschnittskopf und eine Zeile) und Web 400×240 (eine Zeile ohne Kopf, Einträge mit „ · “ verbunden; Nachtrag 01.12.), der Playdate am Ende seiner Rückfall-`elements` als Textzeile „Gerade dran: a · b“ (siehe [Kartenprofile](#kartenprofile-ab-14)). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (im Abschluss: Termine, Erledigt und Verschoben), die das Profil nicht zeigt.
+Jedes Profil zeigt je Liste die ersten 3 Einträge (ab 1.7, Spec 032). `now` zeigt im Tile-Raster jedes Profil als Abschnitt mit Überschrift und einer Zeile; im Altformat zeigen es Bilderrahmen und R1 mit Abschnittskopf, Web 400×240 als eine Zeile ohne Kopf und alte Playdate-Builds als letzte Zeile ihrer Rückfall-`elements` („Gerade dran: a · b“). Die Fußzeile zeigt „+n weitere“ = `more` plus die Termine und To-dos (im Abschluss: Termine, Erledigt und Verschoben), die das Profil nicht zeigt.
 
 Vom Server ergänzt: `day.cal = {"d": 2, "wd": "MI", "mon": "DEZ", "days": [30, 1, 2, 3, 4, 5, 6], "today": 2}` (Tageszahl, Wochentag, Monat, Tageszahlen der Woche ab Montag, Index von heute). Standardwerte: `title` „Heute“, `kind` `status` (keine erzwungene „OK“-Auswahl), `topic` `heute`, `key` `heute-<date>`; der Abschluss ersetzt also die Tageskarte des Tages (ab 1.9). Zu lange Texte kürzt der Renderer zusätzlich auf die Zeilenbreite mit „…“; `*` und `_` haben im Layout keine Wirkung.
 
 ## Kartenprofile (ab 1.4)
 
-Ein Kartenprofil legt fest, wie groß eine Karte ist und ob sie bedienbar ist. Die Karte selbst ist für alle Profile dieselbe; Prüfung und Kürzung durch den Server (`server/cards.py`) gelten für alle.
+Ein Kartenprofil legt fest, wie groß eine Karte ist, welches Raster sie bekommt und ob sie bedienbar ist. Die Karte selbst ist für alle Profile dieselbe; Prüfung und Kürzung durch den Server (`server/cards.py`) gelten für alle. Seit Spec 042 ist ein Profil ein **Raster** mit fester Größe, Versatz und Farbvariante der Tilemap (Vertrag § 4 und § 5):
 
-| Profil | Größe | Bedienung | Listenzeilen in Layout-Karten | Wer zeichnet |
-| --- | --- | --- | --- | --- |
-| `playdate-400x240` (Standard) | 400×240, 1 Bit | Aktionen, Fokus, Overlay, Seitenzahl, Fußzeile mit Status und „A Aktionen“ | 3 + 3 an fester Stelle, „Gerade dran“ als eine Zeile ohne Kopf (Playdate: Rückfall-`elements` mit Zeile „Gerade dran: …“) | Web-Renderer, Playdate |
-| `r1-240x282` (kurz `r1`) | 240×282 hochkant, 1 Bit plus Flächenfarbe (Flächen Leuchtorange `#FF4F00` mit schwarzer Schrift, Papier Weiß) | Aktionen, Fokus, Overlay mit „Zurück“ (keine Zurück-Taste), Fußzeile „Taste: Aktionen“; Rad = ↑↓, Seitentaste = A | 3 + 3, dazu Abschnitt „Gerade dran“ mit einer Zeile | Web-Renderer in der R1-Creation (`clients/r1/`, Spec 028 B) |
-| `picpak-400x300` (kurz `picpak`) | 400×300 mit 16 px weißem Rand (Nutzfläche 368×268), vier Farben: Schwarz, Weiß, Rot, Gelb; Themes `rot` und `gelb` | keine: kein Fokus, kein Overlay, kein „vorgemerkt“, keine Seitenzahl, keine `choices` | 3 + 3, dazu bis zu 2 Zeilen „Gerade dran“ | Server als PNG (`server/picpak.py`), Vorschau im Web-Renderer |
+| Profil | Bildschirm | Raster (Zellen 8×16) | Versatz (px) | Fenster | Farbvariante | Bedienung | Wer zeichnet |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `playdate-400x240` (Standard) | 400×240, 1 Bit | 50×15 | 0, 0 | 46 breit ab Zelle (2, 1), bis 13 sichtbar | `mono`: Schwarz auf Weiß | Fokus, A hakt ab, Fenster, Statusfeld in der Fußzeile | Playdate setzt Tiles (ab 0.5); Web folgt (bis dahin `render.js`) |
+| `r1-240x282` (kurz `r1`) | 240×282 hochkant | 30×17 | 0, 5 | 28 breit ab Zelle (1, 1), bis 15 sichtbar | `r1`: Schwarz auf Leuchtorange `#FF4F00`, invertiert Orange auf Schwarz | Rad = Fokus, Seitentaste = aktivieren, Fokusziel „Zurück“ | R1-Creation (`clients/r1/`); Tiles folgen (bis dahin `render.js`) |
+| `picpak-400x300` (kurz `picpak`) | 400×300, vier Farben | 46×17 | 16, 14 | keine: jede Karte ganzflächig | `picpak-rot`, `picpak-gelb` | keine: kein Fokus, kein Fenster, keine `choices` | Server als PNG aus dem Raster (`to_png`) |
 
-**Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG. Seit Spec 021 hat das Profil ein **eigenes Layout**; mit Playdate und Web 400×240 gemeinsam sind nur Tileset, Schrift und Kartenlogik.
+Den Rand außerhalb des Rasters füllt das Papier der Variante. Profile mit zwei Farben bekommen nur die Stile 0 (normal) und 1 (invertiert). Das Bild für den Rahmen nutzt zusätzlich die Stile 2 (Akzent), 3 (Akzentfläche), 5 (markiert) und 7 (heute):
 
-- **Rand**: Rundum 16 px (1 Tile) weiß, weil die Blende des Rahmens den Bildrand verdeckt. Gezeichnet wird nur in der Nutzfläche 368×268 ab (16,16).
-- **Farben**: Genau die vier Ankerfarben des Rahmens, (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering (der Bilderrahmen-Dienst rendert mit `dither=none`). PNG mit Palette aus genau diesen vier Einträgen, 2 Bit je Pixel. Schrift nur **schwarz auf Weiß oder Gelb** und **weiß auf Rot oder Schwarz**; nie gelbe oder rote Schrift (ein Test prüft jede Textstelle).
-- **Themes** (Farbvarianten): `rot` („kräftig“, Standard): Datumsblock, heutiger Tag der Wochenleiste, Stempel, Schraffur, Abschnitts-Icons, Tagesphase und Kopf der Elementkarten rot mit weißer Schrift, nächster Termin gelb hinterlegt, Spiegelstriche und Balken rot. `gelb` („dezent“): Grundton schwarz-weiß wie bisher, gelb hinterlegt nur der heutige Tag und der nächste Termin (schwarze Schrift), rot nur der Stempel. Standard über `PDC_PICPAK_THEME` (Umgebung des Servers bzw. des Upload-Dienstes), sonst `rot`.
-- **Tageskarte**: Datumsblock 96×60 oben links, Wochenleiste (Zellen 22 px), rechts Stempel, Tagesphase und Thema, darunter die Schraffur. Die Listen zeigen fest **3 + 3** Einträge (ab 1.7, Spec 032; die Verteilung auf 8 Zeilen mit `day.focus` aus Spec 026 entfällt). Die untere Liste rückt direkt unter die obere; eine leere Liste belegt eine Zeile für ihren Hinweis. Darunter folgt auf der Tageskarte, wenn `day.now` nicht leer ist, der Abschnitt **GERADE DRAN** mit bis zu 2 Zeilen (Punkt statt Kästchen); dann rücken alle Zeilen von 18 auf 16 px zusammen (Abschnitte bei y 81, 147, 213, letzte Zeile endet bei y 261). Ohne `now` bleiben die Zeilen 18 px hoch und unten frei. Im Abschluss (ab 1.9) stehen untereinander der nächste Termin (eine Zeile, Symbol, Markierung wie der nächste Termin), ERLEDIGT, VERSCHOBEN und GERADE DRAN; mit Termin oder `now` sind die Zeilen 16 px hoch. Fußzeile ab y 264 (innerhalb der Nutzfläche): Linie und links „+n weitere“, rechts im hochgeladenen Bild „Stand HH:MM“ (Uhrzeit des Uploads, Spec 036), in der Vorschau nichts. To-dos sind offen oder erledigt (durchgestrichen), ohne Fokus.
-- **Andere Karten**: Kopf in der Theme-Farbe mit Kind-Icon und fettem weißem Titel, ohne Seitenzahl; Elemente untereinander, Inhalt bis zum unteren Rand der Nutzfläche (y 284), ohne Scrollen und ohne Fußzeile; was nicht passt, wird abgeschnitten. `choices` erscheinen nicht.
-- **Ohne Karte**: „Keine Karte“ mittig.
+| Stil | `picpak-rot` (Theme `rot`, Standard) | `picpak-gelb` (Theme `gelb`) |
+| --- | --- | --- |
+| 0 normal | Schwarz auf Weiß | Schwarz auf Weiß |
+| 1 invertiert | Weiß auf Schwarz | Weiß auf Schwarz |
+| 2 Akzent | Rot auf Weiß | Schwarz auf Weiß |
+| 3 Akzentfläche (Datumsblock, Stempel) | Weiß auf Rot | Weiß auf Schwarz |
+| 5 markiert (nächster Termin) | Schwarz auf Gelb | Schwarz auf Gelb |
+| 7 heute (Wochentag) | Weiß auf Rot | Schwarz auf Gelb |
 
-PNG erzeugen:
+**Profil `picpak-400x300`** ist für einen E-Ink-Bilderrahmen (Gerätetyp PicPak bzw. open-picpak). Der Rahmen zeichnet nichts selbst; er bekommt ein fertiges PNG mit Palette aus genau den vier Ankerfarben (0,0,0), (255,255,255), (255,0,0), (255,255,0), ohne Glättung und Dithering. Seit Spec 042 entsteht es nur noch aus dem Raster: `to_png(render(karte, "picpak-400x300", stamp=…), "picpak-rot|gelb")`. Das Layout ist dasselbe Raster-Layout wie auf den anderen Profilen, eingerastet auf 8×16 (Datumsblock 3 Zeilen, Woche in Spalten zu 3 Zellen, 3 + 3 Einträge, GERADE DRAN mit einer Zeile, Fußzeile mit „+n weitere“ und rechts „Stand HH:MM“, Spec 036). Andere Karten erscheinen ganzflächig mit Kopf und ohne `choices`. Standard-Theme über `PDC_PICPAK_THEME`, sonst `rot`. Das frühere Pixel-Layout aus Spec 021 (`server/picpak.py`) bleibt nur bis Paket G im Repo.
+
+PNG oder Raster erzeugen (im Ordner `server/`):
 
 ```bash
-server/.venv/bin/python server/picpak.py --card karte.json --theme gelb -o karte.png   # Datei oder - für stdin
+.venv/bin/python -m tileraster --card karte.json --profile picpak-400x300 --variant picpak-gelb -o karte.png
+.venv/bin/python -m tileraster --card karte.json --profile playdate-400x240 --dump     # Textansicht des Rasters
 curl -fsS -H "X-Card-Token: $PDC_CARD_TOKEN" \
   "http://127.0.0.1:8000/internal/render/picpak?key=heute-2026-12-02&theme=rot" -o heute.png   # neueste Karte zum Schlüssel
 ```
 
-Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token); ohne `key` liefert er die Tageskarte von heute, ohne `theme` das Standard-Theme (Kopfzeile `X-PDC-Theme`), ein unbekanntes Theme ergibt 400. Vorschau in der Web-UI: `/concierge/?profile=picpak&theme=gelb` (ohne `theme` `rot`). Web-Renderer und Server zeichnen pixelgleich; das prüfen Referenzbilder je Theme in `server/tests/fixtures/picpak/` (`<karte>-<theme>.png`, Spec 014 und 021). Den Upload zum Bilderrahmen-Dienst übernimmt der Dienst `pocket-frame-push` über den Rechte-Broker (Spec 020, standardmäßig aus; Einrichtung: [anleitung-broker.md](anleitung-broker.md), Abschnitt 7).
+Der Endpunkt ist nur lokal erreichbar (wie `/internal/cards`, mit Card-Token) und kennt alle drei Profile; ohne `key` liefert er die Tageskarte von heute, ohne `theme` das Standard-Theme (Kopfzeile `X-PDC-Theme`), `?variante=` (eine Farbvariante aus `pocket.json`) geht vor `theme`. Die Vorschau auf `/karten/` zeigt dieses PNG. Den Upload zum Bilderrahmen-Dienst übernimmt der Dienst `pocket-frame-push` über den Rechte-Broker (Spec 020, standardmäßig aus) bzw. der Bild-Abruf (Spec 039).
 
 ## Interaktionen
 
@@ -202,14 +207,14 @@ Auswahl und Abhaken schickt das Gerät an `POST /interaction`:
 
 **Vormerkung auf allen Geräten (ab 1.5, Kartenverteiler, Spec 023):** Geht eine Karte über den Kartenverteiler, merkt er ein Abhaken sofort für alle Geräte vor: Er verteilt eine neue Fassung derselben Karte (gleicher `key`, neue `id`), in der der Eintrag `"done": true, "pending": true` trägt (in `checklist`-Einträgen und in `day.todos`). Clients ohne Kenntnis von `pending` zeigen den Eintrag als erledigt; der Bilderrahmen zeichnet ihn erledigt. Die nächste Karte des Agenten mit gleichem `key` ersetzt die Vormerkung; der Agent hat das letzte Wort. Für den Agenten ändert sich nichts.
 
-**Typ und Vertraulichkeit (ab 1.5, Kartenverteiler):** `pocket-card --typ <typ> [--vertraulich] [--thema …]` bzw. die Felder `typ` und `vertraulichkeit` an der Karte steuern, an welche Geräte sie geht: `heute` nach der Matrix auf `/karten/` (`abend` gibt es seit 1.9 nicht mehr; `--typ abend` wird zu `heute`), alle anderen Typen als Overlay an jedes interaktive Gerät (Web, Playdate, R1), nie an den Bilderrahmen (Spec 040). Ohne Typ leitet der Kartenverteiler ihn ab (`day` und `day-summary` → `heute`, `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`). Neue Typen sind ebenfalls Overlays. Keine Zugangsdaten in Karten: Karten mit Token-Mustern lehnt der Kartenverteiler ab.
+**Typ und Vertraulichkeit (ab 1.5, Kartenverteiler):** `pocket-card --typ <typ> [--vertraulich] [--thema …]` bzw. die Felder `typ` und `vertraulichkeit` an der Karte steuern, an welche Geräte sie geht: `heute` nach der Matrix auf `/karten/` (`abend` gibt es seit 1.9 nicht mehr; `--typ abend` wird zu `heute`), alle anderen Typen als Fenster über der Tageskarte an jedes interaktive Gerät (Web, Playdate, R1), nie an den Bilderrahmen (Spec 040). Ohne Typ leitet der Kartenverteiler ihn ab (`day` und `day-summary` → `heute`, `remind-*` → `erinnerung`, `quota*` → `quota`, sonst `antwort`). Neue Typen sind ebenfalls Fenster. Keine Zugangsdaten in Karten: Karten mit Token-Mustern lehnt der Kartenverteiler ab.
 
 ## Regeln für den Agenten
 
 - Eine Kernaussage pro Karte.
 - Max. sechs Zeilen à 40 Zeichen.
 - Details als Folgekarte statt Textwand.
-- Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen nicht auf der Karte (ab 1.2), der Text muss also ohne sie verständlich sein.
+- Fragen immer mit `choices`, damit der Nutzer ohne Sprechen antworten kann. Die `choices` stehen als eigene Zeilen am Ende des Fensters (im Altformat nur im Overlay); der Text soll auch ohne sie verständlich sein.
 - Antwort-Vorlagen passend zum Kontext, z. B. bei einem Vorhaben „Erinnere mich morgen“, „Erledigt“, „Später“.
 - Karten mit dauerhaftem Inhalt (Tageskarte) mit festem `key`, damit neue Stände die alte Karte ersetzen.
 - Für den Tag die Layout-Karte `day` nutzen, abends dieselbe Karte mit Phase `abend`, `done` und `postponed` als Abschluss (ab 1.9, kein `day-summary` mehr); nur Daten schicken, keine `elements`. Termine mit `time` als `HH:MM` oder `HH:MM-HH:MM`, damit der Server vergangene selbst entfernen kann (ab 1.8); Phase weglassen, wenn sie der Uhrzeit folgen soll. Die wichtigsten Termine bzw. To-dos zuerst (alle Profile zeigen je Liste die ersten drei), den Rest als `more` zählen. In `now` höchstens zwei kurze Zeilen dazu, was gerade läuft oder besprochen wird (kein To-do).
@@ -241,7 +246,11 @@ Eine Erinnerung trägt den Schlüssel `remind-<id>` (z. B. `remind-r3`) und das 
 
 Ohne Daten steht dort „Stand: nicht verfügbar“ bzw. „Verbrauch: nicht verfügbar“ statt eines Balkens. Die Karte enthält nur Zahlen, Rollen, Auftragsarten und Zeiten.
 
-## Standard-Tileset `std`
+## Tilemap `pocket` (ab 1.9)
+
+Alle Glyphs des Tile-Rasters stammen aus der Tilemap `pocket` (Spec 042): [`assets/tilemap/pocket-table-8-16.png`](../assets/tilemap/pocket-table-8-16.png), Zellen 8×16, 50 je Zeile, 15 Zeilen. Sie ist Frame 1 des HansDither-Projekts „pocket-tilemap“, in halbe Tiles geschnitten; Namen → Zell-IDs, Zeichen und Farbvarianten stehen in [`pocket.json`](../assets/tilemap/pocket.json). Die Icons der DSL (`icon.tile` 1–8 und `kind`) sind dort die Glyphs `info`, `check`, `error`, `clock`, `file`, `git`, `web`, `question` (je 2×1 Zellen). Bearbeiten: [`assets/README.md`](../assets/README.md).
+
+## Standard-Tileset `std` (Altformat, bis Paket G)
 
 | Tile | Bedeutung |
 | --- | --- |
@@ -270,7 +279,7 @@ Invertierte Darstellung (heutiger Tag, nächster Termin, Datumsblock, Stempel, F
 
 ## Schrift und Zeilenmaße
 
-Aller Text ist in der Bitmapschrift `pocket-8x16` gesetzt (Spec 010): Monospace, Zellen 8×16, abgeleitet aus Terminus Font (SIL OFL 1.1), normal und fett, als `.fnt` plus Bildtabelle unter [`assets/fonts/`](../assets/fonts/README.md).
+Aller Text ist in der Bitmapschrift `pocket-8x16` gesetzt (Spec 010): Monospace, Zellen 8×16, abgeleitet aus Terminus Font (SIL OFL 1.1), normal und fett, als `.fnt` plus Bildtabelle unter [`assets/fonts/`](../assets/fonts/README.md). Im Tile-Raster liegen beide Schnitte in der Tilemap `pocket` (zwei Zeichen je HansDither-Tile); eine Zeile ist dort genau eine Zellzeile (16 px), `_kursiv_` wird normal gesetzt und Erledigtes nicht durchgestrichen. Die folgende Tabelle gilt für das Altformat.
 
 | Maß | Wert |
 | --- | --- |
@@ -301,4 +310,5 @@ Zeichenumfang: ASCII, ÄÖÜäöüß, €, °, „ “ ” ‚ ‘ ’, –, —
 | 1.6 | 2026-12-01 | Ohne Formatänderung: Kartenprofil `r1-240x282` für den Rabbit R1 (Spec 028 B) |
 | 1.7 | 2026-12-01 | Abwärtskompatibel: Layout-Karten fest 3 + 3 in allen Profilen; neues Feld `day.now` („Gerade dran“, höchstens 2 × 40 Zeichen) mit Abschnitt GERADE DRAN auf Bilderrahmen (2) und R1 (1), im Playdate als letzte Zeile der Rückfall-`elements`; `day.focus` ohne Wirkung; Tile 23 (Spec 032) |
 | 1.8 | 2026-12-01 | Abwärtskompatibel, nur Auslegung: `time` eines Termins als `HH:MM` oder `HH:MM-HH:MM` erkennt der Server; beim Abruf eines Geräts frischt der Kartenverteiler die Tageskarte auf (Phase bei `phase_auto`, vergangene Termine, `now` nach 2 h) und bittet bei fehlendem Inhalt einmal je Anlass um eine neue Karte (Spec 039) |
+| 1.9 | 2026-12-02 | Ohne Formatänderung: Darstellung als Tile-Raster aus der Tilemap `pocket` (ein Renderer im Server, Format `tiles-1` über `X-PDC-Format`, Altformat ohne den Kopf); Profile als Raster mit Farbvarianten (`mono`, `r1`, `picpak-rot`, `picpak-gelb`); kein Aktionen-Overlay mehr, A hakt direkt ab, `choices` als Zeilen im Fenster; GERADE DRAN auf allen Profilen mit Überschrift und einer Zeile; Bild des Bilderrahmens aus dem Raster (Spec 042). Playdate ab Version 0.5, Web und R1 folgen |
 | 1.9 | 2026-12-01 | Abwärtskompatibel: nur noch die Tageskarte `day`; `done` und `postponed` sind in `day` erlaubt und bilden in Phase `abend` den Abschluss (Termin, Erledigt, Verschoben, Gerade dran) auf allen Geräten; `day-summary` wird als `day` in Phase `abend` mit Schlüssel `heute-<date>` übernommen (Hinweis), Typ `abend` entfällt (Spec 041) |

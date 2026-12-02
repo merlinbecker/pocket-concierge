@@ -1,6 +1,6 @@
 # 5. Bausteinsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Pocket Concierge besteht aus einer Handvoll kleiner Dienste auf einem Server. Jeder hält genau einen Zustand und hat eine Verantwortung. Sie sprechen über lokale Sockets miteinander, an denen der Empfänger nachprüft, welcher Prozess anfragt. Der Kontext mit Nutzer, Geräten und fremden Diensten steht in [Kapitel 3](03-kontextabgrenzung.md).
 
@@ -61,7 +61,11 @@ Das Bild zeigt, warum Geheimnisse und root-Rechte eigene Kennungen bekommen: Die
 
 Die Clients sind dünn. Sie nehmen Sprache, Text und Tasten auf, legen jede Eingabe zuerst in einen eigenen Ausgangspuffer und schicken sie im Hintergrund los. Angezeigt wird, was der Server liefert. Der Browser bekommt neue Karten per Push, Playdate und Bilderrahmen fragen ab. Der Rabbit R1 ist eine kleine Webseite in der WebView des Geräts, die der Server selbst ausliefert.
 
-Heute zeichnen Web und R1 mit einem gemeinsamen Renderer im Browser, der Playdate mit eigenem Code, und für den Bilderrahmen malt der Server ein Bild. **Im Bau** ist der Wechsel auf das Tile-Raster: Danach setzen alle Clients nur noch Tiles aus der gemeinsamen Tilemap und invertieren für den Fokus; eigene Zeichenlogik bleibt nicht übrig.
+Gezeichnet wird nur noch mit Tiles aus der gemeinsamen Tilemap. Der Playdate setzt seit Version 0.5 die Tiles, die der Server ihm als Raster schickt, und invertiert für den Fokus; eigene Zeichenlogik hat er nicht mehr. Nur wenn ein Server das neue Format noch nicht kennt oder die Tilemap nicht lädt, zeichnet er wie bisher mit seinem alten Code. Der Bilderrahmen bekommt ein Bild, das der Server aus demselben Raster erzeugt. Web und R1 sind ebenso reine Tile-Setzer: Sie zeichnen dasselbe Raster in ein Canvas, der R1 in der Farbvariante Leuchtorange, und fallen nur ohne neues Format auf ihren alten Renderer zurück.
+
+### Tilemap
+
+Die Tilemap ist kein Dienst, aber ein eigener Baustein, von dem alle Darstellung abhängt. Sie enthält auf einem Bild Schrift in normal und fett, Icons, Kästchen, Linien, Fensterrahmen und die großen Ziffern des Datums. Ihre Quelle ist ein Projekt im Pixel-Editor HansDither, in dem der Nutzer die Tiles selbst bearbeitet. Ein Importwerkzeug bringt jede neue Fassung ins Repo und schreibt dazu eine Beschreibung, die jedem Namen seine Zellen zuordnet; Renderer und Clients lesen nur diese Beschreibung und kennen keine Nummern auswendig. Ein Prüfwerkzeug stellt sicher, dass alle Zeichen und Formen vorhanden sind, die der Renderer braucht. Der Playdate hat die Tilemap im Build, Web und R1 laden sie vom Server.
 
 ### Frontdoor
 
@@ -110,7 +114,7 @@ Container_Boundary(kv, "Kartenverteiler") {
   Component(ein, "Einlieferung", "", "Quelle, Prüfung, Fassungen")
   Component(frisch, "Auffrischen", "ohne Modell", "Phase, vergangene Termine")
   Component(wahl, "Auswahl", "", "Vertraulichkeit, Sperre, Zielgerät")
-  Component(raster, "Renderer", "im Bau: Tile-Raster", "je Geräteprofil")
+  Component(raster, "Renderer", "Tile-Raster", "je Geräteprofil, Format je Gerät")
   Component(abgl, "Abgleich", "", "Vormerkung beim Abhaken")
 }
 Container(geraet, "Geräte", "über pocket-server", "melden sich, holen ab")
@@ -124,7 +128,7 @@ Rel_U(abgl, ein, "neue Fassung")
 @enduml
 ```
 
-Das Bild zeigt, warum Auswahl und Rendern getrennt sind: Ob ein Gerät eine Karte sehen darf, hängt nicht davon ab, wie sie gezeichnet wird. Im Zielbild ist der Renderer der einzige im ganzen System; er erzeugt das Tile-Raster für Web, Playdate und R1 und daraus auch das Bild des Rahmens.
+Das Bild zeigt, warum Auswahl und Rendern getrennt sind: Ob ein Gerät eine Karte sehen darf, hängt nicht davon ab, wie sie gezeichnet wird. Der Renderer ist der einzige im ganzen System; er erzeugt das Tile-Raster für die interaktiven Geräte und daraus auch das Bild des Rahmens. Gerendert wird erst beim Abruf und je Fassung und Profil nur einmal; das Ergebnis hält der Dienst im Speicher. Welches Format ein Gerät zuletzt abgerufen hat, das neue Raster oder das alte Karten-JSON, merkt sich der Kartenverteiler und zeigt es auf seiner Seite. So sieht der Eigentümer, wann kein Gerät mehr das alte Format braucht.
 
 Der Kartenverteiler bewahrt Karteninhalte 7 Tage auf und speichert keine Bilder; das zuletzt gelieferte Bild je Gerät hält er nur im Speicher. Was ein Gerät gerade zeigt, bleibt erhalten, auch wenn es älter ist.
 
@@ -172,7 +176,7 @@ Die [Vision](../vision.md) nennt die Bausteine nach ihrer Aufgabe. Die Tabelle o
 | pocket-server | Anmeldung, Seitenrechte, Geräte-API, Upload in Stücken, Transkription, Weichen zu Queue und Kartenverteiler | gebaut, an |
 | Eingangs-Queue | Ablegen, Quittung am Herkunftsgerät, Einordnung, Themen-Batches, Ausgang, eigene Seite | gebaut, live seit 01.12.: alle Geräteeingaben laufen darüber |
 | Kartenverteiler | Geräte und Schlüssel, Kopplung, Auswahl, Auffrischen bei Abruf, Rendern, Zustellen, Abgleich, eigene Seite | gebaut, an, parallel zum alten Kartenweg |
-| Tile-Raster-Renderer | Ein Renderer für alle Profile, Raster aus Tile-Nummern, Rahmenbild aus dem Raster | **im Bau** (Spec 042) |
+| Tile-Raster-Renderer | Ein Renderer für alle Profile, Raster aus Tile-Nummern, Rahmenbild aus dem Raster, Formatweiche je Anfrage | gebaut (Spec 042); Playdate und Rahmen nutzen ihn, Web und R1 folgen |
 | Concierge und Rollen | Annehmen, ordnen, bauen, Wissen pflegen | gebaut |
 | Rechte-Broker | Freigaben, stellvertretende Anfragen, Konten der Webseite, GitHub als Fähigkeit, privilegierte Aktionen, Protokoll | gebaut, an; GitHub-Weg nach Umstellung durch den Nutzer |
 | Tresor (OpenBao) | Werte, versiegelt nach Neustart | gebaut, an |

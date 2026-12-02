@@ -1,5 +1,7 @@
 // Tests für die R1-Creation (clients/r1/app.js, Spec 028 B) ohne Browser und ohne Gerät:
 // Attrappen für DOM, fetch und die Ereignisse des R1 (sideClick, scrollUp/scrollDown, longPress…).
+// Spec 042: mit Antwortkopf X-PDC-Format: tiles-1 zeichnet die Creation Tile-Raster (Golden-Raster aus
+// server/tileraster/tests/golden), ohne ihn weiter mit render.js (Rückfall, alle älteren Tests hier).
 // Start: node --test clients/r1/test/app.test.js
 "use strict";
 
@@ -11,6 +13,7 @@ const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const KEY = "pkd_r1test_abcdefghijklmnopqrstuvwxyz012345";
+const { createImageBitmap: decodeBitmap, golden } = require(path.join(ROOT, "server", "web", "test", "fakes.js"));
 
 function fakeCanvas() {
   const noop = () => {};
@@ -41,7 +44,13 @@ const day = {
   elements: [{ t: "text", s: "Rückfall" }],
 };
 
-async function start({ hash = "", stored = "", events = [day], status = {}, net = { offline: false } } = {}) {
+// Hüllen wie vom Server (Vertrag § 3): Tageskarte als Basis, Rückfrage als Fenster
+const base = { id: 7, key: "heute-2026-12-01", ansicht: "basis", r: golden("heute-r1-240x282") };
+const frage = { id: 8, key: "frage-1", job: "j1", ansicht: "fenster", r: golden("frage-r1-240x282") };
+
+async function start({ hash = "", stored = "", events, status = {}, net = { offline: false }, tiles = false } = {}) {
+  events = events || (tiles ? [base] : [day]);
+  const headers = { get: (k) => (tiles && k.toLowerCase() === "x-pdc-format" ? "tiles-1" : null) };
   const calls = [];
   const winListeners = {}, docListeners = {};
   const els = {
@@ -53,6 +62,8 @@ async function start({ hash = "", stored = "", events = [day], status = {}, net 
   const storage = new Map(stored ? [["pdc.r1.key", JSON.stringify(stored)]] : []);
   let now = 1_000_000;
   class FakeDate extends Date { static now() { return now; } }
+  const pending = [];
+  let wake = () => {};
   const sse = events.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("");
   const sandbox = {
     console, URLSearchParams, TextDecoder, Uint8Array, Float32Array, DataView, ArrayBuffer, Math, JSON, Promise,
@@ -74,22 +85,27 @@ async function start({ hash = "", stored = "", events = [day], status = {}, net 
       createElement: () => fakeCanvas(),
       activeElement: null,
     },
-    createImageBitmap: async (blob) => pngSize(blob.file),
+    createImageBitmap: async (blob) => (blob.file.endsWith("pocket-table-8-16.png") ? decodeBitmap(blob) : pngSize(blob.file)),
     fetch: async (url, opts = {}) => {
       url = String(url);
       if (url.startsWith("gfx/")) {
         const file = path.join(ROOT, "assets", url.slice(4));
-        return { ok: true, status: 200, text: async () => fs.readFileSync(file, "utf8"), blob: async () => ({ file }) };
+        return { ok: true, status: 200, text: async () => fs.readFileSync(file, "utf8"),
+          json: async () => JSON.parse(fs.readFileSync(file, "utf8")), blob: async () => ({ file }) };
       }
       calls.push(["fetch", url, opts]);
       if (net.offline && url.startsWith("/rec/")) throw new TypeError("Failed to fetch");
       const st = status[url.split("?")[0]] || 200;
       if (url.startsWith("/events")) {
         let sent = false;
-        return { ok: st === 200, status: st, body: { getReader: () => ({ read: () => (sent ? new Promise(() => {})
-          : (sent = true, Promise.resolve({ value: Buffer.from(sse), done: false }))) }) } };
+        const read = () => {
+          if (!sent) { sent = true; return Promise.resolve({ value: Buffer.from(sse), done: false }); }
+          if (pending.length) return Promise.resolve({ value: pending.shift(), done: false });
+          return new Promise((res) => { wake = () => { wake = () => {}; res({ value: pending.shift(), done: false }); }; });
+        };
+        return { ok: st === 200, status: st, headers, body: { getReader: () => ({ read }) } };
       }
-      return { ok: st === 200, status: st, json: async () => ({ ok: true, have: [], job: "j" }) };
+      return { ok: st === 200, status: st, headers, json: async () => ({ ok: true, have: [], job: "j" }) };
     },
   };
   // Mikrofon-Attrappe: 48 kHz, jeder Block 4096 Samples
@@ -106,13 +122,16 @@ async function start({ hash = "", stored = "", events = [day], status = {}, net 
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "server", "web", "render.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "server", "web", "tiles.js"), "utf8"), sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "clients", "r1", "app.js"), "utf8"), sandbox);
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
   await settle();
   const fire = async (ev) => { now += 1000; for (const fn of winListeners[ev] || []) fn(); await settle(); };
   const key = async (k) => { now += 1000; for (const fn of docListeners.keydown || []) fn({ key: k, preventDefault() {} }); await settle(); };
   const speak = (blocks) => { for (let i = 0; i < blocks; i++) audio.proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.25) } }); };
-  return { calls, els, storage, fire, key, settle, speak, net, fetches: () => calls.filter((c) => c[0] === "fetch") };
+  const toSse = (list) => list.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("");
+  const push = async (list) => { pending.push(Buffer.from(toSse(list))); wake(); await settle(); };
+  return { calls, els, storage, fire, key, settle, speak, net, push, sandbox, fetches: () => calls.filter((c) => c[0] === "fetch") };
 }
 
 test("Schlüssel aus dem Fragment: gespeichert, aus der Adresse entfernt, nur als Kopfzeile gesendet", async () => {
@@ -217,4 +236,77 @@ test("Rad läuft oben um, statt die Karte zu wechseln (Nachtrag 01.12.)", async 
   const body = JSON.parse(post[0][2].body);
   assert.equal(body.card, 5, "dieselbe Karte");
   assert.equal(body.item, "t2");
+});
+
+// ---------- Spec 042: Tile-Raster ----------
+
+const posts = (app) => app.fetches().filter((c) => c[1] === "/interaction").map((c) => JSON.parse(c[2].body));
+
+test("tiles-1: Kopf gesendet, Seitentaste schickt f[0].a der Tageskarte", async () => {
+  const app = await start({ stored: KEY, tiles: true });
+  const ev = app.fetches().find((c) => c[1].startsWith("/events"));
+  assert.equal(ev[2].headers["X-PDC-Format"], "tiles-1");
+  assert.equal(ev[2].headers["X-PDC-Profil"], "r1-240x282");
+  assert.equal(app.fetches().filter((c) => c[1].startsWith("/events")).length, 1, "kein Neuverbinden");
+  await app.fire("sideClick");
+  const [body] = posts(app);
+  assert.deepEqual({ ...body, id: undefined }, { action: "check", item: "t1", card: 7, id: undefined });
+  assert.match(body.id, /^[0-9a-f]{12}$/);
+  assert.equal(JSON.parse(app.storage.get("pdc.r1.t.since")), 7);
+});
+
+test("tiles-1: Rad läuft innerhalb der Ziele um und wechselt nie die Karte", async () => {
+  const app = await start({ stored: KEY, tiles: true });
+  await app.fire("scrollUp");     // vom ersten Ziel nach oben → letztes (t3)
+  await app.fire("sideClick");
+  await app.fire("scrollDown");   // → wieder das erste
+  await app.fire("scrollDown");   // → t2
+  await app.fire("sideClick");
+  assert.deepEqual(posts(app).map((b) => [b.card, b.item, b.action]), [[7, "t3", "check"], [7, "t2", "uncheck"]]);
+});
+
+test("tiles-1: Fenster: Auswahl schickt choose und schließt, Zurück-Ziel und Escape schließen ohne Senden", async () => {
+  const app = await start({ stored: KEY, tiles: true, events: [base, frage] });
+  await app.fire("scrollDown");   // „Morgen früh“
+  await app.fire("sideClick");
+  assert.deepEqual(posts(app).map((b) => [b.card, b.action, b.value]), [[8, "choose", "morgen"]]);
+  await app.fire("sideClick");    // Fenster zu: jetzt die Tageskarte
+  assert.equal(posts(app)[1].card, 7);
+  await app.push([{ ...frage, id: 9 }]);
+  await app.fire("scrollUp");     // vom ersten Ziel nach oben → „Zurück“ (close)
+  await app.fire("sideClick");
+  assert.equal(posts(app).length, 2, "close ist rein lokal");
+  await app.push([{ ...frage, id: 10 }]);
+  await app.key("Escape");
+  await app.fire("sideClick");
+  assert.equal(posts(app)[2].card, 7, "Escape hat das Fenster geschlossen");
+});
+
+test("tiles-1: Zurück beendet ein Diktat, auch bei offenem Fenster", async () => {
+  const app = await start({ stored: KEY, tiles: true, events: [base, frage] });
+  await app.fire("longPressStart");
+  app.speak(24);
+  await app.key("Escape");
+  const done = app.fetches().find((c) => c[1].endsWith("/done"));
+  assert.ok(done, "Diktat beendet und abgelegt");
+  await app.fire("sideClick");    // Fenster ist noch offen: erste Auswahl
+  assert.deepEqual(posts(app).map((b) => b.value), ["ja"]);
+});
+
+test("tiles-1: neue Fassung der Tageskarte hält den Fokus auf demselben To-do", async () => {
+  const app = await start({ stored: KEY, tiles: true });
+  await app.fire("scrollDown");   // t2
+  const neu = { ...base, id: 11, r: { ...base.r, f: [base.r.f[1], base.r.f[0], base.r.f[2]] } };
+  await app.push([neu]);
+  await app.fire("sideClick");
+  assert.deepEqual(posts(app).map((b) => [b.card, b.item]), [[11, "t2"]]);
+});
+
+test("ohne Antwortkopf: Rückfall auf render.js mit eigenem Speicher", async () => {
+  const app = await start({ stored: KEY });
+  const evs = app.fetches().filter((c) => c[1].startsWith("/events"));
+  assert.equal(evs[0][2].headers["X-PDC-Format"], "tiles-1", "zuerst neues Format gefragt");
+  assert.equal(JSON.parse(app.storage.get("pdc.r1.mode")), "alt");
+  assert.equal(JSON.parse(app.storage.get("pdc.r1.since")), 5);
+  assert.equal(app.storage.get("pdc.r1.t.cards"), undefined);
 });

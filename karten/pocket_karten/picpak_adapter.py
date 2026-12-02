@@ -34,12 +34,19 @@ SECRET_TIMEOUT = 180
 DATE_KEY = re.compile(r"^(heute|abend)-(\d{4}-\d{2}-\d{2})$")   # abend: Altbestand (Spec 041)
 PURPOSE = "Karten auf den Bilderrahmen laden (Kartenverteiler, Spec 023)"
 IDENTITY = "dienst:pocket-karten"
+PROFILE = "picpak-400x300"   # Spec 042: Profil des Rahmens im Tile-Raster
 PULL_MEMORY = 30.0        # Spec 039: höchstens ein Rendern je Rahmen und 30 s, sonst dieselbe Antwort
 
 
 def framepush():
     import framepush as fp  # noqa: PLC0415  server/framepush.py (gleiche Fehlerwege)
     return fp
+
+
+def frame_png(body: dict, stamp: str = "") -> bytes:
+    """Spec 042 (FR-008): Bild des Rahmens nur aus dem Tile-Raster, Farbvariante aus ``PDC_PICPAK_THEME``."""
+    import tileraster  # noqa: PLC0415  (server/, Pillow erst in to_png)
+    return tileraster.to_png(tileraster.render(body, PROFILE, stamp=stamp), tileraster.variant_for(PROFILE))
 
 
 def parse_eta(value, now: float) -> float | None:
@@ -290,11 +297,10 @@ class FrameAdapter:
             return (cached[0], cached[1]) if cached[1] else None
         try:
             import cards as cardlib  # noqa: PLC0415
-            import picpak  # noqa: PLC0415
             body = json.loads(card["body"])
             if at:
                 body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view, force=view == "abend")
-            png = picpak.render_png(body)
+            png = frame_png(body)
         except Exception as e:  # noqa: BLE001  kaputte Karte: nicht jede Sekunde neu versuchen
             log.warning("Karte %s (#%s) nicht darstellbar: %s", card["schluessel"], card["seq"], type(e).__name__)
             self.cache[tag] = ("", None)
@@ -309,11 +315,10 @@ class FrameAdapter:
         """Spec 036: PNG für den Upload mit „Stand HH:MM“ (Ortszeit) rechts in der Fußzeile, ohne Cache."""
         try:
             import cards as cardlib  # noqa: PLC0415
-            import picpak  # noqa: PLC0415
             body = json.loads(card["body"])
             if at:
                 body = cardlib.phase_at(body, dt.datetime.fromtimestamp(at, self.v.tz), view, force=view == "abend")
-            return picpak.render_png(body, stamp=self.fp.stamp_text(now, self.v.tz))
+            return frame_png(body, self.fp.stamp_text(now, self.v.tz))
         except Exception:  # noqa: BLE001
             return None
 

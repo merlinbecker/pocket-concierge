@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -41,11 +41,11 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 
 **8. Dienste mit sensiblen Daten laufen unter der Agenten-Kennung.** pocket-server, Kartenverteiler und Eingangs-Queue teilen sich die Kennung der Rollen. Rollen könnten deshalb Sitzungen fälschen und vertrauliche Karten lesen. Eigene Kennungen für diese Dienste sind offen ([Kapitel 13](13-offene-fragen.md)).
 
-**9. Der Umbau auf die Tilemap ist groß.** Der Wechsel betrifft jeden Client und das Bild des Rahmens; das Layout des Rahmens ändert sich dabei sichtbar. Solange alter und neuer Weg nebeneinander laufen, gibt es zwei Darstellungen zu pflegen. Die Formatweiche je Anfrage hält alte Geräte am Laufen, bis sie umgestellt sind.
+**9. Die Tilemap ist auf dem Playdate noch nicht in der Hand erprobt.** Server, Rahmenbild und Playdate-App sind auf die Tilemap umgestellt, aber ob der Playdate die große Bildtabelle flüssig setzt und die Antwortköpfe des Servers zuverlässig liest, zeigt erst ein Test am echten Gerät. Bis dahin hält der Playdate seinen alten Zeichenweg als Rückfall, und die Formatweiche je Anfrage lässt alte Builds unverändert weiterlaufen. Das Layout des Rahmens hat sich mit dem Raster sichtbar verändert; ob es am echten Rahmen gut lesbar ist, prüft der Nutzer.
 
 ## Technische Schulden
 
-Die größte Schuld sind **doppelte Wege bis zum Umschalten**: Upload-Dienst und Bild-Abruf für den Rahmen, eigenes Token und GitHub über den Broker, gemeinsames Geräte-Token und Geräteschlüssel, bald auch alter und neuer Renderer. Jeder Weg ist getestet, aber zwei Wege kosten Pflege. Nach jedem Umschalten wird der alte Weg zurückgebaut; bei der Eingangs-Queue bleibt der Weg über die Inbox nur noch als Rückfall.
+Die größte Schuld sind **doppelte Wege bis zum Umschalten**: Upload-Dienst und Bild-Abruf für den Rahmen, eigenes Token und GitHub über den Broker, gemeinsames Geräte-Token und Geräteschlüssel, altes Karten-JSON und Tile-Raster samt den alten Renderern in Browser und Playdate. Jeder Weg ist getestet, aber zwei Wege kosten Pflege. Nach jedem Umschalten wird der alte Weg zurückgebaut; bei der Eingangs-Queue bleibt der Weg über die Inbox nur noch als Rückfall.
 
 Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden nur noch ignoriert bzw. beim Start gelöscht, ältere Specs enthalten überholte Abschnitte, und die Abendkarte wird noch als Altlieferung angenommen und in den Abschluss der Tageskarte umgewandelt. Der **Playdate-Client** und der **Rabbit R1** sind nie auf echter Hardware gelaufen.
 
@@ -67,3 +67,5 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Mikrofon und Push in der WebView des R1 ungeprüft | Diktat oder Push gehen nicht | Rückfall auf Abfrage, Test am Gerät |
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme auf dem Playdate | schrittweise oder in C |
 | Pixel-Editor als Quelle der Tilemap | Ein verschobenes Tile ändert die Nummern im Raster | Tiles bleiben an ihrem Platz, Neues nur in freie Felder; Importwerkzeug prüft |
+| Playdate mit älterer Tilemap als der Server | Neue Zeichen erscheinen als leere Zellen | neue Tiles nur in freie Felder, ein verschobenes Tile erhöht die Formatversion |
+| Rückfall auf das alte Format | Fehlt einem Gerät das neue Format, zeichnet es mit dem alten Renderer und sieht anders aus | Spalte „Format“ auf der Kartenseite zeigt es; Altformat entfällt erst, wenn kein Gerät es mehr abruft |
