@@ -1,6 +1,6 @@
 # 13. Offene Fragen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
 
 ## Entscheidungen, die nur der Nutzer treffen kann
 
@@ -8,7 +8,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 
 - **Wann umschalten?** GitHub über den Broker; der Bild-Abruf durch den Bilderrahmen, sobald im PikPakFeeder „Quelle testen“ grün ist; alle Geräte über den Kartenverteiler nach dem Neukoppeln; der gemeinsame Eingang auf dem Standardport.
 - **Geräte von außen einschalten?** Rabbit R1 und Playdate erreichen den Server nur über den öffentlichen Eingang. Dafür müssen beide Schalter für Geräte von außen an sein; sie öffnen dann auch Kopplung und Bild-Abruf.
-- **Wann das alte Kartenformat abschalten?** Erst wenn kein Gerät mehr ohne das Tile-Format abruft.
+- **Wann das alte Kartenformat abschalten?** Erst wenn auf der Seite des Kartenverteilers kein Gerät mehr das alte Format zeigt; dann fallen auch die alten Renderer in Browser und Playdate weg.
 - **Tilemap in HansDither hochladen:** Bis der Nutzer die neue Fassung des Projekts hochlädt, ist der Stand im Repo neuer als der im Editor.
 
 ## Zugang und Rechte
@@ -33,7 +33,8 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 
 - **Tilemap, offen in Spec 042:** Unterstreichen und Durchstreichen gibt es in der ersten Fassung nicht; ob sie als eigene Schriftblöcke kommen, entscheidet eine spätere Tilemap-Version.
 - **Bilderrahmen:** Wie oft ruft der Rahmen tatsächlich ab, und reicht das Zeitlimit im Feeder am echten Gerät? Wann wird der alte Upload-Weg zurückgebaut?
-- **Playdate und R1 auf echter Hardware:** Netzwerk, Mikrofon, Kurbel und Rad verhalten sich im Simulator anders. Erst der Test in der Hand zeigt, ob es sich gut anfühlt.
+- **Playdate und R1 auf echter Hardware:** Netzwerk, Mikrofon, Kurbel und Rad verhalten sich im Simulator anders. Erst der Test in der Hand zeigt, ob es sich gut anfühlt, und beim Playdate auch, ob er die Tilemap flüssig setzt.
+- **Bilderrahmen im Raster:** Ist das eingerastete Layout am echten Rahmen gut lesbar, oder braucht die Tilemap Feinschliff?
 - **Antwortzeit:** Reicht der Weg über Watcher und Inbox, oder braucht der Concierge für Geräte-Eingaben einen schnelleren Weckweg?
 - **Weitere Geräte:** Eine Brille (Even Realities G1 über MentraOS) war früh als Gerät vorgesehen, ist aber nicht gebaut. Welches weitere Gerät kommt als Nächstes?
 - **Eingangs-Queue:** Ziehen die Inboxen der Rollen später in die Queue? Soll die Einordnung Termine erkennen und Erinnerungen vorschlagen?
@@ -48,7 +49,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 | Frage | Geschlossen am | Antwort |
 | --- | --- | --- |
 | Eine oder zwei Übersichtskarten am Tag? | 2026-12-01 | nur die Tageskarte, Abschluss als Phase „abend“ (ADR 77) |
-| Wie bekommen Geräte ihre Darstellung? | 2026-12-01 | als Raster aus Tile-Nummern, ein Renderer im Server (ADR 78, im Bau) |
+| Wie bekommen Geräte ihre Darstellung? | 2026-12-01 | als Raster aus Tile-Nummern, ein Renderer im Server (ADR 78, gebaut für Server, Rahmen und Playdate) |
 | Aktionsmenü auf Playdate und R1? | 2026-12-01 | entfällt mit der Tilemap, A hakt direkt ab (ADR 78) |
 | Bilderrahmen: Upload nach Zeitplan oder Abruf beim Aufwachen? | 2026-12-01 | Abruf beim Aufwachen über den PikPakFeeder (ADR 73) |
 | Darf der Concierge zeitgesteuert geweckt werden? | 2026-12-01 | nein, Auslöser ist immer ein Gerät oder der Nutzer (ADR 73, Spec 038 verworfen) |

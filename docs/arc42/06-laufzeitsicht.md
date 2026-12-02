@@ -1,6 +1,6 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Dieses Kapitel zeigt die Abläufe, an denen sich die Architektur am besten erklären lässt. Jeder beginnt mit der Frage, warum er so abläuft und nicht einfacher. Die Bilder zeigen nur die Beteiligten, die für diese Frage zählen.
 
@@ -49,7 +49,24 @@ Rel(k, p, "neue Fassung")
 @enduml
 ```
 
-Warum so: Der Agent plant kein Layout und kennt keine Geräte. Er liefert Daten, und eine Stelle entscheidet über Darstellung und Sichtbarkeit. Im Zielbild der Tilemap rendert der Kartenverteiler die Karte dabei zu einem Raster je Geräteprofil; das Gerät setzt nur noch Tiles.
+Warum so: Der Agent plant kein Layout und kennt keine Geräte. Er liefert Daten, und eine Stelle entscheidet über Darstellung und Sichtbarkeit.
+
+Beim Ausliefern rendert der Kartenverteiler die Karte zu einem Raster aus Tile-Nummern für das Profil des Geräts. Welches Format ein Gerät bekommt, entscheidet es mit jeder Anfrage selbst: Ein neuer Client sagt, dass er Raster versteht, und bekommt dann statt der Karte nur noch eine schlanke Hülle mit dem Raster; die Antwort bestätigt das Format. Ein alter Client fragt nichts dergleichen und bekommt weiter die Karte wie bisher. Fehlt die Bestätigung in der Antwort, weiß ein neuer Client, dass der Server noch alt ist, und fällt selbst auf das alte Format zurück. Stellt der Server später um, holt der Client seinen ganzen Stapel einmal neu.
+
+```plantuml
+@startuml
+!include C4_Sequence.puml
+!include stil.puml
+Container(g, "Gerät")
+Container(k, "Kartenverteiler")
+Rel(g, k, "Abruf: ich verstehe Raster")
+Rel(k, k, "je Fassung und Profil einmal rendern")
+Rel(k, g, "Hüllen mit Raster, Format bestätigt")
+Rel(g, g, "ohne Bestätigung: altes Format")
+@enduml
+```
+
+Warum so: Die Weiche je Anfrage braucht keinen Schalter und keine Liste der Geräte. Alte Playdate-Builds laufen ungestört weiter, neue nutzen sofort das Raster, und ein neuer Client verträgt auch einen alten Server. Der Kartenverteiler merkt sich das zuletzt genutzte Format je Gerät, damit der Eigentümer sieht, wann das alte Format abgeschaltet werden kann.
 
 ## Ablauf 3: Ein Gerät meldet sich, die Karte wird geprüft
 
@@ -99,7 +116,7 @@ Warum so: Der Server braucht keinen Upload-Zeitplan und keinen Schlüssel beim D
 
 ## Ablauf 5: Einmal abhaken, überall sichtbar
 
-Der Nutzer hakt auf dem Playdate ein To-do ab. Das Gerät zeigt das Kästchen sofort als „vorgemerkt“, auch ohne Netz. Die Interaktion geht an den Kartenverteiler, der daraus sofort eine neue Fassung der Tageskarte mit der Vormerkung macht und sie an alle anderen Geräte liefert. Parallel geht die Interaktion an den Concierge, der sie bestätigt und sein Gedächtnis nachzieht. Die bestätigte Karte ersetzt danach die vorgemerkte.
+Der Nutzer wählt auf dem Playdate mit der Kurbel ein To-do und drückt A. Das Gerät zeigt das Kästchen sofort als „vorgemerkt“, auch ohne Netz: Jedes Fokusziel im Raster bringt die fertige Interaktion und die Tiles der Vormerkung schon mit, das Gerät muss nichts davon selbst wissen. Die Interaktion geht an den Kartenverteiler, der daraus sofort eine neue Fassung der Tageskarte mit der Vormerkung macht und sie an alle anderen Geräte liefert. Parallel geht die Interaktion an den Concierge, der sie bestätigt und sein Gedächtnis nachzieht. Die bestätigte Karte ersetzt danach die vorgemerkte.
 
 ```plantuml
 @startuml
@@ -109,8 +126,8 @@ Container(p, "Playdate")
 Container(k, "Kartenverteiler")
 Container(w, "Browser, Rahmen")
 Container(c, "Concierge")
-Rel(p, p, "sofort vorgemerkt")
-Rel(p, k, "abgehakt")
+Rel(p, p, "Tiles der Vormerkung setzen")
+Rel(p, k, "fertige Interaktion des Fokusziels")
 Rel(k, w, "Fassung mit Vormerkung")
 Rel(k, c, "Interaktion")
 Rel(c, k, "bestätigte Karte")
@@ -118,7 +135,7 @@ Rel(k, p, "bestätigt")
 @enduml
 ```
 
-Warum so: Der Nutzer sieht die Wirkung sofort und überall, auch wenn der Concierge gerade in der Quota-Pause ist. Heute öffnet A auf dem Playdate erst ein kleines Aktionsmenü, ein zweites A hakt ab. **Im Zielbild der Tilemap (im Bau)** entfällt dieses Menü: A hakt das fokussierte To-do direkt ab, ein zweiter Druck macht es wieder offen. Jedes Fokusziel im Raster trägt dafür schon die fertige Interaktion und die Tiles der Vormerkung mit.
+Warum so: Der Nutzer sieht die Wirkung sofort und überall, auch wenn der Concierge gerade in der Quota-Pause ist. Ein Aktionsmenü gibt es nicht mehr: A hakt das fokussierte To-do direkt ab, ein zweiter Druck macht es wieder offen. Ein Vertipper kostet damit einen Druck, ein Menü hätte jeden Haken einen Druck mehr gekostet. Den Fokus bewegt das Gerät selbst, ohne Rundweg zum Server; so bleibt die Kurbel auch offline flüssig. Web und R1 bekommen dasselbe Verhalten, sobald sie Raster zeichnen.
 
 ## Ablauf 6: Ein Gerät koppeln
 

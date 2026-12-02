@@ -55,10 +55,11 @@
 
 ## Paket F – Doku (Beginn parallel, Abschluss zuletzt)
 
-- [ ] F001 `docs/karten-dsl.md`: Stand 1.9, Abschnitt „Darstellung: Tile-Raster“ (Verweis auf den Vertrag), Aktionen-Overlay entfällt, Profile mit Rastermaßen, Änderungstabelle.
-- [ ] F002 `assets/README.md`: Tilemap `pocket`, Bereiche, Varianten, Werkzeuge; `std` als Altbestand bis G.
-- [ ] F003 arc42: 4, 5, 6 (PlantUML-Sequenz „Abhaken mit Vormerkung“), 8, 9 (ADR), 11, 12, 13, 14; `pumldoc.py check`.
-- [ ] F004 Devlog des Tages, `CLAUDE.md` (R1, Kartenverteiler, Playdate).
+- [x] F001 `docs/karten-dsl.md`: Stand 1.9, Abschnitt „Darstellung: Tile-Raster“ (Verweis auf den Vertrag), Aktionen-Overlay entfällt, Profile mit Rastermaßen, Änderungstabelle.
+- [x] F002 `assets/README.md`: Tilemap `pocket`, Bereiche, Varianten, Werkzeuge; `std` als Altbestand bis G.
+- [x] F003 arc42: 4, 5, 6 (PlantUML-Sequenz „Abhaken mit Vormerkung“), 8, 9 (ADR), 11, 12, 13, 14; `pumldoc.py check`.
+- [x] F004 Devlog des Tages, `CLAUDE.md` (R1, Kartenverteiler, Playdate).
+- Umsetzungsnotizen F: arc42 1, 4, 5 (Baustein Tilemap), 6 (Formatweiche als Sequenz in Ablauf 2, Ablauf 5 ohne Aktionsmenü), 8, 9 (ADR 78 „gebaut“), 11–15 auf Stand 02.12.; Web und R1 stehen überall als „folgt“ und werden mit D nachgezogen (Kapitel 5, 8 Anhang, 12, DSL-Profiltabelle, `CLAUDE.md`). Zusätzlich `docs/anleitung-karten.md` (Spalte „Format“, Vorschau als Bild, Playdate 0.5 mit Rückfall), `playdate/README.md` (Rückfall bei fehlender Tilemap, offene Hand-Probe), `specs/README.md`.
 
 ## Integration
 

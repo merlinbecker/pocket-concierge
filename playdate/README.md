@@ -8,7 +8,8 @@ Dünner Client für Karten, Aktionen und Diktat (Lua, Playdate SDK 3.x). Alle Lo
 - **Ansicht**: Die Tageskarte ist die Basis, alle anderen Karten liegen als Fenster darüber, älteste zuerst (Spec 033).
 - **Bedienung**: ▲ ▼ oder Kurbel wählen ein Fokusziel und laufen um, hohe Fenster scrollen zeilenweise. A tippen hakt ab, macht wieder offen oder wählt; die Vormerkung erscheint sofort, auch offline. A halten = Diktat. B schließt das Fenster bzw. beendet das Diktat.
 - **Eigener Text** (Status in der Fußzeile, Leerlauf, Kopplung) entsteht nur aus den Schrift-Glyphs der Tilemap.
-- **Alter Server**: Antwortet der Server ohne den Kopf `X-PDC-Format: tiles-1`, zeigt die App die Karten wie bis 0.4 mit `renderer.lua` (Rückfall bis Paket G). Stellt der Server um, verwirft die App den Kartenstapel und holt ihn neu.
+- **Alter Server**: Antwortet der Server ohne den Kopf `X-PDC-Format: tiles-1`, zeigt die App die Karten wie bis 0.4 mit `renderer.lua` (Rückfall bis Paket G). Stellt der Server um, verwirft die App den Kartenstapel und holt ihn neu. Lädt die Tilemap nicht, zeigt die Kopplung ihren Code ebenfalls über `renderer.lua`.
+- **Noch offen**: Die Hand-Probe auf echtem Gerät (Tageskarte, Abhaken mit Vormerkung, Fenster mit Auswahl; Spec 042, SC-005). Bis dahin gilt das Zeichnen mit `gfx.tilemap` und das Lesen der Antwortköpfe als ungeprüft.
 - **Tilemap im Build**: Die CI kopiert `assets/tilemap/pocket-table-8-16.png` nach `source/images/` und `assets/tilemap/pocket.json` nach `source/`. Im Repo liegt keine Kopie unter `playdate/`.
 
 ## Bauen: in der CI, nicht lokal

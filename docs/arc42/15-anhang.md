@@ -1,6 +1,6 @@
 # Anhang
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
 
 Dieser Anhang sammelt Betriebsdetails und die vollständige Liste der Entscheidungen. Wie man einen Schalter tatsächlich umlegt, steht in den Anleitungen (zum Beispiel [Broker](../anleitung-broker.md), [Karten](../anleitung-karten.md), [Eingang](../anleitung-eingang.md), [Härtung](../anleitung-haertung.md)).
 
@@ -29,6 +29,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Architektur-Seite | an | aus |
 | Transkription | keine | lokal oder Voxtral; Voxtral mit Schlüssel nur im Broker |
 | Farbe des Bilderrahmens | Rot | Gelb |
+| Altes Kartenformat für Geräte | an (jedes Gerät wählt je Anfrage) | aus: nur noch Raster; erst wenn kein Gerät es mehr nutzt und der Nutzer zustimmt, noch nicht gebaut |
 | Zwei-Faktor-Pflicht bei GitHub | an | lockern: nur ein ausdrückliches „nein“ wird zugelassen, ein fehlendes Feld bleibt Ablehnung |
 
 ## B. Alle Architekturentscheidungen
@@ -40,7 +41,7 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 1 | Transkription lokal als Standard | 2026-11-26 | Audio verlässt den Server nur, wenn die Instanz es ausdrücklich so konfiguriert. | gilt |
 | 2 | Upload in Stücken statt Streaming | 2026-11-26 | Aufnahmen mit eigener Kennung, nummerierte Stücke, wiederholbar und fortsetzbar. | gilt |
 | 3 | Abfrage für Geräte ohne Push | 2026-11-26 | Playdate und Rahmen fragen ab, der Browser bekommt Push. | gilt |
-| 4 | Deklarative Karten-DSL | 2026-11-26 | Ausgaben als geprüfte Karten, der Client rendert nur. | gilt; Darstellung künftig über ADR 78 |
+| 4 | Deklarative Karten-DSL | 2026-11-26 | Ausgaben als geprüfte Karten, der Client rendert nur. | gilt; Darstellung über ADR 78 |
 | 5 | Zuerst Bootstrap in der Cloud | 2026-11-28 | Erst ein laufender Agent auf dem Server, der den Rest selbst baut. | gilt |
 | 6 | Downsampling in Lua | 2026-11-26 | Audio auf dem Playdate zunächst in Lua verkleinern, C nur bei Bedarf. | gilt |
 | 7 | Transkription als austauschbarer Provider | 2026-11-28 | Keine, lokal oder Voxtral, wählbar je Instanz. | gilt; ergänzt durch 67 |
@@ -67,12 +68,12 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 28 | Web-Oberfläche nur im Tailnet mit Erlaubnisliste | 2026-11-28 | Tailscale liefert die Identität. | geändert durch 45 |
 | 29 | Passwort und Funnel für die Web-Oberfläche | 2026-11-28 | Öffentlicher Eingang mit Passwort. | ersetzt durch 39, 45, 50 |
 | 30 | Erinnerungen ohne To-do-Dienst | 2026-11-28 | Die To-do-Liste des Concierge bleibt Quelle, ein Timer ist nur der Wecker. | gilt |
-| 31 | Tiles und Schrift im Playdate-Format | 2026-11-28 | Grafik als Dateien, die der Playdate ohne Umwandlung lädt. | gilt; Quelle künftig über 78 |
+| 31 | Tiles und Schrift im Playdate-Format | 2026-11-28 | Grafik als Dateien, die der Playdate ohne Umwandlung lädt. | gilt; Quelle ist das HansDither-Projekt (78) |
 | 32 | Frontdoor als eigene nginx-Instanz | 2026-11-29 | Ein Eingang mit Prüfung vor jeder Seite. | gilt; geändert durch 40, 45 |
 | 33 | Quota passiv aus drei Quellen | 2026-11-29 | Limit-Meldung, Terminal, Statuszeile. | gilt (Kapitel 9) |
-| 34 | Aktionen-Overlay statt Knöpfen | 2026-11-29 | A öffnet ein Menü für Auswahl und Abhaken. | gilt; wird durch 78 ersetzt (im Bau) |
+| 34 | Aktionen-Overlay statt Knöpfen | 2026-11-29 | A öffnet ein Menü für Auswahl und Abhaken. | ersetzt durch 78 (Web und R1 bis zu ihrer Umstellung) |
 | 35 | Feste Layouts als DSL-Form | 2026-11-30 | Der Agent liefert Daten, der Server gestaltet die Tageskarte. | gilt; Abendlayout seit 77 nur Altlast |
-| 36 | Kartenprofil für den Bilderrahmen | 2026-11-30 | Der Server zeichnet das Bild für den Rahmen. | geändert durch 54; Renderer künftig über 78 |
+| 36 | Kartenprofil für den Bilderrahmen | 2026-11-30 | Der Server zeichnet das Bild für den Rahmen. | geändert durch 54 und 78 (Bild aus dem Raster) |
 | 37 | Rechte-Broker vor OpenBao | 2026-11-30 | Geheimnisse nur im Tresor, Nutzung stellvertretend. | gilt (Kapitel 9) |
 | 38 | Ein Schlüssel, versiegelt nach Neustart | 2026-11-30 | Der Tresor-Schlüssel liegt nie auf dem Server. | gilt; geändert durch 47 |
 | 39 | Anmeldung über GitHub | 2026-11-30 | OAuth mit Konto-ID und Zwei-Faktor, Token sofort verworfen. | gilt; geändert durch 45, 47, 51 |
@@ -90,7 +91,7 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 51 | Konten-Erlaubnisliste im Broker | 2026-11-30 | Gäste mit GitHub-Konto und Seitenrechten, genau ein Eigentümer. | gilt; geändert durch 52 |
 | 52 | Seitenzonen, Broker von außen | 2026-11-30 | Jede Seite hat eine Zone, der Broker ist von außen nur für den Eigentümer. | gilt; Step-up-Teil ersetzt durch 70 |
 | 53 | Upload-Dienst für den Bilderrahmen | 2026-11-30 | Eigener Dienst lädt das Bild über den Broker hoch. | gilt bis zur Umstellung; dann ersetzt durch 59 bzw. 73 |
-| 54 | Bilderrahmen mit eigenem Layout und vier Farben | 2026-11-30 | Weißer Rand, Schwarz, Weiß, Rot, Gelb. | gilt; Layout künftig über 78 |
+| 54 | Bilderrahmen mit eigenem Layout und vier Farben | 2026-11-30 | Weißer Rand, Schwarz, Weiß, Rot, Gelb. | gilt für die Farben; Layout aus dem Raster (78) |
 | 55 | Architektur-Seite aus eigenem Generator | 2026-11-30 | Statische Seite aus dem committeten Stand, ohne Netz. | gilt |
 | 56 | Diagramme nur als PlantUML C4 | 2026-11-30 | Text statt Bild, lokal gerendert, A4 hochkant. | gilt |
 | 57 | Status der Architektur-Seite ohne Token | 2026-11-30 | Nur lokale Quellen für „läuft“ und „Freigabe nötig“. | gilt; GitHub-Teil offen |
@@ -114,4 +115,4 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 75 | Eigentümer darf auf der Kartenseite von außen alles | 2026-12-01 | Kein Unterschied mehr nach Zone, mit H1 nur mindern. | gilt |
 | 76 | Karteninhalte sieben Tage, keine Bilder | 2026-12-01 | Bilder werden bei Bedarf neu gerendert. | gilt (Kapitel 9) |
 | 77 | Nur noch die Tageskarte | 2026-12-01 | Abschluss als Phase „abend“ derselben Karte. | gilt (Kapitel 9) |
-| 78 | Die Tilemap wird das einzige Medium | 2026-12-01 | Ein Renderer im Server, Geräte setzen nur Tiles. | entschieden, im Bau (Kapitel 9) |
+| 78 | Die Tilemap ist das einzige Medium | 2026-12-01 | Ein Renderer im Server, Geräte setzen nur Tiles, Rahmenbild aus dem Raster. | gebaut für Server, Rahmen und Playdate; Web und R1 folgen (Kapitel 9) |
