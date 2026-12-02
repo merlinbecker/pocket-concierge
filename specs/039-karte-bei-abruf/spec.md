@@ -1,7 +1,7 @@
 # Feature Specification: Karte bei Abruf prüfen
 
-> **Status:** teilweise umgesetzt · Stand 2026-12-01  
-> Teil A (Prüfung bei jeder Gerätemeldung statt Timer, Bild-Abruf des Rahmens) ist gebaut; Teil B im Repo des Feeders ist offen. Statt `abend-T` gilt der Abschluss von `heute-T` ([Spec 041](../041-nur-heute/spec.md)).
+> **Status:** teilweise umgesetzt · Stand 2026-12-02  
+> Teil A (Prüfung bei jeder Gerätemeldung statt Timer, Bild-Abruf des Rahmens) ist gebaut; Teil B im Repo des Feeders ist offen. Statt `abend-T` gilt der Abschluss von `heute-T` ([Spec 041](../041-nur-heute/spec.md)). [Nachtrag 02.12.](#nachtrag-2026-12-02-karte-immer-ausliefern): Rollover der Tageskarte bei jedem Abruf, Sperre gegen Live-Daten in Tests (gebaut).
 
 **Feature Branch**: `039-karte-bei-abruf`
 
@@ -113,3 +113,31 @@ Scheitert der Pull (Netz, Timeout, 5xx), zeigt der Rahmen das zuletzt geholte Bi
 - **SC-002**: pytest: je Anlass genau ein Auftrag über einen simulierten Tag mit Abrufen alle 5 min; kein Auftrag ohne Abruf.
 - **SC-003**: Vertragstests beider Seiten (200, 304, 401, 404, 429, Timeout, Ansicht Abschluss per `X-Next-Poll-Eta`).
 - **SC-004**: Umstellung auf dem Host: ein Tag mit `pull` ohne Lücke im Kontaktprotokoll des Feeders (Hardware-Bestätigung durch den Nutzer).
+
+## Nachtrag 2026-12-02: Karte immer ausliefern
+
+**Anlass**: Am Morgen des 02.12. zeigte ein Gerät eine Testkarte. Ein Testlauf ohne Test-Isolation hatte am Vorabend über den echten Rollen-Socket eine Karte `heute-<morgen>` aus einer anderen Rolle eingeliefert. Weil es damit schon eine Karte für heute gab, bekam der Concierge keinen Auftrag, und die Geräte zeigten den ganzen Morgen die Testkarte. Vorgabe des Nutzers: „Finde einen Weg, die Karten immer auszuliefern bei der Anfrage der Geräte.“
+
+### Requirements
+
+- **FR-030 (gültige Tageskarte)**: Gültig ist nur eine `heute-T`, deren Quelle `rolle:concierge` ist und die der Concierge selbst geliefert hat. Karten anderer Quellen zählen nicht, auch nicht als „schon vorhanden“ für den Auftrag aus FR-005.
+- **FR-031 (Rollover)**: Fehlt bei einer Prüfung (FR-001: `/inbox`, `/events` beim Verbinden und im Strom, Bild-Abruf) eine Karte `heute-T` des Concierge, rollt der Verteiler die letzte Tageskarte des Concierge (früherer Rahmentag, auch eine schon vorgerollte) deterministisch und ohne Modell auf `T` vor: Datum und `cal` auf `T`, Phase nach Uhrzeit (`phase_auto`), alle Termine fallen heraus, `now` leer, kein `done`/`postponed`; To-dos und Thema bleiben. Ausgeliefert wird sofort, im selben Abruf, als abgeleitete Fassung unter dem Schlüssel `heute-T` nach Matrix.
+- **FR-032 (Kennzeichnung)**: Die vorgerollte Karte trägt `quelle = rolle:concierge` und `vorgerollt = <Schlüssel der Vorlage>`, ihre Fassung `abgeleitet = 1`; das Protokoll vermerkt `vorgerollt` mit Vorlage und ersetzter Quelle. Sie zählt nicht als gültig (FR-030).
+- **FR-033 (Ersetzen)**: Liefert der Concierge danach seine `heute-T`, ersetzt sie die vorgerollte wie jede neue Fassung; `vorgerollt` wird leer. Liefert eine andere Quelle erneut `heute-T`, rollt die nächste Prüfung wieder vor.
+- **FR-034 (Auftrag)**: Parallel geht der Auftrag `heute-T` an den Concierge, entprellt wie in FR-005 (einmal je Tag). Eine vorgerollte oder fremde Karte unterdrückt ihn nicht. Aufträge für die Tageskarte gehen immer an den Concierge, nie an die Quelle einer fremden Karte.
+- **FR-035 (ohne Vorlage)**: Gibt es keine Tageskarte des Concierge (frische Installation), bleibt das Verhalten wie bisher: kein Rollover, Gerät zeigt die letzte vorhandene Karte, Auftrag wie FR-005.
+- **FR-036 (Sperre gegen Live-Daten)**: Läuft Code von pocket-server, Kartenverteiler oder Eingangs-Queue unter pytest (`PYTEST_CURRENT_TEST`) und zeigt ein Pfad auf Live-Daten (Sockets unter `/run/pocket-*/`, Daten unter `~/.local/share/pocket-concierge/` des echten Benutzers laut Passwortdatenbank), bricht er mit klarer Meldung ab, vor jedem Lesen oder Schreiben. `pocket-card` und `pocket-inbox` brechen unter pytest mit Exit 70 ab. Die autouse-Fixtures der Testordner bleiben die erste Linie.
+
+### Annahmen
+
+13. **Vorlage ist die letzte Tageskarte des Concierge nach Datum**, auch eine schon vorgerollte. Ihr Inhalt (To-dos, Thema) ist derselbe; so rollt ein Gerät auch nach mehreren Tagen ohne Lieferung jeden Morgen weiter.
+14. **Tagesbezogenes ohne Quelle für heute entfällt**: neben Terminen und `now` auch `daytype`, `more` (zählte Termine mit; sonst löste die Regel „Nachfüllen“ aus) und `choices`; `week` bleibt nur in derselben Kalenderwoche. Titel, Thema und To-dos (auch abgehakte) bleiben.
+15. **Kennzeichnung in einer eigenen Spalte `karten.vorgerollt`** statt im Kartenkörper: Geräte bekommen dieselbe Karten-DSL wie immer, und der Schlüssel `heute-T` bleibt, damit die Lieferung des Concierge die Karte auf allen Geräten ersetzt. Die Spalte kommt additiv wie `ziel` und `format`.
+16. **Kein Warten auf den Concierge**: Mit vorgerollter Karte wartet `/inbox` nicht mehr auf die Frist (`pending_request` sieht eine vorhandene Karte), das Gerät zeigt sofort heute.
+17. **Fremde Einlieferungen bleiben erlaubt.** Jede Rolle darf weiter Karten einliefern; nur als Tageskarte zählen sie nicht. Eine Sperre fremder `heute-T` beim Einliefern wäre ein eigener Schritt (offen).
+18. **Die Sperre gegen Live-Daten ist eine `BaseException`**, damit Rückfallwege mit `except Exception` (Kartenverteiler nicht erreichbar → alter Weg) sie nicht still schlucken. Sie greift nur unter pytest; im Betrieb ändert sie nichts.
+
+### Success Criteria
+
+- **SC-005**: pytest mit fester Uhr: fremde `heute-T` liegt vor, Gerät ruft ab (`/inbox`, `/events`) und bekommt die vorgerollte Karte; genau ein Auftrag an den Concierge über viele Abrufe. Folgetag ohne Lieferung: wieder vorgerollt. Lieferung des Concierge ersetzt die vorgerollte, danach kein Rollover und kein Auftrag mehr.
+- **SC-006**: pytest: Store, Sockets und Antwortweg brechen mit Live-Pfaden ab, ohne etwas anzulegen; die Kopien der Sperre sind gleich; `bash host/tests/test-pocket-card.sh` prüft Exit 70 von `pocket-card` und `pocket-inbox`.

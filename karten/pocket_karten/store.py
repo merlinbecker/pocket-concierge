@@ -64,6 +64,9 @@ class Store:
         # Spec 025: Zielgerät je Karte (leer = alle Geräte nach Matrix); ältere Datenbanken nachziehen
         if "ziel" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
             self.db.execute("ALTER TABLE karten ADD COLUMN ziel TEXT")
+        # Nachtrag Spec 039 (02.12.): vom Verteiler vorgerollte Tageskarte (Schlüssel der Vorlage, '' = geliefert)
+        if "vorgerollt" not in [r[1] for r in self.db.execute("PRAGMA table_info(karten)")]:
+            self.db.execute("ALTER TABLE karten ADD COLUMN vorgerollt TEXT DEFAULT ''")
         # Spec 042: zuletzt genutztes Format je Gerät ('' = noch nie abgerufen, 'alt' oder 'tiles-1'); additiv
         if "format" not in [r[1] for r in self.db.execute("PRAGMA table_info(geraete)")]:
             self.db.execute("ALTER TABLE geraete ADD COLUMN format TEXT DEFAULT ''")

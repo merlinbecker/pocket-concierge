@@ -54,6 +54,8 @@ Eine Entscheidung des Nutzers prägt den Zeitablauf: Der Concierge arbeitet nie 
 
 Damit die Tageskarte trotzdem aktuell bleibt, prüft der Kartenverteiler sie bei jeder Meldung eines Geräts. Was sich deterministisch ausrechnen lässt – die Tageszeit, vorbeigegangene Termine, ein veraltetes „Gerade dran“ –, rechnet er selbst aus und legt es als abgeleitete Fassung ab. Fehlt etwas, das nur der Concierge liefern kann, bestellt er es genau einmal je Anlass: morgens die Tageskarte, ab dem Abend den Abschluss. Wie oft danach noch Geräte fragen, ändert daran nichts. Der Bilderrahmen passt in dieses Bild, weil er sein Bild beim Aufwachen selbst holt.
 
+Ein Gerät bekommt dabei immer eine Tageskarte für heute. Als geliefert zählt nur eine Tageskarte, die der Concierge selbst geschickt hat; Karten anderer Quellen, etwa aus einem Testlauf, verdrängen sie nicht und unterdrücken auch die Bestellung nicht. Fehlt die Karte des Tages, rollt der Kartenverteiler die letzte Tageskarte des Concierge ohne Modell auf heute vor: neues Datum und neue Tageszeit, keine Termine von gestern, kein „Gerade dran“, kein Abschluss, aber dieselben To-dos und dasselbe Thema. Diese Fassung ist als vorgerollt gekennzeichnet, und die echte Lieferung ersetzt sie wie jede neue Fassung. So sieht der Nutzer morgens nie die Karte von gestern oder eine fremde, sondern einen ehrlichen Stand, bis der Concierge nachliefert.
+
 Erinnerungen sind keine Ausnahme von dieser Regel. Ein Timer stellt sie zu, aber er weckt nicht den Concierge als Denker, sondern übergibt einen Auftrag; in der Quota-Pause schickt er selbst eine einfache Karte.
 
 ## Geräte, Schlüssel und Vertraulichkeit
@@ -149,6 +151,10 @@ Claude Code verrät seinen Verbrauch nicht über eine dokumentierte Schnittstell
 ## Umschalten mit Probe und Rückweg
 
 Alles, was nach außen wirkt, wird gebaut, aber standardmäßig ausgelassen. Ein neuer Weg läuft zunächst parallel zum alten oder im Schatten. Umschalten darf nur der Nutzer, und erst nach einer Probe, die zeigt, dass der neue Weg trägt; zurück geht es mit einem Befehl und ohne Datenverlust. Ein Update stellt nie etwas um. Offen sind derzeit vor allem: GitHub über den Broker, der Bild-Abruf durch den Bilderrahmen, alle Geräte über den Kartenverteiler, der gemeinsame Eingang auf dem Standardport und die Härtung H1 ([Kapitel 13](13-offene-fragen.md)).
+
+## Tests berühren nie das Live-System
+
+Tests laufen auf demselben Server wie der Betrieb. Darum sind sie doppelt abgesichert. Die erste Linie sind die Testvorrichtungen: Jeder Test bekommt ein eigenes Home, Attrappen für die Host-Werkzeuge und Sockets im Testordner. Die zweite Linie ist eine Sperre im Code selbst: Läuft er unter pytest und zeigt ein Pfad auf die echten Sockets oder Daten, bricht er ab, bevor er etwas liest oder schreibt. Das echte Home kommt dabei aus der Benutzerdatenbank, weil die Tests die Umgebung umbiegen. Die Sperre schlägt auch durch Rückfallwege hindurch, die sonst jeden Fehler als „Dienst nicht erreichbar“ behandeln würden. Auslöser war ein Testlauf, der eine Testkarte als Tageskarte in den echten Kartenverteiler gelegt hatte ([Kapitel 11](11-risiken.md)).
 
 ## Zeit
 
