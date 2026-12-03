@@ -95,8 +95,8 @@ def test_sc002_no_text_or_shape_calls():
 
 def test_pdxinfo_version():
     info = (SRC / "pdxinfo").read_text(encoding="utf-8")
-    assert re.search(r"^version=0\.6\.0$", info, re.M)   # Spec 047: Aufnahme mit B, Keep-alive
-    assert re.search(r"^buildNumber=8$", info, re.M)
+    assert re.search(r"^version=0\.6\.1$", info, re.M)   # Spec 048: Netz (Lesezeit, Netztest, TCP)
+    assert re.search(r"^buildNumber=9$", info, re.M)
 
 
 @pytest.fixture()
@@ -123,7 +123,7 @@ def lua():
         "decode": lambda s: to_lua(json.loads(s)),
         "encode": lambda t: json.dumps(from_lua(t)),
     })
-    for name in ("net", "outbox", "inbox", "tiles", "view"):
+    for name in ("net", "nettcp", "outbox", "inbox", "tiles", "view"):
         rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
     assert rt.eval("Tiles.load()") is True
     return Env(rt, from_lua)

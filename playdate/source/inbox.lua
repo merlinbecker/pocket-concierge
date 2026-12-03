@@ -145,14 +145,18 @@ end
 
 -- Spec 047: Wartet eine Aufnahme auf den Upload, fragt die Inbox höchstens alle BUSY_POLL_MS
 -- (statt alle pollSeconds), damit die Chunks die Leitung bekommen und trotzdem Karten ankommen.
+-- Spec 048: 25 s statt 30 s, damit das WLAN (aus nach 30 s Leerlauf) auch in langen Pausen warm bleibt.
 -- Ein erzwungener Abruf (nextPoll = 0, z. B. nach der Kopplung) geht immer.
-local BUSY_POLL_MS <const> = 30000
+local BUSY_POLL_MS <const> = 25000
 Inbox.lastPoll = nil
 
 function Inbox.update()
   if Net.busy then return end
   local now = playdate.getCurrentTimeMilliseconds()
   if now < Inbox.nextPoll then return end
+  -- Spec 048: Will eine Aufnahme gerade senden, bekommt sie den Platz (außer bei erzwungenem Abruf);
+  -- in der Pause nach einem Fehler fragt die Inbox höchstens alle BUSY_POLL_MS.
+  if Inbox.nextPoll ~= 0 and Outbox and Outbox.uploading and Outbox.uploading() then return end
   if Inbox.nextPoll ~= 0 and Inbox.lastPoll and now - Inbox.lastPoll < BUSY_POLL_MS
       and Outbox and Outbox.hasRecording and Outbox.hasRecording() then
     return

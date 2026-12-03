@@ -494,6 +494,32 @@ def test_devices_public_switch_on(tmp_path, home):
     assert "limit_req" not in tail
 
 
+def test_devices_public_netztest_probe(tmp_path, home):
+    """Spec 048: Der Netztest des Playdate (PUT/GET /rec/probe, bis 512 KB) läuft durch dieselbe Location wie
+    die Aufnahmen; keine eigene Location, die /rec/probe auf 64 KB begrenzen oder sperren würde."""
+    import re as _re
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--devices-public", "1")) == 0
+    _, pub = blocks(conf_of(tmp_path))
+    locs = _re.findall(r"location (~|=|\^~)? ?(\S+) \{", pub)
+    hits = []
+    for kind, pat in locs:
+        if kind == "~" and _re.match(pat, "/rec/probe"):
+            hits.append(pat)
+        elif kind == "=" and pat == "/rec/probe":
+            hits.append(pat)
+    assert hits and hits[0] == "^/rec(/|$)"
+    rec = pub[pub.index("location ~ ^/rec(/|$) {"):]
+    rec = rec[:rec.index("\n    }")]
+    assert "client_max_body_size 512k;" in rec and "proxy_pass http://127.0.0.1:8001;" in rec
+    assert "Netztest /rec/probe" in pub
+    # Nachtrag: der Playdate hält die Verbindung bis 60 s und pingt alle 20 s; die Frontdoor hält sie länger
+    m = _re.search(r"keepalive_timeout (\d+)s;", rec)
+    assert m and int(m.group(1)) > 60 and fd.DEVICE_KEEPALIVE_S == int(m.group(1))
+    small = pub[pub.index("location ~ ^/(r1|task-text"):]
+    assert "keepalive_timeout" not in small[:small.index("\n    }")]
+
+
 def test_devices_public_pairing(tmp_path, home):
     """Spec 037 (ADR 72): mit dem Schalter genau die zwei Kopplungs-Pfade, Start mit eigener Bremse."""
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
