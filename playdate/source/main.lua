@@ -1,7 +1,8 @@
 -- Pocket Concierge: Playdate-Client (Karten, Diktat)
 -- Spec 042 (Tile-Raster, view.lua): Tageskarte als Basis, andere Karten als Fenster darüber.
--- A halten = sprechen, A tippen = Fokusziel aktivieren (abhaken, wieder offen, wählen),
--- B = Fenster schließen bzw. Diktat beenden, ▲ ▼ und Kurbel = Fokus (läuft um), hohe Fenster scrollen.
+-- A = Fokusziel aktivieren (abhaken, wieder offen, wählen), ▲ ▼ und Kurbel = Fokus (läuft um),
+-- hohe Fenster scrollen. B kurz = Fenster schließen. B halten (0,4 s) = Aufnahme starten; sie läuft
+-- nach dem Loslassen weiter, B noch einmal beendet sie und stellt sie in den Puffer (Spec 047).
 -- Rückfall für alte Server ohne tiles-1 (bis Paket G): renderer.lua mit Overlay „Aktionen“,
 -- ◀ ▶ = Karten blättern (Spec 012, Kurbel mit Rastung Spec 028 A).
 -- Ohne Schlüssel zuerst die Kopplung am Gerät (Spec 037): Adresse eingeben, Code auf /karten/ bestätigen.
@@ -20,7 +21,7 @@ import "tiles"
 import "view"
 import "renderer"   -- Rückfall für alte Server (Paket G entfernt ihn)
 
-local HOLD_MS <const> = 250
+local HOLD_MS <const> = 400   -- B so lange halten startet die Aufnahme (Spec 047)
 local CRANK_STEP <const> = 40   -- Grad je Rastschritt (9 Schritte je Umdrehung)
 local SCROLL_STEP <const> = 20
 
@@ -28,7 +29,8 @@ local index = 0           -- aktuell angezeigte Karte (0 = keine)
 local state = { scroll = 0, focus = 1, actions = nil, pending = {} }
 local layout = { focusables = {}, focusY = {}, actions = {}, contentHeight = 0 }
 local pendingByCard = {}  -- Karten-ID → {Eintrags-ID → "check"|"uncheck"} (vorgemerkt, Spec 006)
-local holdTimer = nil
+local bDownAt = nil       -- B gedrückt seit (ms); nil = nicht gedrückt bzw. schon verbraucht
+local bStarted = false    -- dieser Druck hat die Aufnahme gestartet
 local crankAcc = 0
 
 local function current() return Inbox.cards[index] end
@@ -123,38 +125,47 @@ local function activate()
   if current() and #layout.actions > 0 then state.actions = { focus = 1 } end
 end
 
-local aInOverlay = false   -- A wurde bei offenem Overlay gedrückt: Loslassen bestätigt, keine Aufnahme
-
-function playdate.AButtonDown()
-  if Pairing.active then return end
-  aInOverlay = not tileMode() and state.actions ~= nil
-  if aInOverlay then return end
-  holdTimer = playdate.timer.performAfterDelay(HOLD_MS, function()
-    holdTimer = nil
-    Recorder.start()
-  end)
-end
-
+-- A wählt nur noch (Spec 047): beim Loslassen aktivieren, während der Aufnahme nichts
 function playdate.AButtonUp()
   if Pairing.active then Pairing.onA(); return end
-  if aInOverlay then
-    aInOverlay = false
-    activate()
-  elseif holdTimer then -- kurzer Tipp
-    holdTimer:remove()
-    holdTimer = nil
-    if tileMode() then View.activate() else activate() end
-  else
+  if Recorder.recording then return end
+  if tileMode() then View.activate() else activate() end
+end
+
+-- B: während der Aufnahme beendet ein Druck sie (Aufnahme geht in den Puffer). Sonst entscheidet die
+-- Dauer: gehalten ab HOLD_MS startet buttonHold() in playdate.update die Aufnahme, kurz schließt
+-- beim Loslassen das oberste Fenster.
+function playdate.BButtonDown()
+  if Pairing.active then return end
+  if Recorder.recording then
     Recorder.stop()
+    bDownAt, bStarted = nil, false
+    return
+  end
+  bDownAt, bStarted = playdate.getCurrentTimeMilliseconds(), false
+end
+
+function playdate.BButtonUp()
+  if Pairing.active or not bDownAt then return end
+  local started = bStarted
+  bDownAt, bStarted = nil, false
+  if started then return end   -- Aufnahme läuft weiter (eingerastet)
+  if tileMode() then View.close() else state.actions = nil end
+end
+
+-- Aus playdate.update: recordToSample darf hier nach der Mikrofon-Erlaubnis fragen (nicht im Tasten-Callback)
+local function buttonHold()
+  if not bDownAt or bStarted or Pairing.active then return end
+  if playdate.getCurrentTimeMilliseconds() - bDownAt >= HOLD_MS then
+    bStarted = true
+    Recorder.start()
+    View.dirty = true
   end
 end
 
--- B beendet ein laufendes Diktat immer (Vorgabe des Nutzers 01.12.); die Aufnahme geht in den Puffer
-function playdate.BButtonDown()
-  if holdTimer then holdTimer:remove(); holdTimer = nil end
-  if Recorder.recording then Recorder.stop(); return end
-  if Pairing.active then return end
-  if tileMode() then View.close() else state.actions = nil end
+local function recState()
+  if not Recorder.recording then return nil end
+  return { s = Recorder.seconds(), max = Config.maxRecordSeconds, level = Recorder.level() }
 end
 local function legacy() return not Pairing.active and not tileMode() end
 function playdate.leftButtonDown() if legacy() and not state.actions then show(index - 1) end end
@@ -206,6 +217,7 @@ end
 -- Der Puffer (outbox) bleibt und geht an den neu gekoppelten Server.
 local function repair(changeServer)
   if Recorder.recording then Recorder.stop() end
+  Net.drop()   -- Spec 047: gemerkte Verbindung gehört zum alten Server bzw. Schlüssel
   if changeServer then Settings.forgetServer() else Settings.forgetKey() end
   Inbox.reset()
   pendingByCard, index = {}, 0
@@ -240,6 +252,8 @@ end
 
 function playdate.update()
   playdate.timer.updateTimers()
+  Net.update()
+  buttonHold()
   Recorder.update()
   if Pairing.active then
     Pairing.update()
@@ -247,15 +261,17 @@ function playdate.update()
     return
   end
   if not Recorder.recording then
+    Inbox.update()    -- zuerst: wenn fällig, bekommt der Abruf die Leitung (Spec 047, sonst gewinnt der Upload)
     Outbox.update()
-    Inbox.update()
   end
   crank()
+  local rec = recState()
   if tileMode() then
-    View.update(footer())
+    View.update(footer(), rec)
     return
   end
   layout = Renderer.draw(current(), state, { index = index, total = #Inbox.cards, info = footer() })
+  if rec and Tiles.ready then View.drawRecording(rec) end
   if state.actions and #layout.actions == 0 then state.actions = nil end
   if #layout.focusables > 0 and state.focus > #layout.focusables then state.focus = #layout.focusables end
 end

@@ -95,6 +95,13 @@ function Tiles.index(id)
   return cell + 1
 end
 
+-- Zell-ID eines benannten Glyphs aus pocket.json (z. B. "bar-8", "frame-tl"), 0 wenn unbekannt
+function Tiles.glyph(name)
+  local g = meta and meta.glyphs and meta.glyphs[name]
+  local first = type(g) == "table" and g[1]
+  return type(first) == "table" and math.tointeger(first[1]) or 0
+end
+
 -- Text → Tile-IDs aus der Schrift regular bzw. bold (Zeichen fonts[s] + Stelle in chars)
 function Tiles.text(s, bold)
   local base = meta and meta.fonts[bold and "bold" or "regular"] or 0

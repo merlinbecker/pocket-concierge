@@ -6,7 +6,9 @@ Dünner Client für Karten, Aktionen und Diktat (Lua, Playdate SDK 3.x). Alle Lo
 
 - Die App ruft `/inbox` mit `X-PDC-Format: tiles-1` ab und bekommt Hüllen `{id, key, job, ansicht, r}`. Sie zeichnet jedes Raster mit `gfx.tilemap` aus der Tilemap `pocket` (Zellen 8×16, Bit 12 = invertiert über eine zweite, beim Start invertierte Hälfte der Bildtabelle).
 - **Ansicht**: Die Tageskarte ist die Basis, alle anderen Karten liegen als Fenster darüber, älteste zuerst (Spec 033).
-- **Bedienung**: ▲ ▼ oder Kurbel wählen ein Fokusziel und laufen um, hohe Fenster scrollen zeilenweise. A tippen hakt ab, macht wieder offen oder wählt; die Vormerkung erscheint sofort, auch offline. A halten = Diktat. B schließt das Fenster bzw. beendet das Diktat.
+- **Bedienung**: ▲ ▼ oder Kurbel wählen ein Fokusziel und laufen um, hohe Fenster scrollen zeilenweise. A hakt ab, macht wieder offen oder wählt; die Vormerkung erscheint sofort, auch offline. B kurz schließt das oberste Fenster.
+- **Diktat (ab 0.6, [Spec 047](../specs/047-playdate-aufnahme/spec.md))**: B halten (0,4 s) startet die Aufnahme. Sie läuft nach dem Loslassen weiter; ein Fenster „Aufnahme“ zeigt Sekunden, Höchstdauer und einen Pegelbalken (nur Tiles der Tilemap). B noch einmal beendet sie und stellt sie in den Puffer; nach der Höchstdauer (30 s) endet sie von selbst. A nimmt nicht mehr auf.
+- **Upload**: Chunks zu 32 KB über eine wiederverwendete Verbindung (Keep-alive); solange eine Aufnahme wartet, fragt die App höchstens alle 30 s nach Karten. Die Dauer geht als Diagnose `client` (`up_ms`, `chunks`, `kb`, `chunk_kb`, `fails`) im `done` mit und steht im Journal von pocket-server.
 - **Eigener Text** (Status in der Fußzeile, Leerlauf, Kopplung) entsteht nur aus den Schrift-Glyphs der Tilemap.
 - **Alter Server**: Antwortet der Server ohne den Kopf `X-PDC-Format: tiles-1`, zeigt die App die Karten wie bis 0.4 mit `renderer.lua` (Rückfall bis Paket G). Stellt der Server um, verwirft die App den Kartenstapel und holt ihn neu. Lädt die Tilemap nicht, zeigt die Kopplung ihren Code ebenfalls über `renderer.lua`.
 - **Noch offen**: Die Hand-Probe auf echtem Gerät (Tageskarte, Abhaken mit Vormerkung, Fenster mit Auswahl; Spec 042, SC-005). Bis dahin gilt das Zeichnen mit `gfx.tilemap` und das Lesen der Antwortköpfe als ungeprüft.
@@ -52,11 +54,11 @@ pdc playdate/source "Pocket Concierge.pdx"
 | `source/main.lua` | Ablauf, Tasten, Kurbel, Systemmenü |
 | `source/settings.lua` | Vorgaben, Spielspeicher, Adresse prüfen, Entwickler-Overlay |
 | `source/pairing.lua` | Adresseingabe und Gerätecode-Kopplung |
-| `source/net.lua` | eine HTTP-Anfrage gleichzeitig, Netzwerk-Erlaubnis, `401` |
+| `source/net.lua` | eine HTTP-Anfrage gleichzeitig, Verbindung mit Keep-alive wiederverwenden, Netzwerk-Erlaubnis, `401` |
 | `source/inbox.lua`, `source/outbox.lua` | Karten abholen, Puffer für Aufnahmen und Interaktionen |
 | `source/tiles.lua` | Tilemap laden, Raster mit `gfx.tilemap` zeichnen, Text aus Schrift-Glyphs |
 | `source/view.lua` | Basis plus Fenster, Fokus, Aktivieren mit Vormerkung, Scrollen |
-| `source/recorder.lua` | Aufnahme |
+| `source/recorder.lua` | Aufnahme, Pegel, Downsampling (Mittelwert je 5 Samples) |
 | `source/renderer.lua` | Rückfall für alte Server (Karten-JSON, Systemschrift), entfällt mit Paket G |
 
 ## Tests

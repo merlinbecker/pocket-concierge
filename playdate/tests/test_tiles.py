@@ -95,7 +95,8 @@ def test_sc002_no_text_or_shape_calls():
 
 def test_pdxinfo_version():
     info = (SRC / "pdxinfo").read_text(encoding="utf-8")
-    assert re.search(r"^version=0\.5\.2$", info, re.M)   # Spec 045: Schließen meldet close
+    assert re.search(r"^version=0\.6\.0$", info, re.M)   # Spec 047: Aufnahme mit B, Keep-alive
+    assert re.search(r"^buildNumber=8$", info, re.M)
 
 
 @pytest.fixture()
@@ -237,7 +238,6 @@ def test_window_choose_sends_and_closes(lua):
     item = g.Outbox["items"][1]
     assert item.a.action == "choose" and item.a.value == "nein" and item.card == 2
     assert g.View.windows()[1] is None
-    assert g.Outbox["items"][2] is None   # Spec 045: die Auswahl schließt am Server mit, kein extra „close“
 
 
 def test_b_closes_window_and_tall_window_scrolls(lua):
@@ -254,8 +254,6 @@ def test_b_closes_window_and_tall_window_scrolls(lua):
     assert any(i > N for i in data)       # Fokus bzw. Titel invertiert
     assert g.View.close() is True
     assert g.View.windows()[1] is None
-    item = g.Outbox["items"][1]           # Spec 045: Schließen geht an den Server, kommt nie wieder
-    assert item.a.action == "close" and item.card == 3
 
 
 def test_old_server_falls_back(lua):

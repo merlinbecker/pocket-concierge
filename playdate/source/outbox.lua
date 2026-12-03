@@ -3,10 +3,19 @@
 -- Ohne Netz bleibt alles im Puffer; jeder erfolglose Versuch verlängert die Pause (2 s bis 60 s).
 -- Gesendet wird im Hintergrund, höchstens eine Anfrage gleichzeitig, nie während der Aufnahme.
 -- Doppelte Uploads erkennt der Server an der Aufnahme-ID (GET /rec/{id}, done idempotent).
+-- Spec 047: Chunks zu 32 KB (Server nimmt bis 64 KB); die Größe steht je Eintrag in size, damit
+-- Einträge aus älteren Versionen (ohne size) mit 8 KB weiter richtig hochladen. Dauer, Zahl der
+-- Chunks und Größe gehen als Diagnose client im done mit (wie beim R1, server/main.py client_diag).
 
 Outbox = { items = {}, retryAt = 0, backoff = 2, info = "" }
 
-local CHUNK <const> = 8 * 1024
+local CHUNK <const> = 32 * 1024
+local LEGACY_CHUNK <const> = 8 * 1024
+Outbox.CHUNK = CHUNK
+
+local upload = {}   -- Aufnahme-ID → {started, fails} (nur im Speicher, für die Diagnose)
+
+local function chunkSize(item) return item.size or LEGACY_CHUNK end
 
 local function save() playdate.datastore.write(Outbox.items, "outbox") end
 
@@ -16,7 +25,7 @@ end
 
 function Outbox.addRecording(id, bytes, rate)
   local chunks = math.max(1, math.ceil(bytes / CHUNK))
-  table.insert(Outbox.items, { kind = "rec", id = id, chunks = chunks, rate = rate, next = nil, bytes = bytes })
+  table.insert(Outbox.items, { kind = "rec", id = id, chunks = chunks, rate = rate, next = nil, bytes = bytes, size = CHUNK })
   save()
 end
 
@@ -45,6 +54,14 @@ end
 
 function Outbox.pending() return #Outbox.items end
 
+-- Wartet eine Aufnahme im Puffer? (Spec 047: dann fragt die Inbox seltener)
+function Outbox.hasRecording()
+  for _, it in ipairs(Outbox.items) do
+    if it.kind == "rec" then return true end
+  end
+  return false
+end
+
 -- Wartende Aufnahmen im Puffer (ohne die gerade laufende)
 function Outbox.waiting()
   local n = 0
@@ -58,11 +75,14 @@ end
 function Outbox.progress()
   local it = Outbox.items[1]
   if not Outbox.sending or not it or it.kind ~= "rec" then return nil end
-  local total = it.bytes or it.chunks * CHUNK
-  return math.min(total, (it.next or 0) * CHUNK), total
+  local size = chunkSize(it)
+  local total = it.bytes or it.chunks * size
+  return math.min(total, (it.next or 0) * size), total
 end
 
 local function fail()
+  local it = Outbox.items[1]
+  if it and upload[it.id] then upload[it.id].fails = upload[it.id].fails + 1 end
   Outbox.sending = false
   Outbox.retryAt = playdate.getCurrentTimeMilliseconds() + Outbox.backoff * 1000
   Outbox.backoff = math.min(Outbox.backoff * 2, 60)
@@ -74,16 +94,28 @@ local function success()
   Outbox.info = ""
 end
 
-local function readChunk(id, n)
+local function readChunk(id, n, size)
   local f = playdate.file.open("rec/" .. id .. ".raw", playdate.file.kFileRead)
   if not f then return nil end
-  f:seek(n * CHUNK)
-  local d = f:read(CHUNK)
+  f:seek(n * size)
+  local d = f:read(size)
   f:close()
   return d
 end
 
+-- Diagnose für done: Dauer seit dem ersten Schritt in diesem Lauf, Chunks, KB, Chunkgröße, Fehlversuche
+local function diag(item)
+  local u = upload[item.id]
+  local d = { chunks = item.chunks, kb = math.ceil((item.bytes or 0) / 1024), chunk_kb = chunkSize(item) // 1024 }
+  if u then
+    d.up_ms = playdate.getCurrentTimeMilliseconds() - u.started
+    d.fails = u.fails
+  end
+  return d
+end
+
 local function stepRecording(item)
+  if not upload[item.id] then upload[item.id] = { started = playdate.getCurrentTimeMilliseconds(), fails = 0 } end
   if item.next == nil then
     -- Server fragen, welche Chunks er schon hat (Wiederaufnahme)
     Net.request("GET", "/rec/" .. item.id, nil, function(ok, _, body)
@@ -103,19 +135,20 @@ local function stepRecording(item)
   elseif item.next < item.chunks then
     local n = item.next
     Outbox.sending = true
-    Net.request("PUT", "/rec/" .. item.id .. "/chunk/" .. n, readChunk(item.id, n), function(ok)
+    Net.request("PUT", "/rec/" .. item.id .. "/chunk/" .. n, readChunk(item.id, n, chunkSize(item)), function(ok)
       if not ok then return fail() end
       success()
       item.next = n + 1
       save()
     end)
   else
-    local meta = json.encode({ rate = item.rate, chunks = item.chunks, signed = Config.signed })
+    local meta = json.encode({ rate = item.rate, chunks = item.chunks, signed = Config.signed, client = diag(item) })
     Net.request("POST", "/rec/" .. item.id .. "/done", meta, function(ok, status)
       if not ok and status ~= 409 then return fail() end
       success()
       if status == 409 then item.next = nil else -- Server fehlt etwas: neu abgleichen
         playdate.file.delete("rec/" .. item.id .. ".raw")
+        upload[item.id] = nil
         table.remove(Outbox.items, 1)
         Outbox.sending = false
         Outbox.info = "gesendet"

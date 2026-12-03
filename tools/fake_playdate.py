@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 import wave
 
-CHUNK = 8 * 1024
+CHUNK = 32 * 1024  # wie der Playdate ab 0.6 (Spec 047)
 FORMAT = None  # "tiles-1": Hüllen statt Karten anfordern (Spec 042, Vertrag § 3)
 
 
@@ -52,19 +52,18 @@ def check_envelope(c):
 
 
 def wav_to_raw8(path, step=5):
-    """Beliebige WAV-Datei -> 8 Bit unsigned mono, jedes `step`-te Sample (wie der Playdate)."""
+    """Beliebige WAV-Datei -> 8 Bit unsigned mono, je `step` Samples gemittelt (wie der Playdate, Spec 047)."""
     with wave.open(path, "rb") as w:
         ch, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
         frames = w.readframes(w.getnframes())
-    out = bytearray()
     frame = ch * width
-    for i in range(0, len(frames) - frame + 1, frame * step):
+    vals = []
+    for i in range(0, len(frames) - frame + 1, frame):
         s = frames[i:i + width]
-        if width == 1:
-            out.append(s[0])
-        else:
-            v = int.from_bytes(s[-2:], "little", signed=True)
-            out.append((v >> 8) + 128)
+        vals.append(s[0] if width == 1 else (int.from_bytes(s[-2:], "little", signed=True) >> 8) + 128)
+    out = bytearray()
+    for i in range(0, len(vals) - step + 1, step):
+        out.append((sum(vals[i:i + step]) * 2 + step) // (2 * step))
     return bytes(out), rate // step
 
 

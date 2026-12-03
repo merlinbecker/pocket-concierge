@@ -482,6 +482,8 @@ def test_devices_public_switch_on(tmp_path, home):
     loc = pub[pub.index("location ~ ^/(r1|rec|task-text|interaction|inbox|events)(/|$) {"):]
     loc = loc[:loc.index("\n    }")]
     assert "limit_req zone=pdc_geraete" in loc and "proxy_pass http://127.0.0.1:8001;" in loc
+    # Spec 047: Playdate lädt Aufnahmen in Chunks zu 32 KB hoch, der Server nimmt bis 64 KB (CHUNK_MAX)
+    assert "client_max_body_size 64k;" in loc
     assert "proxy_set_header X-PDC-Zone public;" in loc
     assert "location ~ ^/(assets|geraet)(/|$) {\n        return 404;" in pub
     assert "location = /r1 {" in pub

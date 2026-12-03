@@ -2,8 +2,10 @@
 -- Basis = neueste Hülle mit ansicht "basis" (Tageskarte), darüber die Fenster, älteste zuerst.
 -- Fokus ist lokal (XOR Bit 12 auf der Spanne des Fokusziels), läuft mit ▲▼/Kurbel um.
 -- A auf einem Fokusziel schickt a an /interaction und setzt sofort die Vormerkung p;
--- choose schließt das Fenster, close auch. B schließt das oberste Fenster.
--- Gezeichnet wird nur bei Änderung (View.dirty oder anderer Statustext).
+-- choose schließt das Fenster, close auch. B kurz schließt das oberste Fenster.
+-- Während der Aufnahme (Spec 047) liegt darüber ein Fenster „Aufnahme“ mit Sekunden und Pegelbalken,
+-- nur aus Tiles der Tilemap (Rahmen- und Balken-Glyphs, Schrift).
+-- Gezeichnet wird nur bei Änderung (View.dirty, anderer Statustext oder anderer Aufnahmestand).
 
 View = { dirty = true }
 
@@ -51,10 +53,54 @@ end
 local function idleRaster()
   if idle then return idle end
   idle = Tiles.raster(Tiles.COLS, Tiles.ROWS)
-  Tiles.center(idle, 5, "A halten und sprechen")
+  Tiles.center(idle, 5, "B halten und sprechen")
   Tiles.center(idle, 6, "Kurbel: Einträge wählen")
   idle.st = IDLE_ST
   return idle
+end
+
+-- Fenster „Aufnahme“ (Spec 047): rec = {s = Sekunden, max = Höchstdauer, level = 0..1}
+local REC_W <const>, REC_H <const> = 30, 6
+local INV <const> = 0x1000
+
+function View.recRaster(rec)
+  local r = Tiles.raster(REC_W, REC_H)
+  local g = Tiles.glyph
+  r.t[1], r.t[REC_W] = g("frame-tl"), g("frame-tr")
+  r.t[(REC_H - 1) * REC_W + 1], r.t[REC_H * REC_W] = g("frame-bl"), g("frame-br")
+  for x = 1, REC_W - 2 do
+    r.t[x + 1] = g("frame-t")
+    r.t[(REC_H - 1) * REC_W + x + 1] = g("frame-b")
+  end
+  for y = 1, REC_H - 2 do
+    r.t[y * REC_W + 1] = g("frame-l")
+    r.t[y * REC_W + REC_W] = g("frame-r")
+  end
+  -- Titelzeile invertiert
+  for x = 1, REC_W - 2 do r.t[REC_W + x + 1] = INV end
+  Tiles.put(r, 2, 1, Tiles.text("Aufnahme", true), REC_W - 4, true)
+  local secs = string.format("%d / %d s", math.floor(rec.s or 0), math.floor(rec.max or 0))
+  local ids = Tiles.text(secs)
+  Tiles.put(r, REC_W - 2 - #ids, 1, ids, #ids, true)
+  -- Pegelbalken: bar-left, bar-0..bar-8 je Zelle (Achtel), bar-right (wie server/tileraster/window.py)
+  local inner = REC_W - 6
+  local eighths = math.floor(inner * 8 * math.max(0, math.min(1, rec.level or 0)) + 0.5)
+  r.t[2 * REC_W + 3] = g("bar-left")
+  for i = 0, inner - 1 do
+    r.t[2 * REC_W + 4 + i] = g("bar-" .. math.max(0, math.min(8, eighths - 8 * i)))
+  end
+  r.t[2 * REC_W + 4 + inner] = g("bar-right")
+  local hint = Tiles.text("B: beenden und senden")
+  Tiles.put(r, (REC_W - #hint) // 2, 3, hint)
+  return r
+end
+
+-- Fenster „Aufnahme“ mittig über allem zeichnen (auch über dem Rückfall-Renderer)
+function View.drawRecording(rec)
+  local r = View.recRaster(rec)
+  local x, y = (Tiles.COLS - REC_W) // 2, (Tiles.ROWS - REC_H) // 2
+  Tiles.draw(r, x * Tiles.CW, y * Tiles.CH, { key = "rec" })
+  return r
 end
 
 -- aktive Ebene: oberstes Fenster, sonst Basis
@@ -172,11 +218,16 @@ end
 
 function View.hasCards() return View.basis() ~= nil or View.windows()[1] ~= nil end
 
--- Zeichnen bei Änderung; status = Text für das Feld st der Basis
-function View.update(status)
+-- Zeichnen bei Änderung; status = Text für das Feld st der Basis, rec = laufende Aufnahme oder nil
+function View.update(status, rec)
   status = status or ""
-  if not View.dirty and status == lastStatus then return false end
-  View.dirty, lastStatus = false, status
+  local key = status
+  if rec then
+    -- neu zeichnen nur bei neuer Sekunde oder anderem Balken (Achtel über 24 Zellen)
+    key = string.format("%s|%d|%d", status, math.floor(rec.s or 0), math.floor((rec.level or 0) * 192 + 0.5))
+  end
+  if not View.dirty and key == lastStatus then return false end
+  View.dirty, lastStatus = false, key
   local env, sel, isWin = active()
   if env then resolve(env, sel) end
   local b = View.basis()
@@ -193,5 +244,6 @@ function View.update(status)
     -- Fokus in Bildschirmzeilen umrechnen: Ziel nur markieren, wenn seine Zeile sichtbar ist
     Tiles.draw(env.r, WIN_X * Tiles.CW, y0 * Tiles.CH, { key = "win", rows = wrows, focus = f })
   end
+  if rec then View.drawRecording(rec) end
   return true
 end

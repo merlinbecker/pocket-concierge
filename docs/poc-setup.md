@@ -61,7 +61,7 @@ Für das echte Gerät baut die CI die App, gekoppelt wird am Gerät ([Anleitung 
 3. Im Simulator testen.
 4. Beim ersten Start fragt der Playdate, ob die App den Server kontaktieren darf.
 
-Bedienung: A halten = sprechen, A tippen = Auswahl bestätigen, ◀ ▶ = Karten, ▲ ▼ = Auswahl, Kurbel = scrollen.
+Bedienung (ab App 0.6): B halten = Aufnahme starten, B noch einmal = beenden, B kurz = Fenster schließen, A = Auswahl bestätigen, ◀ ▶ = Karten, ▲ ▼ = Auswahl, Kurbel = scrollen.
 
 ## 5. Auf Hardware prüfen
 
