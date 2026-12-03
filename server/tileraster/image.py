@@ -34,7 +34,9 @@ def _cells(path: str, cw: int, ch: int):
             for n in range(cols * (h // ch))}
 
 
-def to_png(r: Raster, variant: str | None = None) -> bytes:
+def to_png(r: Raster, variant: str | None = None, full: bool = False) -> bytes:
+    """PNG in Bildschirmgröße. ``full``: so hoch, dass das ganze Raster passt (Rand unten wie oben), z. B. für die
+    zwei Seiten der G1-Tageskarte in der Vorschau (Spec 050); sonst wird abgeschnitten wie am Gerät."""
     from PIL import Image, ImageDraw
     tm: Tilemap = r.tm
     styles = tm.variants.get(variant or r.prof.variant) or tm.variants[r.prof.variant]
@@ -47,6 +49,8 @@ def to_png(r: Raster, variant: str | None = None) -> bytes:
     sw, sh = r.prof.screen
     ox, oy = r.prof.offset
     cw, ch = tm.cell
+    if full:
+        sh = max(sh, 2 * oy + r.h * ch)
     img = Image.new("P", (sw, sh), index[styles["0"][1].upper()])
     img.putpalette([v for c in colors for v in _rgb(c)])
     cells = _cells(str(tm.image), cw, ch)

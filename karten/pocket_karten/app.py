@@ -413,8 +413,9 @@ def create_web_app(v: Verteiler) -> FastAPI:
         return Response(png, media_type="image/png", headers=SECURITY)
 
     @app.get("/karten/api/vorschau/{seq}")
-    def vorschau(seq: int, request: Request, theme: str = "", profil: str = "picpak-400x300"):
-        """Spec 042 (C004/C005): Vorschau jeder Fassung als PNG aus dem Tile-Raster, in jedem Profil."""
+    def vorschau(seq: int, request: Request, theme: str = "", profil: str = "picpak-400x300", ganz: int = 0):
+        """Spec 042 (C004/C005): Vorschau jeder Fassung als PNG aus dem Tile-Raster, in jedem Profil.
+        ``ganz=1`` (Spec 050): Bild so hoch wie das ganze Raster, z. B. beide Seiten der G1-Tageskarte."""
         who(request)
         card = v.version(seq)
         if card is None:
@@ -423,7 +424,8 @@ def create_web_app(v: Verteiler) -> FastAPI:
         if profil not in tileraster.PROFILES:
             raise KartenError(400, "profil")
         try:
-            png = tileraster.to_png(tileraster.render(card, profil), tileraster.variant_for(profil, theme or None))
+            png = tileraster.to_png(tileraster.render(card, profil), tileraster.variant_for(profil, theme or None),
+                                    full=bool(ganz))
         except ImportError:
             raise KartenError(503, "pillow") from None
         return Response(png, media_type="image/png", headers=SECURITY)

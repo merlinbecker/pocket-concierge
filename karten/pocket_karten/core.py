@@ -43,6 +43,8 @@ ARTS = {
     "playdate": ("playdate-400x240", 1, "pull", {"art": "live"}),
     # Rabbit R1 (Spec 028 B): Creation als Webseite, Push per SSE wie Web, eigenes Profil hochkant
     "r1": ("r1-240x282", 1, "push-sse", {"art": "live"}),
+    # Even Realities G1 (Spec 050): Begleit-App auf dem Telefon holt Hüllen tiles-1 und schickt das Bild an die Brille
+    "g1": ("g1-576x136", 1, "push-sse", {"art": "live"}),
     "picpak": ("picpak-400x300", 0, "push-broker",
                PICPAK_PROFILE),
 }
@@ -357,7 +359,7 @@ class Verteiler:
     def create_device(self, actor: str, name: str, art: str, vorlage: str = "", zugang: str = "",
                       freigabe: str = "", gaeste: bool = False) -> tuple[str, str]:
         if art not in ARTS:
-            raise KartenError(400, "art", "Art unbekannt (web, playdate, r1, picpak)")
+            raise KartenError(400, "art", "Art unbekannt (web, playdate, r1, g1, picpak)")
         name = (name or "").strip()[:40] or art
         key = ""
         if art == "picpak":
