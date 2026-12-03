@@ -216,3 +216,16 @@ def test_sprache_diagnose_des_geraets_in_meta(server, eingang, monkeypatch, tmp_
     meta = _json.loads((tmp_path / "data" / "rec" / "v9" / "meta.json").read_text())
     assert meta["client"] == {"rate": 48000, "state": "suspendedx", "held_ms": 4200, "got_ms": 600}
     assert main.client_diag("kein dict") == {} and main.client_diag({"ok": True}) == {}
+
+
+def test_diktat_diagnose_ohne_aufnahme_nur_ins_journal(server, caplog):
+    """Fix R1-Diktat 03.12.: POST /rec/diag schreibt eine bereinigte Zeile ins Journal, legt nichts an."""
+    import logging
+    main, c = server()
+    with caplog.at_level(logging.INFO, logger="pdc"):
+        r = c.post("/rec/diag", json={"why": "timeout", "stage": "resume<x>", "ms": 5003, "gum_ms": 180,
+                                      "ctx": "suspended", "err": "", "obj": {"a": 1}})
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    line = [m for m in caplog.messages if m.startswith("Diktat-Diagnose")][-1]
+    assert '"stage": "resumex"' in line and '"gum_ms": 180' in line and "obj" not in line
+    assert c.post("/rec/diag", content=b"kein json").status_code == 400

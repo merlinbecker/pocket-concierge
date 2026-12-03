@@ -119,7 +119,7 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
     createMediaStreamSource() { return { connect() {} }; }
     createScriptProcessor() { audio.proc = { connect() {}, disconnect() {} }; return audio.proc; }
     get state() { return this.resumed ? "running" : "suspended"; }
-    async resume() { this.resumed = true; audio.resumed = true; }
+    resume() { if (mic && mic.hangResume) return new Promise(() => {}); this.resumed = true; audio.resumed = true; return Promise.resolve(); }
     close() {}
   };
   sandbox.window = sandbox;
@@ -385,4 +385,37 @@ test("Fix 03.12.: hängender Start blockiert nicht: nach 6 s beginnt ein neuer l
   const first = mic.open;
   await app.fire("longPressStart");
   assert.notEqual(mic.open, first, "neuer Versuch fragt das Mikrofon erneut an");
+});
+
+// ---------- Fix 03.12. (2): resume() hängt, Wächter über die ganze Startphase, Diagnose ----------
+
+test("Fix 03.12. (2): hängendes AudioContext.resume() blockiert nicht, Diktat läuft und wird gesendet", async () => {
+  const app = await start({ stored: KEY, tiles: true, mic: { hangResume: true } });
+  await app.fire("longPressStart");
+  await new Promise((r) => setTimeout(r, 600));   // RESUME_MS (echter Zeitgeber)
+  await app.settle();
+  app.speak(24);
+  app.tick(1000);
+  await app.fire("longPressEnd");
+  const done = doneOf(app);
+  assert.ok(done, "Aufnahme trotz hängendem resume() abgelegt");
+  assert.equal(JSON.parse(done[2].body).client.state, "suspended");
+});
+
+test("Fix 03.12. (2): Mikrofon kommt nie: Wächter bricht nach 5 s mit Meldung ab und schickt Diagnose", async () => {
+  const mic = { wait: true };
+  const app = await start({ stored: KEY, tiles: true, mic });
+  const timers = [];
+  const real = app.sandbox.setTimeout;
+  app.sandbox.setTimeout = (fn, ms) => { if (ms === 5000) { timers.push(fn); return 0; } return real(fn, ms); };
+  await app.fire("longPressStart");
+  assert.equal(timers.length, 1, "Wächter gesetzt");
+  timers[0]();
+  await app.settle();
+  const diag = app.fetches().find((c) => c[1] === "/rec/diag");
+  assert.ok(diag, "Diagnose an den Server");
+  const body = JSON.parse(diag[2].body);
+  assert.equal(body.why, "timeout");
+  assert.equal(body.stage, "gum");
+  assert.equal(diag[2].headers["X-Token"], KEY);
 });

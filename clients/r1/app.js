@@ -14,7 +14,8 @@
   const PROFILE = "r1-240x282";
   const MAX_CARDS = 30;
   const MAX_RECORD_MS = 60000;
-  const LATCH_MS = 1000;   // kürzer gehalten: Diktat rastet ein (Fix 03.12.)
+  const LATCH_MS = 1000;
+  const RESUME_MS = 500;   // länger wartet das Diktat nicht auf AudioContext.resume() (Fix 03.12.)   // kürzer gehalten: Diktat rastet ein (Fix 03.12.)
   const CHUNK = 32 * 1024;
   const RATE = 16000;
   const KEY_RE = /^pkd_[A-Za-z0-9_-]{8,200}$/;
@@ -91,7 +92,7 @@
   function footer() {
     if (state.recording) {
       const r = state.recording, t = `● Diktat ${((Date.now() - r.t0) / 1000).toFixed(1)} s`;
-      if (!r.ctx) return "● Diktat: Mikrofon öffnet ...";
+      if (!r.ready) return r.ctx ? "● Diktat: Ton startet ..." : "● Diktat: Mikrofon öffnet ...";
       return r.latch ? `${t} · Klick beendet` : t;
     }
     const wait = state.waiting > (state.upload ? 1 : 0) ? `${state.waiting - (state.upload ? 1 : 0)} warten` : "";
@@ -466,36 +467,60 @@
     const old = state.recording;
     if (old) {
       if (old.latch) { finishRecording(); return; }                          // eingerastet: langer Druck beendet
-      if (!old.ctx && Date.now() - old.t0 > 6000) cancelRecording();          // hängengebliebener Start
+      if (!old.ready && Date.now() - old.t0 > 6000) cancelRecording();        // hängengebliebener Start
       else return;
     }
     if (!state.key) { setInfo("Diktat: kein Geräteschlüssel", 4000); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setInfo("Kein Mikrofon (HTTPS?)", 4000); return; }
-    const rec = { t0: Date.now(), parts: [], latch: false };
+    const rec = { t0: Date.now(), parts: [], latch: false, stage: "gum", ready: false };
     state.recording = rec;
-    // Hängt getUserMedia (z. B. Freigabe-Dialog), nach 5 s abbrechen statt im Diktat festzustecken
-    rec.guard = setTimeout(() => { if (state.recording === rec && !rec.ctx) cancelRecording("Mikrofon antwortet nicht"); }, 5000);
+    // Fix 03.12. (2): Wächter greift, solange die Aufnahme nicht wirklich läuft (nicht nur bis getUserMedia),
+    // meldet die Stufe am Gerät und schickt eine Diagnose an den Server (POST /rec/diag).
+    rec.guard = setTimeout(() => {
+      if (state.recording !== rec || rec.ready) return;
+      micDiag(rec, "timeout");
+      cancelRecording(rec.stage === "gum" ? "Mikrofon antwortet nicht" : "Mikrofon liefert keinen Ton");
+    }, 5000);
     draw();
     try {
       rec.media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
       rec.gum = Date.now() - rec.t0;
       if (state.recording !== rec) { rec.media.getTracks().forEach((t) => t.stop()); return; }   // inzwischen abgebrochen
+      rec.stage = "ctx";
       rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
       // Die Seitentaste ist keine Nutzergeste im Sinn des Browsers: ohne resume() bleibt der AudioContext
-      // „suspended“ und liefert kaum Blöcke (Fund 01.12.: 0,6 s statt der gehaltenen Zeit).
-      if (rec.ctx.state === "suspended" && rec.ctx.resume) { try { await rec.ctx.resume(); } catch (_) { /* weiter */ } }
+      // „suspended“ und liefert kaum Blöcke (Fund 01.12.: 0,6 s statt der gehaltenen Zeit). resume() kann am R1
+      // aber auch nie zurückkehren (Fund 03.12.): höchstens RESUME_MS warten, dann ohne weiter.
+      rec.stage = "resume";
+      draw();
+      if (rec.ctx.state === "suspended" && rec.ctx.resume) {
+        await Promise.race([Promise.resolve().then(() => rec.ctx.resume()).catch(() => {}),
+          new Promise((res) => setTimeout(res, RESUME_MS))]);
+      }
+      if (state.recording !== rec) return;
+      rec.stage = "graph";
       const src = rec.ctx.createMediaStreamSource(rec.media);
       rec.proc = rec.ctx.createScriptProcessor(4096, 1, 1);
       rec.proc.onaudioprocess = (e) => { if (state.recording === rec) rec.parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
       src.connect(rec.proc);
       rec.proc.connect(rec.ctx.destination);
       rec.t1 = Date.now();   // Ton läuft erst ab hier; eingerastet zählt die Zeit ab offenem Mikrofon
+      rec.stage = "ready";
+      rec.ready = true;
       rec.timer = setInterval(() => { draw(); if (Date.now() - rec.t0 > MAX_RECORD_MS) stopRecording(); }, 250);
       draw();
-    } catch (_) {
-      if (state.recording === rec) { state.recording = null; clearTimeout(rec.guard); }
-      setInfo("Kein Zugriff aufs Mikrofon", 5000);
+    } catch (e) {
+      rec.err = (e && e.name) || "Error";
+      micDiag(rec, "error");
+      if (state.recording === rec) cancelRecording(rec.stage === "gum" ? `Kein Zugriff aufs Mikrofon (${rec.err})` : `Mikrofon gescheitert (${rec.stage})`);
     }
+  }
+
+  // Diagnose eines gescheiterten Starts an den Server (nur kleine Werte, ohne Ton); Fehler hier sind egal
+  function micDiag(rec, why) {
+    const d = { why, stage: rec.stage, ms: Date.now() - rec.t0, gum_ms: rec.gum || 0,
+      ctx: rec.ctx ? String(rec.ctx.state).slice(0, 12) : "none", err: rec.err || "" };
+    api("POST", "/rec/diag", JSON.stringify(d), { "Content-Type": "application/json" }).catch(() => {});
   }
 
   // Abbrechen ohne Ton (Mikrofon kam nie an); Mikrofon und Zeitgeber freigeben
@@ -517,7 +542,7 @@
   function finishRecording() {
     const rec = state.recording;
     if (!rec) return;
-    if (rec.ctx) stopRecording(); else cancelRecording("Diktat abgebrochen");
+    if (rec.ready) stopRecording(); else cancelRecording("Diktat abgebrochen");
     draw();
   }
 
@@ -525,14 +550,14 @@
   function releaseRecording() {
     const rec = state.recording;
     if (!rec || rec.latch) return;
-    if (!rec.ctx || Date.now() - rec.t0 < LATCH_MS) { rec.latch = true; draw(); return; }
+    if (!rec.ready || Date.now() - rec.t0 < LATCH_MS) { rec.latch = true; draw(); return; }
     stopRecording();
   }
 
   function stopRecording() {
     const rec = state.recording;
     if (!rec) return;
-    if (!rec.ctx) { rec.latch = true; return; }   // getUserMedia läuft noch
+    if (!rec.ready) { rec.latch = true; return; }   // Mikrofon öffnet noch
     state.recording = null;
     clearTimeout(rec.guard);
     clearInterval(rec.timer);
