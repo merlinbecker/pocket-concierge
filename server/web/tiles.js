@@ -128,6 +128,25 @@ const Tiles = (() => {
     return { v: 1, w: p.cols, h: p.rows, t, st: [p.rows - 1, 1, p.cols - 2] };
   }
 
+  // Kleines Hinweisfenster mit Rahmen (frame-*), Zeilen mittig, erste fett; lokal erzeugt, z. B. für das
+  // Diktat am R1 (Spec 046). Ohne Tilemap leer (draw() zeigt dann ohnehin nur „Lade …“).
+  function panel(name, lines, width) {
+    const p = profile(name);
+    const w = Math.max(4, Math.min(width || 22, p.win ? p.win[2] : p.cols)), h = lines.length + 2;
+    const t = new Array(w * h).fill(0);
+    if (map) {
+      const g = (k) => { const v = map.glyphs && map.glyphs[k]; return v && v[0] ? v[0][0] : 0; };
+      for (let x = 1; x < w - 1; x++) { t[x] = g("frame-t"); t[(h - 1) * w + x] = g("frame-b"); }
+      for (let y = 1; y < h - 1; y++) { t[y * w] = g("frame-l"); t[y * w + w - 1] = g("frame-r"); }
+      t[0] = g("frame-tl"); t[w - 1] = g("frame-tr"); t[(h - 1) * w] = g("frame-bl"); t[h * w - 1] = g("frame-br");
+      lines.forEach((s, i) => {
+        const str = fit(s, w - 4), len = Array.from(str).length;
+        if (len) put(t, w, i + 1, Math.floor((w - len) / 2), len, str, i === 0);
+      });
+    }
+    return { v: 1, w, h, t };
+  }
+
   // ---------- Lage und Scrollen ----------
 
   // Lage eines Fensters in Zellen: mittig in der Fensterfläche; höher als die Fläche = scrollt mit festen Zeilen
@@ -284,5 +303,5 @@ const Tiles = (() => {
     return n >= 1 && n >= k * 0.85 ? n : k;
   }
 
-  return { PROFILES, profile, variantFor, load, ready, text, fit, idle, place, reveal, step, shown, draw, hit, fitScale, atlas, source };
+  return { PROFILES, profile, variantFor, load, ready, text, fit, idle, panel, place, reveal, step, shown, draw, hit, fitScale, atlas, source };
 })();

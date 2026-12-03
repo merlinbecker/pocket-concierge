@@ -148,3 +148,19 @@ def test_kopplung_von_aussen_gebremst(server, karten):  # noqa: F811
     p = public_client(main)
     codes = [p.post("/geraet/v1/kopplung", content=b"{}").status_code for _ in range(6)]
     assert codes == [200] * 5 + [429]
+
+
+def test_r1_config_schalter(server):
+    """Spec 046: /r1/config.json nennt den Schalter PDC_R1_STT (Standard rabbit, unbekannt = rabbit)."""
+    main, _ = server()
+    r = tailnet_client(main).get("/r1/config.json")
+    assert r.status_code == 200 and r.json() == {"stt": "rabbit"}
+    assert r.headers["cache-control"] == "no-store"
+    main, _ = server(PDC_R1_STT="aus")
+    assert tailnet_client(main).get("/r1/config.json").json() == {"stt": "aus"}
+    main, _ = server(PDC_R1_STT="quatsch")
+    assert tailnet_client(main).get("/r1/config.json").json() == {"stt": "rabbit"}
+    # von außen wie /r1/: nur mit PDC_PUBLIC_DEVICES=1
+    assert public_client(main).get("/r1/config.json").status_code == 404
+    main, _ = server(PDC_PUBLIC_DEVICES="1")
+    assert public_client(main).get("/r1/config.json").json() == {"stt": "rabbit"}

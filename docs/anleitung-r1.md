@@ -55,11 +55,23 @@ Ohne QR-Code geht es auch: `/r1/` am R1 öffnen und den Schlüssel einmal eintip
 | Rad | ↑ ↓ | Fokus über die To-dos; im Overlay die Auswahl. Kein Eintrag mehr: Rest der Karte, dann vorige (hoch) bzw. nächste Karte (runter) |
 | Seitentaste kurz | Enter | Aktionen öffnen bzw. bestätigen; Abhaken ist also zweimal drücken (sofort „vorgemerkt“) |
 | „Zurück“ im Overlay, Tippen daneben | Escape | Overlay schließen |
-| Seitentaste halten | Leertaste halten | Diktat; beim Loslassen wird es hochgeladen, die Antwort kommt als Karte |
+| Seitentaste halten | Leertaste halten | Diktat; beim Loslassen geht es an den Server, die Antwort kommt als Karte (am R1 als Text, siehe unten) |
 | Eintrag antippen | Klick | Fokus und Aktionen |
 | – | ← → | blättern |
 
 Diktate gehen nie verloren, wenn das Netz fehlt: Sie warten auf dem Gerät (IndexedDB), bis der Server sie hat, und gehen im Hintergrund raus, sobald es wieder geht (Neuversuch mit wachsender Pause bis 5 Minuten, sofort wenn das Gerät wieder online meldet, beim nächsten Start ebenfalls). Die Fußzeile zeigt dabei z. B. „sende 12/48 KB · 2 warten“. Doppelt gesendete Aufnahmen erkennt der Server an ihrer ID.
+
+### Diktat am R1 (Spec 046)
+
+Am R1 erkennt rabbitOS die Sprache selbst: Beim Halten der Seitentaste zeigt die Creation ein Fenster „Ich höre zu …“ mit den Sekunden, nach dem Loslassen „verarbeite …“; der erkannte Text geht wie eine getippte Eingabe an den Server, die Quittung kommt als Karte. Ein Klick oder Zurück beendet das Zuhören ebenfalls. Kommt binnen 12 s kein Text, steht „Keine Antwort von der Spracherkennung“ da (Diagnose im Journal von pocket-server, `stt_timeout`); „Nichts verstanden“ heißt, das System hat keinen Text erkannt. Welcher Weg genutzt wurde, steht im Journal: `journalctl --user -u pocket-server | grep Diktat-Diagnose` zeigt je Diktat `weg: bruecke` (Spracherkennung von rabbitOS) oder `weg: mikrofon` (eigene Aufnahme, Rückfall ohne Brücke).
+
+Dafür nutzt die Creation die Sprachbrücke `CreationVoiceHandler` von rabbitOS. Sie ist im Creations SDK **nicht dokumentiert** und kann mit einem Update von rabbitOS wegfallen; dann versucht die Creation wieder das Mikrofon direkt (am R1 meist erfolglos, mit Meldung nach 5 s). Der Ton geht dabei vom Gerät an die **Cloud von Rabbit**, nicht an deine Instanz. Willst du das nicht:
+
+| Schalter | Datei | Wirkung |
+| --- | --- | --- |
+| `PDC_R1_STT=aus` | `/etc/pocket-concierge/server.env` | Langes Drücken zeigt „Diktat am R1 aus“ und nimmt nichts auf (Standard `rabbit`) |
+
+Danach `sudo pocket-update`; die Creation liest den Wert beim nächsten Start aus `/r1/config.json`. Im Browser am Rechner gibt es die Brücke nicht: Dort nimmt die Leertaste weiter per Mikrofon auf und lädt den Ton hoch (mit `aus` ebenfalls nicht).
 
 ## 6. Sperren
 

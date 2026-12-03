@@ -82,6 +82,10 @@ R1_DIR = Path(os.path.expanduser(os.environ.get("PDC_R1_DIR") or
 # Geräte von außen (Spec 028 B, ADR 66): öffentlich nur /r1/ und die Geräte-API, nur mit Geräteschlüssel pkd_…
 # (nie das gemeinsame Token, nie eine Web-Sitzung). Standard aus; umschalten nur durch den Nutzer.
 PUBLIC_DEVICES = os.environ.get("PDC_PUBLIC_DEVICES", "0") == "1"
+# Spec 046: Diktat am R1 über die Spracherkennung von rabbitOS (rabbit, Standard) oder gar nicht (aus);
+# die Creation liest den Wert aus /r1/config.json. Unbekannte Werte gelten als Standard.
+R1_STT = os.environ.get("PDC_R1_STT", "rabbit").strip().lower()
+R1_STT = R1_STT if R1_STT in ("rabbit", "aus") else "rabbit"
 
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "rec").mkdir(exist_ok=True)
@@ -1821,6 +1825,8 @@ def r1_redirect():
 @app.get(R1_PREFIX, include_in_schema=False)
 @app.get(R1_PREFIX + "{name}", include_in_schema=False)
 def r1_file(name: str = "index.html"):
+    if name == "config.json":   # Spec 046: Schalter für die Creation, ohne Anmeldung (keine Daten)
+        return JSONResponse({"stt": R1_STT}, headers={**R1_HEADERS, "Cache-Control": "no-store"})
     p = R1_FILES.get(name)
     if not p or not p.is_file():
         raise HTTPException(404)
