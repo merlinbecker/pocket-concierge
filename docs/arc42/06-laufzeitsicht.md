@@ -234,4 +234,6 @@ Warum so: Wecken während der Pause erzeugt nur Fehlversuche, pauschales Warten 
 
 **Gelöschte Karten** verschwinden auch am Gerät. Geräte speichern ihre Karten lokal und holen sonst nur, was seit ihrem Cursor neu ist; dass der Verteiler eine Karte gelöscht hat, erführen sie so nie. Darum trägt jeder Abruf den Bestand, die Liste der Fassungen, die das Gerät gerade zeigen darf, und der Strom schickt ihn nach dem Verbinden und bei jeder Änderung, spätestens mit dem nächsten Lebenszeichen. Das Gerät wirft alles andere weg. Drückt jemand doch noch auf eine gelöschte Karte, etwa offline, antwortet der Server 410: Die Antwort geht weder an die Eingangs-Queue noch an den Concierge, das Gerät verwirft die Karte und versucht es nicht noch einmal (ADR 80).
 
+**Weggeklickte Fenster** bleiben weg. Bis Spec 045 war Schließen rein lokal: Der Verteiler hielt das Fenster weiter für zugestellt und schickte es mit jeder neuen Fassung oder beim nächsten Abruf von vorn wieder. Jetzt meldet das Gerät `close`, eine Auswahl gilt genauso; der Verteiler nimmt das Fenster aus dem Bestand dieses Geräts und stellt dort keine spätere Fassung mehr zu. Vorerst bekommen Geräte außer der Tageskarte ohnehin nur die Quittung nach einer Aufnahme (ADR 81).
+
 **Die Architektur-Seite** baut sich jede Minute neu, aber nur, wenn ein Repo einen neuen Commit hat, und nur aus dem committeten Stand.

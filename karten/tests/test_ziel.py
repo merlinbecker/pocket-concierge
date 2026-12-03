@@ -110,9 +110,10 @@ def test_knoepfe_je_fassung_und_antwort_an_quelle(make):
     body = json.loads(quittung())
     body["choices"] = [{"label": "Normal", "value": "eingang:normal"}]
     second = v.ingest(EINGANG, json.dumps(body).encode())["karten"][0]
-    assert v.interaction(dev, {"id": "i3", "card": second["seq"], "value": "eingang:normal"}) == {"job": "i3"}
+    # Spec 045: nach der Antwort ist die Quittung auf diesem Gerät zu, auch neue Fassungen kommen nicht mehr
+    assert a not in second["zugestellt"] and v.bestand(a) == []
     for _ in range(100):
-        if len(v.forwarded) == 2:
+        if len(v.forwarded) == 1:
             break
         threading.Event().wait(0.01)
     src, payload = next(f for f in v.forwarded if f[1]["id"] == "i1")

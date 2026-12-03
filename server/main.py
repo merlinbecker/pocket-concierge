@@ -1185,6 +1185,9 @@ async def interaction(req: Request):
         assert isinstance(data, dict)
     except (ValueError, AssertionError):
         raise HTTPException(400, "bad json") from None
+    if data.get("action") == "close":
+        # Spec 045: Fenster weggeklickt. Der Bestandsweg merkt sich nichts je Gerät; nichts an Queue oder Concierge
+        return {"geschlossen": True}
     card = get_card(data.get("card")) if data.get("card") is not None else None
     if data.get("card") is not None and card is None and not q("SELECT 1 FROM jobs WHERE id=?",
                                                                  (str(data.get("id") or ""),)):

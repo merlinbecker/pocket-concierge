@@ -64,7 +64,7 @@ def make(tmp_path):
         cfg = Config(data=tmp_path / "karten", role_socket=tmp_path / "r.sock", web_socket=tmp_path / "w.sock",
                      server_dir=ROOT / "server", legacy_token=token, legacy_db=legacy, frame_push=list(frames),
                      picpak_mode=picpak, card_token="karte-test", secret_cmd=["pocket-secret"],
-                     inbox_cmd=["pocket-inbox"], **extra)
+                     inbox_cmd=["pocket-inbox"], **{"device_overlays": ("*",), **extra})
         runner, forwarded = Runner(), []
         v = Verteiler(cfg, clock=clock or Clock(), run=runner,
                       forward=lambda src, payload: forwarded.append((src, payload)) or True)

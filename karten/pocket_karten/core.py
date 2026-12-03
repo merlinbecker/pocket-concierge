@@ -190,6 +190,7 @@ class Verteiler:
         typen.migrate_only_today(self)      # Spec 041: abend stillgelegt, Abschluss = heute in Phase abend
         aufbewahrung.drop_images(self)      # Spec 040: keine PNGs mehr in der Datenbank
         self.floor_seq()
+        self._withdraw_all()                # Spec 045: was nach der Einstellung nicht mehr zusteht, vom Gerät nehmen
 
     def _picpak_only_today(self) -> None:
         """Nachtrag Spec 023, einmalig: vorhandene PicPak-Geräte auf PICPAK_TYPES setzen (Vorgabe des Nutzers:
@@ -498,6 +499,8 @@ class Verteiler:
         if typen.is_retired(typ):   # Spec 041: Abendkarte geht an kein Gerät mehr
             return False
         if typen.is_overlay(typ):   # Spec 040: Overlays an interaktiven Geräten immer an, sonst immer aus
+            if "*" not in self.cfg.device_overlays and typ not in self.cfg.device_overlays:
+                return False        # Spec 045: vorerst nur Tageskarte und Quittung (PKK_GERAETE_FENSTER)
             row = self.store.one("SELECT interaktiv FROM geraete WHERE id=?", (dev,))
             return bool(row and row["interaktiv"])
         row = self.store.one("SELECT an FROM matrix WHERE typ=? AND geraet=?", (typ, dev))
@@ -655,6 +658,8 @@ class Verteiler:
                 continue
             # Spec 025: Karte an genau ein Gerät; die Matrix gilt dort trotzdem (Sperre, Schalter, Freigabe)
             why = "anderes-geraet" if target and dev["id"] != target else self.allowed(dev, typ, eff)
+            if not why and self.store.one("SELECT 1 FROM geschlossen WHERE karte=? AND geraet=?", (kid, dev["id"])):
+                why = "geschlossen"   # Spec 045: einmal weggeklickt oder beantwortet, kommt nie wieder
             if why == "vertraulichkeit" and target and dev["id"] == target:
                 why = ""   # Nachtrag 01.12.: die eigene Quittung (Zielgerät, nur Dienste) geht immer an dieses Gerät
             if not why:
@@ -693,6 +698,21 @@ class Verteiler:
                 self.store.x("UPDATE zustellungen SET ergebnis='entfernt', grund=? WHERE seq=? AND geraet=?",
                              (why, r["seq"], dev_id))
                 self.removals.setdefault(dev_id, []).append({"key": r["schluessel"], "id": r["seq"]})
+
+    def _withdraw_all(self) -> None:
+        for dev in self.store.q("SELECT id FROM geraete"):
+            before = len(self.removals.get(dev["id"], []))
+            self._withdraw(dev["id"])
+            if len(self.removals.get(dev["id"], [])) > before:
+                self.bump(dev["id"])
+
+    def close(self, dev_id: str, kid: int) -> int:
+        """Spec 045: Fenster auf diesem Gerät schließen. Alle Zustellungen der Karte dort gelten als entfernt
+        (Bestand ohne sie), und keine spätere Fassung der Karte geht mehr an dieses Gerät. Rückgabe: entfernte."""
+        self.store.x("INSERT OR IGNORE INTO geschlossen (karte, geraet, ts) VALUES (?,?,?)", (kid, dev_id, self.clock()))
+        return self.store.db.execute(
+            "UPDATE zustellungen SET ergebnis='entfernt', grund='geschlossen' WHERE geraet=? AND ergebnis='zugestellt' "
+            "AND seq IN (SELECT seq FROM fassungen WHERE karte=?)", (dev_id, kid)).rowcount
 
     def _backfill(self, dev_id: str) -> None:
         """Neues oder erweitertes Gerät: die aktuelle Tageskarte nachliefern (Nachtrag 01.12.).
@@ -1027,7 +1047,7 @@ class Verteiler:
         if not ID_RE.fullmatch(iid):
             raise KartenError(400, "bad id")
         action = data.get("action", "choose")
-        if action not in ("choose", "check", "uncheck"):
+        if action not in ("choose", "check", "uncheck", "close"):
             raise KartenError(400, "bad action")
         if self.store.one("SELECT 1 FROM interaktionen WHERE id=?", (iid,)):
             return {"job": iid, "already": True}
@@ -1051,6 +1071,19 @@ class Verteiler:
                 # Auswahl auf einer ersetzten Fassung beantwortet eine Frage, die so nicht mehr steht
                 raise KartenError(409, "veraltet", "Karte inzwischen ersetzt")
             stale = True   # Abhaken wirkt ohnehin auf die aktuelle Fassung (mark_item)
+        overlay = typen.is_overlay(row["typ"])
+        if action == "close":
+            # Spec 045: Fenster weggeklickt. Nur für dieses Gerät, geht an niemanden weiter
+            if not overlay:
+                raise KartenError(400, "basis", "Die Tageskarte lässt sich nicht schließen")
+            with self.store.tx():
+                self.close(dev["id"], row["kid"])
+                self.store.x("INSERT OR IGNORE INTO interaktionen (id, geraet, seq, karte, aktion, eintrag, wert, ziel, "
+                             "ergebnis, ts) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                             (iid, dev["id"], seq, row["kid"], action, "", "", "", "geschlossen", self.clock()))
+            self.touch(dev["id"])
+            self.bump(dev["id"])
+            return {"job": iid, "geschlossen": True}
         item = self.cards.clean(data.get("item", ""), 64)
         value = self.cards.clean(data.get("value", ""), 64)
         now = self.clock()
@@ -1066,10 +1099,14 @@ class Verteiler:
                 self.store.x("INSERT INTO interaktionen (id, geraet, seq, karte, aktion, eintrag, wert, ziel, ergebnis, ts)"
                              " VALUES (?,?,?,?,?,?,?,?,?,?)", (iid, dev["id"], seq, row["kid"], action, item, value,
                                                                "", "schon-beantwortet", now))
+                if overlay:
+                    self.close(dev["id"], row["kid"])   # Spec 045: Auswahl schließt das Fenster auch am Server
                 return {"job": iid, "already": "beantwortet"}
             self.store.x("INSERT INTO interaktionen (id, geraet, seq, karte, aktion, eintrag, wert, ziel, ergebnis, ts) "
                          "VALUES (?,?,?,?,?,?,?,?,?,?)", (iid, dev["id"], seq, row["kid"], action, item, value,
                                                           row["quelle"], "weitergegeben", now))
+            if action == "choose" and overlay:
+                self.close(dev["id"], row["kid"])       # Spec 045: Auswahl schließt das Fenster auch am Server
             derived = None
             if action in ("check", "uncheck") and item:
                 cur = self.store.one("SELECT * FROM fassungen WHERE seq=?", (row["aktuell"],))

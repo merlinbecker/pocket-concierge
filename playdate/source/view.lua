@@ -138,9 +138,12 @@ function View.step(d)
   end
 end
 
-function View.close()
+-- Spec 045: Schließen meldet „close“ an den Server, damit das Fenster nie wiederkommt (auch nicht nach
+-- einem Neustart oder Neuabruf). Nach einer Auswahl (sent = true) schließt der Server es schon selbst.
+function View.close(sent)
   local w = View.windows()[1]
   if not w then return false end
+  if not sent and w.id ~= nil then Outbox.addInteraction(w.id, { action = "close" }) end
   Inbox.remove(w)
   win.key = nil
   View.dirty = true
@@ -164,7 +167,7 @@ function View.activate()
   end
   Inbox.save()
   View.dirty = true
-  if f.a.action == "choose" then View.close() end
+  if f.a.action == "choose" then View.close(true) end
 end
 
 function View.hasCards() return View.basis() ~= nil or View.windows()[1] ~= nil end

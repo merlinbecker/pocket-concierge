@@ -92,9 +92,18 @@
   // Aktive Karte: das älteste offene Interaktionsfenster, sonst die Übersichtskarte
   function current() { return windows()[0] || baseCard(); }
 
+  // Spec 045: weggeklicktes Fenster dem Server melden, damit es nie wiederkommt (ohne Hinweis, ohne Wiederholung;
+  // nach einer Auswahl schließt der Server es schon selbst)
+  function sendClose(card) {
+    if (!card || card.id == null) return;
+    api("POST", "/interaction", JSON.stringify({ id: rid(), card: card.id, action: "close" }),
+      { "Content-Type": "application/json" }).catch(() => {});
+  }
+
   // Fenster schließen: Karte raus aus der Ansicht, zurück zur Übersichtskarte bzw. zum nächsten Fenster
-  function dismiss(card) {
+  function dismiss(card, sent) {
     if (!card || isBase(card)) return;
+    if (!sent) sendClose(card);
     delete state.pending[card.id];
     delete state.tpend[card.id];
     state.cards = state.cards.filter((c) => c !== card);
@@ -166,7 +175,7 @@
     const label = a.action === "check" ? "vorgemerkt" : a.action === "uncheck" ? "wieder offen" : String(a.value || a.action);
     sendInteraction(Object.assign({}, a, { card: card.id }), label);
     if (Array.isArray(f.p)) state.tpend[card.id] = (state.tpend[card.id] || []).concat(f.p);
-    if (a.action === "choose" && !isBase(card)) dismiss(card); else draw();
+    if (a.action === "choose" && !isBase(card)) dismiss(card, true); else draw();
   }
 
   function moveFocusTiles(d) {
@@ -422,7 +431,7 @@
     if (!card || !a) { draw(); return; }
     if (a.type === "choice") {
       sendInteraction({ card: card.id, action: "choose", value: a.choice.value }, a.choice.label);
-      if (!isBase(card)) dismiss(card); else draw();   // Spec 033: nach der Auswahl zurück zur Übersichtskarte
+      if (!isBase(card)) dismiss(card, true); else draw();   // Spec 033: nach der Auswahl zurück zur Übersichtskarte
     } else {
       const marks = state.pending[card.id] || (state.pending[card.id] = {});
       marks[a.item.id] = a.action;     // sofort „vorgemerkt“ (Spec 006, FR-016)

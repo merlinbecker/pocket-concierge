@@ -270,7 +270,7 @@ test("tiles-1: Rad läuft innerhalb der Ziele um und wechselt nie die Karte", as
   assert.deepEqual(posts(app).map((b) => [b.card, b.item, b.action]), [[7, "t3", "check"], [7, "t2", "uncheck"]]);
 });
 
-test("tiles-1: Fenster: Auswahl schickt choose und schließt, Zurück-Ziel und Escape schließen ohne Senden", async () => {
+test("tiles-1: Fenster: Auswahl schickt choose und schließt, Zurück-Ziel und Escape melden close (Spec 045)", async () => {
   const app = await start({ stored: KEY, tiles: true, events: [base, frage] });
   await app.fire("scrollDown");   // „Morgen früh“
   await app.fire("sideClick");
@@ -280,11 +280,13 @@ test("tiles-1: Fenster: Auswahl schickt choose und schließt, Zurück-Ziel und E
   await app.push([{ ...frage, id: 9 }]);
   await app.fire("scrollUp");     // vom ersten Ziel nach oben → „Zurück“ (close)
   await app.fire("sideClick");
-  assert.equal(posts(app).length, 2, "close ist rein lokal");
+  assert.deepEqual([posts(app)[2].card, posts(app)[2].action], [9, "close"], "Schließen geht an den Server");
+  assert.equal(posts(app).length, 3, "nach der Auswahl kein extra close");
   await app.push([{ ...frage, id: 10 }]);
   await app.key("Escape");
   await app.fire("sideClick");
-  assert.equal(posts(app)[2].card, 7, "Escape hat das Fenster geschlossen");
+  assert.deepEqual([posts(app)[3].card, posts(app)[3].action], [10, "close"]);
+  assert.equal(posts(app)[4].card, 7, "Escape hat das Fenster geschlossen");
 });
 
 test("tiles-1: Zurück beendet ein Diktat, auch bei offenem Fenster", async () => {

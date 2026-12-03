@@ -49,6 +49,8 @@ pocket-card --job <id> --typ notiz --vertraulich -   # Overlay: alle interaktive
 
 Die Rolle erkennt der Kartenverteiler selbst. Antworten von Geräten (Auswahl, Abhaken) gehen an die Rolle, die die Karte geliefert hat: an den Concierge wie bisher als Auftrag, an andere Rollen per Inbox. Keine Zugangsdaten in Karten.
 
+**Fenster an Geräten** (Spec 045): Interaktive Geräte bekommen außer der Tageskarte nur Fenster der Typen aus `PKK_GERAETE_FENSTER` (Standard `eingang test`: Quittung und Testkarte; `*` = alle). Weggeklickte oder beantwortete Fenster kommen auf diesem Gerät nie wieder.
+
 **Karte an genau ein Gerät** (Spec 025): `pocket-card --an-geraet <geräte-id>` geht nur an dieses Gerät (Matrix, Sperre und Freigabe gelten dort weiter). Erlaubt nur für Dienste aus `PKK_ZIEL_QUELLEN` (Standard `dienst:pocket-eingang dienst:pocket-server`), Rollen bekommen `403`. Unbekannte Geräte-ID: wie ohne Angabe. Im Verlauf steht bei den anderen Geräten „zurückgehalten: anderes-geraet“.
 
 **Eigener Rückkanal** (Spec 025): Antworten auf Karten von Quellen aus `PKK_ANTWORT_ZIELE` (Standard `dienst:pocket-eingang=/run/pocket-eingang/rolle.sock`) gehen an deren Socket statt an den Concierge; dort darf jede neue Fassung einer Karte wieder beantwortet werden.
