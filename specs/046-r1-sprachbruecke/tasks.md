@@ -20,5 +20,5 @@
 ## Phase 3: Doku
 
 - [x] T008 `docs/anleitung-r1.md` (Abschnitt Diktat), Annahme in `specs/028-tageskarte-playdate-r1/spec.md`
-- [ ] T009 arc42 6, 9, 11; `specs/README.md`; Devlog 2026-12-03 (Koordination)
+- [x] T009 arc42 6, 9, 11; `specs/README.md`; Devlog 2026-12-03 (Koordination)
 - [ ] T010 Test am Gerät: Diktat am R1 mit Brücke, Schalter `aus`
