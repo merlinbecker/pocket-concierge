@@ -29,4 +29,4 @@ summary: "Ein Satz, worum es heute ging."
 | [2026-11-30](2026-11-30.md) | Eine Karte für den Tag, ein Tresor, die GitHub-Anmeldung, Agenten ohne Generalschlüssel und ein Eingangskorb mit Sortierhilfe |
 | [2026-12-01](2026-12-01.md) | Eine Zeile mehr auf dem Bilderrahmen |
 | [2026-12-02](2026-12-02.md) | Aufräumen, und die Karte besteht nur noch aus Kacheln |
-| [2026-12-03](2026-12-03.md) | Ein Diktat, Fenster, die nicht wiederkommen, ein R1, der selbst zuhört, und Aufnahmen, die schneller ankommen |
+| [2026-12-03](2026-12-03.md) | Ein Diktat, Fenster, die nicht wiederkommen, ein R1, der selbst zuhört, Aufnahmen, die schneller ankommen, Sprache in klein und eine Karte für die Brille |

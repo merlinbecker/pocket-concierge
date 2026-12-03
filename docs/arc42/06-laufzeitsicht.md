@@ -1,12 +1,14 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
 
 Dieses Kapitel zeigt die Abläufe, an denen sich die Architektur am besten erklären lässt. Jeder beginnt mit der Frage, warum er so abläuft und nicht einfacher. Die Bilder zeigen nur die Beteiligten, die für diese Frage zählen.
 
 ## Ablauf 1: Sprechen ohne Netz
 
 Der Nutzer hält am Playdate eine Taste und spricht. Ob gerade Netz da ist, spielt keine Rolle: Die Aufnahme bekommt sofort eine eigene Kennung und landet im Ausgangspuffer des Geräts. Ein Hintergrundprozess schickt sie in nummerierten Stücken an den Server, älteste zuerst, und wartet bei Fehlern immer etwas länger. Kommt ein Stück doppelt an, überschreibt es sich selbst; kommt die Meldung „fertig“ doppelt, wird sie ignoriert. So kann der Upload jederzeit abbrechen und später genau dort weitermachen.
+
+Seit Version 0.6 geht eine Aufnahme in einer einzigen Anfrage über eine gehaltene, vorgewärmte Verbindung, die neueste zuerst (Spec 047, 048). Seit 0.7 kodiert der C-Teil des Playdate schon während der Aufnahme mit Opus (Spec 049): zwei Minuten Sprechen sind rund 160 KB statt mehrerer Megabyte, Töne markieren Start, jede volle Minute und das Ende. Nach dem Upload meldet das `done` das Format `opus`; der Server dekodiert zu WAV und transkribiert. Fehlt dem Server libopus, antwortet er mit 415, und das Gerät behält die Aufnahme, bis er sie annimmt.
 
 Sobald die Aufnahme vollständig ist, legt der Server sie in der Eingangs-Queue ab, und die Queue schickt eine Quittung an genau dieses Gerät. Erst danach wird transkribiert und eingeordnet. Der Concierge holt die Eingabe mit anderen zum selben Thema ab, wenn er Quota hat.
 

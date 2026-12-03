@@ -31,8 +31,13 @@ PROFILES = {
                           idle=("Taste halten und sprechen", "Rad: Karten und Einträge"), hint="Rad wählen · Taste ok"),
     "picpak-400x300": Profile("picpak-400x300", (400, 300), (46, 17), (16, 14), None, "picpak-rot", 4, False,
                               idle=("Keine Karte",)),
+    # Even Realities G1 (Spec 050): 576×136, 1 Bit, leuchtende Pixel = Tinte von `mono`. Sichtbar sind 72×8 Zellen;
+    # die Tageskarte ist zwei Seiten hoch (16 Zeilen), die App blättert seitenweise (Vertrag § 4).
+    "g1-576x136": Profile("g1-576x136", (576, 136), (72, 8), (0, 4), (72, 8, 0, 0), "mono", 2, True, back=True,
+                          idle=("Pocket Concierge", "Keine Karte"), hint="Wischen blättern · Tippen ok"),
 }
-ALIASES = {"playdate": "playdate-400x240", "web": "playdate-400x240", "r1": "r1-240x282", "picpak": "picpak-400x300"}
+ALIASES = {"playdate": "playdate-400x240", "web": "playdate-400x240", "r1": "r1-240x282", "picpak": "picpak-400x300",
+           "g1": "g1-576x136"}
 
 
 def profile(name) -> Profile:

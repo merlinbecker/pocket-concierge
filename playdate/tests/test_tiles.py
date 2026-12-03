@@ -95,8 +95,8 @@ def test_sc002_no_text_or_shape_calls():
 
 def test_pdxinfo_version():
     info = (SRC / "pdxinfo").read_text(encoding="utf-8")
-    assert re.search(r"^version=0\.6\.1$", info, re.M)   # Spec 048: Netz (Lesezeit, Netztest, TCP)
-    assert re.search(r"^buildNumber=9$", info, re.M)
+    assert re.search(r"^version=0\.7\.0$", info, re.M)   # Spec 049: Opus über den C-Teil
+    assert re.search(r"^buildNumber=10$", info, re.M)
 
 
 @pytest.fixture()

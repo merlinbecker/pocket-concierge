@@ -3,7 +3,8 @@
 # Tilemap-Werkzeuge samt Prüfung der Tiles und Schriften unter assets/ (Spec 010) und die
 # Renderer-Tests der Web-UI in node mit einer Canvas-Nachbildung (Spec 012) und die Tests der
 # R1-Creation (clients/r1, Spec 028 B) mit Attrappen für DOM, fetch und die Ereignisse des R1;
-# dazu der Tile-Zeichner server/web/tiles.js mit den Golden-Rastern (Spec 042).
+# dazu der Tile-Zeichner server/web/tiles.js mit den Golden-Rastern (Spec 042). Mit libopus0 laufen
+# auch die Opus-Tests (server/tests/test_opus.py, Spec 049) statt übersprungen zu werden.
 
 name: Server
 
@@ -27,6 +28,8 @@ jobs:
           python-version: "3.11"
       - name: Pakete
         run: pip install -r server/requirements.txt -r server/requirements-dev.txt
+      - name: libopus0 (Opus-Aufnahmen des Playdate dekodieren, Spec 049)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libopus0
       - name: pytest
         run: python -m pytest -q server/tests
       - name: Tile-Raster (Spec 042)

@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import os
 
-from .day import day_card
+from .day import day_card, day_height
 from .grid import PROFILES, Raster, profile, to_wire
 from .image import to_png
 from .tilemap import tilemap
@@ -60,7 +60,7 @@ def render(card, profile_name: str = "playdate-400x240", stamp: str = "", window
         if not isinstance(card, dict):
             return _idle(new())
         if ansicht(card) == "basis":
-            r = new()
+            r = new(None, day_height(prof))   # G1: zwei Seiten (Spec 050)
             day_card(r, card, stamp or "")
             return r
         if window is not False and prof.window:

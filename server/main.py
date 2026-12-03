@@ -39,6 +39,7 @@ import cards as cardlib
 import eingang_client
 import ghauth
 import livesperre
+import opusdec
 import stt
 import webauth
 
@@ -624,7 +625,11 @@ def get_card(seq) -> dict | None:
 # ---------- Audio ----------
 
 def raw_to_wav(raw: Path, wav: Path, rate: int, fmt: str = "u8", signed: bool = False):
-    """Rohdaten → 16 Bit signed WAV. fmt: u8 (Playdate, signed optional) oder s16le (Browser)."""
+    """Rohdaten → 16 Bit signed WAV. fmt: u8 (Playdate, signed optional), s16le (Browser) oder
+    opus (Playdate ab 0.7, Container PDOP, Spec 049; Rate steht in der Datei, ``rate`` zählt nicht)."""
+    if fmt == "opus":
+        opusdec.to_wav(raw, wav)
+        return
     data = raw.read_bytes()
     if fmt == "s16le":
         frames = data[: len(data) - len(data) % 2]
@@ -654,7 +659,13 @@ def assemble(rec_id: str, rate: int, fmt: str = "u8", signed: bool = False) -> P
 
 
 def finish_recording(rec_id: str, rate: int, fmt: str = "u8", signed: bool = False):
-    wav = assemble(rec_id, rate, fmt, signed)
+    try:
+        wav = assemble(rec_id, rate, fmt, signed)
+    except (OSError, ValueError, opusdec.OpusUnavailable) as e:
+        log.error("Aufnahme %s nicht lesbar: %s %s", rec_id, type(e).__name__, e)
+        emit(rec_id, error_card("Aufnahme", "Aufnahme nicht lesbar"))
+        set_status(rec_id, "error")
+        return
     try:
         text = stt.transcribe(wav)
     except stt.SttNotConfigured as e:
@@ -756,7 +767,7 @@ def transcribe_for_queue(rec_id: str) -> None:
         try:
             meta = json.loads((rdir / "meta.json").read_text())
             wav = assemble(rec_id, int(meta.get("rate", 8820)), meta.get("format", "u8"), bool(meta.get("signed")))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, opusdec.OpusUnavailable) as e:
             log.error("Aufnahme %s nicht lesbar: %s", rec_id, type(e).__name__)
             eingang_client.transcript(rec_id, error="Aufnahme nicht lesbar", final=True)
             emit(rec_id, error_card("Aufnahme", "Aufnahme nicht lesbar"))
@@ -1033,7 +1044,7 @@ api = APIRouter()   # Endpunkte für Geräte (X-Token) und Web-UI (/concierge/ap
 
 @app.get("/health")
 def health():
-    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "stt_route": stt.route(),
+    return {"ok": True, "agent": AGENT, "stt": stt.provider(), "stt_route": stt.route(), "opus": opusdec.available(),
             "access": "open" if ALLOWED_LOGINS else "closed",
             "web": {**WEB.stats(), "public": bool(PUBLIC_PORT), "tailnet": "tailscale", "emergency": True,
                     "github": {"active": bool(github_config()), "ready": github_ready(),
@@ -1114,7 +1125,7 @@ async def rec_diag(req: Request):
         raise HTTPException(400, "bad diag") from None
     diag = client_diag(raw)
     # Spec 048: Netztest und Upload-Fehler des Playdate laufen über denselben Weg
-    label = "Netz-Diagnose" if diag.get("why") in ("netztest", "upload_fail") else "Diktat-Diagnose"
+    label = "Netz-Diagnose" if diag.get("why") in ("netztest", "netztest2", "netztest_c", "upload_fail") else "Diktat-Diagnose"
     log.info("%s von %s: %s", label, device_id_of(req) or device_of(req), json.dumps(diag, sort_keys=True))
     return {"ok": True}
 
@@ -1128,13 +1139,21 @@ async def rec_done(rec_id: str, req: Request):
     except (ValueError, AttributeError, TypeError):
         raise HTTPException(400, "bad meta") from None
     fmt = meta.get("format", "u8")
-    if fmt not in ("u8", "s16le") or not 4000 <= rate <= 48000:
+    if fmt not in ("u8", "s16le", "opus") or not 4000 <= rate <= 48000:
         raise HTTPException(400, "bad format")
+    if fmt == "opus" and not opusdec.available():
+        # Spec 049: ohne libopus keine Transkription. 415 statt Annahme: Das Gerät behält die Aufnahme
+        # im Puffer und versucht es später wieder (nach apt install libopus0 bzw. sudo pocket-update).
+        log.error("Aufnahme %s: Opus, aber %s", rec_id, opusdec.problem())
+        raise HTTPException(415, "opus decoder missing (libopus0)")
     expected = meta.get("chunks")
     client = client_diag(meta.get("client"))
+    chunks = list((DATA / "rec" / rec_id).glob("*.chunk"))
     if client:
-        log.info("Aufnahme %s: Gerät meldet %s", rec_id, client)
-    have = len(list((DATA / "rec" / rec_id).glob("*.chunk")))
+        # Spec 049: die Größe misst der Server selbst (das Gerät schickt kb nicht mehr, dafür codec)
+        kb = sum(p.stat().st_size for p in chunks) // 1024
+        log.info("Aufnahme %s: Gerät meldet %s, %d KB", rec_id, client, kb)
+    have = len(chunks)
     if expected is not None and have != int(expected):
         raise HTTPException(409, f"have {have} of {expected}")
     row = q("SELECT status FROM jobs WHERE id=?", (rec_id,))

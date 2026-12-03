@@ -12,7 +12,8 @@ import json
 from functools import lru_cache
 
 # Reihenfolge auf der Seite; Titel nur zur Anzeige
-PROFILES = (("playdate-400x240", "Playdate und Web"), ("r1-240x282", "Rabbit R1"), ("picpak-400x300", "PicPak"))
+PROFILES = (("playdate-400x240", "Playdate und Web"), ("r1-240x282", "Rabbit R1"), ("picpak-400x300", "PicPak"),
+            ("g1-576x136", "Even G1"))
 
 
 def today_version(v):
@@ -55,10 +56,14 @@ def day_preview(v) -> dict:
     for name, title in PROFILES:
         prof = tileraster.PROFILES[name]
         r = tileraster.render(card, name)
+        # Spec 050: Die G1-Tageskarte ist zwei Seiten hoch; die Vorschau zeigt beide untereinander (Bild ``ganz``)
+        full = r.h > prof.size[1]
+        screen = [prof.screen[0], max(prof.screen[1], 2 * prof.offset[1] + r.h * tm.cell[1])] if full else prof.screen
         out["profile"].append({
             "profil": name, "titel": title, "variante": tileraster.variant_for(name),
-            "bildschirm": list(prof.screen), "versatz": list(prof.offset),
-            "raster": tileraster.to_wire(r), "bild": f"vorschau/{row['seq']}?profil={name}",
+            "bildschirm": list(screen), "versatz": list(prof.offset),
+            "raster": tileraster.to_wire(r),
+            "bild": f"vorschau/{row['seq']}?profil={name}" + ("&ganz=1" if full else ""),
             "zeichen": _labels(tm, (t & 0x0FFF for t in r.t)),
         })
     return out

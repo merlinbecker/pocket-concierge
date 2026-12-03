@@ -91,7 +91,8 @@ as_user() { (cd "$USER_HOME" && runuser -u "$POCKET_CONCIERGE_USER" -- env HOME=
 log "Pakete"
 export DEBIAN_FRONTEND=noninteractive
 missing=()
-for pkg in git tmux inotify-tools curl jq gh python3-venv; do
+# libopus0: pocket-server dekodiert Opus-Aufnahmen des Playdate per ctypes (Spec 049)
+for pkg in git tmux inotify-tools curl jq gh python3-venv libopus0; do
   dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
 done
 if ((${#missing[@]})); then

@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -67,8 +67,9 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Gemeinsame Herkunft aller Seiten | Eine fehlerhafte Seite einer Rolle könnte die Web-Oberfläche bedienen | nur eigene Seiten anmelden; eigene Subdomains später |
 | Mikrofon und Push in der WebView des R1 ungeprüft | Diktat oder Push gehen nicht | Rückfall auf Abfrage, Test am Gerät |
 | Diktat am R1 hängt an einer undokumentierten Brücke von rabbitOS (Spec 046) | Ein Update von rabbitOS bricht das Diktat; die Sprache erkennt Rabbit in seiner Cloud | Schalter `PDC_R1_STT=aus`, Diagnose bei Zeitüberschreitung im Journal, Rückfall auf Tippen bzw. Playdate |
-| Upload der Playdate langsam (Handshake je Anfrage, Spec 047) | Aufnahme kommt erst Minuten nach dem Loslassen an | Gehaltene Verbindung, Aufnahme in einer Anfrage, Dauer `up_ms` im Journal; ADPCM als nächster Schritt |
-| Downsampling in Lua zu langsam | Hänger nach der Aufnahme auf dem Playdate | schrittweise oder in C |
+| Upload der Playdate langsam (Handshake je Anfrage, Spec 047/048) | Aufnahme kommt erst Minuten nach dem Loslassen an | Lese-Timeout 30 s, gehaltene und vorgewärmte Verbindung, Aufnahme in einer Anfrage, Opus statt PCM (Spec 049), Dauer `up_ms` und Netztest im Journal |
+| C-Teil des Playdate (Opus, Spec 049) stürzt ab oder ist zu langsam | App hängt oder startet neu, Aufnahme halb | Absturzmarke schaltet Opus bis zur nächsten Version ab, halbe Datei wird gerettet, Rückfall PCM sichtbar; Rechenzeit und Stack in der CI gemessen, auf dem Gerät noch offen |
+| `libopus0` fehlt auf dem Host | Opus-Aufnahmen werden nicht transkribiert | `done` antwortet 415, Gerät behält die Aufnahme; `setup-host.sh` installiert das Paket, `/health` zeigt `opus` |
 | Pixel-Editor als Quelle der Tilemap | Ein verschobenes Tile ändert die Nummern im Raster | Tiles bleiben an ihrem Platz, Neues nur in freie Felder; Importwerkzeug prüft |
 | Playdate mit älterer Tilemap als der Server | Neue Zeichen erscheinen als leere Zellen | neue Tiles nur in freie Felder, ein verschobenes Tile erhöht die Formatversion |
 | Rückfall auf das alte Format | Fehlt einem Gerät das neue Format, zeichnet es mit dem alten Renderer und sieht anders aus | Spalte „Format“ auf der Kartenseite zeigt es; Altformat entfällt erst, wenn kein Gerät es mehr abruft |

@@ -166,8 +166,11 @@ Ein Aktionen-Overlay gibt es nicht mehr (Entscheidung des Nutzers vom 01.12.): A
 | `playdate-400x240` (Playdate, Web) | 400×240 | 50×15 | 0, 0 | 46×13 ab (2, 1) | `mono` |
 | `r1-240x282` | 240×282 | 30×17 | 0, 5 | 28×15 ab (1, 1) | `r1` |
 | `picpak-400x300` | 400×300 | 46×17 | 16, 14 | keine | `picpak-rot`, `picpak-gelb` |
+| `g1-576x136` (Even Realities G1, Spec 050) | 576×136 | 72×8 sichtbar, Tageskarte 72×16 | 0, 4 | 72×8 ab (0, 0) | `mono` |
 
 Den Rand außerhalb des Rasters füllt das Papier der Variante. Ein Fenster hat die volle Breite aus der Tabelle und so viele Zeilen, wie sein Inhalt braucht; ist es niedriger, steht es mittig in der Fläche, ist es höher, scrollt es. Im Profil ohne Fenster (PicPak) wird jede Karte ganzflächig als Basis gerendert.
+
+**G1 (Spec 050):** Die Brille zeigt 8 Zeilen zu 72 Zellen (128 px, oben und unten je 4 px Rand). Ein Raster darf höher sein als 8 Zeilen: Die **Tageskarte ist immer 16 Zeilen hoch** (zwei Seiten zu 8), Fenster so hoch wie ihr Inhalt. Der Client zeigt 8 Zeilen auf einmal und **blättert seitenweise** (Wischen auf dem Bügel bzw. links/rechts); bei Fenstern bleiben die Zeilen aus `fix` stehen, der Rest blättert. Seite 1 der Tageskarte ist zum Draufschauen gebaut (Kopfzeile mit Datum, Stempel, Thema und Phase; „Gerade dran“ als ein Satz; drei Termine, beim nächsten ist nur die Uhrzeit markiert; drei To-dos), Seite 2 bringt die Woche, weitere drei Termine und To-dos und die Fußzeile mit `st` (Zeile 15). Die Zeilen sind fest, nichts rückt nach. **Polarität:** Die Brille hat nur leuchtende und dunkle Pixel; leuchtend ist die **Tinte** der Variante `mono` (im PNG schwarz), dunkel das Papier. Ein Client, der aus dem PNG der Vorschau oder aus `to_png` ein Bild für die Brille macht, invertiert es also; wer selbst aus der Tilemap setzt, setzt gesetzte Pixel der Zelle als leuchtend und tauscht bei Bit 12. `to_png(r, full=True)` bzw. `?ganz=1` an der Vorschau liefert das Bild mit allen Zeilen (576×264 für die Tageskarte).
 
 ## 5. Farbvarianten und Stile
 

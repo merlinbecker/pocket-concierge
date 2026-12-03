@@ -17,6 +17,12 @@
 #   - PRs aus Forks bauen nicht
 # SDK aktualisieren: SDK_VERSION und SDK_SHA256 gemeinsam ändern
 # (sha256sum PlaydateSDK-<version>.tar.gz).
+#
+# C-Teil (Spec 049): playdate/c wird mit arm-none-eabi-gcc und C_API/buildsupport/common.mk zu
+# pdex.elf gebaut; pdc legt daraus pdex.bin ins .pdx. libopus liegt nicht im Repo: je Lauf das
+# gepinnte Release-Tarball (OPUS_VERSION, OPUS_SHA256; BSD-3-Clause, Hinweis in
+# docs/third-party/libopus.md). Job "Opus unter Linux" baut denselben Kern mit gcc und prüft
+# Dauer, Qualität, Rechenzeit und Speicher an einer deutschen Sprachprobe (espeak-ng).
 name: Playdate build
 
 on:
@@ -26,11 +32,13 @@ on:
     paths:
       - "playdate/**"
       - "assets/tilemap/pocket*"
+      - "server/opusdec.py"
       - ".github/workflows/pdx-build.yml"
   pull_request:
     paths:
       - "playdate/**"
       - "assets/tilemap/pocket*"
+      - "server/opusdec.py"
       - ".github/workflows/pdx-build.yml"
   workflow_dispatch:
 
@@ -46,6 +54,8 @@ env:
   SDK_SHA256: "7e3d912611e82f79007afd2a3a9e68a19c8bfc7025b5f761805f21368470d793"
   PDX_NAME: "Pocket Concierge.pdx"
   SRC_DIR: "playdate/source"
+  OPUS_VERSION: "1.5.2"
+  OPUS_SHA256: "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
 
 jobs:
   build:
@@ -74,6 +84,37 @@ jobs:
           echo "PLAYDATE_SDK_PATH=$sdk_dir" >> "$GITHUB_ENV"
           echo "$sdk_dir/bin" >> "$GITHUB_PATH"
 
+      - name: ARM-Toolchain (C-Teil, Spec 049)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-arm-none-eabi libnewlib-arm-none-eabi
+          arm-none-eabi-gcc --version | head -1
+
+      - name: libopus laden (gepinnt, SHA-256)
+        run: |
+          set -euo pipefail
+          dest="playdate/c/third_party"
+          mkdir -p "$dest"
+          tgz="$RUNNER_TEMP/opus.tar.gz"
+          curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz" \
+            || curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://github.com/xiph/opus/releases/download/v${OPUS_VERSION}/opus-${OPUS_VERSION}.tar.gz"
+          echo "${OPUS_SHA256}  $tgz" | sha256sum -c -
+          tar xzf "$tgz" -C "$dest"
+          rm -f "$tgz"
+
+      - name: C-Teil bauen (pdex.elf)
+        run: |
+          set -euo pipefail
+          make -C playdate/c device-elf -j"$(nproc)" OPUS_DIR="third_party/opus-${OPUS_VERSION}" > "$RUNNER_TEMP/make.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/make.log"; exit 1; }
+          echo "Warnungen: $(grep -c 'warning:' "$RUNNER_TEMP/make.log" || true)"
+          cp playdate/c/build/pdex.elf "$SRC_DIR/pdex.elf"
+          arm-none-eabi-size playdate/c/build/pdex.elf | tee "$RUNNER_TEMP/size.txt"
+          # Stack je Funktion (-fstack-usage): die zehn größten
+          find playdate/c/build -name '*.su' -exec cat {} + | sort -t$'\t' -k2 -n -r | head -10 > "$RUNNER_TEMP/stack.txt"
+          cat "$RUNNER_TEMP/stack.txt"
+
       - name: Lua-Tests (Tile-Zeichner, headless mit lupa)
         run: |
           set -euo pipefail
@@ -100,6 +141,7 @@ jobs:
           pdc "$SRC_DIR" "$PDX_NAME"
           test -f "$PDX_NAME/main.pdz"
           test -f "$PDX_NAME/pdxinfo"
+          test -f "$PDX_NAME/pdex.bin" || { echo "::error::pdex.bin (C-Teil) fehlt im pdx"; ls -la "$PDX_NAME"; exit 1; }
           test -f "$PDX_NAME/pocket.json" || { echo "::error::pocket.json fehlt im pdx"; ls -laR "$PDX_NAME"; exit 1; }
           ls "$PDX_NAME/images/" | grep -E '^pocket.*\.pdt$' || { echo "::error::Bildtabelle pocket fehlt im pdx"; ls -laR "$PDX_NAME"; exit 1; }
           if [ -e "$PDX_NAME/config.pdz" ]; then
@@ -131,13 +173,27 @@ jobs:
             echo "::error::ZIP enthält Dateien außerhalb von $PDX_NAME/"; exit 1
           fi
           echo "zip=$zip_name" >> "$GITHUB_OUTPUT"
+          read -r text data bss _ < <(tail -1 "$RUNNER_TEMP/size.txt")
           {
             echo "### Playdate-Build"
             echo "Artefakt: \`$zip_name\` (unten unter *Artifacts*)"
             echo ""
+            echo "| Größe | Bytes |"
+            echo "|---|---|"
+            echo "| pdx gesamt | $(du -sb "$PDX_NAME" | cut -f1) |"
+            echo "| ZIP | $(stat -c %s "$zip_name") |"
+            echo "| pdex.bin (C-Teil im pdx) | $(stat -c %s "$PDX_NAME/pdex.bin") |"
+            echo "| pdex.elf text / data / bss | $text / $data / $bss |"
+            echo ""
+            echo "Stack je Funktion (C-Teil, größte):"
+            echo '```'
+            cat "$RUNNER_TEMP/stack.txt"
+            echo '```'
+            echo ""
             echo "Aufs Gerät: https://play.date/account/sideload/ und das ZIP hochladen."
             echo "Koppeln am Gerät: docs/anleitung-karten.md, Abschnitt 6."
           } >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"   # auch ins Log
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -170,6 +226,7 @@ jobs:
           unzip -Z1 "dist/$ZIP" > entries.txt
           grep -qx -F "$PDX_NAME/main.pdz" entries.txt
           grep -qx -F "$PDX_NAME/pdxinfo" entries.txt
+          grep -qx -F "$PDX_NAME/pdex.bin" entries.txt
           grep -qx -F "$PDX_NAME/pocket.json" entries.txt
           grep -qE "^$PDX_NAME/images/pocket.*\.pdt$" entries.txt
           if grep -v -F "$PDX_NAME/" entries.txt; then
@@ -182,6 +239,44 @@ jobs:
             echo "::error::Entwickler-Konfiguration im Artefakt"; exit 1
           fi
           echo "OK: $(wc -l < entries.txt) Einträge, nur $PDX_NAME/"
+
+  opus-linux:
+    name: Opus unter Linux (Kern, Qualität, Zeit, Speicher)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pakete (espeak-ng, libopus0, numpy)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng libopus0
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "numpy==2.3.5"
+
+      - name: libopus laden (gepinnt, SHA-256)
+        run: |
+          set -euo pipefail
+          dest="playdate/c/third_party"
+          mkdir -p "$dest"
+          tgz="$RUNNER_TEMP/opus.tar.gz"
+          curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz" \
+            || curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://github.com/xiph/opus/releases/download/v${OPUS_VERSION}/opus-${OPUS_VERSION}.tar.gz"
+          echo "${OPUS_SHA256}  $tgz" | sha256sum -c -
+          tar xzf "$tgz" -C "$dest"
+          rm -f "$tgz"
+
+      - name: Prüfstand bauen (gleicher Kern, gcc)
+        run: |
+          set -euo pipefail
+          make -C playdate/c/test -j"$(nproc)" OPUS_DIR="../third_party/opus-${OPUS_VERSION}" CC=gcc > "$RUNNER_TEMP/make.log" 2>&1 \
+            || { tail -60 "$RUNNER_TEMP/make.log"; exit 1; }
+
+      - name: Sprachprobe kodieren, dekodieren, prüfen
+        run: bash playdate/c/test/ci-check.sh "$RUNNER_TEMP/opus" "$RUNNER_TEMP/venv/bin/python"
 
   release:
     name: Release-Anhang
