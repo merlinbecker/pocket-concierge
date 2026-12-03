@@ -14,6 +14,7 @@
   const PROFILE = "r1-240x282";
   const MAX_CARDS = 30;
   const MAX_RECORD_MS = 60000;
+  const LATCH_MS = 1000;   // kürzer gehalten: Diktat rastet ein (Fix 03.12.)
   const CHUNK = 32 * 1024;
   const RATE = 16000;
   const KEY_RE = /^pkd_[A-Za-z0-9_-]{8,200}$/;
@@ -88,14 +89,23 @@
   }
 
   function footer() {
-    if (state.recording) return `● Diktat ${((Date.now() - state.recording.t0) / 1000).toFixed(1)} s`;
+    if (state.recording) {
+      const r = state.recording, t = `● Diktat ${((Date.now() - r.t0) / 1000).toFixed(1)} s`;
+      if (!r.ctx) return "● Diktat: Mikrofon öffnet ...";
+      return r.latch ? `${t} · Klick beendet` : t;
+    }
     const wait = state.waiting > (state.upload ? 1 : 0) ? `${state.waiting - (state.upload ? 1 : 0)} warten` : "";
     if (state.upload) return [`sende ${kb(state.upload.sent)}/${kb(state.upload.total)} KB`, wait].filter(Boolean).join(" · ");
     if (wait) return [state.info, wait].filter(Boolean).join(" · ");
     return state.info || { live: "bereit", poll: "bereit (Abfrage)", offline: "keine Verbindung" }[state.link];
   }
 
+  // Ein Fehler beim Zeichnen darf keinen Tastendruck abbrechen (sonst hinge z. B. ein Diktat unsichtbar)
   function draw() {
+    try { drawNow(); } catch (e) { if (window.console) console.error("Zeichnen gescheitert", e); }
+  }
+
+  function drawNow() {
     if (tiles()) { drawTiles(); return; }
     const card = current();
     const view = Object.assign({}, state.view, { pending: card ? state.pending[card.id] || {} : {} });
@@ -449,16 +459,26 @@
   // Mikrofon per getUserMedia (laut Creations SDK „standard mobile web technologies“), PCM direkt aus
   // dem AudioContext (ohne MediaRecorder/Codec), auf 16 kHz mono 16 Bit (s16le) heruntergerechnet.
 
+  // Fix 03.12.: Jeder lange Druck gibt sichtbar Antwort. Kommt das Loslassen, bevor das Mikrofon offen ist oder
+  // nach weniger als LATCH_MS (das R1-System meldet das Mikrofon dann selbst und schickt longPressEnd sofort),
+  // rastet das Diktat ein und läuft weiter, bis ein Klick, Zurück oder ein weiterer langer Druck es beendet.
   async function startRecording() {
-    if (state.recording || !state.key) return;
+    const old = state.recording;
+    if (old) {
+      if (old.latch) { finishRecording(); return; }                          // eingerastet: langer Druck beendet
+      if (!old.ctx && Date.now() - old.t0 > 6000) cancelRecording();          // hängengebliebener Start
+      else return;
+    }
+    if (!state.key) { setInfo("Diktat: kein Geräteschlüssel", 4000); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setInfo("Kein Mikrofon (HTTPS?)", 4000); return; }
-    const rec = { t0: Date.now(), parts: [], stopRequested: false };
+    const rec = { t0: Date.now(), parts: [], latch: false };
     state.recording = rec;
-    draw();
     // Hängt getUserMedia (z. B. Freigabe-Dialog), nach 5 s abbrechen statt im Diktat festzustecken
     rec.guard = setTimeout(() => { if (state.recording === rec && !rec.ctx) cancelRecording("Mikrofon antwortet nicht"); }, 5000);
+    draw();
     try {
       rec.media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      rec.gum = Date.now() - rec.t0;
       if (state.recording !== rec) { rec.media.getTracks().forEach((t) => t.stop()); return; }   // inzwischen abgebrochen
       rec.ctx = new (window.AudioContext || window.webkitAudioContext)();
       // Die Seitentaste ist keine Nutzergeste im Sinn des Browsers: ohne resume() bleibt der AudioContext
@@ -469,10 +489,11 @@
       rec.proc.onaudioprocess = (e) => { if (state.recording === rec) rec.parts.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
       src.connect(rec.proc);
       rec.proc.connect(rec.ctx.destination);
+      rec.t1 = Date.now();   // Ton läuft erst ab hier; eingerastet zählt die Zeit ab offenem Mikrofon
       rec.timer = setInterval(() => { draw(); if (Date.now() - rec.t0 > MAX_RECORD_MS) stopRecording(); }, 250);
-      if (rec.stopRequested) stopRecording();
+      draw();
     } catch (_) {
-      state.recording = null;
+      if (state.recording === rec) { state.recording = null; clearTimeout(rec.guard); }
       setInfo("Kein Zugriff aufs Mikrofon", 5000);
     }
   }
@@ -500,10 +521,18 @@
     draw();
   }
 
+  // Loslassen der Taste (longPressEnd bzw. Leertaste): zu früh → einrasten statt verwerfen
+  function releaseRecording() {
+    const rec = state.recording;
+    if (!rec || rec.latch) return;
+    if (!rec.ctx || Date.now() - rec.t0 < LATCH_MS) { rec.latch = true; draw(); return; }
+    stopRecording();
+  }
+
   function stopRecording() {
     const rec = state.recording;
     if (!rec) return;
-    if (!rec.ctx) { rec.stopRequested = true; return; }   // getUserMedia läuft noch
+    if (!rec.ctx) { rec.latch = true; return; }   // getUserMedia läuft noch
     state.recording = null;
     clearTimeout(rec.guard);
     clearInterval(rec.timer);
@@ -511,13 +540,13 @@
     rec.media.getTracks().forEach((t) => t.stop());
     const rate = rec.ctx.sampleRate, ctxState = rec.ctx.state;
     rec.ctx.close();
-    const held = Date.now() - rec.t0;
+    const held = Date.now() - (rec.t1 || rec.t0);   // ab offenem Mikrofon
     if (held < 600) { setInfo("Zu kurz. Taste halten und sprechen.", 4000); return; }
     let samples = 0;
     for (const p of rec.parts) samples += p.length;
     const got = Math.round(samples / rate * 1000);
     // Diagnose für den Server (meta.json): Abtastrate, Zustand des AudioContext, gehaltene und erhaltene Zeit
-    const diag = { rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got };
+    const diag = { rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got, gum_ms: rec.gum || 0, latch: !!rec.latch };
     const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
     if (got < 400) { setInfo(`Mikrofon lieferte kaum Ton (${sec(got)} von ${sec(held)} s)`, 6000); return; }
     if (held > 1500 && got < held / 2) setInfo(`Nur ${sec(got)} von ${sec(held)} s aufgenommen`, 6000);
@@ -677,7 +706,7 @@
   window.addEventListener("scrollUp", () => wheel(-1));
   window.addEventListener("scrollDown", () => wheel(1));
   window.addEventListener("longPressStart", () => { lastLong = Date.now(); startRecording(); });
-  window.addEventListener("longPressEnd", () => { lastLong = Date.now(); stopRecording(); });
+  window.addEventListener("longPressEnd", () => { lastLong = Date.now(); releaseRecording(); });
 
   const typing = () => document.activeElement && document.activeElement.tagName === "INPUT";
   document.addEventListener("keydown", (e) => {
@@ -690,7 +719,7 @@
     };
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
-  document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) stopRecording(); });
+  document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) releaseRecording(); });
 
   // Touch: Overlay-Eintrag wählen bzw. daneben schließen; Eintrag fokussieren und Aktionen öffnen
   canvas.addEventListener("click", (e) => {
