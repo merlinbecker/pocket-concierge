@@ -81,6 +81,22 @@ def test_profil_r1_und_vorschau_nur_web(make):
     assert rr["cards"][0]["r"]["w"] == 50
 
 
+def test_profil_g1(make):
+    """Spec 050: Art g1 bekommt das Profil g1-576x136; Tageskarte 72 breit und zwei Seiten hoch, Fenster 72 breit."""
+    v, dev, key, c, seq = setup(make, "g1")
+    d = v.device(dev)
+    assert (d["profil"], d["interaktiv"], d["weg"]) == ("g1-576x136", 1, "push-sse")
+    env = c.get("/v1/geraet/inbox?since=0", headers={**key, **TILES}).json()["cards"][-1]
+    assert env["ansicht"] == "basis" and (env["r"]["w"], env["r"]["h"]) == (72, 16)
+    assert env["r"] == tileraster.to_wire(tileraster.render(body_of(v, seq), "g1-576x136"))
+    r = c.get("/v1/geraet/inbox?since=0", headers={**key, **TILES, "X-PDC-Profil": "playdate-400x240"})
+    assert r.json()["cards"][-1]["r"]["w"] == 72              # G1 bleibt beim eigenen Profil
+    w = TestClient(create_web_app(v), base_url="https://testserver")
+    img = w.get(f"/karten/api/vorschau/{seq}?profil=g1-576x136&ganz=1", headers=TAILNET)
+    assert img.status_code == 200 and img.content == tileraster.to_png(
+        tileraster.render(body_of(v, seq), "g1-576x136"), "mono", full=True)
+
+
 def test_fenster_mit_job_und_ohne_choices_am_nicht_interaktiven(make):
     v, dev, key, c, _ = setup(make)
     seq = v.ingest("rolle:concierge", json.dumps(QUESTION).encode(), job="j7", typ="frage")["karten"][0]["seq"]

@@ -197,6 +197,17 @@ def test_kopplung_mit_geraetecode(make):
     assert not v.store.one("SELECT schluessel FROM kopplungen WHERE geraet=?", (dev,))["schluessel"]
 
 
+def test_kopplung_g1(make):
+    """Spec 050: Gerätecode-Kopplung mit Art g1 legt ein interaktives Gerät im Profil g1-576x136 an."""
+    v = make(token="")
+    start = v.pairing_start("g1", "Brille")
+    dev = v.pairing_confirm("tailnet:test", start["code"])
+    d = v.device(dev)
+    assert (d["art"], d["profil"], d["interaktiv"]) == ("g1", "g1-576x136", 1)
+    status, body = v.pairing_fetch(start["kopplung"])
+    assert status == 200 and body["schluessel"].startswith("pkd_")
+
+
 def test_kopplung_laeuft_ab_und_bremse(make):
     clock = Clock()
     v = make(token="", clock=clock)

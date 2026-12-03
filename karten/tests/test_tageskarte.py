@@ -8,8 +8,10 @@ from test_app import PUBLIC, TAILNET, web_client
 
 from pocket_karten.app import create_web_app
 
-SIZES = {"playdate-400x240": (50, 15), "r1-240x282": (30, 17), "picpak-400x300": (46, 17)}
-VARIANTS = {"playdate-400x240": "mono", "r1-240x282": "r1", "picpak-400x300": "picpak-rot"}
+SIZES = {"playdate-400x240": (50, 15), "r1-240x282": (30, 17), "picpak-400x300": (46, 17),
+         "g1-576x136": (72, 16)}       # G1: zwei Seiten zu 8 Zeilen (Spec 050)
+VARIANTS = {"playdate-400x240": "mono", "r1-240x282": "r1", "picpak-400x300": "picpak-rot", "g1-576x136": "mono"}
+FULL = {"g1-576x136": (576, 4 + 16 * 16 + 4)}   # Bild mit beiden Seiten (``ganz=1``)
 
 
 def concierge(v, date="2025-12-01", todos=("t1", "t2"), title=""):
@@ -45,7 +47,7 @@ def test_mit_haertung_von_aussen_lesbar(make):
     v = make(token="", hardening=True)
     concierge(v)
     _, r = get(v, PUBLIC)
-    assert r.status_code == 200 and len(r.json()["profile"]) == 3
+    assert r.status_code == 200 and len(r.json()["profile"]) == len(SIZES)
 
 
 def test_ohne_karte_freundlicher_hinweis(make):
@@ -72,7 +74,9 @@ def test_je_profil_raster_und_bild(make):
         ras = p["raster"]
         assert (ras["w"], ras["h"]) == SIZES[name] and len(ras["t"]) == ras["w"] * ras["h"]
         assert ras == tileraster.to_wire(tileraster.render(card, name))     # gleiche Grundlage wie das Bild
-        assert p["variante"] == VARIANTS[name] and p["bildschirm"] == list(prof.screen)
+        screen = FULL.get(name, prof.screen)
+        assert p["variante"] == VARIANTS[name] and p["bildschirm"] == list(screen)
+        assert p["bild"].endswith("&ganz=1") == (name in FULL)
         assert p["versatz"] == list(prof.offset)
         # Zeichen bzw. Glyph-Namen für jede vorkommende Zelle, die die Tilemap benennt
         assert any(z.get("zeichen") for z in p["zeichen"].values())
@@ -80,7 +84,7 @@ def test_je_profil_raster_und_bild(make):
         img = w.get("/karten/api/" + p["bild"], headers=TAILNET)
         assert img.status_code == 200 and img.content[:4] == b"\x89PNG"
         im = Image.open(io.BytesIO(img.content)).convert("RGB")
-        assert im.size == prof.screen
+        assert im.size == screen
         if name == "r1-240x282":
             assert (0xFF, 0x4F, 0x00) in {c for _, c in im.getcolors(16)}    # Leuchtorange wie am Gerät
         if name == "picpak-400x300":
@@ -114,7 +118,7 @@ def test_rueckfall_auf_letzte_karte_mit_hinweis(make):
     _, r = get(v)
     d = r.json()
     assert d["karte"]["seq"] == old["seq"] and d["karte"]["von_heute"] is False
-    assert "keine Tageskarte" in d["hinweis"] and len(d["profile"]) == 3
+    assert "keine Tageskarte" in d["hinweis"] and len(d["profile"]) == len(SIZES)
     # nur lesen: nichts vorgerollt, kein Auftrag an den Concierge
     assert counts(v) == before and v.runner.inbox() == []
 

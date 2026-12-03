@@ -1,4 +1,4 @@
-"""python -m tileraster --card karte.json --profile … [--variant …] (-o bild.png | --dump | --wire) | --update-golden"""
+"""python -m tileraster --card karte.json --profile … [--variant …] (-o bild.png [--full] | --dump | --wire) | --update-golden"""
 from __future__ import annotations
 
 import argparse
@@ -44,6 +44,7 @@ def main(argv=None) -> int:
     ap.add_argument("--variant", help="Farbvariante (Standard: die des Profils)")
     ap.add_argument("--stamp", default="")
     ap.add_argument("-o", "--output", help="PNG schreiben")
+    ap.add_argument("--full", action="store_true", help="PNG so hoch wie das ganze Raster (z. B. G1, zwei Seiten)")
     ap.add_argument("--dump", action="store_true", help="Textansicht des Rasters")
     ap.add_argument("--wire", action="store_true", help="Raster als JSON (Vertrag § 2)")
     ap.add_argument("--update-golden", action="store_true", help="Golden-Dateien der Tests neu schreiben")
@@ -58,7 +59,7 @@ def main(argv=None) -> int:
         card = json.loads(text)
     r = render(card, a.profile, stamp=a.stamp)
     if a.output:
-        Path(a.output).write_bytes(to_png(r, a.variant or variant_for(a.profile)))
+        Path(a.output).write_bytes(to_png(r, a.variant or variant_for(a.profile), full=a.full))
     if a.dump:
         print(dump(r), end="")
     if a.wire:

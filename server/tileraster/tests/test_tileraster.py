@@ -9,9 +9,11 @@ from conftest import SERVER
 import tileraster
 from tileraster import PROFILES, ansicht, dump, render, to_png, to_wire, variant_for
 from tileraster.__main__ import CARDS, GOLDEN, golden_cases, golden_render
+from tileraster.day import LAYOUT, day_height
 from tileraster.tilemap import tilemap
 
 CASES = list(golden_cases())
+FULL_LAYOUT = [p for p in PROFILES if not LAYOUT[p].get("compact")]   # G1 hat die kompakte Tageskarte (Spec 050)
 
 
 def card(name):
@@ -33,7 +35,7 @@ def test_wire_follows_contract(name, c, prof):
     assert set(w) <= {"v", "w", "h", "t", "f", "st", "fix"}
     assert w["v"] == 1 and len(w["t"]) == w["w"] * w["h"]
     if ansicht(c) == "basis" or not p.window:
-        assert (w["w"], w["h"]) == p.size
+        assert (w["w"], w["h"]) == (p.size[0], day_height(p) if c is not None else p.size[1])
     else:
         assert w["w"] == p.window[0] and w.get("fix") == [2, 2]
     cells = tilemap().meta["columns"] * tilemap().meta["rows"]
@@ -85,7 +87,7 @@ def now_lines(c, prof):
 
 def test_now_has_heading_and_one_sentence():
     """Nachtrag 02.12.: ein Satz ohne Aufzählungszeichen; PicPak bis zu 2 Zeilen, sonst eine."""
-    for prof in PROFILES:
+    for prof in FULL_LAYOUT:
         lines = now_lines(card("heute"), prof)
         assert lines[0].startswith("Tageskarte mit Gerade")
         assert "•" not in "".join(lines) and " · " not in "".join(lines)
@@ -130,7 +132,7 @@ def test_now_picpak_two_lines_r1_one_line():
 def test_weekday_like_month_on_the_area():
     """Nachtrag 02.12.: Wochentag wie der Monat hell auf der Fläche (ACCENT_AREA), ohne eigenen Kasten."""
     from tileraster.grid import ACCENT_AREA
-    for prof in PROFILES:
+    for prof in FULL_LAYOUT:
         r = render(card("heute"), prof)
         style = lambda x, y: r.get(x, y) >> 12   # noqa: E731
         want = r.style(ACCENT_AREA)
@@ -242,3 +244,72 @@ def test_contract_names_only_from_pocket_json():
 
 def test_exports():
     assert set(tileraster.__all__) >= {"render", "to_wire", "to_png", "ansicht", "variant_for", "PROFILES"}
+
+
+# ---------- Spec 050: Even Realities G1 ----------
+
+G1 = "g1-576x136"
+
+
+def rows_of(r):
+    return dump(r).split("\n\n")[0].splitlines()
+
+
+def test_g1_profile():
+    p = PROFILES[G1]
+    assert p.screen == (576, 136) and p.size == (72, 8) and p.offset == (0, 4)
+    assert p.offset[1] * 2 + p.size[1] * 16 == p.screen[1] and p.size[0] * 8 == p.screen[0]
+    assert p.window == (72, 8, 0, 0) and p.variant == "mono" and p.colors == 2 and p.interactive and p.back
+    assert variant_for(G1) == "mono"
+    assert to_wire(render(card("heute"), "g1")) == to_wire(render(card("heute"), G1))   # Alias
+
+
+def test_g1_day_card_two_pages():
+    r = render(card("heute"), G1)
+    assert (r.w, r.h) == (72, 16) and r.st == [15, 0, 71]
+    rows = rows_of(r)
+    assert "MI 02 DEZ" in rows[0] and "ARBEIT" in rows[0] and "Umzug gut planen" in rows[0]
+    assert rows[1].startswith("¤¤·Tageskarte mit Gerade dran bauen") and "GERADE DRAN" not in "".join(rows)
+    assert [rows[y][1:6] for y in (2, 3, 4, 9, 10)] == ["09:30", "11:00", "13:00", "16:30", "Fr 1…"]
+    assert rows[8].startswith("·M30·D01")
+    # To-dos: drei auf Seite 1, der Rest auf Seite 2, jedes ein Fokusziel über die volle Breite
+    assert [(f["y"], f["a"]["item"]) for f in r.f] == [(5, "t1"), (6, "t2"), (7, "t3"), (12, "t4"), (13, "t5"),
+                                                      (14, "t6")]
+    assert all(f["x"] == 0 and f["w"] == 72 for f in r.f)
+    # nur die Uhrzeit des nächsten Termins ist markiert, nicht die ganze Zeile (Brille blendet sonst)
+    assert {r.get(x, 2) >> 12 for x in range(0, 6)} == {1} and {r.get(x, 2) >> 12 for x in range(7, 72)} == {0}
+    assert len(json.dumps(to_wire(r), separators=(",", ":"))) < 8192
+
+
+def test_g1_overflow_and_empty():
+    c = card("heute")
+    c["day"]["events"] = [{"s": f"Termin {i}", "time": "10:00"} for i in range(8)]
+    c["day"]["now"] = ""
+    r = render(c, G1)
+    rows = rows_of(r)
+    assert rows[1] == "░" * 72                                   # ohne Satz: Schraffur als Trenner
+    assert rows[15].endswith("+2 weitere") and r.st == [15, 0, 61]
+    leer = render(card("heute-leer"), G1)
+    assert "Keine Termine mehr" in rows_of(leer)[2]
+
+
+def test_g1_closing_view():
+    rows = rows_of(render(card("abschluss"), G1))
+    assert "ERLEDIGT" in rows[3] and "VERSCHOBEN" in rows[9] and not any("TO-DO" in x for x in rows)
+
+
+def test_g1_window_full_width_and_back():
+    w = to_wire(render(card("frage"), G1))
+    assert w["w"] == 72 and w["h"] > 8 and w["fix"] == [2, 2]
+    assert w["f"][-1] == {"y": w["f"][-1]["y"], "x": 1, "w": 70, "close": True}
+
+
+def test_g1_png_one_page_or_full():
+    from PIL import Image
+    r = render(card("heute"), G1)
+    one = Image.open(io.BytesIO(to_png(r)))
+    full = Image.open(io.BytesIO(to_png(r, full=True)))
+    assert one.size == (576, 136) and full.size == (576, 4 + 16 * 16 + 4)
+    assert {c for _, c in full.convert("RGB").getcolors(4)} == {(0, 0, 0), (255, 255, 255)}
+    # Bildschirmgröße bleibt Standard, auch für andere Profile ändert `full` nichts, solange das Raster passt
+    assert Image.open(io.BytesIO(to_png(render(card("heute"), "playdate-400x240"), full=True))).size == (400, 240)
