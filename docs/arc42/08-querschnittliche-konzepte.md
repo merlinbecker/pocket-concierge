@@ -172,6 +172,7 @@ Jedes Feature beginnt als Spec mit Plan, und jede Umsetzung zieht arc42 im selbe
 | --- | --- | --- | --- | --- |
 | 400 × 240, 1 Bit | Playdate, Browser | 50 × 15 Zellen, ohne Rand; Fenster 46 Zellen breit | Schwarz, Weiß | Playdate zeichnet Tiles (ab Version 0.5); Browser folgt |
 | 240 × 282, hochkant | Rabbit R1 | 30 × 17 Zellen, schmaler Rand oben und unten; Fenster 28 Zellen breit | Schwarz, Leuchtorange | bisheriger Renderer im Browser; Tiles folgen |
+| 576 × 136, 1 Bit | Datenbrille Even G1 (Spec 050) | 72 × 8 Zellen sichtbar, 4 Pixel Rand oben und unten; Tageskarte 72 × 16 in zwei Seiten, die die App blättert | Grün auf Schwarz (Variante mono, leuchtender Pixel = Tinte) | App setzt Tiles zu einem BMP für die Brille (g1-communicator, Spec 002) |
 | 400 × 300, vier Farben | Bilderrahmen | 46 × 17 Zellen mit weißem Rand, ohne Fenster | Themes Rot und Gelb | Bild aus dem Raster, nur Anzeige |
 
 ## Audioformat der Aufnahmen

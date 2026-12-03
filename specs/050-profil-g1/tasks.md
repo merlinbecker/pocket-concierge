@@ -21,4 +21,4 @@
 ## Phase 3: Doku
 
 - [x] T009 Vertrag `tile-raster.md` § 4 (Profil, Blättern, Polarität), `docs/anleitung-karten.md` Abschnitt 8 mit Gegenstück der App
-- [ ] T010 arc42 Kapitel 8, `CLAUDE.md`, `specs/README.md`, Devlog (Koordination)
+- [x] T010 arc42 Kapitel 8, `CLAUDE.md`, `specs/README.md`, Devlog (Koordination)
