@@ -23,4 +23,4 @@
 - [x] T009 `playdate/tests/test_aufnahme.py` (Keep-alive, Fehler, Chunks, alter Eintrag, Inbox-Pause, Mittelwert, Bedienung, Fenster, Höchstdauer); `test_tiles.py` Version 0.6.0/8
 - [x] T010 `playdate/pdxinfo` 0.6.0, buildNumber 8; `playdate/README.md`, `docs/poc-setup.md`, `docs/karten-dsl.md`, `docs/anleitung-karten.md`, `playdate/config.example.lua`
 - [ ] T011 Hand-Probe auf echtem Gerät: `up_ms` im Journal, Pegelbalken bewegt sich, Mikrofon-Erlaubnis beim ersten Halten, Ton nach dem Mitteln verständlich
-- [ ] T012 arc42 6, 8, 11; `specs/README.md`; Devlog (Koordinator)
+- [x] T012 arc42 6, 8, 11; `specs/README.md`; Devlog (Koordinator)

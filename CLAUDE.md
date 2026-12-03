@@ -50,6 +50,7 @@ An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder er
 
 ## Playdate
 - App „Pocket Concierge“ baut die CI (`.github/workflows/pdx-build.yml`, SDK 3.1.2 je Lauf, Tilemap `pocket` aus `assets/tilemap/` ins pdx, Artefakt `PocketConcierge-<sha7>.pdx.zip`, Release bei Tag `playdate-v*`); Serveradresse und Schlüssel nur am Gerät (Datastore `settings`, Kopplung per Gerätecode, Spec 037), `config.lua` nur optional für Entwickler (`playdate/README.md`).
+- Ab Version 0.6 (Spec 047): B halten startet die Aufnahme (Fenster „Aufnahme“ mit Pegel aus `micinput.getLevel`, nur Tiles), B nochmals beendet, A nur Abhaken/Wählen; Upload über eine gehaltene Verbindung (`net.lua`, Keep-alive, 20 s Leerlauf), Chunks 32 KB (`size` je Eintrag, alte 8 KB), Inbox-Abruf während des Uploads höchstens alle 30 s, Mittelung beim Herunterrechnen, Zeiten im `client` von `done`.
 - Ab Version 0.5 zeichnet die App nur Tile-Raster (`tiles.lua` mit `gfx.tilemap`, `view.lua` für Basis plus Fenster, Fokus und A = abhaken bzw. wählen; Spec 042), Abruf mit `X-PDC-Format: tiles-1`. Ohne den Antwortkopf (alter Server) oder ohne Tilemap Rückfall auf `renderer.lua` (bis Paket G). Tests: `pytest -q playdate/tests` (headless mit lupa), `python3 tools/fake_playdate.py --format tiles-1`.
 - SDK 3.x, Lua. Netzwerk-API und Mikrofon-API gegen die aktuelle SDK-Doku prüfen, bevor etwas als „funktioniert“ gilt.
 - Auf echter Hardware testen: Netzwerk und Mikrofon verhalten sich im Simulator anders.
