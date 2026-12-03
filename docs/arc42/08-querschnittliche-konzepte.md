@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -173,3 +173,12 @@ Jedes Feature beginnt als Spec mit Plan, und jede Umsetzung zieht arc42 im selbe
 | 400 × 240, 1 Bit | Playdate, Browser | 50 × 15 Zellen, ohne Rand; Fenster 46 Zellen breit | Schwarz, Weiß | Playdate zeichnet Tiles (ab Version 0.5); Browser folgt |
 | 240 × 282, hochkant | Rabbit R1 | 30 × 17 Zellen, schmaler Rand oben und unten; Fenster 28 Zellen breit | Schwarz, Leuchtorange | bisheriger Renderer im Browser; Tiles folgen |
 | 400 × 300, vier Farben | Bilderrahmen | 46 × 17 Zellen mit weißem Rand, ohne Fenster | Themes Rot und Gelb | Bild aus dem Raster, nur Anzeige |
+
+## Audioformat der Aufnahmen
+
+> **Gebaut am 03.12. ([Spec 049](../../specs/049-playdate-opus/spec.md)).**
+
+Der Playdate schickte bis Version 0.6 rohes PCM mit 8 Bit und 8 kHz. Das war einfach, aber groß, und auf dem langsamen Netz des Geräts dauerte jede Aufnahme. Seit 0.7 kodiert ein C-Teil in der App live mit **Opus** (SILK, 16 kHz Wideband, 12 kbit/s, automatische Pegelanpassung). Warum so: Die Erkennung arbeitet ohnehin mit 16 kHz, Wideband erhält die Zischlaute, die im Deutschen Wörter unterscheiden, und 12 kbit/s sind etwa ein Zehntel von PCM. Die Datei ist ein eigenes, schlichtes Paketformat (PDOP); ein abgeschnittenes letztes Paket nach einem Absturz überspringt der Server.
+
+Opus ist der Standardweg und lässt sich nicht abschalten. Der Rückfall auf PCM greift nur bei einem echten Fehler (kein C-Teil, Encoder startet nicht, Absturz beim letzten Mal) und **nie still**: Das Gerät zeigt „ohne Opus gesendet“, und das `done` nennt `codec` und `grund`. Nach einem Absturz während der Aufnahme bleibt der Encoder aus, bis eine neue Version kommt.
+

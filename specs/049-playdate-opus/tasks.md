@@ -37,4 +37,4 @@
 
 - [ ] T013 Hand-Probe auf echtem Gerät: Opus-Aufnahme 2 Minuten mit Tönen, `opusrec.status()` (µs je Rahmen, verworfene Samples, Pseudo-Stack), Komplexität 0/1/2 vergleichen, Transkript gegen PCM, Erlaubnisdialog beim ersten Mal, Headset-Mikrofon (Rate)
 - [x] T014 Nach dem Rebase auf 048: C-Netztest als Schritt 9 (`c128`, 128 KB) in `playdate/source/netztest.lua` verdrahtet (048 hat kein `Nettest.extra`); `Opus.pollNetTest` läuft aus `Netztest.update`, Fensterzeile „C ↑ 128 KB“ („ohne C“ ohne C-Teil), Diagnose `netztest_c`; Test in `playdate/tests/test_netz.py`
-- [ ] T015 arc42 5, 6, 7, 8, 11; `specs/README.md`; Devlog; CLAUDE.md (Koordinator)
+- [x] T015 arc42 5, 6, 7, 8, 11; `specs/README.md`; Devlog; CLAUDE.md (Koordinator)

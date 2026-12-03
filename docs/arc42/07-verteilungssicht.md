@@ -1,6 +1,6 @@
 # 7. Verteilungssicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
 
 ## Ein Server, getrennt durch Kennungen
 
@@ -64,6 +64,8 @@ Das Bild zeigt, warum es zwei Eingänge gibt, obwohl der Eigentümer auf beiden 
 ## Geräte und ihre Software
 
 Die Geräte-Software wird unterschiedlich verteilt. Die Web-Oberfläche und die Creation für den Rabbit R1 liefert der Server selbst aus; eine neue Fassung ist nach dem Neuladen da. Die App für den Playdate baut die CI bei jeder Änderung und legt sie als Archiv ab, das der Nutzer über die Webseite von Panic auf sein Gerät lädt (Sideload). Weil das Repo öffentlich ist, enthält das Archiv weder Serveradresse noch Schlüssel; beides fragt die App beim ersten Start ab bzw. holt sie sich über die Kopplung per Gerätecode. Der Bilderrahmen braucht keine eigene Software von uns, nur den PikPakFeeder als Vermittler.
+
+Seit Spec 049 enthält das Playdate-Archiv einen C-Teil mit libopus 1.5.2. Die CI lädt den Quelltext je Lauf, prüft die Prüfsumme und baut für das Gerät und für einen Linux-Prüfstand, der eine synthetische Sprachprobe kodiert und dekodiert. Auf dem Host ist dafür `libopus0` dazugekommen; `setup-host.sh` installiert es mit `sudo pocket-update`.
 
 ```plantuml
 @startuml
