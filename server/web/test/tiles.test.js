@@ -197,3 +197,19 @@ test("Schritt mit Rad bzw. Pfeil: erst sichtbare Ziele, dann zeilenweise scrolle
   const { layout } = draw(Tiles, { profile: "playdate-400x240", win: lang, focus: 0, scroll: 0 });
   assert.equal(Tiles.shown(layout, 0), false, "Ziel außerhalb: A wirkt nicht");
 });
+
+test("Spec 046: Hinweisfenster mit Rahmen und Text (Diktat am R1)", async () => {
+  const Tiles = await loadTiles();
+  const p = Tiles.panel("r1-240x282", ["Ich höre zu …", "3 s"]);
+  assert.equal(p.w, 22);
+  assert.equal(p.h, 4);
+  assert.equal(p.t.length, 22 * 4);
+  const g = (k) => MAP.glyphs[k][0][0];
+  assert.deepEqual([p.t[0], p.t[21], p.t[3 * 22], p.t[4 * 22 - 1]], [g("frame-tl"), g("frame-tr"), g("frame-bl"), g("frame-br")]);
+  assert.equal(p.t[1 * 22], g("frame-l"));
+  const row = (y) => p.t.slice(y * 22, y * 22 + 22);
+  assert.ok(row(1).includes(Tiles.text("I", true)[0]), "erste Zeile fett");
+  assert.ok(row(2).includes(Tiles.text("3", false)[0]));
+  const placed = Tiles.place(Tiles.profile("r1-240x282"), p);
+  assert.ok(placed.x >= 1 && placed.y >= 1, "liegt in der Fensterfläche");
+});

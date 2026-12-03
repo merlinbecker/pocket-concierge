@@ -48,7 +48,7 @@ const day = {
 const base = { id: 7, key: "heute-2026-12-01", ansicht: "basis", r: golden("heute-r1-240x282") };
 const frage = { id: 8, key: "frage-1", job: "j1", ansicht: "fenster", r: golden("frage-r1-240x282") };
 
-async function start({ hash = "", stored = "", events, status = {}, net = { offline: false }, tiles = false, mic = null } = {}) {
+async function start({ hash = "", stored = "", events, status = {}, net = { offline: false }, tiles = false, mic = null, bridge = false, config = null } = {}) {
   events = events || (tiles ? [base] : [day]);
   const headers = { get: (k) => (tiles && k.toLowerCase() === "x-pdc-format" ? "tiles-1" : null) };
   const calls = [];
@@ -94,6 +94,9 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
           json: async () => JSON.parse(fs.readFileSync(file, "utf8")), blob: async () => ({ file }) };
       }
       calls.push(["fetch", url, opts]);
+      if (url === "config.json") {   // Spec 046: Schalter des Servers
+        return { ok: !!config, status: config ? 200 : 404, json: async () => config || {} };
+      }
       if (net.offline && url.startsWith("/rec/")) throw new TypeError("Failed to fetch");
       const st = status[url.split("?")[0]] || 200;
       if (url.startsWith("/events")) {
@@ -105,7 +108,7 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
         };
         return { ok: st === 200, status: st, headers, body: { getReader: () => ({ read }) } };
       }
-      return { ok: st === 200, status: st, headers, json: async () => ({ ok: true, have: [], job: "j" }) };
+      return { ok: st === 200, status: st, headers, json: async () => ({ ok: true, have: [], job: url === "/task-text" ? "tj1" : "j" }) };
     },
   };
   // Mikrofon-Attrappe: 48 kHz, jeder Block 4096 Samples
@@ -122,6 +125,9 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
     resume() { if (mic && mic.hangResume) return new Promise(() => {}); this.resumed = true; audio.resumed = true; return Promise.resolve(); }
     close() {}
   };
+  // Spec 046: Sprachbrücke von rabbitOS (Attrappe zeichnet postMessage auf)
+  const voice = [];
+  if (bridge) sandbox.CreationVoiceHandler = { postMessage: (m) => voice.push(m) };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "server", "web", "render.js"), "utf8"), sandbox);
@@ -136,7 +142,9 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
   const push = async (list) => { pending.push(Buffer.from(toSse(list))); wake(); await settle(); };
   const pushBestand = async (ids) => { pending.push(Buffer.from(`event: bestand\ndata: ${JSON.stringify({ ids })}\n\n`)); wake(); await settle(); };
   const tick = (ms) => { now += ms; };
-  return { calls, els, storage, fire, key, settle, speak, net, push, pushBestand, sandbox, tick, fetches: () => calls.filter((c) => c[0] === "fetch") };
+  const plugin = async (d) => { sandbox.onPluginMessage(d); await settle(); };
+  return { calls, els, storage, fire, key, settle, speak, net, push, pushBestand, sandbox, tick, voice, plugin,
+    fetches: () => calls.filter((c) => c[0] === "fetch") };
 }
 
 test("Schlüssel aus dem Fragment: gespeichert, aus der Adresse entfernt, nur als Kopfzeile gesendet", async () => {
@@ -420,4 +428,92 @@ test("Fix 03.12. (2): Mikrofon kommt nie: Wächter bricht nach 5 s mit Meldung a
   assert.equal(body.why, "timeout");
   assert.equal(body.stage, "gum");
   assert.equal(diag[2].headers["X-Token"], KEY);
+});
+
+// ---------- Spec 046: Diktat über die Sprachbrücke von rabbitOS ----------
+
+const texts = (app) => app.fetches().filter((c) => c[1] === "/task-text");
+const gum = (app) => { let n = 0; const orig = app.sandbox.navigator.mediaDevices.getUserMedia;
+  app.sandbox.navigator.mediaDevices.getUserMedia = (...a) => { n++; return orig(...a); }; return () => n; };
+
+test("Spec 046: langer Druck startet und stoppt die Brücke, Text geht an /task-text, kein getUserMedia", async () => {
+  const app = await start({ stored: KEY, tiles: true, bridge: true });
+  const gums = gum(app);
+  await app.fire("longPressStart");
+  assert.deepEqual(app.voice, ["start"]);
+  await app.plugin({ type: "sttStarted" });
+  await app.fire("longPressEnd");
+  assert.deepEqual(app.voice, ["start", "stop"]);
+  await app.plugin(JSON.stringify({ type: "sttEnded", transcript: "  Milch kaufen  " }));
+  const [post] = texts(app);
+  assert.ok(post, "Text gesendet");
+  assert.equal(post[2].body, "Milch kaufen");
+  assert.equal(post[2].method, "POST");
+  assert.equal(post[2].headers["X-Token"], KEY);
+  assert.match(post[2].headers["Content-Type"], /^text\/plain/);
+  assert.equal(gums(), 0, "getUserMedia nie aufgerufen");
+  assert.equal(app.fetches().filter((c) => c[1].startsWith("/rec/")).length, 0, "kein Ton-Upload");
+  await app.plugin({ type: "sttEnded", transcript: "Milch kaufen" });
+  assert.equal(texts(app).length, 1, "doppeltes sttEnded ignoriert");
+});
+
+test("Spec 046: Nachricht in data als JSON-Text; Klick beendet das Zuhören; leerer Text sendet nichts", async () => {
+  const app = await start({ stored: KEY, tiles: true, bridge: true });
+  await app.fire("longPressStart");
+  await app.fire("sideClick");                 // longPressEnd kommt nicht: Klick stoppt
+  assert.deepEqual(app.voice, ["start", "stop"]);
+  assert.equal(posts(app).length, 0, "Klick hat nichts abgehakt");
+  await app.plugin({ data: JSON.stringify({ type: "sttEnded", transcript: "Termin morgen" }) });
+  assert.deepEqual(texts(app).map((c) => c[2].body), ["Termin morgen"]);
+  await app.fire("longPressStart");
+  await app.fire("longPressEnd");
+  await app.plugin({ type: "sttEnded", transcript: "   " });
+  assert.equal(texts(app).length, 1, "leerer Text: nichts gesendet");
+  await app.plugin("kein json");               // kaputte Nachricht: kein Absturz
+});
+
+test("Spec 046: keine Antwort binnen 12 s: Meldung und Diagnose stt_timeout", async () => {
+  const app = await start({ stored: KEY, tiles: true, bridge: true });
+  const timers = [];
+  const real = app.sandbox.setTimeout;
+  app.sandbox.setTimeout = (fn, ms) => { if (ms === 12000) { timers.push(fn); return 0; } return real(fn, ms); };
+  await app.fire("longPressStart");
+  app.tick(2000);
+  await app.fire("longPressEnd");
+  assert.equal(timers.length, 1, "Wächter gesetzt");
+  timers[0]();
+  await app.settle();
+  const diag = app.fetches().find((c) => c[1] === "/rec/diag");
+  assert.ok(diag, "Diagnose an den Server");
+  const body = JSON.parse(diag[2].body);
+  assert.equal(body.why, "stt_timeout");
+  assert.ok(Object.keys(body).length <= 8 && Object.keys(body).every((k) => /^[a-z_]+$/.test(k)));
+  assert.ok(Object.values(body).every((v) => typeof v !== "boolean"));
+  await app.plugin({ type: "sttEnded", transcript: "zu spät" });
+  assert.equal(texts(app).length, 0, "spätes sttEnded nach Abbruch ignoriert");
+  await app.fire("longPressStart");            // neuer Versuch geht wieder
+  assert.deepEqual(app.voice, ["start", "stop", "start"]);
+});
+
+test("Spec 046: Schalter aus: langer Druck nimmt nichts auf", async () => {
+  const app = await start({ stored: KEY, tiles: true, bridge: true, config: { stt: "aus" } });
+  const gums = gum(app);
+  assert.ok(app.fetches().some((c) => c[1] === "config.json"), "Schalter abgefragt");
+  await app.fire("longPressStart");
+  await app.fire("longPressEnd");
+  assert.deepEqual(app.voice, []);
+  assert.equal(gums(), 0);
+  assert.equal(texts(app).length, 0);
+});
+
+test("Spec 046: ohne Brücke Rückfall auf getUserMedia (Ton-Upload wie bisher)", async () => {
+  const app = await start({ stored: KEY, tiles: true, config: { stt: "rabbit" } });
+  const gums = gum(app);
+  await app.fire("longPressStart");
+  app.speak(24);
+  app.tick(1000);
+  await app.fire("longPressEnd");
+  assert.equal(gums(), 1);
+  assert.ok(doneOf(app), "Aufnahme hochgeladen");
+  assert.equal(texts(app).length, 0);
 });

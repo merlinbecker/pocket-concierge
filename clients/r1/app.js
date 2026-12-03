@@ -4,6 +4,8 @@
 // in der Kopfzeile X-Token (nie im Query-String). Bedienung über die Ereignisse des R1 (Creations SDK):
 // Rad (scrollUp/scrollDown) = Einträge bzw. Auswahl im Overlay, am Rand der Karte nächste/vorige Karte;
 // Seitentaste kurz (sideClick) = Aktionen öffnen bzw. bestätigen; lang (longPressStart/End) = Diktat.
+// Spec 046: Diktat am R1 über die Sprachbrücke von rabbitOS (CreationVoiceHandler, Text statt Ton), Schalter
+// PDC_R1_STT auf dem Server (/r1/config.json); getUserMedia nur noch als Rückfall ohne Brücke (Browser).
 // Am Rechner: ↑ ↓ (Rad), Enter (Taste), Leertaste halten (Diktat), Escape (zurück), ← → (blättern).
 // Spec 042: Abruf mit X-PDC-Format: tiles-1, gezeichnet werden nur Tile-Raster (tiles.js, Variante r1):
 // Basis plus Fenster, das Rad läuft innerhalb der Fokusziele um, die Seitentaste schickt f[i].a,
@@ -14,8 +16,9 @@
   const PROFILE = "r1-240x282";
   const MAX_CARDS = 30;
   const MAX_RECORD_MS = 60000;
-  const LATCH_MS = 1000;
-  const RESUME_MS = 500;   // länger wartet das Diktat nicht auf AudioContext.resume() (Fix 03.12.)   // kürzer gehalten: Diktat rastet ein (Fix 03.12.)
+  const LATCH_MS = 1000;   // nur Rückfall getUserMedia: kürzer gehalten rastet das Diktat ein (Fix 03.12.)
+  const RESUME_MS = 500;   // länger wartet das Diktat nicht auf AudioContext.resume() (Fix 03.12.)
+  const STT_WAIT_MS = 12000;   // Spec 046: so lange nach „stop“ auf sttEnded warten
   const CHUNK = 32 * 1024;
   const RATE = 16000;
   const KEY_RE = /^pkd_[A-Za-z0-9_-]{8,200}$/;
@@ -69,6 +72,8 @@
     info: "",
     link: "offline",
     recording: null,
+    voice: null,          // Spec 046: {t0, t1, phase: "listen"|"process", started} während die Sprachbrücke hört
+    stt: "rabbit",        // Spec 046: Schalter des Servers (/r1/config.json): rabbit | aus
     upload: null,         // {sent, total} während ein Diktat hochgeladen wird
     waiting: 0,           // Diktate im Puffer
     layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
@@ -90,6 +95,7 @@
   }
 
   function footer() {
+    if (state.voice) return voiceLines()[0] + (state.voice.phase === "listen" ? ` ${voiceLines()[1]}` : "");
     if (state.recording) {
       const r = state.recording, t = `● Diktat ${((Date.now() - r.t0) / 1000).toFixed(1)} s`;
       if (!r.ready) return r.ctx ? "● Diktat: Ton startet ..." : "● Diktat: Mikrofon öffnet ...";
@@ -129,9 +135,9 @@
     state.tlayout = Tiles.draw(canvas, {
       profile: PROFILE, variant: "r1",
       base: base ? base.r : Tiles.idle(PROFILE, IDLE),
-      win: top ? top.r : null,
-      focus: state.tv.focus, scroll: state.tv.scroll,
-      pending: { base: base ? state.tpend[base.id] : null, win: top ? state.tpend[top.id] : null },
+      win: state.voice ? Tiles.panel(PROFILE, voiceLines()) : top ? top.r : null,
+      focus: state.voice ? -1 : state.tv.focus, scroll: state.voice ? 0 : state.tv.scroll,
+      pending: { base: base ? state.tpend[base.id] : null, win: top && !state.voice ? state.tpend[top.id] : null },
       status: more + footer().replace("●", "•"),
     });
   }
@@ -401,6 +407,7 @@
 
   function back() {
     // Vorgabe des Nutzers 01.12.: Zurück beendet ein laufendes Diktat immer; was aufgenommen ist, bleibt im Puffer
+    if (state.voice) { if (state.voice.phase === "listen") voiceStop(); return; }
     if (state.recording) { finishRecording(); return; }
     if (tiles()) { dismiss(windows()[0]); return; }
     if (!state.view.actions) return;
@@ -465,7 +472,118 @@
     }, ACK_MS);
   }
 
-  // ---------- Diktat ----------
+  // ---------- Diktat über die Sprachbrücke von rabbitOS (Spec 046) ----------
+  // Am R1 hält das System beim langen Druck das Mikrofon selbst (eigene Anzeige „Mikrofon bereit“), getUserMedia
+  // kehrt dann nie zurück. Die WebView bietet dafür die undokumentierte Brücke CreationVoiceHandler: „start“ und
+  // „stop“ steuern die Spracherkennung von rabbitOS (in der Cloud von Rabbit), das Ergebnis kommt als Text über
+  // window.onPluginMessage ({type: "sttEnded", transcript}). Der Text geht wie eine getippte Eingabe an /task-text.
+
+  function bridge() {
+    let h = null;
+    try { h = typeof CreationVoiceHandler !== "undefined" ? CreationVoiceHandler : window.CreationVoiceHandler; } catch (_) { h = null; }
+    return h && typeof h.postMessage === "function" ? h : null;
+  }
+
+  function voiceLines() {
+    const v = state.voice;
+    if (!v) return [""];
+    if (v.phase === "process") return ["verarbeite …", ""];
+    return ["Ich höre zu …", `${Math.max(0, Math.floor((Date.now() - v.t0) / 1000))} s`];
+  }
+
+  function voiceStart(h) {
+    if (state.voice) return;           // hört schon bzw. wartet noch auf den Text (höchstens STT_WAIT_MS)
+    if (!state.key) { setInfo("Diktat: kein Geräteschlüssel", 4000); return; }
+    const v = { t0: Date.now(), phase: "listen", started: 0 };
+    state.voice = v;
+    v.timer = setInterval(() => { if (state.voice === v) draw(); }, 500);
+    try { h.postMessage("start"); } catch (_) {
+      voiceEnd(v);
+      setInfo("Spracherkennung nicht erreichbar", 4000);
+      return;
+    }
+    draw();
+  }
+
+  // Loslassen, Klick oder Zurück: Brücke stoppen und auf den Text warten
+  function voiceStop() {
+    const v = state.voice;
+    if (!v || v.phase !== "listen") return;
+    v.phase = "process";
+    v.t1 = Date.now();
+    const h = bridge();
+    try { if (h) h.postMessage("stop"); } catch (_) { /* Wächter meldet */ }
+    v.guard = setTimeout(() => {
+      if (state.voice !== v) return;
+      voiceEnd(v);
+      api("POST", "/rec/diag", JSON.stringify({ why: "stt_timeout", stage: "bridge", ms: Date.now() - v.t0,
+        held_ms: v.t1 - v.t0, started: v.started }), { "Content-Type": "application/json" }).catch(() => {});
+      setInfo("Keine Antwort von der Spracherkennung", 6000);
+    }, STT_WAIT_MS);
+    draw();
+  }
+
+  function voiceEnd(v) {
+    clearInterval(v.timer);
+    clearTimeout(v.guard);
+    if (state.voice === v) state.voice = null;
+    draw();
+  }
+
+  // Nachricht der Brücke: Objekt oder JSON-Text, die Felder direkt oder in data (wieder Objekt oder JSON-Text)
+  function pluginMessage(d) {
+    const parse = (x) => { if (typeof x !== "string") return x; try { return JSON.parse(x); } catch (_) { return null; } };
+    d = parse(d);
+    if (!d || typeof d !== "object") return null;
+    if (typeof d.type === "string") return d;
+    const inner = parse(d.data);
+    return inner && typeof inner === "object" && typeof inner.type === "string" ? inner : null;
+  }
+
+  function onPlugin(raw) {
+    const m = pluginMessage(raw);
+    const v = state.voice;
+    if (!m || !v) return;              // ohne laufendes Diktat (z. B. doppeltes sttEnded): nichts tun
+    if (m.type === "sttStarted" || m.type === "sttStart" || m.type === "recordingStarted") { v.started = 1; draw(); return; }
+    if (m.type !== "sttEnded") return;
+    voiceEnd(v);
+    const text = String(m.transcript == null ? "" : m.transcript).trim();
+    if (!text) { setInfo("Nichts verstanden", 4000); return; }
+    sendText(text);
+  }
+  window.onPluginMessage = onPlugin;
+
+  // Wie eine getippte Eingabe (POST /task-text); die Quittung eingang-<job> kommt als Karte wie beim Diktat
+  async function sendText(text) {
+    setInfo(`sende: ${Tiles.fit(text, 20)}`);
+    try {
+      const res = await withRetry(() => api("POST", "/task-text", text, { "Content-Type": "text/plain; charset=utf-8" }), 4);
+      if (res && typeof res.job === "string") awaitAck(res.job);
+      setInfo("Diktat abgelegt", 4000);
+    } catch (e) { setInfo(`nicht gesendet (${e.message})`); }
+  }
+
+  // Langer Druck bzw. Leertaste: Schalter aus → nichts; Brücke da → Sprachbrücke; sonst getUserMedia (Rückfall)
+  function dictateStart() {
+    if (state.stt === "aus") { setInfo("Diktat am R1 aus", 4000); return; }
+    const h = bridge();
+    if (h) voiceStart(h); else startRecording();
+  }
+  function dictateEnd() {
+    if (state.voice) voiceStop(); else releaseRecording();
+  }
+
+  // Schalter des Servers (PDC_R1_STT); ohne Antwort bleibt „rabbit“
+  async function loadConfig() {
+    try {
+      const r = await fetch("config.json", { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" });
+      if (!r.ok) return;
+      const c = await r.json();
+      if (c && (c.stt === "rabbit" || c.stt === "aus")) state.stt = c.stt;
+    } catch (_) { /* Standard bleibt */ }
+  }
+
+  // ---------- Diktat per getUserMedia (Rückfall ohne Sprachbrücke) ----------
   // Mikrofon per getUserMedia (laut Creations SDK „standard mobile web technologies“), PCM direkt aus
   // dem AudioContext (ohne MediaRecorder/Codec), auf 16 kHz mono 16 Bit (s16le) heruntergerechnet.
 
@@ -703,6 +821,7 @@
     state.key = k;
     $("key-form").hidden = true;
     streamFails = 0;
+    loadConfig();
     stream();
     flushOutbox();
   }
@@ -734,13 +853,14 @@
     const now = Date.now();
     if (now - lastClick < 250 || now - lastLong < 500) return;
     lastClick = now;
+    if (state.voice && state.voice.phase === "listen") { voiceStop(); return; }   // Spec 046: Klick beendet das Zuhören
     if (state.recording) { finishRecording(); return; }   // kommt longPressEnd nicht an, beendet ein Klick das Diktat
     activate();
   });
   window.addEventListener("scrollUp", () => wheel(-1));
   window.addEventListener("scrollDown", () => wheel(1));
-  window.addEventListener("longPressStart", () => { lastLong = Date.now(); startRecording(); });
-  window.addEventListener("longPressEnd", () => { lastLong = Date.now(); releaseRecording(); });
+  window.addEventListener("longPressStart", () => { lastLong = Date.now(); dictateStart(); });
+  window.addEventListener("longPressEnd", () => { lastLong = Date.now(); dictateEnd(); });
 
   const typing = () => document.activeElement && document.activeElement.tagName === "INPUT";
   document.addEventListener("keydown", (e) => {
@@ -749,11 +869,11 @@
       ArrowUp: () => wheel(-1), ArrowDown: () => wheel(1),
       ArrowLeft: () => page(-1), ArrowRight: () => page(1),
       Enter: activate, Escape: back, Backspace: back,
-      " ": () => { if (!e.repeat) startRecording(); },
+      " ": () => { if (!e.repeat) dictateStart(); },
     };
     if (keys[e.key]) { e.preventDefault(); keys[e.key](); }
   });
-  document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) releaseRecording(); });
+  document.addEventListener("keyup", (e) => { if (e.key === " " && !typing()) dictateEnd(); });
 
   // Touch: Overlay-Eintrag wählen bzw. daneben schließen; Eintrag fokussieren und Aktionen öffnen
   canvas.addEventListener("click", (e) => {
