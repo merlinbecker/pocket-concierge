@@ -143,10 +143,21 @@ function Inbox.receive(body, headers)
   return added
 end
 
+-- Spec 047: Wartet eine Aufnahme auf den Upload, fragt die Inbox höchstens alle BUSY_POLL_MS
+-- (statt alle pollSeconds), damit die Chunks die Leitung bekommen und trotzdem Karten ankommen.
+-- Ein erzwungener Abruf (nextPoll = 0, z. B. nach der Kopplung) geht immer.
+local BUSY_POLL_MS <const> = 30000
+Inbox.lastPoll = nil
+
 function Inbox.update()
   if Net.busy then return end
   local now = playdate.getCurrentTimeMilliseconds()
   if now < Inbox.nextPoll then return end
+  if Inbox.nextPoll ~= 0 and Inbox.lastPoll and now - Inbox.lastPoll < BUSY_POLL_MS
+      and Outbox and Outbox.hasRecording and Outbox.hasRecording() then
+    return
+  end
+  Inbox.lastPoll = now
   Inbox.nextPoll = now + Config.pollSeconds * 1000
   local extra = Inbox.wantTiles and { ["X-PDC-Format"] = TILES } or nil
   Net.request("GET", "/inbox?since=" .. Inbox.since, nil, function(ok, _, body, headers)

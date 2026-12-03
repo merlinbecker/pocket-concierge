@@ -348,9 +348,14 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         if devices_public:
             out += ["    # Geräte von außen (Spec 028 B): R1-Seite und Geräte-API, nur Geräteschlüssel (prüft pocket-server)"]
             out += block("location = /r1", ["return 301 /r1/;"])
-            out += block(f"location ~ ^/({'|'.join(PUBLIC_DEVICE)})(/|$)", [
+            small = [d for d in PUBLIC_DEVICE if d != "rec"]
+            out += block(f"location ~ ^/({'|'.join(small)})(/|$)", [
                 "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
                 "client_max_body_size 64k;"] + to_server)
+            out += ["    # Aufnahmen (Spec 047): der Playdate sendet sie am Stück, bis 512 KB (CHUNK_MAX in pocket-server)"]
+            out += block("location ~ ^/rec(/|$)", [
+                "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
+                "client_max_body_size 512k;"] + to_server)
             out += ["    # Kopplung per Gerätecode (Spec 037): bestätigen kann nur der Eigentümer auf /karten/"]
             out += block(f"location = {PAIRING_START}", [
                 "limit_req zone=pdc_kopplung burst=3 nodelay;", "limit_req_status 429;",

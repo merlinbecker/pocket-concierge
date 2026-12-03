@@ -67,6 +67,7 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Gemeinsame Herkunft aller Seiten | Eine fehlerhafte Seite einer Rolle könnte die Web-Oberfläche bedienen | nur eigene Seiten anmelden; eigene Subdomains später |
 | Mikrofon und Push in der WebView des R1 ungeprüft | Diktat oder Push gehen nicht | Rückfall auf Abfrage, Test am Gerät |
 | Diktat am R1 hängt an einer undokumentierten Brücke von rabbitOS (Spec 046) | Ein Update von rabbitOS bricht das Diktat; die Sprache erkennt Rabbit in seiner Cloud | Schalter `PDC_R1_STT=aus`, Diagnose bei Zeitüberschreitung im Journal, Rückfall auf Tippen bzw. Playdate |
+| Upload der Playdate langsam (Handshake je Anfrage, Spec 047) | Aufnahme kommt erst Minuten nach dem Loslassen an | Gehaltene Verbindung, Aufnahme in einer Anfrage, Dauer `up_ms` im Journal; ADPCM als nächster Schritt |
 | Downsampling in Lua zu langsam | Hänger nach der Aufnahme auf dem Playdate | schrittweise oder in C |
 | Pixel-Editor als Quelle der Tilemap | Ein verschobenes Tile ändert die Nummern im Raster | Tiles bleiben an ihrem Platz, Neues nur in freie Felder; Importwerkzeug prüft |
 | Playdate mit älterer Tilemap als der Server | Neue Zeichen erscheinen als leere Zellen | neue Tiles nur in freie Felder, ein verschobenes Tile erhöht die Formatversion |

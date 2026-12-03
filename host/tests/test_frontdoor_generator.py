@@ -479,9 +479,15 @@ def test_devices_public_switch_on(tmp_path, home):
     conf = conf_of(tmp_path)
     tail, pub = blocks(conf)
     assert "limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;" in conf
-    loc = pub[pub.index("location ~ ^/(r1|rec|task-text|interaction|inbox|events)(/|$) {"):]
+    loc = pub[pub.index("location ~ ^/(r1|task-text|interaction|inbox|events)(/|$) {"):]
     loc = loc[:loc.index("\n    }")]
+    rec = pub[pub.index("location ~ ^/rec(/|$) {"):]
+    rec = rec[:rec.index("\n    }")]
+    # Spec 047: Playdate sendet eine Aufnahme am Stück (bis 512 KB, CHUNK_MAX); der Rest bleibt bei 64 KB
+    assert "client_max_body_size 512k;" in rec and "limit_req zone=pdc_geraete" in rec
+    assert "proxy_pass http://127.0.0.1:8001;" in rec and "proxy_set_header X-PDC-Zone public;" in rec
     assert "limit_req zone=pdc_geraete" in loc and "proxy_pass http://127.0.0.1:8001;" in loc
+    assert "client_max_body_size 64k;" in loc
     assert "proxy_set_header X-PDC-Zone public;" in loc
     assert "location ~ ^/(assets|geraet)(/|$) {\n        return 404;" in pub
     assert "location = /r1 {" in pub

@@ -88,8 +88,8 @@ Ohne Formatänderung der DSL (Spec 042). Verbindlich ist der Vertrag [`specs/042
 | --- | --- | --- | --- |
 | Fokus | ▲ ▼, Kurbel; läuft um | Rad, läuft um | ↑ ↓ |
 | Aktivieren (abhaken, wählen) | A kurz | Seitentaste | A oder Enter, Klick |
-| Fenster schließen | B | Fokusziel „Zurück“ bzw. lang drücken | B, Escape |
-| Sprechen | A halten | wie bisher | Leertaste halten |
+| Fenster schließen | B kurz | Fokusziel „Zurück“ bzw. lang drücken | B, Escape |
+| Sprechen | B halten startet, B beendet (ab 0.6, Spec 047) | wie bisher | Leertaste halten |
 
 ### Altformat: Aktionen-Overlay (bis zur Umstellung aller Geräte)
 

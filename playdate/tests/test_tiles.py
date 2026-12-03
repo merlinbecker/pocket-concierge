@@ -95,7 +95,8 @@ def test_sc002_no_text_or_shape_calls():
 
 def test_pdxinfo_version():
     info = (SRC / "pdxinfo").read_text(encoding="utf-8")
-    assert re.search(r"^version=0\.5\.2$", info, re.M)   # Spec 045: Schließen meldet close
+    assert re.search(r"^version=0\.6\.0$", info, re.M)   # Spec 047: Aufnahme mit B, Keep-alive
+    assert re.search(r"^buildNumber=8$", info, re.M)
 
 
 @pytest.fixture()

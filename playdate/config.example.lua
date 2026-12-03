@@ -11,6 +11,6 @@ Config = {
   -- token = "pkd_…",      -- eigener Geräteschlüssel von /karten/; ohne token koppelt die App per Code
   pollSeconds = 5,         -- Abstand der Inbox-Abfragen
   maxRecordSeconds = 30,
-  step = 5,                -- Downsampling: jedes 5. Sample (44,1 kHz -> 8,8 kHz)
+  step = 5,                -- Downsampling: je 5 Samples gemittelt (44,1 kHz -> 8,8 kHz)
   signed = false,          -- auf true setzen, falls das WAV des Playdate signed 8 Bit liefert
 }

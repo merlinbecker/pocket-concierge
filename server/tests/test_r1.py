@@ -113,6 +113,15 @@ def test_aufnahme_doppelt_aus_dem_puffer(server):
     assert c.post("/rec/puffer1/done", content=json.dumps({"rate": 8820, "chunks": 1})).json()["ok"]
 
 
+def test_aufnahme_am_stueck(server):
+    """Spec 047: Der Playdate schickt eine Aufnahme als einen Chunk (bis 512 KB); größer ergibt 413."""
+    main, c = server()
+    assert main.CHUNK_MAX == 512 * 1024
+    assert c.put("/rec/stueck1/chunk/0", content=b"\x80" * (300 * 1024)).json() == {"ok": True, "n": 0}
+    assert c.post("/rec/stueck1/done", content=json.dumps({"rate": 8820, "chunks": 1})).json()["ok"]
+    assert c.put("/rec/stueck2/chunk/0", content=b"\x80" * (512 * 1024 + 1)).status_code == 413
+
+
 def test_kopplung_von_aussen_mit_schalter(server, karten):  # noqa: F811
     """Spec 037 (ADR 72): Gerätecode-Kopplung von außen nur mit PDC_PUBLIC_DEVICES=1; bestätigen kann nur
     der Eigentümer (hier direkt im Kartenverteiler), abholen nur mit dem Geheimnis der Kopplung."""
