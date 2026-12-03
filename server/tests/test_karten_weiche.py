@@ -25,7 +25,8 @@ def karten(tmp_path):
 
     run = Path(tempfile.mkdtemp(prefix="pkk", dir="/tmp"))
     cfg = Config(data=tmp_path / "karten", role_socket=run / "r.sock", web_socket=run / "w.sock",
-                 server_dir=ROOT / "server", legacy_token=TOKEN, legacy_db=tmp_path / "data" / "pdc.db")
+                 server_dir=ROOT / "server", legacy_token=TOKEN, legacy_db=tmp_path / "data" / "pdc.db",
+                 device_overlays=("*",))   # Spec 045: hier alle Fenster wie bis Spec 044
     forwarded = []
     v = Verteiler(cfg, forward=lambda src, payload: forwarded.append((src, payload)) or True)
     v.forwarded = forwarded

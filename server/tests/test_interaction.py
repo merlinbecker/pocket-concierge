@@ -61,3 +61,12 @@ def test_bad_interaction(server):
     assert c.post("/interaction", content="kein json").status_code == 400
     assert c.post("/interaction", content='{"id":"x","action":"löschen"}').status_code == 400
     assert c.post("/interaction", content='{"id":"../x"}').status_code == 400
+
+
+def test_schliessen_auf_dem_bestandsweg_legt_nichts_an(server):
+    """Spec 045: „close“ vom Gerät quittiert der Bestandsweg nur; kein Job, nichts an Queue oder Concierge."""
+    main, c = server()
+    card = echo_card(main, c)
+    r = c.post("/interaction", content=json.dumps({"id": "ic1", "card": card["id"], "action": "close"}))
+    assert r.status_code == 200 and r.json() == {"geschlossen": True}
+    assert main.q("SELECT * FROM jobs WHERE kind='interaction'") == []

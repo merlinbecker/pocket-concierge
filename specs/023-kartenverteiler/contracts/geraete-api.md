@@ -62,7 +62,10 @@ data: {"ids": [1201, 1234]}
 ```json
 {"id": "<kennung vom gerät>", "card": 1234, "action": "check", "item": "t1"}
 {"id": "<kennung>", "card": 1234, "action": "choose", "value": "ok"}
+{"id": "<kennung>", "card": 1234, "action": "close"}
 ```
+
+`close` (Spec 045): Fenster auf diesem Gerät weggeklickt. Der Verteiler nimmt die Karte dort aus dem Bestand und stellt keine spätere Fassung mehr an dieses Gerät zu; nichts geht weiter. Antwort `200 {"job": …, "geschlossen": true}`, auf die Tageskarte `400 basis`. Eine Auswahl (`choose`) auf einem Fenster schließt es ebenso. Fenster bekommen Geräte nur für die Typen aus `PKK_GERAETE_FENSTER` (Standard `eingang test`).
 
 Antworten: `200 {"job": "<kennung>"}`, `200 {"job": …, "already": true}` (doppelt), `200 {"already": "beantwortet"}` (Auswahl schon beantwortet), `200 {…, "veraltet": true}` (Abhaken auf einer ersetzten Fassung wirkt auf die aktuelle, Spec 040), `409 veraltet` (Auswahl auf einer ersetzten Fassung), `410 geloescht` (Karte gelöscht oder unbekannt, Spec 044: nichts wird weitergegeben; der Client verwirft die Karte und wiederholt nicht), `403` (Gerät nicht interaktiv), `404` (bestehende Karte diesem Gerät nicht zugestellt), `401` (gesperrt, unbekannt). pocket-server antwortet auf dem Bestandsweg ohne Kartenverteiler ebenfalls 410, wenn die Kartennummer unbekannt ist oder die Eingangs-Queue den Eintrag einer Quittung nicht kennt.
 

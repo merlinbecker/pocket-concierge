@@ -157,6 +157,7 @@ def cleanup(v, audit: float) -> dict:
         ex("DELETE FROM abgeloest WHERE karte NOT IN (SELECT id FROM karten) OR ts<?", (now - INTERACTIONS_MAX,))
         ex("DELETE FROM interaktionen WHERE karte IS NULL OR karte NOT IN (SELECT id FROM karten) OR ts<?",
            (now - INTERACTIONS_MAX,))
+        ex("DELETE FROM geschlossen WHERE karte NOT IN (SELECT id FROM karten)")   # Spec 045
         ex("DELETE FROM kopplungen WHERE ts<?", (now - 86400,))
         ex("DELETE FROM anforderungen WHERE ts<?", (now - 86400,))
     v.store.prune_audit(now - audit)

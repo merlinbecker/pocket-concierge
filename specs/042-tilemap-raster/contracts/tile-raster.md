@@ -129,7 +129,7 @@ Ein Aktionen-Overlay gibt es nicht mehr (Entscheidung des Nutzers vom 01.12.): A
 
 1. Zeichnen: jede Zelle als Zelle `id & 0x0FFF` der Tabelle an `(x·8, y·16)` plus Rasterversatz (§ 4), Tinte und Papier aus der Farbvariante; bei Bit 12 vertauscht. Zell-ID 0 = nur Papier (bei Bit 12 nur Tinte).
 2. Fokus ist **lokal**: Der fokussierte Bereich wird mit `id ^ 0x1000` gezeichnet. Kommt eine neue Fassung, bleibt der Fokus auf dem Ziel mit gleichem `a.item` bzw. `a.value`, sonst auf derselben Stelle (begrenzt).
-3. Aktivieren (A, Taste, Klick) auf einem Fokusziel: bei `a` Interaktion senden mit `{"id": <neu>, "card": <id der Karte>, …a}`, dann `p` anwenden; `choose` schließt ein Fenster. Bei `close` das Fenster schließen.
+3. Aktivieren (A, Taste, Klick) auf einem Fokusziel: bei `a` Interaktion senden mit `{"id": <neu>, "card": <id der Karte>, …a}`, dann `p` anwenden; `choose` schließt ein Fenster. Bei `close` das Fenster schließen und `{"id": <neu>, "card": <id>, "action": "close"}` senden (Spec 045; nach `choose` nicht nötig, der Server schließt mit).
 4. Fenster liegen über dem Basisraster, zentriert in der Fläche aus § 4. Scrollen nur zeilenweise und nur, wenn `h` größer ist als die sichtbaren Zeilen. Die Zeilen aus `fix` bleiben stehen.
 5. Eigener Text des Clients (Status im Feld `st`, Leerlauf, Kopplung, „Server zu alt“) entsteht nur über die Schrift-Glyphs aus `pocket.json` (`fonts.regular` bzw. `fonts.bold` + Stelle in `chars`), nie mit einer Systemschrift. Einzige Ausnahme: der Hinweis „Lade …“, solange die Tilemap noch nicht geladen ist (Web, R1).
 

@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS kopplungen (
 CREATE TABLE IF NOT EXISTS anforderungen (schluessel TEXT PRIMARY KEY, quelle TEXT, geraet TEXT, ts REAL, frist REAL);
 -- Nachtrag Spec 040 (02.12.): nur die Zuordnung gelöschter Fassungen zu ihrer Karte (für veraltete Antworten)
 CREATE TABLE IF NOT EXISTS abgeloest (seq INTEGER PRIMARY KEY, karte INTEGER, ts REAL);
+-- Spec 045: Fenster, die ein Gerät geschlossen oder beantwortet hat; jede weitere Fassung dieser Karte bleibt dort weg
+CREATE TABLE IF NOT EXISTS geschlossen (karte INTEGER, geraet TEXT, ts REAL, PRIMARY KEY (karte, geraet));
 CREATE TABLE IF NOT EXISTS upload_zustand (geraet TEXT PRIMARY KEY, zustand TEXT);
 CREATE TABLE IF NOT EXISTS protokoll (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, akteur TEXT, ereignis TEXT, daten TEXT, prev TEXT, hash TEXT);

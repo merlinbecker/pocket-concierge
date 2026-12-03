@@ -111,7 +111,8 @@ test("B bzw. Escape schließt das Fenster", async () => {
   const app = await start({ events: [base, frage] });
   await app.key("Escape");
   await app.key("a");
-  assert.deepEqual(app.posts().map((p) => p.card), [21]);
+  assert.deepEqual(app.posts().map((p) => [p.card, p.action]).slice(0, 1), [[22, "close"]]);   // Spec 045: an den Server
+  assert.deepEqual(app.posts().slice(1).map((p) => p.card), [21]);
 });
 
 test("Vorschau ?profile=r1 schickt X-PDC-Profil", async () => {

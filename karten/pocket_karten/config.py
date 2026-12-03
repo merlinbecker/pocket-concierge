@@ -77,6 +77,8 @@ class Config:
     # Spec 025: Quellen, die eine Karte an genau ein Gerät richten dürfen (an_geraet)
     target_sources: tuple[str, ...] = ("dienst:pocket-eingang", "dienst:pocket-server")
     # Spec 025: Antworten auf Karten dieser Quellen gehen an deren Rollen-Socket statt an den Concierge
+    # Spec 045: Fenster (Overlays), die interaktive Geräte überhaupt bekommen; "*" = alle (Verhalten bis Spec 044)
+    device_overlays: tuple[str, ...] = ("eingang", "test")
     answer_targets: dict[str, str] = field(
         default_factory=lambda: {"dienst:pocket-eingang": "/run/pocket-eingang/rolle.sock"})
 
@@ -124,6 +126,8 @@ class Config:
                                                          "dienst:pocket-eingang dienst:pocket-server"))
                                  if SOURCE_RE.fullmatch(x)),
             answer_targets=targets,
+            device_overlays=tuple(x for x in _list(env.get("PKK_GERAETE_FENSTER", "eingang test"))
+                                  if x == "*" or NAME_RE.fullmatch(x)),
         )
 
 
