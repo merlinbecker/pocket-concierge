@@ -1077,6 +1077,19 @@ def client_diag(raw) -> dict:
     return out
 
 
+@api.post("/rec/diag")
+async def rec_diag(req: Request):
+    """Fix R1-Diktat 03.12.: Diagnose eines gescheiterten Diktat-Starts (Stufe, Zeiten, AudioContext-Zustand,
+    Fehlername), bereinigt wie ``client_diag``; nur ins Journal, ohne Ton und ohne Inhalt."""
+    try:
+        raw = json.loads((await req.body())[:2048] or b"{}")
+    except ValueError:
+        raise HTTPException(400, "bad diag") from None
+    diag = client_diag(raw)
+    log.info("Diktat-Diagnose von %s: %s", device_id_of(req) or device_of(req), json.dumps(diag, sort_keys=True))
+    return {"ok": True}
+
+
 @api.post("/rec/{rec_id}/done")
 async def rec_done(rec_id: str, req: Request):
     rec_id = safe_id(rec_id)
