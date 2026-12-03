@@ -34,7 +34,8 @@ Neu:
 - **Leerer Text** (nur Leerzeichen): Hinweis „Nichts verstanden“, nichts gesendet.
 - **Schalter über eine statische Datei**: `GET /r1/config.json` liefert `{"stt": "rabbit"|"aus"}` ohne Anmeldung, weil die Creation den Wert vor jeder Geräte-API braucht und er nichts Vertrauliches enthält. Er gilt für die ganze Instanz, nicht je Gerät. Unbekannte Werte gelten als `rabbit`. Von außen erreichbar wie `/r1/` (beide Schalter aus ADR 66). Ohne Antwort bleibt die Creation bei `rabbit`.
 - **Schalter am Rechner**: `aus` gilt auch für die Leertaste im Browser (ein Weg für beide Eingaben).
-- **Diagnose**: nur bei `stt_timeout` (Felder `why`, `stage`, `ms`, `held_ms`, `started` als Zahl 0/1; bereinigt durch `client_diag`). Erfolg meldet keine Diagnose.
+- **Diagnose** (Nachtrag 03.12. abends, Wunsch des Nutzers): Jede Runde über die Brücke schreibt eine Zeile „Diktat-Diagnose“ ins Journal: `why` = `stt_ok`, `stt_leer` oder `stt_timeout`, dazu `weg: bruecke`, `stage`, `ms`, `held_ms`, `started` (0/1) und bei Ergebnis `chars` (Länge des Texts, nie der Text). Der Rückfall trägt `weg: mikrofon`, in der Startdiagnose (#44) und im `client` von `/done`. So zeigt das Journal, welcher Weg genutzt wurde.
+- **Rückfall bleibt** (Nutzer 03.12.): Ein früherer Test mit eigener Aufnahme hatte am R1 schon funktioniert. Der Weg über `getUserMedia` bleibt deshalb vollständig erhalten und greift, sobald die Brücke fehlt.
 
 ## User Scenarios & Testing *(mandatory)*
 

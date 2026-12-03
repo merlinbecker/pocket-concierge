@@ -516,11 +516,18 @@
     v.guard = setTimeout(() => {
       if (state.voice !== v) return;
       voiceEnd(v);
-      api("POST", "/rec/diag", JSON.stringify({ why: "stt_timeout", stage: "bridge", ms: Date.now() - v.t0,
-        held_ms: v.t1 - v.t0, started: v.started }), { "Content-Type": "application/json" }).catch(() => {});
+      voiceDiag(v, "stt_timeout");
       setInfo("Keine Antwort von der Spracherkennung", 6000);
     }, STT_WAIT_MS);
     draw();
+  }
+
+  // Nachtrag 046: jede Runde über die Brücke hinterlässt eine Zeile im Journal (Weg, Zeiten, Länge des Texts, nie Inhalt)
+  function voiceDiag(v, why, chars) {
+    const d = { why, weg: "bruecke", stage: v.phase || "", ms: Date.now() - v.t0, held_ms: (v.t1 || Date.now()) - v.t0,
+      started: v.started || 0 };
+    if (chars !== undefined) d.chars = chars;
+    api("POST", "/rec/diag", JSON.stringify(d), { "Content-Type": "application/json" }).catch(() => {});
   }
 
   function voiceEnd(v) {
@@ -548,6 +555,7 @@
     if (m.type !== "sttEnded") return;
     voiceEnd(v);
     const text = String(m.transcript == null ? "" : m.transcript).trim();
+    voiceDiag(v, text ? "stt_ok" : "stt_leer", text.length);
     if (!text) { setInfo("Nichts verstanden", 4000); return; }
     sendText(text);
   }
@@ -645,7 +653,7 @@
 
   // Diagnose eines gescheiterten Starts an den Server (nur kleine Werte, ohne Ton); Fehler hier sind egal
   function micDiag(rec, why) {
-    const d = { why, stage: rec.stage, ms: Date.now() - rec.t0, gum_ms: rec.gum || 0,
+    const d = { why, weg: "mikrofon", stage: rec.stage, ms: Date.now() - rec.t0, gum_ms: rec.gum || 0,
       ctx: rec.ctx ? String(rec.ctx.state).slice(0, 12) : "none", err: rec.err || "" };
     api("POST", "/rec/diag", JSON.stringify(d), { "Content-Type": "application/json" }).catch(() => {});
   }
@@ -698,7 +706,7 @@
     for (const p of rec.parts) samples += p.length;
     const got = Math.round(samples / rate * 1000);
     // Diagnose für den Server (meta.json): Abtastrate, Zustand des AudioContext, gehaltene und erhaltene Zeit
-    const diag = { rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got, gum_ms: rec.gum || 0, latch: !!rec.latch };
+    const diag = { weg: "mikrofon", rate, state: String(ctxState).slice(0, 12), held_ms: held, got_ms: got, gum_ms: rec.gum || 0, latch: !!rec.latch };
     const sec = (ms) => (ms / 1000).toFixed(1).replace(".", ",");
     if (got < 400) { setInfo(`Mikrofon lieferte kaum Ton (${sec(got)} von ${sec(held)} s)`, 6000); return; }
     if (held > 1500 && got < held / 2) setInfo(`Nur ${sec(got)} von ${sec(held)} s aufgenommen`, 6000);

@@ -63,7 +63,7 @@ Diktate gehen nie verloren, wenn das Netz fehlt: Sie warten auf dem Gerät (Inde
 
 ### Diktat am R1 (Spec 046)
 
-Am R1 erkennt rabbitOS die Sprache selbst: Beim Halten der Seitentaste zeigt die Creation ein Fenster „Ich höre zu …“ mit den Sekunden, nach dem Loslassen „verarbeite …“; der erkannte Text geht wie eine getippte Eingabe an den Server, die Quittung kommt als Karte. Ein Klick oder Zurück beendet das Zuhören ebenfalls. Kommt binnen 12 s kein Text, steht „Keine Antwort von der Spracherkennung“ da (Diagnose im Journal von pocket-server, `stt_timeout`); „Nichts verstanden“ heißt, das System hat keinen Text erkannt.
+Am R1 erkennt rabbitOS die Sprache selbst: Beim Halten der Seitentaste zeigt die Creation ein Fenster „Ich höre zu …“ mit den Sekunden, nach dem Loslassen „verarbeite …“; der erkannte Text geht wie eine getippte Eingabe an den Server, die Quittung kommt als Karte. Ein Klick oder Zurück beendet das Zuhören ebenfalls. Kommt binnen 12 s kein Text, steht „Keine Antwort von der Spracherkennung“ da (Diagnose im Journal von pocket-server, `stt_timeout`); „Nichts verstanden“ heißt, das System hat keinen Text erkannt. Welcher Weg genutzt wurde, steht im Journal: `journalctl --user -u pocket-server | grep Diktat-Diagnose` zeigt je Diktat `weg: bruecke` (Spracherkennung von rabbitOS) oder `weg: mikrofon` (eigene Aufnahme, Rückfall ohne Brücke).
 
 Dafür nutzt die Creation die Sprachbrücke `CreationVoiceHandler` von rabbitOS. Sie ist im Creations SDK **nicht dokumentiert** und kann mit einem Update von rabbitOS wegfallen; dann versucht die Creation wieder das Mikrofon direkt (am R1 meist erfolglos, mit Meldung nach 5 s). Der Ton geht dabei vom Gerät an die **Cloud von Rabbit**, nicht an deine Instanz. Willst du das nicht:
 

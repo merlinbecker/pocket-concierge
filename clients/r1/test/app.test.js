@@ -452,9 +452,17 @@ test("Spec 046: langer Druck startet und stoppt die Brücke, Text geht an /task-
   assert.equal(post[2].headers["X-Token"], KEY);
   assert.match(post[2].headers["Content-Type"], /^text\/plain/);
   assert.equal(gums(), 0, "getUserMedia nie aufgerufen");
-  assert.equal(app.fetches().filter((c) => c[1].startsWith("/rec/")).length, 0, "kein Ton-Upload");
+  assert.equal(app.fetches().filter((c) => c[1].startsWith("/rec/") && c[1] !== "/rec/diag").length, 0, "kein Ton-Upload");
   await app.plugin({ type: "sttEnded", transcript: "Milch kaufen" });
   assert.equal(texts(app).length, 1, "doppeltes sttEnded ignoriert");
+  // Nachtrag 046: Diagnose nennt den Weg, die Länge, nie den Text
+  const diags = app.fetches().filter((c) => c[1] === "/rec/diag").map((c) => JSON.parse(c[2].body));
+  assert.equal(diags.length, 1);
+  assert.equal(diags[0].why, "stt_ok");
+  assert.equal(diags[0].weg, "bruecke");
+  assert.equal(diags[0].chars, 12);
+  assert.ok(!JSON.stringify(diags[0]).includes("Milch"));
+  assert.ok(Object.keys(diags[0]).length <= 8);
 });
 
 test("Spec 046: Nachricht in data als JSON-Text; Klick beendet das Zuhören; leerer Text sendet nichts", async () => {
@@ -487,6 +495,7 @@ test("Spec 046: keine Antwort binnen 12 s: Meldung und Diagnose stt_timeout", as
   assert.ok(diag, "Diagnose an den Server");
   const body = JSON.parse(diag[2].body);
   assert.equal(body.why, "stt_timeout");
+  assert.equal(body.weg, "bruecke");
   assert.ok(Object.keys(body).length <= 8 && Object.keys(body).every((k) => /^[a-z_]+$/.test(k)));
   assert.ok(Object.values(body).every((v) => typeof v !== "boolean"));
   await app.plugin({ type: "sttEnded", transcript: "zu spät" });
