@@ -2,5 +2,5 @@ name=Pocket Concierge
 author=Pocket Concierge
 description=Karten und Sprachaufträge für Pocket Concierge, deinen selbst gehosteten Assistenten
 bundleID=io.github.pocketconcierge.playdate
-version=0.6.0
-buildNumber=8
+version=0.6.1
+buildNumber=9

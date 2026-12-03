@@ -61,8 +61,9 @@ end
 
 -- Fenster „Aufnahme“ bzw. „Senden“ (Spec 047), nur aus Tiles. w = {
 --   title, info (rechts in der Titelzeile), fill = 0..1 (Balken gefüllt: Pegel oder echter Fortschritt)
---   oder run = Stelle eines laufenden Blocks (nur „es tut sich was“, kein Fortschritt), text, hint }
-local REC_W <const>, REC_H <const> = 30, 6
+--   oder run = Stelle eines laufenden Blocks (nur „es tut sich was“, kein Fortschritt), text, hint,
+--   lines = Liste von Zeilen statt text und hint (Spec 048, Fenster „Netztest“; höher, gleiche Breite) }
+local REC_W <const> = 30
 local INNER <const> = REC_W - 6     -- Zellen des Balkens
 local RUN <const> = 4               -- Breite des laufenden Blocks
 local INV <const> = 0x1000
@@ -81,11 +82,18 @@ local function barCells(w)
 end
 
 -- Schlüssel für „neu zeichnen?“: ändert sich nur mit sichtbarem Inhalt
+local function linesOf(w)
+  if w.lines then return w.lines end
+  return { w.text or "", w.hint or "" }
+end
+
 function View.recKey(w)
-  return table.concat({ w.title or "", w.info or "", w.text or "", w.hint or "", table.concat(barCells(w), ",") }, "|")
+  return table.concat({ w.title or "", w.info or "", table.concat(linesOf(w), "/"), table.concat(barCells(w), ",") }, "|")
 end
 
 function View.recRaster(w)
+  local lines = linesOf(w)
+  local REC_H = 4 + #lines
   local r = Tiles.raster(REC_W, REC_H)
   local g = Tiles.glyph
   r.t[1], r.t[REC_W] = g("frame-tl"), g("frame-tr")
@@ -109,10 +117,10 @@ function View.recRaster(w)
   r.t[2 * REC_W + 3] = g("bar-left")
   for i, e in ipairs(barCells(w)) do r.t[2 * REC_W + 3 + i] = g("bar-" .. e) end
   r.t[2 * REC_W + 4 + INNER] = g("bar-right")
-  for y, s in pairs({ [3] = w.text, [4] = w.hint }) do
+  for i, s in ipairs(lines) do
     local ids = Tiles.text(s)
     if #ids > REC_W - 4 then ids = { table.unpack(ids, 1, REC_W - 4) } end
-    Tiles.put(r, (REC_W - #ids) // 2, y, ids)
+    if #ids > 0 then Tiles.put(r, (REC_W - #ids) // 2, 2 + i, ids) end
   end
   return r
 end
@@ -120,7 +128,7 @@ end
 -- Fenster „Aufnahme“ mittig über allem zeichnen (auch über dem Rückfall-Renderer)
 function View.drawRecording(rec)
   local r = View.recRaster(rec)
-  local x, y = (Tiles.COLS - REC_W) // 2, (Tiles.ROWS - REC_H) // 2
+  local x, y = (Tiles.COLS - REC_W) // 2, (Tiles.ROWS - r.h) // 2
   Tiles.draw(r, x * Tiles.CW, y * Tiles.CH, { key = "rec" })
   return r
 end

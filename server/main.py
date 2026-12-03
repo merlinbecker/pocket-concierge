@@ -1041,6 +1041,26 @@ def health():
                                "probed": int(WEB.probed())}}}
 
 
+@api.put("/rec/probe")
+async def rec_probe_up(req: Request):
+    """Spec 048: Netztest des Playdate. Liest den Körper (höchstens CHUNK_MAX) und verwirft ihn; nichts wird
+    gespeichert. Nur mit Geräteschlüssel wie die übrige Geräte-API, vor ``/rec/{rec_id}`` registriert."""
+    n = 0
+    async for part in req.stream():
+        n += len(part)
+        if n > CHUNK_MAX:
+            raise HTTPException(413)
+    return {"ok": True, "bytes": n}
+
+
+@api.get("/rec/probe")
+def rec_probe_down(n: int = 65536):
+    """Spec 048: Netztest herunter, ``n`` Null-Bytes (0 bis CHUNK_MAX)."""
+    if not 0 <= n <= CHUNK_MAX:
+        raise HTTPException(400, "bad n")
+    return Response(bytes(n), media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
 @api.put("/rec/{rec_id}/chunk/{n}")
 async def put_chunk(rec_id: str, n: int, req: Request):
     rec_id = safe_id(rec_id)
@@ -1069,12 +1089,14 @@ def get_rec(rec_id: str):
 
 
 def client_diag(raw) -> dict:
-    """Diagnose des Geräts zur Aufnahme (R1: Abtastrate, AudioContext-Zustand, gehaltene/erhaltene ms); nur kleine Werte."""
+    """Diagnose des Geräts zur Aufnahme (R1: Abtastrate, AudioContext-Zustand, gehaltene/erhaltene ms); nur kleine Werte.
+
+    Schlüssel: Kleinbuchstaben, ab Spec 048 auch Ziffern nach dem ersten Zeichen (Netztest ``http8``, ``tcp128``)."""
     if not isinstance(raw, dict):
         return {}
     out = {}
     for k, v in list(raw.items())[:8]:
-        if not (isinstance(k, str) and re.fullmatch(r"[a-z_]{1,16}", k)):
+        if not (isinstance(k, str) and re.fullmatch(r"[a-z_][a-z0-9_]{0,15}", k)):
             continue
         if isinstance(v, bool) or not isinstance(v, (int, float, str)):
             continue
@@ -1091,7 +1113,9 @@ async def rec_diag(req: Request):
     except ValueError:
         raise HTTPException(400, "bad diag") from None
     diag = client_diag(raw)
-    log.info("Diktat-Diagnose von %s: %s", device_id_of(req) or device_of(req), json.dumps(diag, sort_keys=True))
+    # Spec 048: Netztest und Upload-Fehler des Playdate laufen über denselben Weg
+    label = "Netz-Diagnose" if diag.get("why") in ("netztest", "upload_fail") else "Diktat-Diagnose"
+    log.info("%s von %s: %s", label, device_id_of(req) or device_of(req), json.dumps(diag, sort_keys=True))
     return {"ok": True}
 
 

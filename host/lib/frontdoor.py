@@ -37,6 +37,8 @@ DEVICE = ("rec", "task-text", "interaction", "inbox", "events", "assets", "gerae
 # Geräte von außen (Spec 028 B, ADR 66, Standard aus): nur die R1-Seite und die Geräte-API, nie Assets.
 # pocket-server lässt sie öffentlich nur mit PDC_PUBLIC_DEVICES=1 und nur mit Geräteschlüssel pkd_… zu.
 PUBLIC_DEVICE = ("r1", "rec", "task-text", "interaction", "inbox", "events")
+# Spec 048: Keep-alive der Frontdoor für /rec (nginx-Vorgabe 75 s); muss über HOLD_MS (60 s) des Playdate liegen
+DEVICE_KEEPALIVE_S = 90
 # Gerätecode-Kopplung von außen (Spec 037, ADR 72) mit demselben Schalter: genau diese zwei Pfade, der Start
 # mit eigener, enger Bremse (hinter Funnel kommt alles von 127.0.0.1, gilt also für alle zusammen).
 PAIRING_START = "/geraet/v1/kopplung"
@@ -352,10 +354,12 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
             out += block(f"location ~ ^/({'|'.join(small)})(/|$)", [
                 "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
                 "client_max_body_size 64k;"] + to_server)
-            out += ["    # Aufnahmen (Spec 047): der Playdate sendet sie am Stück, bis 512 KB (CHUNK_MAX in pocket-server)"]
+            out += ["    # Aufnahmen (Spec 047): der Playdate sendet sie am Stück, bis 512 KB (CHUNK_MAX in pocket-server);",
+                    "    # dazu der Netztest /rec/probe (Spec 048, bis 512 KB hoch und herunter). Keep-alive 90 s:",
+                    "    # der Playdate hält die Verbindung nach dem Senden bis 60 s und pingt beim Vorwärmen alle 20 s"]
             out += block("location ~ ^/rec(/|$)", [
                 "limit_req zone=pdc_geraete burst=40 nodelay;", "limit_req_status 429;",
-                "client_max_body_size 512k;"] + to_server)
+                "client_max_body_size 512k;", f"keepalive_timeout {DEVICE_KEEPALIVE_S}s;"] + to_server)
             out += ["    # Kopplung per Gerätecode (Spec 037): bestätigen kann nur der Eigentümer auf /karten/"]
             out += block(f"location = {PAIRING_START}", [
                 "limit_req zone=pdc_kopplung burst=3 nodelay;", "limit_req_status 429;",

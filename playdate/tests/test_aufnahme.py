@@ -1,9 +1,10 @@
-"""Headless-Tests für Spec 047 (Aufnahme mit B, Upload mit Keep-alive und 32-KB-Chunks).
+"""Headless-Tests für Spec 047 (Aufnahme mit B, Upload mit Keep-alive) und Spec 048 (Netz).
 
-Nutzt die Lua-Umgebung aus test_tiles.py (lupa) und ergänzt Attrappen für playdate.network.http,
+Nutzt die Lua-Umgebung aus test_tiles.py (lupa) und ergänzt Attrappen für playdate.network.http und .tcp,
 playdate.file, playdate.sound.micinput und eine stellbare Uhr. Ohne lupa übersprungen.
 """
 import json
+import re
 
 import pytest
 
@@ -17,8 +18,10 @@ playdate.getCurrentTimeMilliseconds = function() return NOW end
 HTTP = { conns = {} }
 local function newConn(server, port, ssl)
   local c = { server = server, port = port, ssl = ssl, keepAlive = false, closed = 0, requests = {},
-              status = nil, body = "", headers = nil }
+              status = nil, body = "", headers = nil, readTimeout = nil }
   function c:setConnectTimeout() end
+  function c:setReadTimeout(s) self.readTimeout = s end
+  function c:setRequestCallback(f) self.onData = f end
   function c:setKeepAlive(f) self.keepAlive = f end
   function c:setRequestCompleteCallback(f) self.complete = f end
   function c:setConnectionClosedCallback(f) self.onClosed = f end
@@ -32,7 +35,7 @@ local function newConn(server, port, ssl)
   function c:query(method, path, h, body) return send(self, method, path, body) end
   function c:getResponseStatus() return self.status end
   function c:getBytesAvailable() return #self.body end
-  function c:read(n) return self.body:sub(1, n) end
+  function c:read(n) local d = self.body:sub(1, n); self.body = self.body:sub(n + 1); return d end
   function c:getResponseHeaders() return self.headers end
   function c:getError() return self.status == nil and "weg" or nil end
   function c:close() self.closed = self.closed + 1 end
@@ -40,9 +43,31 @@ local function newConn(server, port, ssl)
   function c:serverClose() self.onClosed() end
   return c
 end
+-- TCP-Attrappe: open/write/getSentBytesPending/read; SENT_STEP Bytes gehen je Frame „über die Luft“
+TCP = { conns = {}, openOk = true, openErr = nil }
+SENT_STEP = 4096
+local function newTcp(server, port, ssl)
+  local c = { server = server, port = port, ssl = ssl, out = {}, written = 0, pending = 0, inbuf = "", closed = 0 }
+  function c:setConnectTimeout() end
+  function c:setConnectionClosedCallback(f) self.onClosed = f end
+  function c:open(cb) self.openCb = cb; return true end
+  function c:write(d) self.out[#self.out + 1] = d; self.written = self.written + #d; self.pending = self.pending + #d; return true end
+  function c:getSentBytesPending() return self.pending end
+  function c:getBytesAvailable() return #self.inbuf end
+  function c:read(n) local d = self.inbuf:sub(1, n); self.inbuf = self.inbuf:sub(n + 1); return d, #d end
+  function c:close() self.closed = self.closed + 1 end
+  function c:data() return table.concat(self.out) end
+  function c:tick() self.pending = math.max(0, self.pending - SENT_STEP) end
+  function c:reply(s) self.inbuf = self.inbuf .. s end
+  return c
+end
+SETENABLED = 0
 playdate.network = {
-  setEnabled = function(_, cb) cb(nil) end,
+  setEnabled = function(_, cb) SETENABLED = SETENABLED + 1; if cb then cb(nil) end end,
   http = { new = function(server, port, ssl) local c = newConn(server, port, ssl); HTTP.conns[#HTTP.conns + 1] = c; return c end },
+  tcp = { new = function(server, port, ssl)
+    if TCP.newFails then return nil, "nein" end
+    local c = newTcp(server, port, ssl); TCP.conns[#TCP.conns + 1] = c; return c end },
 }
 
 -- Dateien im Speicher
@@ -98,6 +123,7 @@ Config.maxRecordSeconds, Config.step, Config.signed = 30, 5, false
 def env(lua):  # noqa: F811
     lua.rt.execute(EXTRA)
     lua.rt.execute((SRC / "recorder.lua").read_text(encoding="utf-8"))
+    lua.rt.execute((SRC / "netztest.lua").read_text(encoding="utf-8"))
     return lua
 
 
@@ -184,7 +210,9 @@ def drive(env, have="[]", put_status=(), done_status=()):
         if len(g.CALLS) == n:
             break
         call = g.CALLS[len(g.CALLS)]
-        if call.method == "GET":
+        if call.path == "/rec/diag":
+            call.cb(True, 200, "{}")
+        elif call.method == "GET":
             call.cb(True, 200, json.dumps({"have": json.loads(have), "status": "uploading"}))
         elif call.method == "PUT":
             st = puts.pop(0) if puts else 200
@@ -210,15 +238,19 @@ def test_recording_goes_in_one_request_with_diag(env):
     assert [g.CALLS[i].method for i in range(1, len(g.CALLS) + 1)] == ["GET", "PUT", "POST"]
     assert g.CALLS[2].path == "/rec/r1/chunk/0" and meta["chunks"] == 1 and meta["rate"] == 8820
     c = meta["client"]
-    assert c["chunks"] == 1 and c["kb"] == 259 and c["chunk_kb"] == 258 and c["up_ms"] == 1000 and c["fails"] == 0
-    assert all(isinstance(v, int) for v in c.values()) and len(c) <= 8
+    assert c["kb"] == 259 and c["up_ms"] == 1000 and c["fails"] == 0 and "chunks" not in c
+    # Spec 048: Anfragen, KB/s × 10 (265000 B in 1000 ms = 258,7 KB/s), Aufbau (GET ohne Zeit), Weg
+    assert c["req"] == 1 and c["kbps"] == 2587 and c["conn_ms"] == 0 and c["weg"] == "http"
+    assert len(c) <= 8 and all(re.fullmatch(r"[a-z_][a-z0-9_]{0,15}", k) for k in c)
+    assert all(isinstance(v, int) and not isinstance(v, bool) for k, v in c.items() if k != "weg")
     assert len(g.Outbox["items"]) == 0 and g.FILES["rec/r1.raw"] is None
     assert g.Outbox.status("r1").state == "done"
 
 
-@pytest.mark.parametrize("size,parts", [(None, [8192, 8192, 3616]), (32768, [20000])])
+@pytest.mark.parametrize("size,parts", [(None, [20000]), (32768, [20000])])
 def test_legacy_items_upload_unchanged(env, size, parts):
-    """Einträge aus 0.5 (ohne size = 8 KB) und aus dem ersten Stand von 0.6 (32 KB) laden wie gespeichert."""
+    """Einträge aus 0.5 (ohne size = 8 KB) und aus dem ersten Stand von 0.6 (32 KB): Spec 048 schickt den
+    ganzen Rest in einem Chunk."""
     g = env.globals()
     g.FILES["rec/old.raw"] = "y" * 20000
     entry = {"kind": "rec", "id": "old", "chunks": 3 if size is None else 1, "rate": 8820, "bytes": 20000}
@@ -254,14 +286,22 @@ def test_file_kept_until_done_confirmed_retry_with_backoff_and_restart(env):
     assert len(g.CALLS) == 2                               # Pause läuft noch
     g.NOW = 2000
     g.Outbox.update()
+    assert g.SETENABLED == 1                               # Spec 048: WLAN vor dem neuen Versuch an
     g.CALLS[3].cb(True, 200, "{}")                         # PUT geht durch
     g.Outbox.update()
-    g.CALLS[4].cb(False, 503, "")                          # done scheitert (Server)
+    diag = g.CALLS[4]                                      # Spec 048: Fehler-Diagnose, sobald Netz da ist
+    assert diag.path == "/rec/diag"
+    d = json.loads(diag.body)
+    assert d["why"] == "upload_fail" and d["status"] == 0 and d["kb"] == 5 and d["try"] == 1 and len(d) <= 8
+    diag.cb(True, 200, "{}")
+    g.Outbox.update()
+    assert g.CALLS[5].path == "/rec/k1/done"
+    g.CALLS[5].cb(False, 503, "")                          # done scheitert (Server)
     assert g.Outbox.retryAt == 2000 + 2000 and g.Outbox.backoff == 4   # PUT ging durch: Pause wieder kurz
     assert g.FILES["rec/k1.raw"] is not None and g.Outbox.status("k1").state == "later"
     g.NOW = 6000
     g.Outbox.update()
-    g.CALLS[5].cb(False, 400, "")                          # auch ein 4xx auf done löscht nichts
+    g.CALLS[6].cb(False, 400, "")                          # auch ein 4xx auf done löscht nichts
     assert g.FILES["rec/k1.raw"] is not None and len(g.Outbox["items"]) == 1
     # Neustart: Eintrag aus dem datastore, Stand beim Server neu abfragen
     g.Outbox["items"] = env.table_from([])
@@ -269,23 +309,34 @@ def test_file_kept_until_done_confirmed_retry_with_backoff_and_restart(env):
     item = g.Outbox["items"][1]
     assert item.id == "k1" and item.next is None and item.size == 5000
     g.Outbox.retryAt = 0
+    g.Outbox.backoff = 2
     g.Outbox.update()
-    assert g.CALLS[6].method == "GET"
-    g.CALLS[6].cb(True, 200, json.dumps({"have": [0], "status": "uploading"}))
+    assert g.CALLS[7].method == "GET"
+    g.CALLS[7].cb(True, 200, json.dumps({"have": [0], "status": "uploading"}))
     g.Outbox.update()
-    assert g.CALLS[7].path == "/rec/k1/done"
-    g.CALLS[7].cb(True, 200, "{}")
+    assert g.CALLS[8].path == "/rec/k1/done"
+    g.CALLS[8].cb(True, 200, "{}")
     assert g.FILES["rec/k1.raw"] is None and len(g.Outbox["items"]) == 0
 
 
 def test_missing_file_does_not_block_buffer(env):
     g = capture(env)
     g.Outbox.addRecording("weg", 100, 8820)
+    g.Outbox.addRecording("weg2", 100, 8820)
+    g.FILES["rec/weg2.raw"] = "w" * 100
     g.Outbox.addChoice(5, "ja")
     g.Outbox.update()
+    assert g.CALLS[1].path == "/interaction"              # Spec 048: Interaktionen vor Aufnahmen
+    g.CALLS[1].cb(True, 200, "{}")
+    g.Outbox.update()                                      # neueste Aufnahme zuerst: weg2
+    assert g.CALLS[2].path == "/rec/weg2"
+    g.FILES["rec/weg2.raw"] = None
+    g.CALLS[2].cb(False, 0, None)
+    g.Outbox.retryAt = 0
+    g.Outbox.update()                                      # weg2 fehlt jetzt: raus, Puffer läuft weiter
     assert len(g.Outbox["items"]) == 1 and g.Outbox.info == "Aufnahme fehlt"
     g.Outbox.update()
-    assert g.CALLS[1].path == "/interaction"
+    assert len(g.Outbox["items"]) == 0
 
 
 def test_recover_after_crash(env):
@@ -321,11 +372,15 @@ def test_inbox_polls_rarely_while_recording_waits(env):
     g.Inbox.update()
     assert polls() == 2                                  # ohne Aufnahme alle 5 s
     g.Outbox.addRecording("r2", 1000, 8820)
-    for t in (12000, 20000, 35000):
+    g.NOW = 7000
+    g.Inbox.update()
+    assert polls() == 2                                  # Spec 048: Aufnahme will senden → Inbox wartet
+    g.Outbox.retryAt = 10 ** 6                           # Pause nach einem Fehler: Inbox darf wieder
+    for t in (12000, 20000, 30000):
         g.NOW = t
         g.Inbox.update()
-    assert polls() == 2                                  # Upload wartet: höchstens alle 30 s
-    g.NOW = 36001
+    assert polls() == 2                                  # Upload wartet: höchstens alle 25 s (Spec 048)
+    g.NOW = 31001
     g.Inbox.update()
     assert polls() == 3
     g.Inbox.nextPoll = 0                                 # erzwungener Abruf geht immer
@@ -374,7 +429,11 @@ def app(env):
     run(env, """
       import = function() end
       playdate.timer = { updateTimers = function() end, performAfterDelay = function() end }
-      playdate.getSystemMenu = function() return { addMenuItem = function() end } end
+      MENU = {}
+      playdate.getSystemMenu = function() return {
+        addMenuItem = function(_, title, cb) MENU[#MENU + 1] = { title = title, cb = cb } end,
+        addCheckmarkMenuItem = function(_, title, v, cb) MENU[#MENU + 1] = { title = title, cb = cb } end,
+      } end
       playdate.getCrankChange = function() return 0 end
       playdate.keyboard = { isVisible = function() return false end, left = function() return 200 end }
       playdate.datastore.write({ host = "example.invalid", port = 443, ssl = true, token = "pkd_test" }, "settings")
@@ -496,9 +555,10 @@ def until(app, method):
     for _ in range(5):
         g.playdate.update()
         last = g.CALLS[len(g.CALLS)] if len(g.CALLS) else None
-        if last and last.method == method and not last.path.startswith("/inbox") and g.Net.busy:
+        probe = last and last.path == "/rec/probe?n=0"          # Spec 048: Vorwärmen
+        if last and last.method == method and not last.path.startswith("/inbox") and not probe and g.Net.busy:
             return last
-        if last and last.path.startswith("/inbox") and g.Net.busy:
+        if last and (last.path.startswith("/inbox") or last.path == "/rec/probe?n=0") and g.Net.busy:
             answer(app, True, 200, json.dumps({"cards": [], "next": 0}),
                    app.table_from({"x-pdc-format": "tiles-1"}))
     raise AssertionError(method)

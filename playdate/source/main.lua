@@ -8,13 +8,16 @@
 -- Rückfall für alte Server ohne tiles-1 (bis Paket G): renderer.lua mit Overlay „Aktionen“,
 -- ◀ ▶ = Karten blättern (Spec 012, Kurbel mit Rastung Spec 028 A).
 -- Ohne Schlüssel zuerst die Kopplung am Gerät (Spec 037): Adresse eingeben, Code auf /karten/ bestätigen.
--- Systemmenü: „Neu koppeln“, „Server ändern“.
+-- Systemmenü: „Neu koppeln“, „Server ändern“, „Netztest“ (Spec 048; das SDK erlaubt höchstens drei
+-- eigene Einträge, deshalb schaltet A im Ergebnis des Netztests den Upload über TCP um).
 
 import "CoreLibs/graphics"
 import "CoreLibs/timer"
 import "CoreLibs/keyboard"
 import "settings"   -- statt import "config": pdc bricht bei fehlenden Imports ab (Spec 037)
 import "net"
+import "nettcp"     -- Spec 048: Upload über die TCP-API mit echtem Fortschritt
+import "netztest"   -- Spec 048: Netztest aus dem Systemmenü
 import "pairing"
 import "recorder"
 import "outbox"
@@ -133,6 +136,7 @@ end
 -- A wählt nur noch (Spec 047): beim Loslassen aktivieren, während der Aufnahme nichts
 function playdate.AButtonUp()
   if Pairing.active then Pairing.onA(); return end
+  if Netztest.active then Netztest.onA(); View.dirty = true; return end
   if Recorder.recording then return end
   if tileMode() then View.activate() else activate() end
 end
@@ -142,6 +146,12 @@ end
 -- beim Loslassen das oberste Fenster.
 function playdate.BButtonDown()
   if Pairing.active then return end
+  if Netztest.active then         -- Netztest schließen bzw. abbrechen
+    Netztest.close()
+    View.dirty = true
+    bDownAt, bStarted = nil, false
+    return
+  end
   if Recorder.recording then
     Recorder.stop()            -- Fenster bleibt und zeigt das Senden
     bDownAt, bStarted = nil, false
@@ -166,7 +176,7 @@ end
 
 -- Aus playdate.update: recordToSample darf hier nach der Mikrofon-Erlaubnis fragen (nicht im Tasten-Callback)
 local function buttonHold()
-  if not bDownAt or bStarted or Pairing.active then return end
+  if not bDownAt or bStarted or Pairing.active or Netztest.active then return end
   if playdate.getCurrentTimeMilliseconds() - bDownAt >= HOLD_MS then
     bStarted = true
     Recorder.start()
@@ -203,7 +213,15 @@ local function recState()
     w.text, w.run, w.fill = "verbinde …", t // 150, nil
   elseif st.state == "send" then
     local read, total, status = Net.progress()
-    if total and st.body and total == st.body and read and read > 0 and (status == nil or status == 0) then
+    local p, sent, all = nil, nil, nil
+    if st.tcp then p, sent, all = NetTcp.progress() end
+    if p then   -- Spec 048: TCP-API, echter Fortschritt aus getSentBytesPending
+      w.fill = p
+      w.text = string.format("TCP %d%% · %d/%d KB", math.floor(p * 100), math.ceil(sent / 1024), math.ceil(all / 1024))
+    elseif st.tcp then
+      w.fill, w.run = nil, t // 150
+      w.text = "TCP: verbinde …"
+    elseif total and st.body and total == st.body and read and read > 0 and (status == nil or status == 0) then
       w.fill = read / total
       w.text = string.format("sende %d/%d KB", math.ceil(read / 1024), kb)
     else
@@ -300,6 +318,9 @@ local function init()
   local menu = playdate.getSystemMenu()
   menu:addMenuItem("Neu koppeln", function() repair(false) end)
   menu:addMenuItem("Server ändern", function() repair(true) end)
+  menu:addMenuItem("Netztest", function()
+    if not Recorder.recording and Netztest.start() then View.dirty = true end
+  end)
   Net.init()
   if not Settings.paired() then Pairing.begin(false) end
 end
@@ -307,6 +328,7 @@ end
 function playdate.update()
   playdate.timer.updateTimers()
   Net.update()
+  NetTcp.update()
   buttonHold()
   Recorder.update()
   if Pairing.active then
@@ -314,12 +336,16 @@ function playdate.update()
     Pairing.draw()
     return
   end
-  if not Recorder.recording then
+  Netztest.update()
+  -- Spec 048: Vorwärmen. Während der Aufnahme und dem Herunterrechnen Verbindung aufbauen und warm halten,
+  -- damit nach dem Ende sofort gesendet wird (Bewertung in specs/048-playdate-netz/spec.md)
+  if (Recorder.recording or Recorder.processing) and not Netztest.running and Settings.paired() then Net.keepWarm() end
+  if not Recorder.recording and not Netztest.running then
     Inbox.update()    -- zuerst: wenn fällig, bekommt der Abruf die Leitung (Spec 047, sonst gewinnt der Upload)
     Outbox.update()
   end
   crank()
-  local rec = recState()
+  local rec = Netztest.active and Netztest.window() or recState()
   if tileMode() then
     View.update(footer(), rec)
     return
