@@ -3,6 +3,8 @@
 -- A = Fokusziel aktivieren (abhaken, wieder offen, wählen), ▲ ▼ und Kurbel = Fokus (läuft um),
 -- hohe Fenster scrollen. B kurz = Fenster schließen. B halten (0,4 s) = Aufnahme starten; sie läuft
 -- nach dem Loslassen weiter, B noch einmal beendet sie und stellt sie in den Puffer (Spec 047).
+-- Danach zeigt dasselbe Fenster das Senden, bis der Server bestätigt oder es scheitert; B schließt es
+-- jederzeit, gesendet wird trotzdem.
 -- Rückfall für alte Server ohne tiles-1 (bis Paket G): renderer.lua mit Overlay „Aktionen“,
 -- ◀ ▶ = Karten blättern (Spec 012, Kurbel mit Rastung Spec 028 A).
 -- Ohne Schlüssel zuerst die Kopplung am Gerät (Spec 037): Adresse eingeben, Code auf /karten/ bestätigen.
@@ -31,6 +33,9 @@ local layout = { focusables = {}, focusY = {}, actions = {}, contentHeight = 0 }
 local pendingByCard = {}  -- Karten-ID → {Eintrags-ID → "check"|"uncheck"} (vorgemerkt, Spec 006)
 local bDownAt = nil       -- B gedrückt seit (ms); nil = nicht gedrückt bzw. schon verbraucht
 local bStarted = false    -- dieser Druck hat die Aufnahme gestartet
+local upWin = false       -- Fenster „Aufnahme“/„Senden“ offen (Spec 047)
+local closeAt = nil       -- Fenster schließt dann von selbst (nach „bestätigt“ bzw. „wird später gesendet“)
+local DONE_MS <const>, LATER_MS <const> = 2000, 3000   -- so lange stehen „bestätigt“ bzw. „wird später gesendet“
 local crankAcc = 0
 
 local function current() return Inbox.cards[index] end
@@ -138,7 +143,13 @@ end
 function playdate.BButtonDown()
   if Pairing.active then return end
   if Recorder.recording then
-    Recorder.stop()
+    Recorder.stop()            -- Fenster bleibt und zeigt das Senden
+    bDownAt, bStarted = nil, false
+    return
+  end
+  if upWin then                -- Fenster „Senden“ schließen, der Upload läuft weiter
+    upWin = false
+    View.dirty = true
     bDownAt, bStarted = nil, false
     return
   end
@@ -159,13 +170,54 @@ local function buttonHold()
   if playdate.getCurrentTimeMilliseconds() - bDownAt >= HOLD_MS then
     bStarted = true
     Recorder.start()
+    upWin, closeAt = Recorder.recording, nil
     View.dirty = true
   end
 end
 
+-- Inhalt des Fensters (View.recRaster): Aufnahme mit Pegel, danach die Phasen des Sendens.
+-- Einen echten Fortschritt zeigt der Balken nur, wenn http:getProgress während des Sendens die Größe
+-- des Körpers als Gesamt meldet (laut SDK-Doku zählt es nur die Antwort; auf Hardware prüfen).
+-- Sonst läuft ein Block durch den Balken: Zeichen „es tut sich was“, kein Prozentwert.
+local HINT_SEND <const> = "B: schließen, sendet weiter"
 local function recState()
-  if not Recorder.recording then return nil end
-  return { s = Recorder.seconds(), max = Config.maxRecordSeconds, level = Recorder.level() }
+  local t = playdate.getCurrentTimeMilliseconds()
+  if Recorder.recording then
+    return { title = "Aufnahme", info = string.format("%d / %d s", math.floor(Recorder.seconds()), Config.maxRecordSeconds),
+             fill = Recorder.level(), text = "B: beenden und senden" }
+  end
+  if not upWin then return nil end
+  if closeAt and t >= closeAt then upWin = false; View.dirty = true; return nil end
+  if Recorder.processing then
+    return { title = "Senden", text = "verarbeite Aufnahme …", run = t // 150, hint = HINT_SEND }
+  end
+  local st = Outbox.status(Recorder.lastId)
+  if not st then upWin = false; View.dirty = true; return nil end
+  local kb = math.ceil((st.bytes or 0) / 1024)
+  local w = { title = "Senden", info = string.format("%d KB", kb), hint = HINT_SEND, fill = 0 }
+  local age = t - st.at
+  if st.state == "done" or st.state == "later" then closeAt = closeAt or (st.at + (st.state == "done" and DONE_MS or LATER_MS)) end
+  if st.state == "queued" then
+    w.text = "wartet auf Senden …"
+  elseif st.state == "connect" then
+    w.text, w.run, w.fill = "verbinde …", t // 150, nil
+  elseif st.state == "send" then
+    local read, total, status = Net.progress()
+    if total and st.body and total == st.body and read and read > 0 and (status == nil or status == 0) then
+      w.fill = read / total
+      w.text = string.format("sende %d/%d KB", math.ceil(read / 1024), kb)
+    else
+      w.fill, w.run = nil, t // 150
+      w.text = string.format("sende %d KB … %d s", kb, age // 1000)
+    end
+  elseif st.state == "confirm" then
+    w.text, w.fill = "warte auf Bestätigung …", 1
+  elseif st.state == "done" then
+    w.text, w.fill = "bestätigt", 1
+  else   -- later
+    w.text = "wird später gesendet"
+  end
+  return w
 end
 local function legacy() return not Pairing.active and not tileMode() end
 function playdate.leftButtonDown() if legacy() and not state.actions then show(index - 1) end end
@@ -199,7 +251,8 @@ local function footer()
   local waitText = wait > 0 and string.format("%d warten", wait) or nil
   local sent, total = Outbox.progress()
   if sent then
-    local s = string.format("sende %d/%d KB", math.ceil(sent / 1024), math.ceil(total / 1024))
+    local s = sent == 0 and string.format("sende %d KB", math.ceil(total / 1024))
+      or string.format("sende %d/%d KB", math.ceil(sent / 1024), math.ceil(total / 1024))
     return waitText and (s .. " · " .. waitText) or s
   end
   if Outbox.pending() > 0 then
@@ -239,6 +292,7 @@ local function init()
   math.randomseed(playdate.getSecondsSinceEpoch())
   Settings.load()
   Outbox.load()
+  Recorder.recover()   -- Spec 047: nach einem Absturz liegengebliebene Aufnahmen wieder in den Puffer
   Inbox.load()
   if not Tiles.load() then print("Tiles: " .. tostring(Tiles.error)) end
   Inbox.wantTiles = Tiles.ready

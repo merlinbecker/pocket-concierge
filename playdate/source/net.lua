@@ -85,7 +85,7 @@ function Net.request(method, path, body, cb, extra)
   local headers = {}
   if Config.token then headers["X-Token"] = Config.token end
   for k, v in pairs(extra or {}) do headers[k] = v end
-  local req = { started = now() }
+  local req = { started = now(), conn = conn }
   current = req
   local function finish(ok)
     if current ~= req then return end   -- schon abgeschlossen (z. B. Wächter) oder Callback einer älteren Anfrage
@@ -128,6 +128,17 @@ function Net.request(method, path, body, cb, extra)
   end
   if not ok then req.fail(e) end
   return true
+end
+
+-- Fortschritt der laufenden Anfrage aus http:getProgress (gelesen, gesamt) und der Status.
+-- Laut SDK-Doku zählt getProgress nur die Antwort des Servers („bytes already read … total bytes the
+-- server plans to send“); ob es während des Sendens etwas über den Upload sagt, prüft erst die Hardware.
+function Net.progress()
+  local c = current and current.conn
+  if not c or not c.getProgress then return nil end
+  local ok, read, total = pcall(c.getProgress, c)
+  if not ok then return nil end
+  return read, total, c:getResponseStatus()
 end
 
 -- Jeden Frame: bleibt eine Anfrage ohne jeden Callback hängen, gilt sie als gescheitert

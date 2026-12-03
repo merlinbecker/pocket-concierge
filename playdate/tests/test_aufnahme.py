@@ -52,6 +52,15 @@ playdate.file = {
   exists = function(p) return FILES[p] ~= nil end,
   mkdir = function() end,
   delete = function(p) FILES[p] = nil end,
+  listFiles = function(dir)
+    local out = {}
+    for p in pairs(FILES) do
+      local name = p:match("^" .. dir .. "/(.+)$")
+      if name then out[#out + 1] = name end
+    end
+    table.sort(out)
+    return out
+  end,
   getSize = function(p) return #(FILES[p] or "") end,
   open = function(p, mode)
     if mode == 1 and not FILES[p] then return nil end
@@ -152,7 +161,7 @@ def test_connection_dropped_after_error_close_idle_and_watchdog(env):
     assert g.Net.lastError == "Zeitüberschreitung"
 
 
-# ---------- Chunks und Diagnose (outbox.lua) ----------
+# ---------- Senden am Stück, alte Einträge, Diagnose (outbox.lua) ----------
 
 def capture(env):
     run(env, """
@@ -162,12 +171,15 @@ def capture(env):
     return env.globals()
 
 
-def drive(env, have="[]"):
-    """Outbox bis zum Ende fahren; liefert (Chunk-Längen, done-Meta)."""
+def drive(env, have="[]", put_status=(), done_status=()):
+    """Outbox bis zum Ende fahren; liefert (Chunk-Längen, done-Meta). put_status/done_status: Antworten
+    der ersten PUTs bzw. dones (danach 200); die Pause nach Fehlern wird übersprungen."""
     g = capture(env)
+    puts, dones = list(put_status), list(done_status)
     sizes, meta = [], None
-    for _ in range(20):
+    for _ in range(40):
         n = len(g.CALLS)
+        g.Outbox.retryAt = 0
         g.Outbox.update()
         if len(g.CALLS) == n:
             break
@@ -175,38 +187,124 @@ def drive(env, have="[]"):
         if call.method == "GET":
             call.cb(True, 200, json.dumps({"have": json.loads(have), "status": "uploading"}))
         elif call.method == "PUT":
-            sizes.append(len(call.body))
+            st = puts.pop(0) if puts else 200
+            if st == 200:
+                sizes.append(len(call.body))
             g.NOW = g.NOW + 1000
-            call.cb(True, 200, "{}")
+            call.cb(st == 200, st, "{}")
         else:
             meta = json.loads(call.body)
-            call.cb(True, 200, "{}")
+            st = dones.pop(0) if dones else 200
+            call.cb(st == 200, st, "{}")
     return sizes, meta
 
 
-def test_chunks_32k_and_diag(env):
+def test_recording_goes_in_one_request_with_diag(env):
     g = env.globals()
-    g.FILES["rec/r1.raw"] = "x" * 70000
-    g.Outbox.addRecording("r1", 70000, 8820)
+    g.FILES["rec/r1.raw"] = "x" * 265000
+    g.Outbox.addRecording("r1", 265000, 8820)
     item = g.Outbox["items"][1]
-    assert item.chunks == 3 and item.size == 32768
+    assert item.chunks == 1 and item.size == 265000
     sizes, meta = drive(env)
-    assert sizes == [32768, 32768, 70000 - 65536]
-    assert meta["chunks"] == 3 and meta["rate"] == 8820
+    assert sizes == [265000]                              # ein PUT /chunk/0 mit allem
+    assert [g.CALLS[i].method for i in range(1, len(g.CALLS) + 1)] == ["GET", "PUT", "POST"]
+    assert g.CALLS[2].path == "/rec/r1/chunk/0" and meta["chunks"] == 1 and meta["rate"] == 8820
     c = meta["client"]
-    assert c["chunks"] == 3 and c["kb"] == 69 and c["chunk_kb"] == 32 and c["up_ms"] == 3000 and c["fails"] == 0
+    assert c["chunks"] == 1 and c["kb"] == 259 and c["chunk_kb"] == 258 and c["up_ms"] == 1000 and c["fails"] == 0
     assert all(isinstance(v, int) for v in c.values()) and len(c) <= 8
     assert len(g.Outbox["items"]) == 0 and g.FILES["rec/r1.raw"] is None
+    assert g.Outbox.status("r1").state == "done"
 
 
-def test_legacy_item_uploads_with_8k(env):
+@pytest.mark.parametrize("size,parts", [(None, [8192, 8192, 3616]), (32768, [20000])])
+def test_legacy_items_upload_unchanged(env, size, parts):
+    """Einträge aus 0.5 (ohne size = 8 KB) und aus dem ersten Stand von 0.6 (32 KB) laden wie gespeichert."""
     g = env.globals()
     g.FILES["rec/old.raw"] = "y" * 20000
-    g.Outbox["items"] = env.table_from([env.table_from(
-        {"kind": "rec", "id": "old", "chunks": 3, "rate": 8820, "bytes": 20000})])  # aus Version 0.5 (ohne size)
-    sizes, meta = drive(env, have="[0]")
-    assert sizes == [8192, 20000 - 16384]               # Chunk 0 hatte der Server schon
-    assert meta["chunks"] == 3 and meta["client"]["chunk_kb"] == 8
+    entry = {"kind": "rec", "id": "old", "chunks": 3 if size is None else 1, "rate": 8820, "bytes": 20000}
+    if size:
+        entry["size"] = size
+    g.Outbox["items"] = env.table_from([env.table_from(entry)])
+    sizes, meta = drive(env)
+    assert sizes == parts and meta["chunks"] == len(parts)
+    assert g.FILES["rec/old.raw"] is None
+
+
+def test_413_from_old_server_splits_into_32k(env):
+    g = env.globals()
+    g.FILES["rec/big.raw"] = "z" * 70000
+    g.Outbox.addRecording("big", 70000, 8820)
+    sizes, meta = drive(env, put_status=[413])
+    assert sizes == [32768, 32768, 70000 - 65536] and meta["chunks"] == 3
+
+
+def test_file_kept_until_done_confirmed_retry_with_backoff_and_restart(env):
+    """Spec 047: RAW und Eintrag erst nach done mit 2xx weg; Fehlschläge mit wachsender Pause neu;
+    der Eintrag steht im datastore und lädt nach einem Neustart weiter."""
+    g = capture(env)
+    g.FILES["rec/k1.raw"] = "k" * 5000
+    g.Outbox.addRecording("k1", 5000, 8820)
+    g.Outbox.update()
+    g.CALLS[1].cb(True, 200, json.dumps({"have": [], "status": "uploading"}))
+    g.Outbox.update()
+    g.CALLS[2].cb(False, 0, None)                          # PUT scheitert: Netz weg
+    assert g.Outbox.retryAt == 2000 and g.Outbox.backoff == 4
+    assert g.FILES["rec/k1.raw"] is not None and len(g.Outbox["items"]) == 1
+    g.Outbox.update()
+    assert len(g.CALLS) == 2                               # Pause läuft noch
+    g.NOW = 2000
+    g.Outbox.update()
+    g.CALLS[3].cb(True, 200, "{}")                         # PUT geht durch
+    g.Outbox.update()
+    g.CALLS[4].cb(False, 503, "")                          # done scheitert (Server)
+    assert g.Outbox.retryAt == 2000 + 2000 and g.Outbox.backoff == 4   # PUT ging durch: Pause wieder kurz
+    assert g.FILES["rec/k1.raw"] is not None and g.Outbox.status("k1").state == "later"
+    g.NOW = 6000
+    g.Outbox.update()
+    g.CALLS[5].cb(False, 400, "")                          # auch ein 4xx auf done löscht nichts
+    assert g.FILES["rec/k1.raw"] is not None and len(g.Outbox["items"]) == 1
+    # Neustart: Eintrag aus dem datastore, Stand beim Server neu abfragen
+    g.Outbox["items"] = env.table_from([])
+    g.Outbox.load()
+    item = g.Outbox["items"][1]
+    assert item.id == "k1" and item.next is None and item.size == 5000
+    g.Outbox.retryAt = 0
+    g.Outbox.update()
+    assert g.CALLS[6].method == "GET"
+    g.CALLS[6].cb(True, 200, json.dumps({"have": [0], "status": "uploading"}))
+    g.Outbox.update()
+    assert g.CALLS[7].path == "/rec/k1/done"
+    g.CALLS[7].cb(True, 200, "{}")
+    assert g.FILES["rec/k1.raw"] is None and len(g.Outbox["items"]) == 0
+
+
+def test_missing_file_does_not_block_buffer(env):
+    g = capture(env)
+    g.Outbox.addRecording("weg", 100, 8820)
+    g.Outbox.addChoice(5, "ja")
+    g.Outbox.update()
+    assert len(g.Outbox["items"]) == 1 and g.Outbox.info == "Aufnahme fehlt"
+    g.Outbox.update()
+    assert g.CALLS[1].path == "/interaction"
+
+
+def test_recover_after_crash(env):
+    """Nach einem Absturz: WAV ohne Eintrag wird neu verarbeitet, RAW ohne Eintrag kommt in den Puffer,
+    ein WAV neben einem schon gepufferten RAW fällt weg."""
+    g = env.globals()
+    run(env, 'FILES["rec/a1.wav"] = string.rep("H", 44) .. string.rep(string.char(130), 50)')
+    g.FILES["rec/a1.raw"] = "halb"
+    g.FILES["rec/b2.raw"] = "r" * 300
+    g.FILES["rec/c3.raw"] = "c" * 10
+    g.FILES["rec/c3.wav"] = "H" * 44
+    g.Outbox.addRecording("c3", 10, 8820)
+    assert g.Recorder.recover() == 2
+    while g.Recorder.processing:
+        g.Recorder.update()
+    ids = sorted(g.Outbox["items"][i].id for i in range(1, len(g.Outbox["items"]) + 1))
+    assert ids == ["a1", "b2", "c3"]
+    assert env.rt.eval('FILES["rec/a1.raw"] == string.rep(string.char(130), 10)') is True
+    assert g.FILES["rec/a1.wav"] is None and g.FILES["rec/c3.wav"] is None
 
 
 # ---------- Inbox pausiert während des Uploads ----------
@@ -327,7 +425,7 @@ def test_b_hold_records_latched_overlay_and_b_ends(app):
     assert data[30 + 2:30 + 2 + len(title)] == title
     secs = [g.Tiles.index(i | 0x1000) for i in app.from_lua(g.Tiles.text("3 / 30 s"))]
     assert data[60 - 2 - len(secs):58] == secs
-    # B beendet: Aufnahme in den Puffer, Fenster weg
+    # B beendet: Aufnahme in den Puffer, Fenster bleibt und zeigt das Senden
     g.playdate.BButtonDown()
     assert g.Recorder.recording is False and g.MIC.listening is False
     g.playdate.BButtonUp()
@@ -335,13 +433,134 @@ def test_b_hold_records_latched_overlay_and_b_ends(app):
         g.playdate.update()
     assert g.Outbox.hasRecording() is True
     assert g.Outbox["items"][1].bytes == 100              # 500 Bytes / 5
+    assert window(app) is not None
+
+
+def window(app):
+    """Tiles des Fensters „Aufnahme“/„Senden“ nach einem neuen Zeichnen, None wenn es zu ist."""
+    g = app.globals()
     n = len(g.FAKE.last)
     g.View.dirty = True
     g.playdate.update()
-    assert all(g.FAKE.last[i].w != 30 for i in range(n + 1, len(g.FAKE.last) + 1))
+    wins = [g.FAKE.last[i] for i in range(n + 1, len(g.FAKE.last) + 1) if g.FAKE.last[i].w == 30]
+    return app.from_lua(wins[-1].data) if wins else None
 
 
-def test_max_length_closes_overlay(app):
+def glyph_count(app, data, name):
+    g = app.globals()
+    return data.count(g.Tiles.index(g.Tiles.glyph(name)))
+
+
+def text_in(app, data, row, s, inv=False):
+    g = app.globals()
+    ids = [g.Tiles.index(i | (0x1000 if inv else 0)) for i in app.from_lua(g.Tiles.text(s))]
+    line = data[row * 30:(row + 1) * 30]
+    return any(line[k:k + len(ids)] == ids for k in range(31 - len(ids)))
+
+
+def record(app, start=0):
+    """Aufnahme mit B halten und B beenden; danach Net durch eine Attrappe ersetzt (CALLS, PROG_*)."""
+    g = app.globals()
+    run(app, """
+      CALLS = {}
+      PROG_READ, PROG_TOTAL = nil, nil
+      Net.request = function(method, path, body, cb)
+        if Net.busy then return false end
+        CALLS[#CALLS + 1] = {method = method, path = path, len = body and #body or 0, cb = cb}; Net.busy = true; return true
+      end
+      Net.progress = function() return PROG_READ, PROG_TOTAL, nil end
+    """)
+    g.Net.busy = False
+    g.NOW = start
+    g.playdate.BButtonDown()
+    g.NOW = start + 500
+    g.playdate.update()
+    assert g.Recorder.recording is True
+    g.playdate.BButtonUp()
+    g.playdate.BButtonDown()                              # beendet
+    g.playdate.BButtonUp()
+    while g.Recorder.processing:
+        g.playdate.update()
+    return g
+
+
+def answer(app, *args):
+    g = app.globals()
+    g.Net.busy = False
+    g.CALLS[len(g.CALLS)].cb(*args)
+
+
+def until(app, method):
+    """update(), Inbox-Abrufe beantworten, bis die Outbox eine Anfrage mit method stellt."""
+    g = app.globals()
+    for _ in range(5):
+        g.playdate.update()
+        last = g.CALLS[len(g.CALLS)] if len(g.CALLS) else None
+        if last and last.method == method and not last.path.startswith("/inbox") and g.Net.busy:
+            return last
+        if last and last.path.startswith("/inbox") and g.Net.busy:
+            answer(app, True, 200, json.dumps({"cards": [], "next": 0}),
+                   app.table_from({"x-pdc-format": "tiles-1"}))
+    raise AssertionError(method)
+
+
+def test_send_window_phases_without_upload_progress(app):
+    g = record(app)
+    until(app, "GET")
+    data = window(app)
+    assert text_in(app, data, 3, "verbinde …") and text_in(app, data, 1, "1 KB", inv=True)
+    answer(app, True, 200, json.dumps({"have": [], "status": "uploading"}))
+    put = until(app, "PUT")
+    assert put.path.endswith("/chunk/0") and put.len == 100
+    g.NOW = g.NOW + 4000
+    data = window(app)
+    assert text_in(app, data, 3, "sende 1 KB … 4 s")
+    full, empty = glyph_count(app, data, "bar-8"), glyph_count(app, data, "bar-0")
+    assert full <= 4 and full + empty == 24               # laufender Block, kein Fortschritt
+    answer(app, True, 200, "{}")
+    until(app, "POST")
+    data = window(app)
+    assert text_in(app, data, 3, "warte auf Bestätigung …")
+    answer(app, True, 200, "{}")
+    data = window(app)
+    assert text_in(app, data, 3, "bestätigt") and glyph_count(app, data, "bar-8") == 24
+    g.NOW = g.NOW + 2500
+    assert window(app) is None                            # schließt nach kurzer Zeit von selbst
+
+
+def test_send_window_uses_real_progress_if_sdk_reports_it(app):
+    g = record(app)
+    until(app, "GET")
+    answer(app, True, 200, json.dumps({"have": [], "status": "uploading"}))
+    until(app, "PUT")
+    g.PROG_READ, g.PROG_TOTAL = 50, 100                   # getProgress meldet den Körper: echter Balken
+    data = window(app)
+    assert glyph_count(app, data, "bar-8") == 12 and text_in(app, data, 3, "sende 1/1 KB")
+    g.PROG_READ, g.PROG_TOTAL = 0, 7                      # nur die Antwort: laufender Block, kein Prozentwert
+    data = window(app)
+    assert glyph_count(app, data, "bar-8") <= 4
+
+
+def test_send_window_failure_and_b_closes_while_upload_continues(app):
+    g = record(app)
+    until(app, "GET")
+    answer(app, False, 0, None)                           # GET /rec scheitert
+    data = window(app)
+    assert text_in(app, data, 3, "wird später gesendet")
+    g.NOW = g.NOW + 3500
+    assert window(app) is None
+    assert g.Outbox.hasRecording() is True                # bleibt im Puffer
+    # zweite Aufnahme; Fenster mit B schließen, der Upload läuft weiter
+    g = record(app, start=g.NOW + 1000)
+    assert window(app) is not None
+    g.playdate.BButtonDown()
+    g.playdate.BButtonUp()
+    assert g.Recorder.recording is False and window(app) is None
+    g.Outbox.retryAt = 0
+    until(app, "GET")
+
+
+def test_max_length_ends_recording_window_shows_sending(app):
     g = app.globals()
     g.NOW = 0
     g.playdate.BButtonDown()
@@ -351,5 +570,8 @@ def test_max_length_closes_overlay(app):
     g.NOW = 33000                                         # Höchstdauer plus Puffer überschritten
     g.playdate.update()
     assert g.Recorder.recording is False
-    g.playdate.BButtonUp()                                # Loslassen nach dem Ende: kein Fenster schließen, nichts
+    g.playdate.BButtonUp()                                # Loslassen nach dem Ende: nichts
     assert g.Recorder.recording is False
+    data = window(app)
+    title = [g.Tiles.index(i | 0x1000) for i in app.from_lua(g.Tiles.text("Senden", True))]
+    assert data[32:32 + len(title)] == title

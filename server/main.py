@@ -74,7 +74,8 @@ SITES_FILE = Path(os.environ.get("PDC_SITES_FILE") or "/etc/pocket-concierge/fro
 # Tiles und Schriften (Spec 010): Standard <repo>/assets, einstellbar
 ASSETS_DIR = Path(os.path.expanduser(os.environ.get("PDC_ASSETS_DIR") or
                                      str(Path(__file__).resolve().parent.parent / "assets"))).resolve()
-CHUNK_MAX = 64 * 1024
+# Spec 047: Der Playdate schickt eine Aufnahme am Stück (30 s × 8820 Hz ≈ 265 KB) als Chunk 0
+CHUNK_MAX = 512 * 1024
 BODY_MAX = 64 * 1024
 # R1-Creation (Spec 028 B): statische Seite unter /r1/, Standard <repo>/clients/r1
 R1_DIR = Path(os.path.expanduser(os.environ.get("PDC_R1_DIR") or

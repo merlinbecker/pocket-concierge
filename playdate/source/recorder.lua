@@ -89,9 +89,16 @@ function Recorder.finish(sample)
   Recorder.stopAt = nil
   if snd.micinput.stopListening then pcall(snd.micinput.stopListening) end
   local id = newId()
+  Recorder.lastId = id
   playdate.file.mkdir("rec")
+  sample:save("rec/" .. id .. ".wav")
+  Recorder.process(id)
+end
+
+-- WAV rec/<id>.wav → rec/<id>.raw, dann in den Puffer. Erst danach fällt das WAV weg; bricht die App
+-- vorher ab, findet Recorder.recover() das WAV beim nächsten Start wieder.
+function Recorder.process(id)
   local wavPath = "rec/" .. id .. ".wav"
-  sample:save(wavPath)
   Recorder.processing = coroutine.create(function()
     local f = playdate.file.open(wavPath, playdate.file.kFileRead)
     local size = playdate.file.getSize(wavPath)
@@ -103,9 +110,40 @@ function Recorder.finish(sample)
     local count = Recorder.downsample(data, 45, step, Config.signed,
       function(batch) out:write(string.char(table.unpack(batch))) end, coroutine.yield)
     out:close()
-    playdate.file.delete(wavPath)
     Outbox.addRecording(id, count, math.floor(44100 / step))
+    playdate.file.delete(wavPath)
   end)
+end
+
+-- Spec 047: Nach einem Absturz liegengebliebene Aufnahmen retten. Beim Start aufrufen (nach Outbox.load):
+-- ein WAV ohne Puffer-Eintrag wird neu verarbeitet, ein fertiges RAW ohne Eintrag in den Puffer gestellt.
+-- Rückgabe: Zahl der geretteten Aufnahmen.
+function Recorder.recover()
+  if not playdate.file.listFiles then return 0 end
+  local files = playdate.file.listFiles("rec") or {}
+  local present, n = {}, 0
+  for _, name in ipairs(files) do present[name] = true end
+  for _, name in ipairs(files) do
+    local id, ext = name:match("^([%w]+)%.(%a+)$")
+    if id and ext == "wav" and Outbox.has(id) then
+      playdate.file.delete("rec/" .. name)               -- RAW ist schon im Puffer, WAV nur übrig
+    elseif id and not Outbox.has(id) then
+      if ext == "wav" and not Recorder.processing then
+        playdate.file.delete("rec/" .. id .. ".raw")   -- halb geschrieben: neu erzeugen
+        Recorder.process(id)
+        n = n + 1
+      elseif ext == "raw" and not present[id .. ".wav"] then
+        local bytes = playdate.file.getSize("rec/" .. id .. ".raw") or 0
+        if bytes > 0 then
+          Outbox.addRecording(id, bytes, math.floor(44100 / Config.step))
+          n = n + 1
+        else
+          playdate.file.delete("rec/" .. id .. ".raw")
+        end
+      end
+    end
+  end
+  return n
 end
 
 function Recorder.update()

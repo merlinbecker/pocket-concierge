@@ -59,11 +59,33 @@ local function idleRaster()
   return idle
 end
 
--- Fenster „Aufnahme“ (Spec 047): rec = {s = Sekunden, max = Höchstdauer, level = 0..1}
+-- Fenster „Aufnahme“ bzw. „Senden“ (Spec 047), nur aus Tiles. w = {
+--   title, info (rechts in der Titelzeile), fill = 0..1 (Balken gefüllt: Pegel oder echter Fortschritt)
+--   oder run = Stelle eines laufenden Blocks (nur „es tut sich was“, kein Fortschritt), text, hint }
 local REC_W <const>, REC_H <const> = 30, 6
+local INNER <const> = REC_W - 6     -- Zellen des Balkens
+local RUN <const> = 4               -- Breite des laufenden Blocks
 local INV <const> = 0x1000
 
-function View.recRaster(rec)
+-- Inhalt des Balkens: Achtel je Zelle (fill) bzw. volle Zellen ab run
+local function barCells(w)
+  local cells = {}
+  if w.run then
+    local pos = math.floor(w.run) % (INNER + RUN) - RUN
+    for i = 0, INNER - 1 do cells[i + 1] = (i >= pos and i < pos + RUN) and 8 or 0 end
+  else
+    local eighths = math.floor(INNER * 8 * math.max(0, math.min(1, w.fill or 0)) + 0.5)
+    for i = 0, INNER - 1 do cells[i + 1] = math.max(0, math.min(8, eighths - 8 * i)) end
+  end
+  return cells
+end
+
+-- Schlüssel für „neu zeichnen?“: ändert sich nur mit sichtbarem Inhalt
+function View.recKey(w)
+  return table.concat({ w.title or "", w.info or "", w.text or "", w.hint or "", table.concat(barCells(w), ",") }, "|")
+end
+
+function View.recRaster(w)
   local r = Tiles.raster(REC_W, REC_H)
   local g = Tiles.glyph
   r.t[1], r.t[REC_W] = g("frame-tl"), g("frame-tr")
@@ -78,20 +100,20 @@ function View.recRaster(rec)
   end
   -- Titelzeile invertiert
   for x = 1, REC_W - 2 do r.t[REC_W + x + 1] = INV end
-  Tiles.put(r, 2, 1, Tiles.text("Aufnahme", true), REC_W - 4, true)
-  local secs = string.format("%d / %d s", math.floor(rec.s or 0), math.floor(rec.max or 0))
-  local ids = Tiles.text(secs)
-  Tiles.put(r, REC_W - 2 - #ids, 1, ids, #ids, true)
-  -- Pegelbalken: bar-left, bar-0..bar-8 je Zelle (Achtel), bar-right (wie server/tileraster/window.py)
-  local inner = REC_W - 6
-  local eighths = math.floor(inner * 8 * math.max(0, math.min(1, rec.level or 0)) + 0.5)
-  r.t[2 * REC_W + 3] = g("bar-left")
-  for i = 0, inner - 1 do
-    r.t[2 * REC_W + 4 + i] = g("bar-" .. math.max(0, math.min(8, eighths - 8 * i)))
+  Tiles.put(r, 2, 1, Tiles.text(w.title or "", true), REC_W - 4, true)
+  if w.info then
+    local ids = Tiles.text(w.info)
+    Tiles.put(r, REC_W - 2 - #ids, 1, ids, #ids, true)
   end
-  r.t[2 * REC_W + 4 + inner] = g("bar-right")
-  local hint = Tiles.text("B: beenden und senden")
-  Tiles.put(r, (REC_W - #hint) // 2, 3, hint)
+  -- Balken: bar-left, bar-0..bar-8 je Zelle (Achtel), bar-right (wie server/tileraster/window.py)
+  r.t[2 * REC_W + 3] = g("bar-left")
+  for i, e in ipairs(barCells(w)) do r.t[2 * REC_W + 3 + i] = g("bar-" .. e) end
+  r.t[2 * REC_W + 4 + INNER] = g("bar-right")
+  for y, s in pairs({ [3] = w.text, [4] = w.hint }) do
+    local ids = Tiles.text(s)
+    if #ids > REC_W - 4 then ids = { table.unpack(ids, 1, REC_W - 4) } end
+    Tiles.put(r, (REC_W - #ids) // 2, y, ids)
+  end
   return r
 end
 
@@ -218,14 +240,10 @@ end
 
 function View.hasCards() return View.basis() ~= nil or View.windows()[1] ~= nil end
 
--- Zeichnen bei Änderung; status = Text für das Feld st der Basis, rec = laufende Aufnahme oder nil
+-- Zeichnen bei Änderung; status = Text für das Feld st der Basis, rec = Fenster „Aufnahme“/„Senden“ oder nil
 function View.update(status, rec)
   status = status or ""
-  local key = status
-  if rec then
-    -- neu zeichnen nur bei neuer Sekunde oder anderem Balken (Achtel über 24 Zellen)
-    key = string.format("%s|%d|%d", status, math.floor(rec.s or 0), math.floor((rec.level or 0) * 192 + 0.5))
-  end
+  local key = rec and (status .. "|" .. View.recKey(rec)) or status
   if not View.dirty and key == lastStatus then return false end
   View.dirty, lastStatus = false, key
   local env, sel, isWin = active()

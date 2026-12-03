@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 import wave
 
-CHUNK = 32 * 1024  # wie der Playdate ab 0.6 (Spec 047)
+CHUNK = 512 * 1024  # wie der Playdate ab 0.6: eine Aufnahme am Stück (Spec 047)
 FORMAT = None  # "tiles-1": Hüllen statt Karten anfordern (Spec 042, Vertrag § 3)
 
 

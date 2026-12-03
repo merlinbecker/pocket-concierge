@@ -22,5 +22,17 @@
 
 - [x] T009 `playdate/tests/test_aufnahme.py` (Keep-alive, Fehler, Chunks, alter Eintrag, Inbox-Pause, Mittelwert, Bedienung, Fenster, Höchstdauer); `test_tiles.py` Version 0.6.0/8
 - [x] T010 `playdate/pdxinfo` 0.6.0, buildNumber 8; `playdate/README.md`, `docs/poc-setup.md`, `docs/karten-dsl.md`, `docs/anleitung-karten.md`, `playdate/config.example.lua`
+## Phase 4: Nachtrag 03.12. abends (Senden am Stück, Fenster „Senden“, Speichern bis bestätigt)
+
+- [x] T013 `server/main.py`: `CHUNK_MAX` 512 KB; Test `server/tests/test_r1.py::test_aufnahme_am_stueck`
+- [x] T014 `host/lib/frontdoor.py`: eigene Location `/rec` mit 512k am öffentlichen Geräte-Eingang, Rest 64k; Test `host/tests/test_frontdoor_generator.py`
+- [x] T015 `playdate/source/outbox.lua`: Aufnahme am Stück, 413-Rückfall auf 32 KB, löschen nur nach bestätigtem `done`, fehlendes RAW, `Outbox.status`, `load` gleicht neu ab
+- [x] T016 `playdate/source/recorder.lua`: `Recorder.process`, `Recorder.recover` (WAV/RAW nach Absturz), WAV erst nach dem Puffer-Eintrag löschen
+- [x] T017 `playdate/source/net.lua`, `main.lua`, `view.lua`: `Net.progress` (getProgress), Fenster „Senden“ mit Phasen, laufender Block oder echter Balken, B schließt
+- [x] T018 Tests `playdate/tests/test_aufnahme.py` (am Stück, alte Einträge, 413, Speichern bis bestätigt mit Pause und Neustart, Rettung, Fenster-Phasen, echter Fortschritt, B schließt); `tools/fake_playdate.py` am Stück
+- [x] T019 Spec, Plan, README, Devlog-Absatz
+
+## Offen
+
 - [ ] T011 Hand-Probe auf echtem Gerät: `up_ms` im Journal, Pegelbalken bewegt sich, Mikrofon-Erlaubnis beim ersten Halten, Ton nach dem Mitteln verständlich
 - [x] T012 arc42 11; `specs/README.md`; Devlog (Koordinator)
