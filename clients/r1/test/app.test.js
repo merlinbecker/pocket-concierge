@@ -48,7 +48,7 @@ const day = {
 const base = { id: 7, key: "heute-2026-12-01", ansicht: "basis", r: golden("heute-r1-240x282") };
 const frage = { id: 8, key: "frage-1", job: "j1", ansicht: "fenster", r: golden("frage-r1-240x282") };
 
-async function start({ hash = "", stored = "", events, status = {}, net = { offline: false }, tiles = false } = {}) {
+async function start({ hash = "", stored = "", events, status = {}, net = { offline: false }, tiles = false, mic = null } = {}) {
   events = events || (tiles ? [base] : [day]);
   const headers = { get: (k) => (tiles && k.toLowerCase() === "x-pdc-format" ? "tiles-1" : null) };
   const calls = [];
@@ -110,7 +110,10 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
   };
   // Mikrofon-Attrappe: 48 kHz, jeder Block 4096 Samples
   const audio = { proc: null };
-  sandbox.navigator = { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } };
+  // mic: optional { wait: true } → getUserMedia hängt, bis der Test mic.open() aufruft (R1 öffnet das Mikrofon langsam)
+  sandbox.navigator = { mediaDevices: { getUserMedia: () => (mic && mic.wait
+    ? new Promise((res) => { mic.open = () => res({ getTracks: () => [{ stop() {} }] }); })
+    : Promise.resolve({ getTracks: () => [{ stop() {} }] })) } };
   sandbox.AudioContext = class {
     constructor() { this.sampleRate = 48000; this.destination = {}; }
     createMediaStreamSource() { return { connect() {} }; }
@@ -132,7 +135,8 @@ async function start({ hash = "", stored = "", events, status = {}, net = { offl
   const toSse = (list) => list.map((c) => `id: ${c.id}\nevent: card\ndata: ${JSON.stringify(c)}\n\n`).join("");
   const push = async (list) => { pending.push(Buffer.from(toSse(list))); wake(); await settle(); };
   const pushBestand = async (ids) => { pending.push(Buffer.from(`event: bestand\ndata: ${JSON.stringify({ ids })}\n\n`)); wake(); await settle(); };
-  return { calls, els, storage, fire, key, settle, speak, net, push, pushBestand, sandbox, fetches: () => calls.filter((c) => c[0] === "fetch") };
+  const tick = (ms) => { now += ms; };
+  return { calls, els, storage, fire, key, settle, speak, net, push, pushBestand, sandbox, tick, fetches: () => calls.filter((c) => c[0] === "fetch") };
 }
 
 test("Schlüssel aus dem Fragment: gespeichert, aus der Adresse entfernt, nur als Kopfzeile gesendet", async () => {
@@ -328,4 +332,57 @@ test("Spec 044: 410 verwirft die Karte, keine Wiederholung", async () => {
   await app.fire("sideClick");
   assert.equal(posts(app).length, 1);
   assert.deepEqual(JSON.parse(app.storage.get("pdc.r1.t.cards")), []);
+});
+
+// ---------- Fix 03.12.: Diktat startet sichtbar und rastet ein ----------
+
+const doneOf = (app) => app.fetches().find((c) => c[1].endsWith("/done"));
+
+test("Fix 03.12.: Loslassen, bevor das Mikrofon offen ist: Diktat rastet ein, Klick beendet und speichert", async () => {
+  const mic = { wait: true };
+  const app = await start({ stored: KEY, tiles: true, mic });
+  await app.fire("longPressStart");
+  await app.fire("longPressEnd");             // R1-System schickt das Loslassen, bevor getUserMedia fertig ist
+  mic.open();
+  await app.settle();
+  app.speak(24);
+  assert.equal(doneOf(app), undefined, "läuft noch (eingerastet)");
+  await app.fire("sideClick");                // Klick beendet
+  const done = doneOf(app);
+  assert.ok(done, "Diktat abgelegt und gesendet");
+  const client = JSON.parse(done[2].body).client;
+  assert.equal(client.latch, true);
+  assert.equal(client.got_ms, 2048);
+});
+
+test("Fix 03.12.: sehr kurzer Druck rastet ein, zweiter langer Druck beendet", async () => {
+  const app = await start({ stored: KEY, tiles: true });
+  await app.fire("longPressStart");
+  app.tick(-900);                             // longPressEnd nach 100 ms
+  await app.fire("longPressEnd");
+  app.speak(24);
+  assert.equal(doneOf(app), undefined);
+  await app.fire("longPressStart");
+  assert.ok(doneOf(app), "zweiter langer Druck beendet und speichert");
+});
+
+test("Fix 03.12.: normaler langer Druck wie bisher: Loslassen beendet", async () => {
+  const app = await start({ stored: KEY, tiles: true });
+  await app.fire("longPressStart");
+  app.speak(24);
+  app.tick(1000);
+  await app.fire("longPressEnd");
+  const done = doneOf(app);
+  assert.ok(done);
+  assert.equal(JSON.parse(done[2].body).client.latch, false);
+});
+
+test("Fix 03.12.: hängender Start blockiert nicht: nach 6 s beginnt ein neuer langer Druck neu", async () => {
+  const mic = { wait: true };
+  const app = await start({ stored: KEY, tiles: true, mic });
+  await app.fire("longPressStart");           // Mikrofon kommt nie (Wächter-Zeitgeber läuft hier nicht)
+  app.tick(7000);
+  const first = mic.open;
+  await app.fire("longPressStart");
+  assert.notEqual(mic.open, first, "neuer Versuch fragt das Mikrofon erneut an");
 });
