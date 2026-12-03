@@ -19,6 +19,7 @@ import "net"
 import "nettcp"     -- Spec 048: Upload über die TCP-API mit echtem Fortschritt
 import "netztest"   -- Spec 048: Netztest aus dem Systemmenü
 import "pairing"
+import "opus"       -- Spec 049: Opus über den C-Teil, Absturzmarke, C-Netztest
 import "recorder"
 import "outbox"
 import "inbox"
@@ -193,7 +194,7 @@ local HINT_SEND <const> = "B: schließen, sendet weiter"
 local function recState()
   local t = playdate.getCurrentTimeMilliseconds()
   if Recorder.recording then
-    return { title = "Aufnahme", info = string.format("%d / %d s", math.floor(Recorder.seconds()), Config.maxRecordSeconds),
+    return { title = "Aufnahme", info = string.format("%d / %d s", math.floor(Recorder.seconds()), Recorder.maxSeconds()),
              fill = Recorder.level(), text = "B: beenden und senden" }
   end
   if not upWin then return nil end
@@ -231,7 +232,7 @@ local function recState()
   elseif st.state == "confirm" then
     w.text, w.fill = "warte auf Bestätigung …", 1
   elseif st.state == "done" then
-    w.text, w.fill = "bestätigt", 1
+    w.text, w.fill = Recorder.lastCodec == "pcm" and "ohne Opus gesendet" or "bestätigt", 1   -- Spec 049
   else   -- later
     w.text = "wird später gesendet"
   end
@@ -306,10 +307,14 @@ end
 -- nach Systemmenü bzw. Pause neu zeichnen
 function playdate.gameWillResume() View.dirty = true end
 
+-- Beenden mitten in der Aufnahme (Spec 049): Opus-Datei abschließen, in den Puffer, Marke weg
+function playdate.gameWillTerminate() if Recorder.recording then Recorder.stop() end end
+
 local function init()
   math.randomseed(playdate.getSecondsSinceEpoch())
   Settings.load()
   Outbox.load()
+  Opus.load()          -- Spec 049: Absturzmarke auswerten (vor recover: offene Opus-Datei gehört zur Marke)
   Recorder.recover()   -- Spec 047: nach einem Absturz liegengebliebene Aufnahmen wieder in den Puffer
   Inbox.load()
   if not Tiles.load() then print("Tiles: " .. tostring(Tiles.error)) end
@@ -343,6 +348,7 @@ function playdate.update()
   if not Recorder.recording and not Netztest.running then
     Inbox.update()    -- zuerst: wenn fällig, bekommt der Abruf die Leitung (Spec 047, sonst gewinnt der Upload)
     Outbox.update()
+    Opus.update()     -- Spec 049: Absturz- und Netztest-Berichte an /rec/diag
   end
   crank()
   local rec = Netztest.active and Netztest.window() or recState()

@@ -74,6 +74,10 @@ Erwartet: `"stt": "voxtral"` und `"stt_route": "broker:mistral"` (anderer Port, 
 2. In der Web-UI (`/concierge/`) kurz sprechen. Erwartet: Karte **Verstanden** mit dem Text.
 3. Auf `/broker/` unter **Protokoll**: `dienst:pocket-server` · `nutzung` · `mistral` · `HTTP 200`.
 
+## Aufnahmen im Format Opus (Playdate ab 0.7)
+
+Der Playdate schickt seine Aufnahmen ab Version 0.7 als Opus (16 kHz, Container PDOP, [Spec 049](../specs/049-playdate-opus/spec.md)). pocket-server wandelt sie vor der Transkription in ein WAV (16 Bit, 16 kHz, mono) um; jeder Provider bekommt also wie bisher ein WAV. Dafür braucht der Server die Bibliothek `libopus0`. `sudo pocket-update` installiert sie (`host/setup-host.sh`); `GET /health` zeigt `"opus": true`. Fehlt sie, lehnt pocket-server das `done` einer Opus-Aufnahme mit HTTP 415 ab und schreibt „Opus, aber libopus nicht gefunden“ ins Journal; der Playdate behält die Aufnahme und versucht es später wieder. Für die Entwicklung kann `PDC_LIBOPUS=/pfad/libopus.so.0` den Pfad vorgeben.
+
 ## Wenn es nicht klappt
 
 | Karte | Ursache | Was tun |
@@ -85,6 +89,8 @@ Erwartet: `"stt": "voxtral"` und `"stt_route": "broker:mistral"` (anderer Port, 
 | „HTTP 429“ bzw. „zu viele Anfragen“ | Limit bei Mistral bzw. im Broker | kurz warten |
 | „Rechte-Broker nicht erreichbar“ | `pocket-broker` läuft nicht | `systemctl status pocket-broker` |
 | „zu lang“ | Aufnahme über etwa 10 Minuten | kürzer sprechen |
+| Playdate sendet nicht, Journal „Opus, aber libopus nicht gefunden“ | Paket `libopus0` fehlt | `sudo pocket-update` (bzw. `apt install libopus0`), Server neu starten |
+| „Aufnahme nicht lesbar“ | Opus-Datei kaputt | Journal prüfen; Aufnahme neu sprechen |
 
 Im Journal (`journalctl -u pocket-server`) stehen Zugang, Fehlerart und Exit-Code, nie der Key. Bei versiegeltem Tresor und fehlender Freigabe bekommt der Concierge je **einen** Hinweis, bis die nächste Transkription klappt.
 

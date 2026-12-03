@@ -355,6 +355,7 @@ def netztest_run(app):
                 break
         c.reply(c, "HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\n{\"ok\":true}")
         g.playdate.update()
+    g.playdate.update()   # Spec 049: Schritt 9, C-Netztest (hier ohne C-Teil: sofort „ohne C“)
     return g
 
 
@@ -385,16 +386,17 @@ def test_netztest_sequence_posts_two_diag_lines(app):
 def test_netztest_window_and_a_toggles_tcp(app):
     g = netztest_run(app)
     data = window(app)
-    assert data is not None and len(data) == 30 * 14
+    assert data is not None and len(data) == 30 * 15   # Spec 049: C-Zeile, 15 Zeilen = ganze Höhe
     from test_aufnahme import text_in
     title = [g.Tiles.index(i | 0x1000) for i in app.from_lua(g.Tiles.text("Netztest", True))]
-    assert data[32:32 + len(title)] == title and text_in(app, data, 1, "8/8", inv=True)
+    assert data[32:32 + len(title)] == title and text_in(app, data, 1, "9/9", inv=True)
     assert text_in(app, data, 4, "HTTP Aufbau".ljust(20) + "900 ms")
     assert text_in(app, data, 7, "HTTP netto".ljust(17) + "40.0 KB/s")
-    assert text_in(app, data, 12, "Weg HTTP · A: TCP · B: zu")
+    assert text_in(app, data, 12, "C ↑ 128 KB".ljust(20) + "ohne C")
+    assert text_in(app, data, 13, "Weg HTTP · A: TCP · B: zu")
     g.playdate.AButtonUp()
     assert g.Config.uploadTcp is True and g.playdate.datastore.read("settings").uploadTcp is True
-    assert text_in(app, window(app), 12, "Weg TCP · A: HTTP · B: zu")
+    assert text_in(app, window(app), 13, "Weg TCP · A: HTTP · B: zu")
     g.playdate.BButtonDown()
     g.playdate.BButtonUp()
     assert g.Netztest.active is False and window(app) is None
@@ -482,3 +484,31 @@ def test_done_reports_post_ms_from_end_of_recording(env):
             break
         c.cb(True, 200, json.dumps({"have": [], "status": "uploading"}) if c.method == "GET" else "{}")
     assert meta["client"]["post_ms"] == 10000 + 3 * 700 - 9000 and len(meta["client"]) <= 8
+
+
+# ---------- Spec 049: C-Netztest als Schritt 9 ----------
+
+def test_netztest_c_step_runs_via_opusrec_and_reports_netztest_c(app):
+    from test_aufnahme import text_in
+    run(app, """
+      CNET = {}
+      opusrec = {
+        nettest = function(host, port, ssl, path, token, bytes) CNET.args = {path, bytes}; CNET.st = "run"; return true end,
+        nettestResult = function() return CNET.st, 300, 2000, 50, 200, nil, 0 end,
+      }
+    """)
+    g = netztest_run(app)
+    assert g.Netztest.running is True and g.CNET.args[1] == "/rec/probe" and g.CNET.args[2] == 131072
+    g.CNET.st = "done"
+    g.playdate.update()
+    assert g.Netztest.running is False
+    d = g.Netztest.derive()
+    assert d.c_conn == 300 and d.c128 == 640                        # 128 KB in 2 s = 64,0 KB/s
+    assert text_in(app, window(app), 12, "C ↑ 128 KB".ljust(17) + "64.0 KB/s")
+    for _ in range(6):
+        settle(app)
+        g.playdate.update()
+    diags = [json.loads(c.body) for c in calls(g) if c.path == "/rec/diag"]
+    c = [d for d in diags if d["why"] == "netztest_c"]
+    assert len(c) == 1 and c[0]["c_conn"] == 300 and c[0]["c_kbps"] == 524 and len(c[0]) <= 8
+    assert [d["why"] for d in diags if d["why"] != "netztest_c"] == ["netztest", "netztest2"]

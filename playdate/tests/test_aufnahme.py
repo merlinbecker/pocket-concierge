@@ -122,8 +122,8 @@ Config.maxRecordSeconds, Config.step, Config.signed = 30, 5, false
 @pytest.fixture()
 def env(lua):  # noqa: F811
     lua.rt.execute(EXTRA)
-    lua.rt.execute((SRC / "recorder.lua").read_text(encoding="utf-8"))
-    lua.rt.execute((SRC / "netztest.lua").read_text(encoding="utf-8"))
+    for name in ("opus", "recorder", "netztest"):   # Spec 049: ohne opusrec (C-Teil) PCM-Rückfall „kein_c“
+        lua.rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
     return lua
 
 
@@ -238,7 +238,8 @@ def test_recording_goes_in_one_request_with_diag(env):
     assert [g.CALLS[i].method for i in range(1, len(g.CALLS) + 1)] == ["GET", "PUT", "POST"]
     assert g.CALLS[2].path == "/rec/r1/chunk/0" and meta["chunks"] == 1 and meta["rate"] == 8820
     c = meta["client"]
-    assert c["kb"] == 259 and c["up_ms"] == 1000 and c["fails"] == 0 and "chunks" not in c
+    # Spec 049: kb und fails fallen weg (Größe kennt der Server, Fehlschläge gehen als upload_fail), dafür codec
+    assert c["up_ms"] == 1000 and "kb" not in c and "fails" not in c and "chunks" not in c and len(c) <= 8
     # Spec 048: Anfragen, KB/s × 10 (265000 B in 1000 ms = 258,7 KB/s), Aufbau (GET ohne Zeit), Weg
     assert c["req"] == 1 and c["kbps"] == 2587 and c["conn_ms"] == 0 and c["weg"] == "http"
     assert len(c) <= 8 and all(re.fullmatch(r"[a-z_][a-z0-9_]{0,15}", k) for k in c)
@@ -354,7 +355,8 @@ def test_recover_after_crash(env):
         g.Recorder.update()
     ids = sorted(g.Outbox["items"][i].id for i in range(1, len(g.Outbox["items"]) + 1))
     assert ids == ["a1", "b2", "c3"]
-    assert env.rt.eval('FILES["rec/a1.raw"] == string.rep(string.char(130), 10)') is True
+    # Spec 049: leise Aufnahme normalisiert (Spitze 2 → Verstärkung höchstens x8: 128 + 2·8 = 144)
+    assert env.rt.eval('FILES["rec/a1.raw"] == string.rep(string.char(144), 10)') is True
     assert g.FILES["rec/a1.wav"] is None and g.FILES["rec/c3.wav"] is None
 
 
@@ -583,7 +585,8 @@ def test_send_window_phases_without_upload_progress(app):
     assert text_in(app, data, 3, "warte auf Bestätigung …")
     answer(app, True, 200, "{}")
     data = window(app)
-    assert text_in(app, data, 3, "bestätigt") and glyph_count(app, data, "bar-8") == 24
+    # ohne C-Teil (Attrappe ohne opusrec) lief der PCM-Rückfall: nie still (Spec 049)
+    assert text_in(app, data, 3, "ohne Opus gesendet") and glyph_count(app, data, "bar-8") == 24
     g.NOW = g.NOW + 2500
     assert window(app) is None                            # schließt nach kurzer Zeit von selbst
 
