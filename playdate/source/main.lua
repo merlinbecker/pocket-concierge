@@ -14,14 +14,17 @@
 import "CoreLibs/graphics"
 import "CoreLibs/timer"
 import "CoreLibs/keyboard"
-import "settings"   -- statt import "config": pdc bricht bei fehlenden Imports ab (Spec 037)
-import "net"
-import "nettcp"     -- Spec 048: Upload über die TCP-API mit echtem Fortschritt
-import "netztest"   -- Spec 048: Netztest aus dem Systemmenü
-import "pairing"
-import "opus"       -- Spec 049: Opus über den C-Teil, Absturzmarke, C-Netztest
-import "recorder"
-import "outbox"
+-- Kern (Spec 053): source/kern ist ein Link auf ../kern/lua; kernsetup.lua konfiguriert ihn für diese App
+import "kern/kern"
+import "kernsetup"
+import "kern/settings"   -- statt import "config": pdc bricht bei fehlenden Imports ab (Spec 037)
+import "kern/net"
+import "kern/nettcp"     -- Spec 048: Upload über die TCP-API mit echtem Fortschritt
+import "kern/netztest"   -- Spec 048: Netztest aus dem Systemmenü
+import "kern/pairing"
+import "kern/opus"       -- Spec 049: Opus über den C-Teil, Absturzmarke, C-Netztest
+import "kern/recorder"
+import "kern/outbox"
 import "inbox"
 import "tiles"
 import "view"

@@ -1,6 +1,6 @@
 # 7. Verteilungssicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
 
 ## Ein Server, getrennt durch Kennungen
 
@@ -65,7 +65,7 @@ Das Bild zeigt, warum es zwei Eingänge gibt, obwohl der Eigentümer auf beiden 
 
 Die Geräte-Software wird unterschiedlich verteilt. Die Web-Oberfläche und die Creation für den Rabbit R1 liefert der Server selbst aus; eine neue Fassung ist nach dem Neuladen da. Die App für den Playdate baut die CI bei jeder Änderung und legt sie als Archiv ab, das der Nutzer über die Webseite von Panic auf sein Gerät lädt (Sideload). Weil das Repo öffentlich ist, enthält das Archiv weder Serveradresse noch Schlüssel; beides fragt die App beim ersten Start ab bzw. holt sie sich über die Kopplung per Gerätecode. Der Bilderrahmen braucht keine eigene Software von uns, nur den PikPakFeeder als Vermittler.
 
-Seit Spec 049 enthält das Playdate-Archiv einen C-Teil mit libopus 1.5.2. Die CI lädt den Quelltext je Lauf, prüft die Prüfsumme und baut für das Gerät und für einen Linux-Prüfstand, der eine synthetische Sprachprobe kodiert und dekodiert. Auf dem Host ist dafür `libopus0` dazugekommen; `setup-host.sh` installiert es mit `sudo pocket-update`.
+Seit Spec 049 enthält das Playdate-Archiv einen C-Teil mit libopus 1.5.2. Die CI lädt den Quelltext je Lauf, prüft die Prüfsumme und baut für das Gerät und für einen Linux-Prüfstand, der eine synthetische Sprachprobe kodiert und dekodiert. Auf dem Host ist dafür `libopus0` dazugekommen; `setup-host.sh` installiert es mit `sudo pocket-update`. Seit Spec 053 kommt der Kern der Playdate-App (Lua-Module und C-Teil) als Git-Submodul `playdate/kern` aus dem öffentlichen Repo playdate-kern; die CI checkt ihn mit aus, und ein neuer Stand wirkt erst, wenn ein Commit das Submodul anhebt.
 
 ```plantuml
 @startuml

@@ -5,7 +5,7 @@ Dekodiert über ctypes mit der System-libopus (Debian/Ubuntu: Paket ``libopus0``
 mit ``format: "opus"`` mit 415 ab (die Aufnahme bleibt im Puffer des Geräts) und schreibt eine
 Zeile ins Journal. Pfad überschreiben (Entwicklung, Tests): ``PDC_LIBOPUS=/pfad/libopus.so.0``.
 
-Format PDOP v1 (big-endian), siehe ``playdate/c/opusrec_core.h``:
+Format PDOP v1 (big-endian), siehe ``playdate/kern/c/opusrec_core.h``:
 ``"PDOP" | u8 Version 1 | u8 Rahmen-ms | u32 Rate | u16 reserviert``, dann je Paket
 ``u16 Länge`` + Daten. Bit 15 der Länge: Rückfall-Paket mit PCM (signed 8 Bit, halbe Rate),
 wenn der Encoder während der Aufnahme scheiterte. Ein abgeschnittenes letztes Paket (Absturz

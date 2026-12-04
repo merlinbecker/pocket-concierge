@@ -13,6 +13,18 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "playdate" / "source"
+KERN = ROOT / "playdate" / "kern" / "lua"   # Spec 053: Kern der Playdate-Apps
+
+
+def lua_file(name):
+    """Lua-Datei der App (source/) oder des Kerns (kern/lua/), wie import "…" bzw. import "kern/…"."""
+    p = SRC / f"{name}.lua"
+    return p if p.exists() else KERN / f"{name}.lua"
+
+
+def lua_files():
+    """Alle Lua-Dateien von App und Kern (source/kern ist nur ein Link auf kern/lua)."""
+    return sorted(SRC.glob("*.lua")) + sorted(KERN.glob("*.lua"))
 GOLDEN = ROOT / "server" / "tileraster" / "tests" / "golden"
 POCKET = json.loads((ROOT / "assets" / "tilemap" / "pocket.json").read_text(encoding="utf-8"))
 CELLS = POCKET["columns"] * POCKET["rows"]  # 750
@@ -83,7 +95,7 @@ GREP_FORBIDDEN = re.compile(r"\b(drawText\w*|fillRect|drawLine|drawRect|fillRoun
 def test_sc002_no_text_or_shape_calls():
     """SC-002: außer renderer.lua (Rückfall bis Paket G) keine Text- oder Formfunktionen."""
     hits = []
-    for f in sorted(SRC.glob("*.lua")):
+    for f in lua_files():
         if f.name == "renderer.lua":
             continue
         for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
@@ -123,8 +135,8 @@ def lua():
         "decode": lambda s: to_lua(json.loads(s)),
         "encode": lambda t: json.dumps(from_lua(t)),
     })
-    for name in ("net", "nettcp", "outbox", "inbox", "tiles", "view"):
-        rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
+    for name in ("kern", "kernsetup", "net", "nettcp", "outbox", "inbox", "tiles", "view"):
+        rt.execute(lua_file(name).read_text(encoding="utf-8"))
     assert rt.eval("Tiles.load()") is True
     return Env(rt, from_lua)
 
@@ -279,7 +291,7 @@ def test_idle_screen_without_cards(lua):
 
 
 def test_all_sources_compile(lua):
-    for f in sorted(SRC.glob("*.lua")):
+    for f in lua_files():
         ok = lua.rt.eval("function(src, name) local f, err = load(src, name); return f ~= nil, err end")(
             f.read_text(encoding="utf-8"), f.name)
         assert ok[0] is True, ok[1]
@@ -289,7 +301,7 @@ def test_pairing_screen_uses_tiles(lua):
     g = lua.globals()
     lua.rt.execute("playdate.keyboard = { isVisible = function() return false end, left = function() return 200 end }")
     for name in ("settings", "pairing"):
-        lua.rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
+        lua.rt.execute(lua_file(name).read_text(encoding="utf-8"))
     g.Pairing.begin(True)
     g.Pairing.draw()
     (data,) = last_draws(lua, 1)

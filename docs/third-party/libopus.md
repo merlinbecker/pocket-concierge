@@ -1,6 +1,6 @@
 # libopus (Drittsoftware im Playdate-Build)
 
-Der C-Teil der Playdate-App (Spec 049, `playdate/c/`) enthält eine kompilierte Fassung von libopus 1.5.2 (genutzt wird nur der Encoder). Die Quellen liegen nicht im Repo: Die CI lädt das Release-Tarball `opus-1.5.2.tar.gz` von downloads.xiph.org (Ersatz: GitHub-Release von xiph/opus) und prüft SHA-256 `65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1` (`.github/workflows/pdx-build.yml`). pocket-server nutzt die libopus des Systems (Paket `libopus0`).
+Der C-Teil der Playdate-App (Spec 049, seit Spec 053 im Kern `playdate/kern/c/`) enthält eine kompilierte Fassung von libopus 1.5.2 (genutzt wird nur der Encoder). Die Quellen liegen nicht im Repo: Die CI lädt das Release-Tarball `opus-1.5.2.tar.gz` von downloads.xiph.org (Ersatz: GitHub-Release von xiph/opus) und prüft SHA-256 `65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1` (`.github/workflows/pdx-build.yml`). pocket-server nutzt die libopus des Systems (Paket `libopus0`).
 
 Lizenz von libopus (BSD-3-Clause, Datei `COPYING` des Releases, unverändert):
 

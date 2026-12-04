@@ -13,7 +13,7 @@ Dünner Client für Karten, Aktionen und Diktat (Lua, Playdate SDK 3.x). Alle Lo
 - **Netz ab 0.6.1 ([Spec 048](../specs/048-playdate-netz/spec.md))**: Lesezeit 30 s statt der SDK-Vorgabe 1 s (sonst endete eine Anfrage mit Status 0, obwohl der Server 200 schickte). Pause nach Fehlern höchstens 20 s, vorher WLAN wieder an. Neueste Aufnahme zuerst; alte Puffer-Einträge mit 8-KB-Chunks schicken den ganzen Rest in einem Chunk. Alle offenen Aufnahmen gehen über eine gehaltene Verbindung, danach bleibt sie 60 s offen. Während der Aufnahme baut die App die Verbindung schon auf und hält sie warm (alle 20 s `GET /rec/probe?n=0`). Fehlschläge meldet sie höchstens einmal je Minute an `/rec/diag`.
 - **Netztest** (Systemmenü): misst WLAN-Aufbau, HTTP-Aufbau auf frischer Verbindung, `PUT /rec/probe` mit 8, 32 und 128 KB auf der warmen Verbindung, `GET` 64 KB und die TCP-API mit 32 und 128 KB. Das Fenster zeigt Aufbau in ms und KB/s, auch netto ohne festen Aufwand je Anfrage; die Werte gehen als zwei Zeilen „Netz-Diagnose“ ins Journal.
 - **Upload über TCP** (Standard aus): Im Ergebnis des Netztests schaltet A den Weg um (das Systemmenü erlaubt nur drei eigene Einträge). Über die TCP-API zeigt das Fenster „Senden“ einen echten Balken. TLS über die TCP-API ist kaum dokumentiert: erst nach einem Netztest auf dem Gerät nutzen; klappt der Aufbau nicht, geht die Aufnahme über HTTP.
-- **Opus (ab 0.7, [Spec 049](../specs/049-playdate-opus/spec.md))**: Die App hat einen C-Teil (`c/`, gemischtes Lua- und C-Projekt). Er nimmt über den Mikrofon-Callback des SDK auf, rechnet auf 16 kHz herunter, passt den Pegel an (AGC: Ziel −20 dBFS, höchstens +24 dB, Rauschsperre, weicher Limiter; der Balken zeigt den Pegel danach) und kodiert live mit Opus (SILK, Wideband, 12 kbit/s) nach `rec/<id>.raw` im Format PDOP. Höchstdauer 2 Minuten; Töne: Start mit B hoch, nach jeder Minute, Ende mit B tief, Schluss bei 2 Minuten tiefer und länger; dann endet die Aufnahme von selbst und geht wie bisher in einer Anfrage hoch (`done` mit `format: "opus"`, `rate: 16000`). 25 s sind etwa 33 KB, 2 Minuten etwa 160 KB.
+- **Opus (ab 0.7, [Spec 049](../specs/049-playdate-opus/spec.md))**: Die App hat einen C-Teil (`kern/c/`, gemischtes Lua- und C-Projekt). Er nimmt über den Mikrofon-Callback des SDK auf, rechnet auf 16 kHz herunter, passt den Pegel an (AGC: Ziel −20 dBFS, höchstens +24 dB, Rauschsperre, weicher Limiter; der Balken zeigt den Pegel danach) und kodiert live mit Opus (SILK, Wideband, 12 kbit/s) nach `rec/<id>.raw` im Format PDOP. Höchstdauer 2 Minuten; Töne: Start mit B hoch, nach jeder Minute, Ende mit B tief, Schluss bei 2 Minuten tiefer und länger; dann endet die Aufnahme von selbst und geht wie bisher in einer Anfrage hoch (`done` mit `format: "opus"`, `rate: 16000`). 25 s sind etwa 33 KB, 2 Minuten etwa 160 KB.
 - **Rückfall auf PCM** nur bei einem echten Fehler: C-Teil fehlt (`kein_c`), Encoder bzw. Mikrofon startet nicht (`init`), Encoder scheitert während der Aufnahme (`lauf`, der Rest steht als PCM-Pakete in derselben Datei) oder die Absturzmarke ist gesetzt (`crash`). Dann gilt der Weg von 0.6 (30 s), mit Normalisierung auf etwa −3 dBFS Spitze (höchstens ×8). Nie still: Das `done` trägt im `client` `codec` (`opus`/`pcm`) und bei pcm `grund`; das Fenster und die Statuszeile zeigen „ohne Opus gesendet“.
 - **Absturzmarke**: Vor dem Start des Encoders steht die Aufnahme-ID im Datastore `opusrec`, nach sauberem Ende nicht mehr. Findet die App sie beim Start, schickt sie einmal `/rec/diag` mit `why: "crash"`, `stage: "opus"` (wartet offline im Datastore) und lässt den C-Encoder aus, bis sich Version oder buildNumber ändern. Die halbe Opus-Datei geht trotzdem hoch. Den Absturzbericht des Systems kann ein Spiel nicht lesen.
 - **C-Netztest**: `Opus.netTest(bytes)` misst über die C-API (TCP) Aufbau und Übertragung eines `PUT /rec/probe` getrennt und meldet `/rec/diag` mit `why: "netztest_c"`, `c_conn`, `c_send`, `c_resp`, `c_kbps`, `c_bytes`, `c_status`. Der Netztest im Systemmenü ruft ihn als letzten Schritt auf (128 KB) und zeigt das Ergebnis mit an.
@@ -29,7 +29,7 @@ Der Workflow [`pdx-build.yml`](../.github/workflows/pdx-build.yml) baut die App 
 - Artefakt `PocketConcierge-<sha7>.pdx.zip` (Seite des Laufs unter *Artifacts*, 30 Tage) mit dem Ordner `Pocket Concierge.pdx/`.
 - Bei einem Tag `playdate-v<version>` (z. B. `playdate-v0.3`) hängt dasselbe ZIP am Release zum Tag.
 - Das SDK wird je Lauf von Panic geladen und per SHA-256 geprüft; es landet nie im Artefakt (SDK-Lizenz). PRs aus Forks bauen nicht.
-- **C-Teil** (ab 0.7): `make -C playdate/c device-elf` mit `arm-none-eabi-gcc` und `C_API/buildsupport/common.mk` des SDK; die CI kopiert `build/pdex.elf` nach `source/`, `pdc` legt `pdex.bin` ins pdx. libopus 1.5.2 lädt die CI je Lauf als gepinntes Tarball (SHA-256 im Workflow) nach `c/third_party/` (nicht im Repo); Lizenz (BSD-3-Clause): [docs/third-party/libopus.md](../docs/third-party/libopus.md). Der Job „Opus unter Linux“ baut denselben Kern mit gcc (`c/test/`) und prüft ihn an einer deutschen Sprachprobe (espeak-ng): Dauer, Spektralmaß, Rechenzeit, Speicher. Größen und Messwerte stehen in der Zusammenfassung des Laufs.
+- **C-Teil** (ab 0.7): `make -C playdate/kern/c device-elf` mit `arm-none-eabi-gcc` und `C_API/buildsupport/common.mk` des SDK; die CI kopiert `build/pdex.elf` nach `source/`, `pdc` legt `pdex.bin` ins pdx. libopus 1.5.2 lädt die CI je Lauf als gepinntes Tarball (SHA-256 im Workflow) nach `kern/c/third_party/` (nicht im Repo); Lizenz (BSD-3-Clause): [docs/third-party/libopus.md](../docs/third-party/libopus.md). Der Job „Opus unter Linux“ baut denselben Kern mit gcc (`kern/c/test/`) und prüft ihn an einer deutschen Sprachprobe (espeak-ng): Dauer, Spektralmaß, Rechenzeit, Speicher. Größen und Messwerte stehen in der Zusammenfassung des Laufs.
 
 Das Repo ist öffentlich, also auch das ZIP: Es enthält **keine Serveradresse und keinen Schlüssel**.
 
@@ -58,21 +58,46 @@ pdc playdate/source "Pocket Concierge.pdx"
 
 ## Dateien
 
+Seit Spec 053 liegen alle Teile ohne Bezug zur Darstellung im Kern `kern/` (eigene Beschreibung: [kern/README.md](kern/README.md)); eine zweite Playdate-App kann ihn mit eigener Konfiguration nutzen. Verhalten und Version (0.7.0) sind gleich geblieben.
+
+Der Kern ist ein Git-Submodul: `playdate/kern` zeigt auf einen festen Commit des öffentlichen Repos [playdate-kern](https://github.com/merlinbecker/playdate-kern), das ihn mit eigener CI baut und testet. Beim Klonen mitholen, sonst ist `kern/` leer und `source/kern` zeigt ins Leere:
+
+```bash
+git clone --recursive https://github.com/merlinbecker/pocket-concierge.git
+# in einem bestehenden Klon
+git submodule update --init
+```
+
+Stand des Kerns anheben (bewusst, mit eigenem Commit; danach `pytest -q playdate/tests` und die CI „Playdate build“):
+
+```bash
+git -C playdate/kern fetch origin
+git -C playdate/kern checkout <commit oder origin/main>
+git add playdate/kern
+git commit -m "Playdate-Kern auf <kurz-sha> angehoben"
+```
+
+Änderungen am Kern selbst entstehen im Repo playdate-kern (eigene Specs) und kommen erst über so einen Commit hierher.
+
+
 | Datei | Aufgabe |
 | --- | --- |
 | `source/main.lua` | Ablauf, Tasten, Kurbel, Systemmenü |
-| `source/settings.lua` | Vorgaben, Spielspeicher, Adresse prüfen, Entwickler-Overlay |
-| `source/pairing.lua` | Adresseingabe und Gerätecode-Kopplung |
-| `source/net.lua` | eine HTTP-Anfrage gleichzeitig, Verbindung mit Keep-alive wiederverwenden und halten, Lesezeit, Vorwärmen, Netzwerk-Erlaubnis, `401` |
-| `source/nettcp.lua` | HTTP/1.1 über die TCP-API mit echtem Fortschritt (Upload über TCP, Netztest) |
-| `source/netztest.lua` | Netztest aus dem Systemmenü, Diagnose an `/rec/diag` |
-| `source/inbox.lua`, `source/outbox.lua` | Karten abholen, Puffer für Aufnahmen und Interaktionen |
+| `source/kernsetup.lua` | Konfiguration des Kerns für diese App (`Kern.setup`: Texte, Endpunkte, Datastore, Haken) |
+| `source/kern` | symbolischer Link auf `../kern/lua` (Import `kern/…`) |
+| `kern/lua/settings.lua` | Vorgaben, Spielspeicher, Adresse prüfen, Entwickler-Overlay |
+| `kern/lua/pairing.lua` | Adresseingabe und Gerätecode-Kopplung |
+| `kern/lua/net.lua` | eine HTTP-Anfrage gleichzeitig, Verbindung mit Keep-alive wiederverwenden und halten, Lesezeit, Vorwärmen, Netzwerk-Erlaubnis, `401` |
+| `kern/lua/nettcp.lua` | HTTP/1.1 über die TCP-API mit echtem Fortschritt (Upload über TCP, Netztest) |
+| `kern/lua/netztest.lua` | Netztest aus dem Systemmenü, Diagnose an `/rec/diag` |
+| `source/inbox.lua` | Karten abholen |
+| `kern/lua/outbox.lua` | Puffer für Aufnahmen und Interaktionen |
 | `source/tiles.lua` | Tilemap laden, Raster mit `gfx.tilemap` zeichnen, Text aus Schrift-Glyphs |
 | `source/view.lua` | Basis plus Fenster, Fokus, Aktivieren mit Vormerkung, Scrollen |
-| `source/recorder.lua` | Aufnahme (Opus über `opusrec`, sonst PCM), Pegel, Töne, Downsampling (Mittelwert je 5 Samples) |
-| `source/opus.lua` | Opus nutzbar?, Absturzmarke, Berichte an `/rec/diag`, C-Netztest |
-| `c/main.c` | C-Teil: Lua-Tabelle `opusrec`, Mikrofon-Callback, Datei, C-Netztest |
-| `c/opusrec_core.c` | Ring, Tiefpass und 16 kHz, Opus-Encoder, Format PDOP (auch im Linux-Prüfstand `c/test/`) |
+| `kern/lua/recorder.lua` | Aufnahme (Opus über `opusrec`, sonst PCM), Pegel, Töne, Downsampling (Mittelwert je 5 Samples) |
+| `kern/lua/opus.lua` | Opus nutzbar?, Absturzmarke, Berichte an `/rec/diag`, C-Netztest |
+| `kern/c/opusrec_pd.c` | C-Teil: Lua-Tabelle `opusrec`, Mikrofon-Callback, Datei, C-Netztest |
+| `kern/c/opusrec_core.c` | Ring, Tiefpass und 16 kHz, Opus-Encoder, Format PDOP (auch im Linux-Prüfstand `kern/c/test/`) |
 | `source/renderer.lua` | Rückfall für alte Server (Karten-JSON, Systemschrift), entfällt mit Paket G |
 
 ## Tests

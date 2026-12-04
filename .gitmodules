@@ -1,0 +1,3 @@
+[submodule "playdate/kern"]
+	path = playdate/kern
+	url = https://github.com/merlinbecker/playdate-kern.git
