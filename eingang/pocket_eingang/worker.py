@@ -127,15 +127,18 @@ class Service:
 
     @staticmethod
     def choices(e: dict) -> list[dict]:
-        """Knöpfe passend zum Zustand (Spec 025, W4); die Antwort kommt über den Kartenverteiler zurück."""
+        """Knöpfe passend zum Zustand (Spec 025, W4); die Antwort kommt über den Kartenverteiler zurück.
+
+        Spec 052: vorn „Okay“ (schließt nur das Fenster, Aktion `close`), „Parken“ entfällt; die Queue nimmt
+        `eingang:parken` von alten Quittungen weiter an."""
         state = e.get("zustand")
+        okay = {"label": "Okay", "value": "close", "action": "close"}
         if state in ("triaged", "queued"):
             prio = ({"label": "Normal", "value": "eingang:normal"} if e.get("dringend")
                     else {"label": "Dringend", "value": "eingang:dringend"})
-            return [prio, {"label": "Parken", "value": "eingang:parken"},
-                    {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
+            return [okay, prio, {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
         if state in ("parked", "error"):
-            return [{"label": "Einreihen", "value": "eingang:einreihen"},
+            return [okay, {"label": "Einreihen", "value": "eingang:einreihen"},
                     {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
         return []
 

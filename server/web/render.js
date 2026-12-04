@@ -812,7 +812,9 @@ const Render = (() => {
         label: `${done ? "Wieder offen" : "✓ Abhaken"}: ${it.s || ""}` });
     }
     for (const ch of (card && card.choices) || []) {
-      if (ch && typeof ch === "object") out.push({ type: "choice", choice: ch, label: String(ch.label || ch.value || "") });
+      if (!ch || typeof ch !== "object") continue;
+      // Spec 052: Auswahl mit action close („Okay“) schließt nur das Fenster, wie „Zurück“
+      out.push({ type: ch.action === "close" ? "close" : "choice", choice: ch, label: String(ch.label || ch.value || "") });
     }
     return out;
   }
@@ -977,7 +979,9 @@ const Render = (() => {
   function finish(c, card, view, hits, focusables, info) {
     // Aktionen: choices erscheinen nicht im Inhalt, sondern im Overlay (Spec 012); ohne Bedienung keine
     const actions = prof.interactive ? actionsFor(card, focusables[view.focus], view.pending || {}) : [];
-    if (prof.back && actions.length) actions.push({ type: "back", label: "Zurück" });   // ohne Zurück-Taste
+    if (prof.back && actions.length && !actions.some((a) => a.type === "close")) {
+      actions.push({ type: "back", label: "Zurück" });   // ohne Zurück-Taste; „Okay“ ersetzt es (Spec 052)
+    }
     const open = view.actions && actions.length;
     if (open) {
       hits.length = 0; // Overlay ist modal: nur seine Einträge sind anklickbar

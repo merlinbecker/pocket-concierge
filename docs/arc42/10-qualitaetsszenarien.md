@@ -1,6 +1,6 @@
 # 10. Qualitätsszenarien
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-01.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
 
 Die Szenarien machen die Qualitätsziele aus [Kapitel 1](01-einfuehrung-und-ziele.md#qualitätsziele) prüfbar. Viele sind als Tests abgesichert; Szenarien zu Teilen hinter Schaltern gelten, sobald der Nutzer umgeschaltet hat.
 
@@ -28,7 +28,7 @@ Eine Erinnerung für neun Uhr kommt auch in der Quota-Pause spätestens zwei Min
 
 ## Bedienbar ohne Sprache
 
-Der Nutzer hakt auf dem Playdate ab: Web und Bilderrahmen zeigen den Eintrag sofort als vorgemerkt, auch wenn der Concierge in der Pause ist; die bestätigte Karte ersetzt die Vormerkung später. Auf der Quittung einer Eingabe drückt er „Parken“: Die Queue parkt sofort, ohne Concierge und ohne Quota. Abends zeigt jedes Gerät den Abschluss des Tages, ohne dass der Nutzer etwas anfragen muss. Im Zielbild der Tilemap hakt ein einziger Druck ab, ein zweiter macht es rückgängig.
+Der Nutzer hakt auf dem Playdate ab: Web und Bilderrahmen zeigen den Eintrag sofort als vorgemerkt, auch wenn der Concierge in der Pause ist; die bestätigte Karte ersetzt die Vormerkung später. Auf der Quittung einer Eingabe drückt er „Dringend“: Die Queue reiht sofort vor, ohne Concierge und ohne Quota. Abends zeigt jedes Gerät den Abschluss des Tages, ohne dass der Nutzer etwas anfragen muss. Im Zielbild der Tilemap hakt ein einziger Druck ab, ein zweiter macht es rückgängig.
 
 ## Kontrollierte Werkzeuge und Zugang
 

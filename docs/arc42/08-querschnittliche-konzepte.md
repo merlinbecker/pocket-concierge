@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -42,7 +42,7 @@ Das Bild zeigt, warum es nur noch einen Weg gibt: Jede Form auf jedem Gerät sta
 
 **Invertieren statt doppelter Tiles.** Jede Nummer im Raster trägt neben der Zelle einige Bits für den Stil. Das wichtigste kehrt Tinte und Papier um: So entstehen der Datumsblock, der erste Termin, der heutige Wochentag und der Fokus, ohne dass die Tilemap jedes Zeichen ein zweites Mal enthält. Die übrigen Stilbits nutzt nur das Bild des Rahmens für Rot und Gelb; Geräte mit zwei Farben setzen sie nie.
 
-**Ein Raster je Profil.** Jedes Geräteprofil hat feste Rastermaße und eine Farbvariante der Tilemap (siehe Anhang). Der Playdate und der Browser bekommen 50 × 15 Zellen in Schwarz und Weiß, der R1 30 × 17 Zellen mit Leuchtorange als Papier, der Rahmen 46 × 17 Zellen mit weißem Rand. Das Layout des Rahmens rastet dadurch auf die Zellen ein und wirkt etwas gröber als früher; das ist der Preis dafür, dass es keine Formen am Raster vorbei mehr gibt. Antworten und Rückfragen kommen als eigenes, kleineres Raster mit Rahmen und Titel, das das Gerät als Fenster über die Tageskarte legt; ist es höher als der Bildschirm, scrollt es zeilenweise, Titel und Fußzeile bleiben stehen.
+**Ein Raster je Profil.** Jedes Geräteprofil hat feste Rastermaße und eine Farbvariante der Tilemap (siehe Anhang). Der Playdate und der Browser bekommen 50 × 15 Zellen in Schwarz und Weiß, der R1 30 × 17 Zellen mit Leuchtorange als Papier, der Rahmen 46 × 17 Zellen mit weißem Rand. Das Layout des Rahmens rastet dadurch auf die Zellen ein und wirkt etwas gröber als früher; das ist der Preis dafür, dass es keine Formen am Raster vorbei mehr gibt. Antworten und Rückfragen kommen als eigenes, kleineres Raster mit Rahmen und Titel, das das Gerät als Fenster über die Tageskarte legt; ist es höher als der Bildschirm, scrollt es zeilenweise, Titel und Fußzeile bleiben stehen. Eine Auswahl mit `action: close` (Spec 052, etwa „Okay“ auf der Quittung) wird im Raster zu einem Fokusziel `close` und ersetzt die Zeile „Zurück“; die Clients brauchen dafür nichts Neues.
 
 **Kein Aktionsmenü.** Jedes Fokusziel im Raster trägt seine fertige Interaktion und die Tiles der Vormerkung. A bzw. die Seitentaste hakt ein To-do direkt ab, ein zweiter Druck macht es wieder offen. Auswahlmöglichkeiten einer Rückfrage sind Zeilen im Fenster. Den Fokus bewegt das Gerät selbst, ohne Rundweg zum Server, damit es auch offline flüssig bleibt. Das Gerät braucht dafür kein Wissen über Karten: Es invertiert die Zellen des Fokusziels, schickt dessen Interaktion und setzt dessen Vormerkung.
 
