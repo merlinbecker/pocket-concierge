@@ -1,6 +1,6 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-03.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
 
 Dieses Kapitel zeigt die Abläufe, an denen sich die Architektur am besten erklären lässt. Jeder beginnt mit der Frage, warum er so abläuft und nicht einfacher. Die Bilder zeigen nur die Beteiligten, die für diese Frage zählen.
 
@@ -237,5 +237,7 @@ Warum so: Wecken während der Pause erzeugt nur Fehlversuche, pauschales Warten 
 **Gelöschte Karten** verschwinden auch am Gerät. Geräte speichern ihre Karten lokal und holen sonst nur, was seit ihrem Cursor neu ist; dass der Verteiler eine Karte gelöscht hat, erführen sie so nie. Darum trägt jeder Abruf den Bestand, die Liste der Fassungen, die das Gerät gerade zeigen darf, und der Strom schickt ihn nach dem Verbinden und bei jeder Änderung, spätestens mit dem nächsten Lebenszeichen. Das Gerät wirft alles andere weg. Drückt jemand doch noch auf eine gelöschte Karte, etwa offline, antwortet der Server 410: Die Antwort geht weder an die Eingangs-Queue noch an den Concierge, das Gerät verwirft die Karte und versucht es nicht noch einmal (ADR 80).
 
 **Weggeklickte Fenster** bleiben weg. Bis Spec 045 war Schließen rein lokal: Der Verteiler hielt das Fenster weiter für zugestellt und schickte es mit jeder neuen Fassung oder beim nächsten Abruf von vorn wieder. Jetzt meldet das Gerät `close`, eine Auswahl gilt genauso; der Verteiler nimmt das Fenster aus dem Bestand dieses Geräts und stellt dort keine spätere Fassung mehr zu. Vorerst bekommen Geräte außer der Tageskarte ohnehin nur die Quittung nach einer Aufnahme (ADR 81).
+
+**Die Webansicht öffnet nur mit der Tageskarte** (Spec 051). Vorher holte ein Browser ohne Gerätekopplung die Karten direkt aus der Ablage des Servers, in der die Karten aller Geräte liegen, und spielte beim ersten Laden den ganzen Rückstau ab; dazu kamen Fenster, die der Browser selbst gespeichert hatte. Jetzt speichert die Seite nur die Tageskarte und zeigt ein Fenster nur, wenn es zu einer Eingabe aus genau diesem Tab gehört (Aufnahme, Text, Interaktion, erkannt am Auftrag). Eine Quittung ohne Zielgerät geht nur noch an Geräte auf dem alten Bestandsweg, und dort liefert der Server die Karten eines Auftrags nur an die Herkunft, von der er kam.
 
 **Die Architektur-Seite** baut sich jede Minute neu, aber nur, wenn ein Repo einen neuen Commit hat, und nur aus dem committeten Stand.
