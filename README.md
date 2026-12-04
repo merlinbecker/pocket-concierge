@@ -130,3 +130,7 @@ PDC_TOKEN=geheim PDC_AGENT=echo PDC_ALLOW_LOCAL=1 uvicorn main:app --host 127.0.
 ```
 
 Dann `http://localhost:8000` im Browser öffnen (Token `geheim`) oder `python3 tools/fake_playdate.py --token geheim --text "Hallo"`. Tests: `pip install -r requirements-dev.txt && pytest -q tests`. Details in [`docs/poc-setup.md`](docs/poc-setup.md), Betrieb auf dem Server in [`docs/rollen.md`](docs/rollen.md#web-ui-und-pocket-server).
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE). Fremde Teile (Schrift unter OFL 1.1, libopus unter BSD-3-Clause, qrcode-generator und C4-PlantUML unter MIT) mit ihren Hinweisen in [THIRD_PARTY.md](THIRD_PARTY.md).
