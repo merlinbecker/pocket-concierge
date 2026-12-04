@@ -1042,6 +1042,17 @@ class Verteiler:
 
     # ================= Interaktion und Abgleich =================
 
+    @staticmethod
+    def _close_choice(body, value) -> bool:
+        """Spec 052: Ist `value` eine Auswahl mit `action: close` (z. B. „Okay“ der Quittung)?"""
+        try:
+            card = json.loads(body or "{}")
+        except (TypeError, ValueError):
+            return False
+        return isinstance(card, dict) and isinstance(value, str) and any(
+            isinstance(c, dict) and c.get("action") == "close" and c.get("value") == value
+            for c in card.get("choices") or [])
+
     def interaction(self, dev, data: dict) -> dict:
         if not isinstance(data, dict):
             raise KartenError(400, "bad_json")
@@ -1078,6 +1089,8 @@ class Verteiler:
                 raise KartenError(409, "veraltet", "Karte inzwischen ersetzt")
             stale = True   # Abhaken wirkt ohnehin auf die aktuelle Fassung (mark_item)
         overlay = typen.is_overlay(row["typ"])
+        if action == "choose" and self._close_choice(row["body"], data.get("value")):
+            action = "close"    # Spec 052: „Okay“ von Geräten im Altformat schließt nur, nichts an die Queue
         if action == "close":
             # Spec 045: Fenster weggeklickt. Nur für dieses Gerät, geht an niemanden weiter
             if not overlay:

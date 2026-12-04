@@ -1,0 +1,36 @@
+{
+ "v": 1,
+ "title": "Eingeordnet",
+ "kind": "status",
+ "key": "eingang-m1",
+ "topic": "eingang",
+ "elements": [
+  {
+   "t": "text",
+   "s": "Thema *Haushalt*, Platz 2"
+  },
+  {
+   "t": "text",
+   "s": "Aufgabe · für concierge"
+  },
+  {
+   "t": "text",
+   "s": "Milch und Brot kaufen, am Samstag den Keller aufräumen"
+  }
+ ],
+ "choices": [
+  {
+   "label": "Okay",
+   "value": "close",
+   "action": "close"
+  },
+  {
+   "label": "Dringend",
+   "value": "eingang:dringend"
+  },
+  {
+   "label": "Zurückziehen",
+   "value": "eingang:zurueckziehen"
+  }
+ ]
+}

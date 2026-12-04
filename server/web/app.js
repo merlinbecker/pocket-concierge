@@ -463,6 +463,7 @@
     const a = state.layout.actions[i];
     state.view.actions = null;
     if (!card || !a) { draw(); return; }
+    if (a.type === "close") { if (!isBase(card)) dismiss(card); else draw(); return; }   // Spec 052: „Okay“
     if (a.type === "choice") {
       sendInteraction({ card: card.id, action: "choose", value: a.choice.value }, a.choice.label);
       if (!isBase(card)) dismiss(card, true); else draw();   // Spec 033: nach der Auswahl zurück zur Übersichtskarte

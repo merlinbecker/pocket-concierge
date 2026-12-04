@@ -654,6 +654,18 @@ test("r1: Overlay schmal, modal, mit Zurück; generische Karten passen", async (
   assert.deepEqual(local(out.actions.map((a) => a.type)), ["choice", "choice"]);
 });
 
+test("Spec 052: Auswahl mit action close („Okay“) ist ein Schließen-Eintrag, am R1 ohne extra Zurück", async () => {
+  const { Render } = await loadRender();
+  const receipt = { id: 5, v: 1, title: "Eingeordnet", kind: "status", elements: [{ t: "text", s: "Milch kaufen" }],
+    choices: [{ label: "Okay", value: "close", action: "close" }, { label: "Dringend", value: "eingang:dringend" },
+      { label: "Zurückziehen", value: "eingang:zurueckziehen" }] };
+  for (const prof of [undefined, "r1"]) {
+    const out = Render.draw(fakeCanvas([]), receipt, { scroll: 0, focus: 0, actions: null }, nav, prof);
+    assert.deepEqual(local(out.actions.map((a) => a.type)), ["close", "choice", "choice"]);
+    assert.equal(out.actions[0].label, "Okay");
+  }
+});
+
 test("R1-Farbe (Nachtrag 01.12.): Flächen Leuchtorange, Schrift darauf Schwarz, Papier Weiß; andere Profile 1 Bit", async () => {
   const { Render } = await loadRender();
   const run = (profile) => {

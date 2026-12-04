@@ -104,6 +104,15 @@ def test_bad_key_dropped_choice_without_value():
     assert c["choices"] == [{"label": "Ja", "value": "Ja"}, {"label": "Nein", "value": "Nein"}]
 
 
+def test_choice_action_close_kept_others_dropped():
+    """Spec 052: `action: close` an einer Auswahl bleibt, andere Aktionen fallen weg."""
+    card = {"v": 1, "title": "x", "kind": "status", "elements": [{"t": "text", "s": "a"}],
+            "choices": [{"label": "Okay", "value": "close", "action": "close"},
+                        {"label": "Ja", "value": "ja", "action": "check"}]}
+    c = cards.parse_payload(json.dumps(card))[0][0]
+    assert c["choices"] == [{"label": "Okay", "value": "close", "action": "close"}, {"label": "Ja", "value": "ja"}]
+
+
 def test_missing_version_repaired_unknown_version_text():
     c, rep = cards.parse_payload('{"title":"ohne v","elements":[{"t":"text","s":"a"}]}')
     assert c[0]["title"] == "ohne v" and any("Version" in r for r in rep)

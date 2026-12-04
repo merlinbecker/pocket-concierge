@@ -1,7 +1,8 @@
 """Gewöhnliche Karten (`elements`, `choices`) als Fenster bzw. ganzflächig (Spec 042, plan.md Entscheidung 4).
 
 Inhalt wie `server/web/render.js` (Elemente text, list, icon, bar, kv, sep, checklist; höchstens 6 Einträge je
-Liste). `choices` stehen als Zeilen im Fenster und sind Fokusziele mit `choose` (Entscheidung 01.12.).
+Liste). `choices` stehen als Zeilen im Fenster und sind Fokusziele mit `choose` (Entscheidung 01.12.), eine Auswahl
+mit `action: close` ist ein Fokusziel `close` und ersetzt die Zeile „Zurück“ (Spec 052).
 """
 from __future__ import annotations
 
@@ -119,8 +120,9 @@ def window_card(r_new, card: dict) -> Raster:
         for c in ch:
             label = fit(bare(c.get("label") or c.get("value")), cw - 2)
             value = to_str(c.get("value"))
-            rows.append(("choose", label, value))
-    if prof.back:
+            # Spec 052: Auswahl mit action close („Okay“) schließt nur, wie „Zurück“
+            rows.append(("close" if c.get("action") == "close" else "choose", label, value))
+    if prof.back and not any(c.get("action") == "close" for c in ch):
         rows.append(None)
         rows.append(("back", "Zurück", None))
     if len(rows) > MAX_ROWS:
@@ -151,7 +153,7 @@ def window_card(r_new, card: dict) -> Raster:
             continue
         if isinstance(row, tuple):
             kind_, label, value = row
-            r.text(3, y, "→ " + label if kind_ == "choose" else "← " + label)
+            r.text(3, y, "← " + label if kind_ == "back" else "→ " + label)
             if kind_ == "choose":
                 r.target(y, 1, ww - 2, a={"action": "choose", "value": value})
             else:

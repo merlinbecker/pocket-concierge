@@ -121,7 +121,7 @@ JSON, ein Raster je Karte, Fassung und Profil:
 **Fokusziel**: `y`, `x`, `w` = Zeile und Spannweite. Dazu genau eins von:
 
 - `a`: Interaktion, die der Client unverändert an `POST /interaction` schickt (`action` `check`, `uncheck` oder `choose`, dazu `item` bzw. `value`). `p` (optional) = Vormerkung: Zellen `[x, y, id]` im Raster des Fokusziels (Basis bzw. Fenster), die der Client nach dem Senden sofort setzt, bis eine neue Fassung kommt (Spec 006, FR-016).
-- `close: true`: Fenster schließen („Zurück“ auf Geräten ohne Zurück-Taste, R1).
+- `close: true`: Fenster schließen („Zurück“ auf Geräten ohne Zurück-Taste, R1). Seit Spec 052 auch für eine Auswahl der Karte mit `action: "close"` (z. B. „Okay“ der Quittung); dann entfällt die Zeile „Zurück“. Das Format bleibt gleich.
 
 Ein Aktionen-Overlay gibt es nicht mehr (Entscheidung des Nutzers vom 01.12.): A bzw. die Seitentaste auf einem To-do schickt `check`, auf einem erledigten bzw. vorgemerkten `uncheck`.
 

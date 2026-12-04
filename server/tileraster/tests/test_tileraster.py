@@ -313,3 +313,12 @@ def test_g1_png_one_page_or_full():
     assert {c for _, c in full.convert("RGB").getcolors(4)} == {(0, 0, 0), (255, 255, 255)}
     # Bildschirmgröße bleibt Standard, auch für andere Profile ändert `full` nichts, solange das Raster passt
     assert Image.open(io.BytesIO(to_png(render(card("heute"), "playdate-400x240"), full=True))).size == (400, 240)
+
+
+@pytest.mark.parametrize("prof", ["playdate-400x240", "r1-240x282", "g1-576x136"])
+def test_quittung_okay_first_close_without_back_row(prof):
+    """Spec 052: „Okay“ ist das erste Fokusziel (close), danach die Auswahlen; keine Zeile „Zurück“."""
+    r = render(card("quittung"), prof)
+    assert r.f[0].get("close") is True and "a" not in r.f[0]
+    assert [f["a"]["value"] for f in r.f[1:]] == ["eingang:dringend", "eingang:zurueckziehen"]
+    assert "Zurück\n" not in dump(r) and "← Zurück" not in dump(r)

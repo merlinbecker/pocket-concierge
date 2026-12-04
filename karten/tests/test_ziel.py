@@ -19,8 +19,9 @@ def quittung(entry="m1", choices=True):
     card = {"v": 1, "title": "Abgelegt", "kind": "status", "key": f"eingang-{entry}", "topic": "eingang",
             "elements": [{"t": "text", "s": "Thema Haushalt, Platz 1"}]}
     if choices:
-        card["choices"] = [{"label": "Dringend", "value": "eingang:dringend"},
-                           {"label": "Parken", "value": "eingang:parken"}]
+        card["choices"] = [{"label": "Okay", "value": "close", "action": "close"},
+                           {"label": "Dringend", "value": "eingang:dringend"},
+                           {"label": "Zurückziehen", "value": "eingang:zurueckziehen"}]
     return json.dumps(card).encode()
 
 
@@ -107,7 +108,7 @@ def test_knoepfe_je_fassung_und_antwort_an_quelle(make):
     dev = v.device_by_key(key)
     first = v.ingest(EINGANG, quittung(), ziel=a)["karten"][0]
     assert v.interaction(dev, {"id": "i1", "card": first["seq"], "value": "eingang:dringend"}) == {"job": "i1"}
-    assert v.interaction(dev, {"id": "i2", "card": first["seq"], "value": "eingang:parken"})["already"] == \
+    assert v.interaction(dev, {"id": "i2", "card": first["seq"], "value": "eingang:zurueckziehen"})["already"] == \
         "beantwortet"
     body = json.loads(quittung())
     body["choices"] = [{"label": "Normal", "value": "eingang:normal"}]
@@ -121,6 +122,21 @@ def test_knoepfe_je_fassung_und_antwort_an_quelle(make):
     src, payload = next(f for f in v.forwarded if f[1]["id"] == "i1")
     assert src == EINGANG and payload["card"]["key"] == "eingang-m1" and payload["geraet_id"] == a
     assert payload["geraet"] == "Playdate" and payload["value"] == "eingang:dringend"
+
+
+def test_okay_im_altformat_schliesst_nur(make):
+    """Spec 052: choose auf die Auswahl mit action close („Okay“) wirkt wie close, nichts geht an die Queue."""
+    v = make(token="")
+    a, key = v.create_device("tailnet:test", "Playdate", "playdate")
+    dev = v.device_by_key(key)
+    first = v.ingest(EINGANG, quittung(), ziel=a)["karten"][0]
+    assert v.interaction(dev, {"id": "i1", "card": first["seq"], "value": "close"}) == {"job": "i1",
+                                                                                          "geschlossen": True}
+    assert v.bestand(a) == []
+    threading.Event().wait(0.05)
+    assert v.forwarded == []
+    second = v.ingest(EINGANG, quittung())["karten"][0]
+    assert a not in second["zugestellt"]
 
 
 class _Handler(BaseHTTPRequestHandler):

@@ -427,7 +427,10 @@ def _common(c: dict, card: dict, kind: str, report: Report) -> dict:
         if not label:
             continue
         value = clean(ch.get("value", label), 64) or label
-        choices.append({"label": label, "value": value})
+        choice = {"label": label, "value": value}
+        if ch.get("action") == "close":
+            choice["action"] = "close"      # Spec 052: Auswahl schließt nur das Fenster („Okay“)
+        choices.append(choice)
     if len(choices) > MAX_CHOICES:
         report.add("zu viele Auswahlen")
         choices = choices[:MAX_CHOICES]
