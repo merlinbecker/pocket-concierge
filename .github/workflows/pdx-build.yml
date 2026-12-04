@@ -18,6 +18,9 @@
 # SDK aktualisieren: SDK_VERSION und SDK_SHA256 gemeinsam ändern
 # (sha256sum PlaydateSDK-<version>.tar.gz).
 #
+# Kern (Spec 053): playdate/kern ist ein Git-Submodul (merlinbecker/playdate-kern, öffentlich); beide Jobs mit
+# Checkout checken es mit aus (submodules: true). Ein neuer Stand des Kerns kommt nur über einen Commit, der das
+# Submodul anhebt, und löst diesen Workflow über den Pfad playdate/** aus.
 # C-Teil (Spec 049, seit Spec 053 im Kern playdate/kern/c): wird mit arm-none-eabi-gcc und
 # C_API/buildsupport/common.mk zu pdex.elf gebaut; pdc legt daraus pdex.bin ins .pdx. libopus liegt nicht im Repo: je Lauf das
 # gepinnte Release-Tarball (OPUS_VERSION, OPUS_SHA256; BSD-3-Clause, Hinweis in
@@ -73,6 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: true   # playdate/kern (öffentliches Repo playdate-kern, kein Token nötig)
 
       - name: Playdate SDK laden (nur für diesen Lauf)
         run: |
@@ -252,6 +256,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          submodules: true   # playdate/kern (öffentliches Repo playdate-kern, kein Token nötig)
 
       - name: Pakete (espeak-ng, libopus0, numpy)
         run: |
