@@ -123,3 +123,22 @@ Die Brille G1 bekommt Karten über eine eigene **Begleit-App auf dem Telefon** (
 - **Fokus und Aktion:** Fokusziele `f` wie in § 2: Der fokussierte Bereich wird mit `id ^ 0x1000` gezeichnet, Tippen sendet `a` (bzw. `close`) und setzt die Vormerkung `p`. Die Fokusreihenfolge ist die von `f`; der Fokus liegt immer auf der gezeigten Seite.
 - **Status:** eigener Text (z. B. „Offline“) nur über die Schrift-Glyphs aus `pocket.json` im Feld `st`.
 
+## 9. Weitere App: Datenpakete (Spec 054)
+
+Eine weitere Playdate-App (oder ein anderes Gerät) kann statische Dateien vom Server holen, etwa eine Karte als JSON und viele kleine Texte, die ein Build auf deinem Server erzeugt. Sie koppelt sich wie der Playdate per Gerätecode, bekommt aber **keine Karten**: Art „Weitere App (nur Datenpakete)“ (`app`), in der Matrix ist alles aus, Fenster gibt es nicht. Vertrag für Entwickler der App: [`specs/054-datenpakete/contracts/datenpakete.md`](../specs/054-datenpakete/contracts/datenpakete.md).
+
+**Paket freigeben** (nur am Server, nie im Repo): in `/etc/pocket-concierge/server.env`
+
+```bash
+# Name ([a-z0-9-], höchstens 32 Zeichen) = absolutes Verzeichnis; mehrere mit ;
+PDC_PAKETE="welt=/pfad/zum/build/ausgabe;texte=/pfad/zu/texten"
+# Arten, die Pakete holen dürfen (Standard app)
+#PDC_PAKETE_ARTEN=app
+```
+
+danach `sudo systemctl restart pocket-server`. Ohne `PDC_PAKETE` ist die Funktion aus (404). Ausgeliefert werden nur reguläre Dateien mit den Endungen `.json`, `.txt`, `.png`, `.pdi` und `.bin` bis 2 MB, die (auch nach Auflösen von Symlinks) im Verzeichnis liegen; versteckte Dateien und Ordner (`.…`) nie. Das Verzeichnis muss für die Kennung von pocket-server lesbar sein und darf selbst ein Symlink sein (z. B. auf den jeweils neuesten Build).
+
+**Koppeln:** In der App den Gerätecode anzeigen lassen, auf `/karten/` unter **Gerät anmelden → Code vom Gerät** den Code eingeben und als Art „Weitere App (nur Datenpakete)“ wählen (die App fragt schon mit Art `app` an; was du hier wählst, gilt). Alternativ „Gerät mit Schlüssel oder Bilderrahmen“ mit dieser Art; der Schlüssel `pkd_…` erscheint genau einmal. Ist das Gerät nicht im Tailnet (der Playdate kann kein Tailscale), gelten die Schalter für den öffentlichen Eingang aus Abschnitt 6 (`POCKET_FRONTDOOR_GERAETE_PUBLIC=1`, `PDC_PUBLIC_DEVICES=1`, dann `sudo pocket-update`); danach ist `/geraet/v1/paket/` von außen erreichbar, nur GET und HEAD, nur mit Geräteschlüssel einer erlaubten Art und mit der Bremse der Geräte-API.
+
+**Prüfen:** `curl -H "X-Token: pkd_…" https://<eingang>/geraet/v1/paket/welt/<datei>` liefert die Datei mit `ETag`; derselbe Aufruf mit `-H 'If-None-Match: "<etag>"'` liefert 304. 401 heißt Schlüssel fehlt, ist falsch oder gesperrt, 403 Art nicht in `PDC_PAKETE_ARTEN`, 404 Paket oder Datei unbekannt bzw. Funktion aus. Sperren des Geräts auf `/karten/` wirkt binnen 5 s.
+

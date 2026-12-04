@@ -45,9 +45,13 @@ ARTS = {
     "r1": ("r1-240x282", 1, "push-sse", {"art": "live"}),
     # Even Realities G1 (Spec 050): Begleit-App auf dem Telefon holt Hüllen tiles-1 und schickt das Bild an die Brille
     "g1": ("g1-576x136", 1, "push-sse", {"art": "live"}),
+    # Weitere App (Spec 054): holt nur Datenpakete (/geraet/v1/paket/…), keine Karten; nicht interaktiv, also nie
+    # Fenster (Overlays), und alle Schalter der Matrix beim Anlegen aus (NO_CARD_ARTS)
+    "app": ("playdate-400x240", 0, "pull", {"art": "live"}),
     "picpak": ("picpak-400x300", 0, "push-broker",
                PICPAK_PROFILE),
 }
+NO_CARD_ARTS = ("app",)   # Spec 054: Arten ohne Kartentypen ab Werk (der Eigentümer kann sie einschalten)
 DEFAULT_TYPES = ("heute", "erinnerung", "quota", "antwort", "frage", "test", "eingang")   # Spec 041: ohne abend
 # Spec 025: Typen, die bei interaktiven Geräten von Anfang an AN sind (Ausnahme von „neue Typen zunächst aus“):
 # Quittungen der Eingangs-Queue gehen nur an das Herkunftsgerät und sind dessen einzige Rückmeldung.
@@ -359,7 +363,7 @@ class Verteiler:
     def create_device(self, actor: str, name: str, art: str, vorlage: str = "", zugang: str = "",
                       freigabe: str = "", gaeste: bool = False) -> tuple[str, str]:
         if art not in ARTS:
-            raise KartenError(400, "art", "Art unbekannt (web, playdate, r1, g1, picpak)")
+            raise KartenError(400, "art", "Art unbekannt (web, playdate, r1, g1, app, picpak)")
         name = (name or "").strip()[:40] or art
         key = ""
         if art == "picpak":
@@ -374,8 +378,9 @@ class Verteiler:
                 self.store.x("UPDATE geraete SET schluessel_hash=? WHERE id=?", (sha(key), dev))
             # Spec 040/041: heute an, eine Vorlage überträgt nur diesen Schalter; Overlays folgen der Art
             for t in typen.MATRIX_TYPES:
-                self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,1)", (t, dev))
-            if vorlage and self.device(vorlage):
+                self.store.x("INSERT OR REPLACE INTO matrix (typ, geraet, an) VALUES (?,?,?)",
+                             (t, dev, int(art not in NO_CARD_ARTS)))
+            if vorlage and self.device(vorlage) and art not in NO_CARD_ARTS:
                 for t in typen.MATRIX_TYPES:
                     self.store.x("UPDATE matrix SET an=? WHERE typ=? AND geraet=?",
                                  (int(self.is_on(t, vorlage)), t, dev))

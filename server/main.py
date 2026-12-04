@@ -40,6 +40,7 @@ import eingang_client
 import ghauth
 import livesperre
 import opusdec
+import pakete
 import stt
 import webauth
 
@@ -195,8 +196,10 @@ R1_PREFIX = "/r1/"
 PAIRING_PATHS = {"/geraet/v1/kopplung", "/geraet/v1/kopplung/abholen"}
 # Spec 039 (ADR 73): Bild-Abruf des Bilderrahmens durch den PikPakFeeder, nur GET mit Abruf-Schlüssel pkd_…
 PICPAK_PATH = "/geraet/v1/picpak/bild"
+# Spec 054: Datenpakete für gekoppelte Geräte, nur GET/HEAD mit Geräteschlüssel pkd_… einer erlaubten Art
+PAKET_PREFIX = "/geraet/v1/paket/"
 PUBLIC_DEVICE_PATHS = DEVICE_PATHS | {"/r1"} | PAIRING_PATHS | {PICPAK_PATH}
-PUBLIC_DEVICE_PREFIXES = ("/rec/", R1_PREFIX)
+PUBLIC_DEVICE_PREFIXES = ("/rec/", R1_PREFIX, PAKET_PREFIX)
 UI = "/concierge/"
 API_PREFIX = "/concierge/api"
 GFX_PREFIX = "/concierge/gfx/"
@@ -1462,6 +1465,59 @@ def geraet_picpak_bild(req: Request):
     if r.status_code in (204, 304):
         return Response(status_code=r.status_code, headers=out)
     return Response(r.content, status_code=r.status_code, media_type=r.headers.get("content-type"), headers=out)
+
+
+# ---------- Datenpakete (Spec 054, contracts/datenpakete.md) ----------
+# PDC_PAKETE="name=/abs/verzeichnis;…" gibt Verzeichnisse frei, PDC_PAKETE_ARTEN die Geräte-Arten (Standard app).
+# Ohne PDC_PAKETE ist die Funktion aus (404). Pfade und Namen stehen nur in server.env.
+
+PAKETE = pakete.Packages.from_env()
+PAKET_HEADERS = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+paket_log = logging.getLogger("pdc.pakete")
+
+
+def paket_error(status: int, error: str, name: str = "", rel: str = "") -> JSONResponse:
+    paket_log.debug("paket %s %s: %d", name or "-", rel or "-", status)
+    headers = {"Cache-Control": "no-store"}
+    if status == 401:
+        headers["WWW-Authenticate"] = "X-Token"
+    return JSONResponse({"error": error}, status_code=status, headers=headers)
+
+
+@app.api_route(PAKET_PREFIX + "{name}/{pfad:path}", methods=["GET", "HEAD"])
+def geraet_paket(name: str, pfad: str, req: Request):
+    """Spec 054: eine Datei aus einem freigegebenen Paket. Nachweis ``X-Token: pkd_…`` (Kartenverteiler), Art aus
+    ``PDC_PAKETE_ARTEN``; starker ETag über den Inhalt, ``If-None-Match`` → 304. Reihenfolge: aus → 404,
+    Schlüssel → 401, Art → 403, Paket oder Datei unbekannt → 404 (Namen erfährt nur ein berechtigtes Gerät)."""
+    if not PAKETE.enabled:
+        return paket_error(404, "not_found")
+    key = req.headers.get("x-token", "")
+    if not key.startswith("pkd_") or len(key) > 200:
+        return paket_error(401, "unauthorized", name)
+    info = karten_key_info(key)
+    if not info:
+        return paket_error(401, "unauthorized", name)
+    if not PAKETE.allows(str(info.get("art") or "")):
+        return paket_error(403, "forbidden", name)
+    found = PAKETE.find(name, pfad)
+    if not found:
+        return paket_error(404, "not_found", name, pfad)
+    inm = req.headers.get("if-none-match")
+    etag = PAKETE.cached_etag(found)
+    if not (etag and pakete.etag_matches(inm, etag)):
+        loaded = PAKETE.load(found)
+        if not loaded:
+            return paket_error(404, "not_found", name, pfad)
+        etag, data = loaded
+    headers = {**PAKET_HEADERS, "ETag": etag}
+    if pakete.etag_matches(inm, etag):
+        paket_log.debug("paket %s %s: 304", name, pfad)
+        return Response(status_code=304, headers=headers)
+    paket_log.debug("paket %s %s: 200 (%d Bytes)", name, pfad, len(data))
+    if req.method == "HEAD":
+        return Response(status_code=200, media_type=found.media_type,
+                        headers={**headers, "Content-Length": str(len(data))})
+    return Response(data, media_type=found.media_type, headers=headers)
 
 
 @app.post("/internal/cards")

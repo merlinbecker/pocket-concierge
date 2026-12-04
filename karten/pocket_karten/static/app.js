@@ -40,7 +40,7 @@
   }
 
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
-  const ART = { web: "Web", playdate: "Playdate", r1: "Rabbit R1", g1: "Even G1", picpak: "PicPak" };
+  const ART = { web: "Web", playdate: "Playdate", r1: "Rabbit R1", g1: "Even G1", app: "Weitere App (nur Datenpakete)", picpak: "PicPak" };
 
   // ---------- Geräte ----------
   function devices() {
@@ -247,6 +247,8 @@
       showR1Qr(r.schluessel);
     } else if (r.schluessel && d.art === "g1") {
       showKey(`Schlüssel für ${r.geraet} (nur jetzt sichtbar; in der G1-App eintragen):`, r.schluessel);
+    } else if (r.schluessel && d.art === "app") {
+      showKey(`Schlüssel für ${r.geraet} (nur jetzt sichtbar; in der App eintragen; gilt für Datenpakete, Karten sind aus):`, r.schluessel);
     } else showKey(r.schluessel
       ? `Schlüssel für ${r.geraet} (nur jetzt sichtbar, z. B. in config.lua als token eintragen):`
       : `PicPak ${r.geraet} angelegt. Der Kartenverteiler fragt beim Broker eine Freigabe für dienst:pocket-karten an, sobald hochgeladen werden soll.`, r.schluessel || "");

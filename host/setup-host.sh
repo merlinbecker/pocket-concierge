@@ -456,6 +456,8 @@ PDC_AGENT=concierge
 PDC_STT=none
 #PDC_VOXTRAL_ZUGANG=mistral
 PDC_LANG=de
+# Datenpakete für gekoppelte Geräte der Art app (Spec 054, docs/anleitung-karten.md Abschnitt 9); leer = aus
+#PDC_PAKETE="name=/absolutes/verzeichnis"
 EOF
 }
 

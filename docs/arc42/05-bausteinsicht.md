@@ -65,6 +65,8 @@ Der Playdate hat seit Version 0.7 einen kleinen Teil in C (Spec 049). Er nimmt d
 
 Seit Spec 053 besteht die Playdate-App aus zwei Bausteinen: einem **Kern** (`playdate/kern/`) mit allem, was eine Playdate-App zum Sprechen mit dem Server braucht (Kopplung per Gerätecode, gehaltene Verbindung, Sende-Puffer bis zur Bestätigung, Opus-Aufnahme, Netztest), und der **App** mit Anzeige und Bedienung. Der Kern kennt keine App: Namen, Pfade und Speichernamen bekommt er beim Start. So kann eine zweite Playdate-App denselben Kern nutzen, ohne dass sich etwas an dieser ändert.
 
+Für eine solche zweite App liefert pocket-server seit Spec 054 **Datenpakete** aus: statische Dateien aus Ordnern, die nur die Serverkonfiguration nennt, an gekoppelte Geräte der Art `app`, mit Geräteschlüssel und ETag. Der Server kennt den Inhalt nicht; er reicht Dateien durch, die ein anderer Build auf dem Host ablegt.
+
 Gezeichnet wird nur noch mit Tiles aus der gemeinsamen Tilemap. Der Playdate setzt seit Version 0.5 die Tiles, die der Server ihm als Raster schickt, und invertiert für den Fokus; eigene Zeichenlogik hat er nicht mehr. Nur wenn ein Server das neue Format noch nicht kennt oder die Tilemap nicht lädt, zeichnet er wie bisher mit seinem alten Code. Der Bilderrahmen bekommt ein Bild, das der Server aus demselben Raster erzeugt. Web und R1 sind ebenso reine Tile-Setzer: Sie zeichnen dasselbe Raster in ein Canvas, der R1 in der Farbvariante Leuchtorange, und fallen nur ohne neues Format auf ihren alten Renderer zurück.
 
 ### Tilemap

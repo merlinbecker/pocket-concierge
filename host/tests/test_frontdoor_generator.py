@@ -579,3 +579,28 @@ def test_devices_public_picpak_pull(tmp_path, home):
     assert fd.main(render_args(d2, home, s2)) == 0
     conf2 = conf_of(d2)
     assert "picpak/bild" not in conf2 and "pdc_picpak" not in conf2
+
+
+def test_devices_public_datenpakete(tmp_path, home):
+    """Spec 054: Datenpakete von außen nur mit dem Schalter, nur GET/HEAD, Bremse der Geräte-API, als Präfix mit ^~
+    (gewinnt gegen die Regex-Sperre für den Rest von /geraet/); im Tailnet über die allgemeine Weiterleitung."""
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--devices-public", "1")) == 0
+    conf = conf_of(tmp_path)
+    tail, pub = blocks(conf)
+
+    def loc(head):
+        part = pub[pub.index(head):]
+        return part[:part.index("\n    }")]
+
+    paket = loc("location ^~ /geraet/v1/paket/ {")
+    assert "limit_except GET { deny all; }" in paket
+    assert "limit_req zone=pdc_geraete burst=40 nodelay;" in paket and "limit_req_status 429;" in paket
+    assert "client_max_body_size 1k;" in paket
+    assert "proxy_pass http://127.0.0.1:8001;" in paket and "proxy_set_header X-PDC-Zone public;" in paket
+    assert "/geraet/v1/paket" not in tail
+    d2 = tmp_path / "aus"
+    d2.mkdir()
+    s2 = site(d2, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(d2, home, s2)) == 0
+    assert "/geraet/v1/paket" not in conf_of(d2)
