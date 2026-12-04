@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from test_tiles import SRC, golden, last_draws, lua, receive  # noqa: F401  (lua ist eine Fixture)
+from test_tiles import golden, last_draws, lua, lua_file, receive  # noqa: F401  (lua ist eine Fixture)
 
 EXTRA = r"""
 NOW = 0
@@ -123,7 +123,7 @@ Config.maxRecordSeconds, Config.step, Config.signed = 30, 5, false
 def env(lua):  # noqa: F811
     lua.rt.execute(EXTRA)
     for name in ("opus", "recorder", "netztest"):   # Spec 049: ohne opusrec (C-Teil) PCM-Rückfall „kein_c“
-        lua.rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
+        lua.rt.execute(lua_file(name).read_text(encoding="utf-8"))
     return lua
 
 
@@ -441,7 +441,7 @@ def app(env):
       playdate.datastore.write({ host = "example.invalid", port = 443, ssl = true, token = "pkd_test" }, "settings")
     """)
     for name in ("settings", "pairing", "renderer", "main"):
-        env.rt.execute((SRC / f"{name}.lua").read_text(encoding="utf-8"))
+        env.rt.execute(lua_file(name).read_text(encoding="utf-8"))
     assert g.Pairing.active is False
     return env
 
