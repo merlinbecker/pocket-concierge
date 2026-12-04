@@ -170,3 +170,41 @@ def etag_matches(header: str | None, etag: str) -> bool:
         if tag == "*" or tag.removeprefix("W/") == want:
             return True
     return False
+
+
+def parse_range(header: str | None, size: int) -> tuple[int, int] | str | None:
+    """Spec 055: ``Range: bytes=a-b`` (auch ``a-`` und ``-n``) → (start, ende einschließlich).
+
+    None: kein oder nicht unterstützter Range (mehrere Bereiche, andere Einheit) → ganze Datei mit 200.
+    ``"unerfuellbar"``: Start hinter dem Ende → 416."""
+    if not header:
+        return None
+    h = header.strip()[:200]
+    if not h.startswith("bytes=") or "," in h:
+        return None
+    spec = h[6:].strip()
+    first, sep, last = spec.partition("-")
+    if not sep:
+        return None
+    first, last = first.strip(), last.strip()
+    if not (first.isdigit() or first == "") or not (last.isdigit() or last == "") or (first == last == ""):
+        return None
+    if first == "":                       # letzte n Bytes
+        n = int(last)
+        if n == 0:
+            return "unerfuellbar"
+        return max(0, size - n), size - 1 if size else -1
+    start = int(first)
+    end = int(last) if last else size - 1
+    if last and end < start:
+        return None
+    if start >= size:
+        return "unerfuellbar"
+    return start, min(end, size - 1)
+
+
+def if_range_ok(header: str | None, etag: str) -> bool:
+    """``If-Range``: nur der starke ETag zählt (Datum nicht); ohne Kopfzeile gilt der Range."""
+    if not header:
+        return True
+    return header.strip() == etag and not etag.startswith("W/")

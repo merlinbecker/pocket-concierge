@@ -1,5 +1,7 @@
 # Rechte-Broker (Spec 005): eigener Dienst, eigene Python-Umgebung (broker/.venv, root-eigen)
 fastapi>=0.110
+# opentelemetry-api 1.46.0 (04.12.2026) bricht fastapi beim Start (get_logger in fastapi/telemetry); bis ein Fix da ist
+opentelemetry-api<1.46
 uvicorn>=0.29
 httpx>=0.27
 # Spec 022: GraphQL-Aufrufe von gh parsen (Referenz-Parser, reines Python, MIT)

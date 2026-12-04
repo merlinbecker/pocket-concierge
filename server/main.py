@@ -1472,7 +1472,7 @@ def geraet_picpak_bild(req: Request):
 # Ohne PDC_PAKETE ist die Funktion aus (404). Pfade und Namen stehen nur in server.env.
 
 PAKETE = pakete.Packages.from_env()
-PAKET_HEADERS = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"}
+PAKET_HEADERS = {"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes"}
 paket_log = logging.getLogger("pdc.pakete")
 
 
@@ -1513,6 +1513,20 @@ def geraet_paket(name: str, pfad: str, req: Request):
     if pakete.etag_matches(inm, etag):
         paket_log.debug("paket %s %s: 304", name, pfad)
         return Response(status_code=304, headers=headers)
+    # Spec 055: Teilabruf (ein Bereich), damit Geräte große Dateien in kleinen Stücken holen können
+    rng = pakete.parse_range(req.headers.get("range"), len(data))
+    if rng is not None and pakete.if_range_ok(req.headers.get("if-range"), etag):
+        if rng == "unerfuellbar":
+            paket_log.debug("paket %s %s: 416", name, pfad)
+            return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{len(data)}"})
+        start, end = rng
+        part = data[start:end + 1]
+        headers = {**headers, "Content-Range": f"bytes {start}-{end}/{len(data)}"}
+        paket_log.debug("paket %s %s: 206 (%d-%d/%d)", name, pfad, start, end, len(data))
+        if req.method == "HEAD":
+            return Response(status_code=206, media_type=found.media_type,
+                            headers={**headers, "Content-Length": str(len(part))})
+        return Response(part, status_code=206, media_type=found.media_type, headers=headers)
     paket_log.debug("paket %s %s: 200 (%d Bytes)", name, pfad, len(data))
     if req.method == "HEAD":
         return Response(status_code=200, media_type=found.media_type,

@@ -201,3 +201,53 @@ def test_symlink_auf_paketverzeichnis(tmp_path):
     os.chmod(real / "a.txt", 0)
     if os.geteuid() != 0:
         assert p.load(p.find("welt", "a.txt")) is None
+
+
+def test_teilabruf_range_206(server, karten, paket):  # noqa: F811
+    """Spec 055: Range bytes=a-b → 206 mit Content-Range; Stücke ergeben die Datei; 304 geht vor; 416; If-Range."""
+    v, sock = karten
+    body = bytes(range(256)) * 50                      # 12 800 Bytes
+    (paket / "gross.json").write_bytes(body)
+    main, _ = server(**env(sock, paket))
+    _, key = device(v)
+    c = tailnet_client(main)
+    h = {"X-Token": key}
+    full = c.get(f"{URL}/gross.json", headers=h)
+    assert full.status_code == 200 and full.headers["accept-ranges"] == "bytes"
+    etag = full.headers["etag"]
+    parts, start = [], 0
+    while start < len(body):
+        r = c.get(f"{URL}/gross.json", headers={**h, "Range": f"bytes={start}-{start + 8191}", "If-Range": etag})
+        assert r.status_code == 206 and r.headers["etag"] == etag
+        end = min(start + 8191, len(body) - 1)
+        assert r.headers["content-range"] == f"bytes {start}-{end}/{len(body)}"
+        assert r.headers["content-length"] == str(end - start + 1)
+        parts.append(r.content)
+        start = end + 1
+    assert b"".join(parts) == body and len(parts) == 2
+    # offene und End-Bereiche
+    assert c.get(f"{URL}/gross.json", headers={**h, "Range": "bytes=12700-"}).content == body[12700:]
+    assert c.get(f"{URL}/gross.json", headers={**h, "Range": "bytes=-100"}).content == body[-100:]
+    # HEAD mit Range
+    r = c.head(f"{URL}/gross.json", headers={**h, "Range": "bytes=0-9"})
+    assert r.status_code == 206 and r.headers["content-length"] == "10" and not r.content
+    # 304 geht vor Range
+    r = c.get(f"{URL}/gross.json", headers={**h, "Range": "bytes=0-9", "If-None-Match": etag})
+    assert r.status_code == 304
+    # hinter dem Ende → 416
+    r = c.get(f"{URL}/gross.json", headers={**h, "Range": f"bytes={len(body)}-"})
+    assert r.status_code == 416 and r.headers["content-range"] == f"bytes */{len(body)}"
+    # mehrere Bereiche oder kaputt → ganze Datei
+    assert c.get(f"{URL}/gross.json", headers={**h, "Range": "bytes=0-1,5-6"}).status_code == 200
+    assert c.get(f"{URL}/gross.json", headers={**h, "Range": "zeilen=1-2"}).status_code == 200
+    # If-Range mit altem ETag: Datei geändert → ganze neue Datei mit 200
+    r = c.get(f"{URL}/gross.json", headers={**h, "Range": "bytes=0-9", "If-Range": '"alt"'})
+    assert r.status_code == 200 and r.content == body
+
+
+def test_parse_range():
+    pr = pakete.parse_range
+    assert pr(None, 10) is None and pr("bytes=0-4", 10) == (0, 4) and pr("bytes=5-", 10) == (5, 9)
+    assert pr("bytes=0-99", 10) == (0, 9) and pr("bytes=-3", 10) == (7, 9) and pr("bytes=-30", 10) == (0, 9)
+    assert pr("bytes=10-", 10) == "unerfuellbar" and pr("bytes=-0", 10) == "unerfuellbar"
+    assert pr("bytes=4-2", 10) is None and pr("bytes=a-b", 10) is None and pr("bytes=-", 10) is None
