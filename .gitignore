@@ -5,7 +5,7 @@ server/.venv/
 broker/.venv/
 playdate/source/config.lua
 # C-Teil (Spec 049): libopus lädt die CI, pdex.elf entsteht im Build
-playdate/c/third_party/
+playdate/kern/c/third_party/
 playdate/source/pdex.elf
 playdate/source/pdex.bin
 build/

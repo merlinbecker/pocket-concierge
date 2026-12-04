@@ -18,11 +18,13 @@
 # SDK aktualisieren: SDK_VERSION und SDK_SHA256 gemeinsam ändern
 # (sha256sum PlaydateSDK-<version>.tar.gz).
 #
-# C-Teil (Spec 049): playdate/c wird mit arm-none-eabi-gcc und C_API/buildsupport/common.mk zu
-# pdex.elf gebaut; pdc legt daraus pdex.bin ins .pdx. libopus liegt nicht im Repo: je Lauf das
+# C-Teil (Spec 049, seit Spec 053 im Kern playdate/kern/c): wird mit arm-none-eabi-gcc und
+# C_API/buildsupport/common.mk zu pdex.elf gebaut; pdc legt daraus pdex.bin ins .pdx. libopus liegt nicht im Repo: je Lauf das
 # gepinnte Release-Tarball (OPUS_VERSION, OPUS_SHA256; BSD-3-Clause, Hinweis in
 # docs/third-party/libopus.md). Job "Opus unter Linux" baut denselben Kern mit gcc und prüft
 # Dauer, Qualität, Rechenzeit und Speicher an einer deutschen Sprachprobe (espeak-ng).
+# Lua-Teil des Kerns (Spec 053): playdate/source/kern ist ein symbolischer Link auf ../kern/lua; pdc folgt
+# ihm, die Module landen in main.pdz.
 name: Playdate build
 
 on:
@@ -54,6 +56,7 @@ env:
   SDK_SHA256: "7e3d912611e82f79007afd2a3a9e68a19c8bfc7025b5f761805f21368470d793"
   PDX_NAME: "Pocket Concierge.pdx"
   SRC_DIR: "playdate/source"
+  KERN_C: "playdate/kern/c"
   OPUS_VERSION: "1.5.2"
   OPUS_SHA256: "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
 
@@ -94,7 +97,7 @@ jobs:
       - name: libopus laden (gepinnt, SHA-256)
         run: |
           set -euo pipefail
-          dest="playdate/c/third_party"
+          dest="$KERN_C/third_party"
           mkdir -p "$dest"
           tgz="$RUNNER_TEMP/opus.tar.gz"
           curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz" \
@@ -106,13 +109,13 @@ jobs:
       - name: C-Teil bauen (pdex.elf)
         run: |
           set -euo pipefail
-          make -C playdate/c device-elf -j"$(nproc)" OPUS_DIR="third_party/opus-${OPUS_VERSION}" > "$RUNNER_TEMP/make.log" 2>&1 \
+          make -C "$KERN_C" device-elf -j"$(nproc)" OPUS_DIR="third_party/opus-${OPUS_VERSION}" > "$RUNNER_TEMP/make.log" 2>&1 \
             || { tail -60 "$RUNNER_TEMP/make.log"; exit 1; }
           echo "Warnungen: $(grep -c 'warning:' "$RUNNER_TEMP/make.log" || true)"
-          cp playdate/c/build/pdex.elf "$SRC_DIR/pdex.elf"
-          arm-none-eabi-size playdate/c/build/pdex.elf | tee "$RUNNER_TEMP/size.txt"
+          cp "$KERN_C/build/pdex.elf" "$SRC_DIR/pdex.elf"
+          arm-none-eabi-size "$KERN_C/build/pdex.elf" | tee "$RUNNER_TEMP/size.txt"
           # Stack je Funktion (-fstack-usage): die zehn größten
-          find playdate/c/build -name '*.su' -exec cat {} + | sort -t$'\t' -k2 -n -r | head -10 > "$RUNNER_TEMP/stack.txt"
+          find "$KERN_C/build" -name '*.su' -exec cat {} + | sort -t$'\t' -k2 -n -r | head -10 > "$RUNNER_TEMP/stack.txt"
           cat "$RUNNER_TEMP/stack.txt"
 
       - name: Lua-Tests (Tile-Zeichner, headless mit lupa)
@@ -154,7 +157,8 @@ jobs:
           set -euo pipefail
           tmp="$RUNNER_TEMP/overlay"
           mkdir -p "$tmp"
-          cp -R "$SRC_DIR" "$tmp/src"
+          # -L: der Link source/kern (Spec 053) wird als Ordner kopiert
+          cp -RL "$SRC_DIR" "$tmp/src"
           cp playdate/config.example.lua "$tmp/src/config.lua"
           pdc "$tmp/src" "$tmp/Overlay.pdx"
           # Nicht importiert: pdc kompiliert config.lua zu einer eigenen config.pdz,
@@ -260,7 +264,7 @@ jobs:
       - name: libopus laden (gepinnt, SHA-256)
         run: |
           set -euo pipefail
-          dest="playdate/c/third_party"
+          dest="$KERN_C/third_party"
           mkdir -p "$dest"
           tgz="$RUNNER_TEMP/opus.tar.gz"
           curl -fsSL --retry 3 --proto '=https' -o "$tgz" "https://downloads.xiph.org/releases/opus/opus-${OPUS_VERSION}.tar.gz" \
@@ -272,11 +276,13 @@ jobs:
       - name: Prüfstand bauen (gleicher Kern, gcc)
         run: |
           set -euo pipefail
-          make -C playdate/c/test -j"$(nproc)" OPUS_DIR="../third_party/opus-${OPUS_VERSION}" CC=gcc > "$RUNNER_TEMP/make.log" 2>&1 \
+          make -C "$KERN_C/test" -j"$(nproc)" OPUS_DIR="../third_party/opus-${OPUS_VERSION}" CC=gcc > "$RUNNER_TEMP/make.log" 2>&1 \
             || { tail -60 "$RUNNER_TEMP/make.log"; exit 1; }
 
       - name: Sprachprobe kodieren, dekodieren, prüfen
-        run: bash playdate/c/test/ci-check.sh "$RUNNER_TEMP/opus" "$RUNNER_TEMP/venv/bin/python"
+        env:
+          OPUSDEC_DIR: ${{ github.workspace }}/server
+        run: bash "$KERN_C/test/ci-check.sh" "$RUNNER_TEMP/opus" "$RUNNER_TEMP/venv/bin/python"
 
   release:
     name: Release-Anhang
