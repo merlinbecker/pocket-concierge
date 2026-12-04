@@ -20,6 +20,7 @@ Baut auf Spec 037 (Build in der CI, Kopplung), 047 (Upload am Stück), 048 (Netz
 3. **Build.** Playdate löst `import` relativ zu `source/` auf, und `pdc` kompiliert nur `source/`. Die App hat deshalb einen eingecheckten symbolischen Link `playdate/source/kern → ../kern/lua` und importiert `import "kern/net"` usw. `pdc` folgt dem Link (lokal mit SDK 3.1.2 geprüft); die Module landen wie bisher in `main.pdz`. Einziger Unterschied im `.pdx`: ein leerer Ordner `kern/`. Die lupa-Tests lesen die Dateien direkt aus `playdate/kern/lua/`. Der Wegwerf-Build mit `config.lua` kopiert `source/` jetzt mit `cp -RL` (Link auflösen).
 4. **C-Build.** `make -C playdate/kern/c device-elf`, libopus nach `playdate/kern/c/third_party/` (Workflow, `.gitignore`). Der Prüfstand dekodiert mit `server/opusdec.py`; der Pfad ist im Kern nicht fest: `quality.py` nimmt `OPUSDEC_DIR` und sucht sonst nach oben nach `server/opusdec.py`.
 5. **Version** bleibt 0.7.0, buildNumber 10: Das Verhalten ändert sich nicht, die CI braucht keine neue Nummer.
+6. **Eigenes Repo, Submodul** (Entscheidung des Nutzers, 04.12.): Der Kern zieht in das öffentliche Repo `merlinbecker/playdate-kern`, mit der Geschichte seiner Dateien (`git filter-repo` aus einem frischen Klon: `playdate/kern/`, vorher `playdate/c/` und die acht Lua-Module unter `playdate/source/`). Dort hat er eigene CI (Lua-Tests, Opus-Prüfstand, pdc mit einer Beispiel-App, Doku), Spec Kit und arc42; der Prüfstand bringt eine kleinste Kopie von `opusdec.py` mit. Pocket Concierge bindet ihn als Git-Submodul unter `playdate/kern` ein (fester Commit), der Link `source/kern → ../kern/lua` bleibt. Die Workflows checken mit `submodules: true` aus (öffentlich, kein Token); der Prüfstand zeigt mit `OPUSDEC_DIR` weiter auf `server/opusdec.py`. Die Lua-Tests der App bleiben hier und prüfen den Kern mit der Konfiguration der App.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -37,12 +38,15 @@ Eine zweite Playdate-App bindet den Kern ein und nutzt eigene Endpunkte, Datasto
 
 ### User Story 3 – Kern als eigenes Repo (Priority: P2)
 
-`git subtree split --prefix=playdate/kern` ergibt einen Baum, der ohne den Rest des Repos verständlich und baubar ist (Lua-Module, C-Teil mit Makefile und Prüfstand, README).
+Der Kern liegt im eigenen Repo playdate-kern, ist dort ohne den Rest dieses Repos baubar und getestet, und Pocket Concierge bindet ihn als Submodul ein.
+
+**Acceptance**: CI von playdate-kern grün; hier `playdate/kern` als Submodul, CI „Playdate build“ grün, Dateiliste des `.pdx` unverändert.
 
 ### Edge Cases
 
 - Die Tests laden die Module ohne `main.lua`: `kern.lua` und `kernsetup.lua` laden in den Fixtures zuerst.
 - Ein Checkout ohne symbolische Links (Windows ohne `core.symlinks`): dort den Ordner `kern/lua` nach `source/kern/` kopieren (README des Kerns).
+- Klon ohne `--recursive`: `playdate/kern` ist leer, `source/kern` zeigt ins Leere; `git submodule update --init` (playdate/README.md).
 
 ## Requirements *(mandatory)*
 
@@ -64,4 +68,5 @@ Eine zweite Playdate-App bindet den Kern ein und nutzt eigene Endpunkte, Datasto
 
 - `pdc` folgt symbolischen Links unter `source/` (geprüft mit SDK 3.1.2 unter Linux); die CI läuft unter Linux und checkt Links als Links aus.
 - Die zweite App liegt in einem eigenen Repo und wird hier nicht benannt.
+- Das Repo playdate-kern ist öffentlich; das Submodul braucht weder Token noch Secret in der CI.
 - Das Verzeichnis `rec/` für Aufnahmen bleibt fest: Es liegt im eigenen Datenordner jeder App, Kollisionen gibt es nicht.

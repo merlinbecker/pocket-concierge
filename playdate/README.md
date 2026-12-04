@@ -60,6 +60,25 @@ pdc playdate/source "Pocket Concierge.pdx"
 
 Seit Spec 053 liegen alle Teile ohne Bezug zur Darstellung im Kern `kern/` (eigene Beschreibung: [kern/README.md](kern/README.md)); eine zweite Playdate-App kann ihn mit eigener Konfiguration nutzen. Verhalten und Version (0.7.0) sind gleich geblieben.
 
+Der Kern ist ein Git-Submodul: `playdate/kern` zeigt auf einen festen Commit des öffentlichen Repos [playdate-kern](https://github.com/merlinbecker/playdate-kern), das ihn mit eigener CI baut und testet. Beim Klonen mitholen, sonst ist `kern/` leer und `source/kern` zeigt ins Leere:
+
+```bash
+git clone --recursive https://github.com/merlinbecker/pocket-concierge.git
+# in einem bestehenden Klon
+git submodule update --init
+```
+
+Stand des Kerns anheben (bewusst, mit eigenem Commit; danach `pytest -q playdate/tests` und die CI „Playdate build“):
+
+```bash
+git -C playdate/kern fetch origin
+git -C playdate/kern checkout <commit oder origin/main>
+git add playdate/kern
+git commit -m "Playdate-Kern auf <kurz-sha> angehoben"
+```
+
+Änderungen am Kern selbst entstehen im Repo playdate-kern (eigene Specs) und kommen erst über so einen Commit hierher.
+
 
 | Datei | Aufgabe |
 | --- | --- |

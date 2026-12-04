@@ -22,3 +22,10 @@
 - [x] T008 [US2] `playdate/tests/test_kern.py`: zweite Konfiguration (Pfade, Datastore, Art)
 - [x] T009 `playdate/kern/README.md`, `playdate/README.md`, `docs/third-party/libopus.md`
 - [x] T010 CI grün, Dateiliste des `.pdx` mit `main` verglichen (gleich bis auf den leeren Ordner `kern/`; `main.pdz` +2,4 KB, `pdex.bin` +17 Byte)
+
+## Phase 4: Eigenes Repo (US3, Spec-Entscheidung 6)
+
+- [x] T011 [US3] Repo playdate-kern: Geschichte mit `git filter-repo`, eigene CI, Spec Kit, arc42, Tests, Beispiel-App
+- [x] T012 [US3] `playdate/kern` als Submodul, `.github/workflows/pdx-build.yml` und `docs.yml` mit `submodules: true`
+- [x] T013 Doku: `playdate/README.md`, `CLAUDE.md`, arc42 7, Devlog
+- [x] T014 CI grün, Dateiliste des `.pdx` mit dem Stand vor dem Submodul verglichen
