@@ -208,6 +208,39 @@ def test_kopplung_g1(make):
     assert status == 200 and body["schluessel"].startswith("pkd_")
 
 
+def test_kopplung_app(make):
+    """Spec 054: Gerätecode-Kopplung mit Art app legt ein nicht interaktives Gerät an, alle Matrix-Schalter aus."""
+    v = make(token="")
+    start = v.pairing_start("app", "Weitere App")
+    dev = v.pairing_confirm("tailnet:test", start["code"])
+    d = v.device(dev)
+    assert (d["art"], d["profil"], d["interaktiv"], d["weg"]) == ("app", "playdate-400x240", 0, "pull")
+    assert not any(v.is_on(t, dev) for t in MATRIX_TYPES)
+    status, body = v.pairing_fetch(start["kopplung"])
+    assert status == 200 and body["schluessel"].startswith("pkd_")
+    assert v.device_by_key(body["schluessel"])["id"] == dev
+
+
+def test_app_bekommt_keine_karten(make):
+    """Spec 054: Art app bekommt ab Werk keine Karte: keine Tageskarte, keine Fenster (auch mit allen Overlays aus
+    PKK_GERAETE_FENSTER), keine an das Gerät gerichtete Karte; eine Vorlage überträgt nichts."""
+    v = make(token="", device_overlays=("*",))
+    pd, _ = device(v, "playdate")
+    app, key = v.create_device("tailnet:test", "App", "app", vorlage=pd)
+    assert not any(v.is_on(t, app) for t in MATRIX_TYPES)
+    for typ in ("heute", "eingang", "frage", "erinnerung", "test", "neu-typ"):
+        assert not v.is_on(typ, app), typ
+    a = ingest(v, day_card(), typ="heute")
+    assert pd in a["zugestellt"] and app not in a["zugestellt"]
+    assert a["zurueckgehalten"][app] == "typ-aus"
+    b = ingest(v, {"title": "Frage", "elements": [{"t": "text", "s": "?"}], "choices": ["ja"]}, typ="frage")
+    assert app not in b["zugestellt"]
+    assert v.inbox(v.device_by_key(key), 0, 10)["cards"] == []
+    # der Eigentümer kann die Tageskarte bewusst einschalten
+    v.set_matrix("tailnet:test", "heute", app, True)
+    assert v.is_on("heute", app)
+
+
 def test_kopplung_laeuft_ab_und_bremse(make):
     clock = Clock()
     v = make(token="", clock=clock)

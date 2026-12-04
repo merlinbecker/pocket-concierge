@@ -47,6 +47,9 @@ PAIRING_FETCH = "/geraet/v1/kopplung/abholen"
 # 429 mit Retry-After (contracts/picpak-pull.md), damit der PikPakFeeder nicht sofort erneut fragt.
 PICPAK_PULL = "/geraet/v1/picpak/bild"
 PICPAK_RETRY_AFTER = 60
+# Datenpakete (Spec 054) mit demselben Schalter: nur GET und HEAD mit Geräteschlüssel (prüft pocket-server),
+# Bremse wie die übrige Geräte-API; als Präfix mit ^~, damit die Regel „übrige Geräte-Pfade 404“ nicht greift.
+PAKET_PREFIX = "/geraet/v1/paket/"
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
@@ -376,6 +379,10 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
                 "default_type application/json;", f'add_header Retry-After "{PICPAK_RETRY_AFTER}" always;',
                 'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
                 "return 429 '{\"error\":\"rate_limited\"}';"])
+            out += ["    # Datenpakete (Spec 054): nur GET/HEAD mit Geräteschlüssel einer erlaubten Art (prüft pocket-server)"]
+            out += block(f"location ^~ {PAKET_PREFIX}", [
+                "limit_except GET { deny all; }", "limit_req zone=pdc_geraete burst=40 nodelay;",
+                "limit_req_status 429;", "client_max_body_size 1k;"] + to_server)
             rest = [d for d in DEVICE if d not in PUBLIC_DEVICE]
             out += block(f"location ~ ^/({'|'.join(rest)})(/|$)", ["return 404;"])
         else:

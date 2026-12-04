@@ -1,7 +1,7 @@
 """Werkzeug am Server (Spec 023): Status, Geräte und Matrix ohne Web-Seite.
 
     python -m pocket_karten.cli status
-    python -m pocket_karten.cli geraet list|add --name N --art web|playdate|picpak [--zugang Z]|sperren ID|entsperren ID
+    python -m pocket_karten.cli geraet list|add --name N --art web|playdate|r1|g1|app|picpak [--zugang Z]|sperren ID|entsperren ID
     python -m pocket_karten.cli matrix heute <geraet> an|aus   (Spec 041: nur die Tageskarte)
     python -m pocket_karten.cli pruefen            Protokollkette prüfen
 
