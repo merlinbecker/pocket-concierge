@@ -21,4 +21,4 @@
 - [x] T007 [US1] `playdate/tests/*`: Ladepfade, `kern` und `kernsetup` in den Fixtures
 - [x] T008 [US2] `playdate/tests/test_kern.py`: zweite Konfiguration (Pfade, Datastore, Art)
 - [x] T009 `playdate/kern/README.md`, `playdate/README.md`, `docs/third-party/libopus.md`
-- [ ] T010 CI grün, Dateiliste des `.pdx` mit `main` verglichen
+- [x] T010 CI grün, Dateiliste des `.pdx` mit `main` verglichen (gleich bis auf den leeren Ordner `kern/`; `main.pdz` +2,4 KB, `pdex.bin` +17 Byte)
