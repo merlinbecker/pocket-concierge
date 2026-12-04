@@ -121,3 +121,37 @@ def test_aufraeumen_nimmt_geschlossen_mit(nur):
     v.clock.tick(25 * 3600)
     v.cleanup()
     assert v.store.one("SELECT COUNT(*) n FROM geschlossen")["n"] == 0
+
+
+def test_quittung_ohne_ziel_nur_an_bestandsgeraete(nur):
+    """Spec 051: Herkunft unbekannt (Bestandsweg): gekoppelte Browser, Playdate und R1 bekommen sie nicht."""
+    v = nur()
+    web, _ = v.create_device("admin", "Browser", "web")
+    pd, _ = v.create_device("admin", "PD", "playdate")
+    card = {"key": "eingang-alt", "title": "Eingang", "elements": [{"t": "text", "s": "x"}]}
+    e = v.ingest(EINGANG, json.dumps(card).encode())["karten"][0]
+    assert web not in e["zugestellt"] and pd not in e["zugestellt"]
+    assert e["zurueckgehalten"][web] == "anderes-geraet"
+    bestand = {d["id"] for d in v.store.q("SELECT id FROM geraete WHERE bestand=1")}
+    assert bestand and bestand <= set(e["zugestellt"])
+
+
+def test_quittung_einer_playdate_aufnahme_nicht_am_browser(nur):
+    """Spec 051: Mit Zielgerät bleibt alles wie in Spec 045: nur dort."""
+    v = nur()
+    web, _ = v.create_device("admin", "Browser", "web")
+    pd, _ = v.create_device("admin", "PD", "playdate")
+    e = quittung(v, pd)
+    assert e["zugestellt"] == [pd] and v.bestand(web) == []
+
+
+def test_browser_schliesst_fenster_am_server(nur):
+    """Spec 051 (FR-007): close aus der Web-UI (Gerät der Art web) wirkt wie am Playdate."""
+    v = nur()
+    web, key = v.create_device("admin", "Browser", "web")
+    e = quittung(v, web, rid="w1")
+    assert v.bestand(web) == [e["seq"]]
+    out = v.interaction(v.web_device(key, "eigentuemer"), {"id": "c9", "card": e["seq"], "action": "close"})
+    assert out["geschlossen"] is True
+    assert v.bestand(web) == []
+    assert web not in quittung(v, web, rid="w1", state="in Arbeit")["zugestellt"]
