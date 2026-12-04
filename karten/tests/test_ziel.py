@@ -77,14 +77,16 @@ def test_quittung_nur_an_herkunftsgeraet(make):
     assert out["zugestellt"] == [] and out["zurueckgehalten"][a] == "gesperrt"
 
 
-def test_ohne_oder_mit_unbekanntem_geraet_alle_mit_schalter_an(make):
+def test_ohne_oder_mit_unbekanntem_geraet_nur_bestandsgeraete(make):
+    """Spec 051: Quittung ohne bekanntes Herkunftsgerät nur an Bestandsgeräte, nie an gekoppelte."""
     v = make(token="")
     a, _ = v.create_device("tailnet:test", "Playdate", "playdate")
     b, _ = v.create_device("tailnet:test", "Laptop", "web")
     web = v.web_device(None, "eigentuemer")["id"]               # Web (Bestand), ebenfalls interaktiv
-    assert set(v.ingest(EINGANG, quittung())["karten"][0]["zugestellt"]) == {a, b, web}
+    assert set(v.ingest(EINGANG, quittung())["karten"][0]["zugestellt"]) == {web}
     out = v.ingest(EINGANG, quittung("m3"), ziel="gunbekannt00")["karten"][0]
-    assert set(out["zugestellt"]) == {a, b, web}
+    assert set(out["zugestellt"]) == {web}
+    assert out["zurueckgehalten"][a] == out["zurueckgehalten"][b] == "anderes-geraet"
     assert v.store.one("SELECT 1 FROM protokoll WHERE ereignis='ziel-unbekannt'")
 
 

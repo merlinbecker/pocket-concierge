@@ -660,6 +660,10 @@ class Verteiler:
                 continue
             # Spec 025: Karte an genau ein Gerät; die Matrix gilt dort trotzdem (Sperre, Schalter, Freigabe)
             why = "anderes-geraet" if target and dev["id"] != target else self.allowed(dev, typ, eff)
+            if not why and typ == "eingang" and not target and not dev["bestand"]:
+                # Spec 051: Quittung ohne bekanntes Herkunftsgerät stammt vom Bestandsweg (gemeinsames Token,
+                # Browser ohne Gerätecookie); nie an gekoppelte Geräte, die fremde Quittungen nur stören
+                why = "anderes-geraet"
             if not why and self.store.one("SELECT 1 FROM geschlossen WHERE karte=? AND geraet=?", (kid, dev["id"])):
                 why = "geschlossen"   # Spec 045: einmal weggeklickt oder beantwortet, kommt nie wieder
             if why == "vertraulichkeit" and target and dev["id"] == target:
