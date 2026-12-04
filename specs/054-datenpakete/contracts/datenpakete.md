@@ -22,6 +22,8 @@ GET  https://<eingang>/geraet/v1/paket/<paket>/<pfad>
 HEAD https://<eingang>/geraet/v1/paket/<paket>/<pfad>
 X-Token: pkd_<Schlüssel>
 If-None-Match: "<etag>"          (optional, zuletzt erhaltener ETag dieser Datei)
+Range: bytes=<a>-<b>             (optional, Spec 055: ein Bereich; auch <a>- und -<n>)
+If-Range: "<etag>"               (optional, Spec 055: Bereich nur, wenn die Datei noch diese Fassung ist)
 ```
 
 - `<paket>`: `[a-z0-9-]{1,32}`. `<pfad>`: relativ, Teile mit `/` getrennt, höchstens 16 Ebenen und 512 Zeichen; kein Teil leer oder mit `.` am Anfang. Sonderzeichen prozentkodiert.
@@ -33,7 +35,9 @@ If-None-Match: "<etag>"          (optional, zuletzt erhaltener ETag dieser Datei
 | Status | Kopfzeilen | Körper | App tut |
 | --- | --- | --- | --- |
 | 200 | `Content-Type` nach Endung, `ETag: "<32 hex>"` (stark), `Cache-Control: no-cache`, `Content-Length` | Datei (bei HEAD leer) | Datei und ETag speichern |
+| 206 | wie 200, dazu `Content-Range: bytes <a>-<b>/<gesamt>`; `Content-Length` des Teils | Teil der Datei | Teile zusammensetzen, Länge gegen `<gesamt>` prüfen |
 | 304 | `ETag`, `Cache-Control: no-cache` | – | gespeicherte Fassung nutzen |
+| 416 | `Content-Range: bytes */<gesamt>` | – | Bereich liegt hinter dem Ende |
 | 401 | `WWW-Authenticate: X-Token` | `{"error":"unauthorized"}` | Schlüssel fehlt, ist falsch oder das Gerät gesperrt: neu koppeln anbieten |
 | 403 | – | `{"error":"forbidden"}` | Art des Geräts darf keine Pakete holen (Einstellung der Instanz) |
 | 404 | – | `{"error":"not_found"}` oder leer | Funktion aus, Paket oder Datei unbekannt, Datei zu groß: gespeicherte Fassung behalten |
@@ -49,6 +53,10 @@ Reihenfolge der Prüfung: Funktion aus (404) → Schlüssel (401) → Art (403) 
 3. Der ETag ist ein Hash über den Inhalt: gleicher Inhalt ergibt denselben ETag, auch nach einem neuen Build. `Cache-Control: no-cache` heißt: speichern erlaubt, vor Gebrauch nachfragen, wenn die App aktuell sein will.
 
 Empfehlung: eine kleine Index-Datei (z. B. `index.json` mit Dateinamen und Versionen) zuerst abgleichen und nur bei 200 die übrigen Dateien prüfen. Eine gehaltene Verbindung (Keep-alive) spart bei vielen kleinen Dateien Zeit.
+
+## 4a. Teilabruf (Spec 055)
+
+Jede Antwort trägt `Accept-Ranges: bytes`. Mit `Range: bytes=a-b` kommt nur dieser Teil (206); `If-None-Match` geht vor (304). Mehrere Bereiche oder andere Einheiten werden ignoriert (200, ganze Datei). Passt `If-Range` nicht zum aktuellen ETag, kommt die ganze neue Datei mit 200. So kann ein Gerät, das große Antworten nicht sicher empfängt, eine Datei in kleinen Teilen über eine gehaltene Verbindung holen.
 
 ## 5. Grenzen
 
