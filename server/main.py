@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, v TEXT);
 """)
 with contextlib.suppress(sqlite3.OperationalError):
     db.execute("ALTER TABLE jobs ADD COLUMN meta TEXT")
+with contextlib.suppress(sqlite3.OperationalError):
+    # Spec 051: Herkunft je Auftrag (web, geraet oder Gerätename); Bestandsweg liefert Karten nur dorthin
+    db.execute("ALTER TABLE jobs ADD COLUMN herkunft TEXT")
 lock = threading.Lock()
 wakeup = threading.Event()
 
@@ -575,6 +578,18 @@ def set_status(job: str, status: str):
     q("UPDATE jobs SET status=? WHERE id=?", (status, job))
 
 
+def set_origin(job: str, origin: str) -> None:
+    """Spec 051: Herkunftsgerät eines Auftrags festhalten (nur beim ersten Mal)."""
+    if origin:
+        q("UPDATE jobs SET herkunft=? WHERE id=? AND COALESCE(herkunft,'')=''", (cardlib.clean(origin, 40), job))
+
+
+# Spec 051: Bestandsweg. Karten eines Auftrags nur an dieselbe Herkunft, Karten ohne Auftrag oder Herkunft
+# (Tageskarte, Altbestand, Concierge ohne Job) an alle.
+OWN_CARDS = ("SELECT c.seq, c.job, c.body, c.ts FROM cards c LEFT JOIN jobs j ON j.id=c.job "
+             "WHERE c.seq>? AND (COALESCE(j.herkunft,'')='' OR j.herkunft=?) ORDER BY c.seq LIMIT ?")
+
+
 def emit(job: str, card: dict, mirror: bool = True, ziel: str = ""):
     q("INSERT INTO cards (job, body, ts) VALUES (?,?,?)", (job, json.dumps(card, ensure_ascii=False), time.time()))
     if mirror and os.path.exists(KARTEN_SOCKET):
@@ -702,7 +717,7 @@ def device_of(request: Request) -> str:
 
 
 def device_id_of(request: Request) -> str:
-    """Geräte-ID beim Kartenverteiler (Spec 025) oder leer (dann gehen Quittungen an alle Geräte mit Schalter AN).
+    """Geräte-ID beim Kartenverteiler (Spec 025) oder leer (dann gehen Quittungen nur an Bestandsgeräte, Spec 051).
 
     Browser mit Gerätecookie: einmal beim Kartenverteiler nachschlagen (5 s Zwischenspeicher)."""
     if "pdc_geraet_id" not in request.scope and request.scope.get("pdc_session"):
@@ -737,10 +752,12 @@ def submit_input(job_id: str, kind: str, text: str, meta: dict | None = None, ge
             q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
               (job_id, kind, text, "eingang", time.time(), json.dumps(meta or {}, ensure_ascii=False)))
             q("UPDATE jobs SET status='eingang' WHERE id=?", (job_id,))
+            set_origin(job_id, geraet)
             return out
     if kind == "voice" and not text:
         return None
     enqueue(job_id, kind, text, meta)
+    set_origin(job_id, geraet)
     return None
 
 
@@ -1012,7 +1029,9 @@ def worker():
 
 
 def enqueue(job_id: str, kind: str, text: str, meta: dict | None = None):
-    q("INSERT OR REPLACE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
+    # Spec 051: vorhandene Zeile (Aufnahme) aktualisieren, damit ihre Herkunft bleibt
+    q("INSERT INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+      "kind=excluded.kind, input=excluded.input, status=excluded.status, created=excluded.created, meta=excluded.meta",
       (job_id, kind, text, "queued", time.time(), json.dumps(meta or {}, ensure_ascii=False)))
     wakeup.set()
 
@@ -1161,6 +1180,7 @@ async def rec_done(rec_id: str, req: Request):
         raise HTTPException(404, "unknown recording")
     if row[0]["status"] != "uploading":
         return {"ok": True, "already": row[0]["status"]}  # doppeltes done ignorieren
+    set_origin(rec_id, device_of(req))   # Spec 051: Quittung und Antworten nur an dieses Gerät (Bestandsweg)
     if eingang_client.mode() == "queue":
         # Spec 024: erst ablegen und quittieren, dann transkribieren (Ergebnis geht an die Queue)
         rdir = DATA / "rec" / rec_id
@@ -1296,6 +1316,7 @@ async def handle_interaction(data: dict, card: dict | None):
         else:
             q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
               (job, "interaction", value, "eingang", time.time(), json.dumps(meta, ensure_ascii=False)))
+            set_origin(job, geraet)
             return {"job": job, "eingang": {k: out[k] for k in ("ok", "zustand") if k in out}}
     if action == "choose" and isinstance(value, str) and REMIND_VALUE.fullmatch(value):
         result = await run_in_threadpool(answer_reminder, job, value)
@@ -1303,6 +1324,7 @@ async def handle_interaction(data: dict, card: dict | None):
         if result != "ok":
             q("INSERT OR IGNORE INTO jobs (id, kind, input, status, created, meta) VALUES (?,?,?,?,?,?)",
               (job, "interaction", text, "done", time.time(), json.dumps(meta, ensure_ascii=False)))
+            set_origin(job, geraet)
             return {"job": job, "remind": result}
         rid, _n, action_name = REMIND_VALUE.fullmatch(value).groups()
         text += (f"\nVom Server schon ausgeführt: Erinnerung {rid} „{REMIND_LABEL[action_name]}“ "
@@ -1322,7 +1344,7 @@ def inbox(request: Request, since: int = 0, limit: int = 10):
     if target is not None:
         query = f"since={int(since)}&limit={int(limit)}" + (f"&format={TILES}" if tiles else "")
         return karten_json("GET", f"/v1/geraet/inbox?{query}", tile_headers(request, target))
-    rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT ?", (since, max(1, min(limit, 20))))
+    rows = q(OWN_CARDS, (since, device_of(request), max(1, min(limit, 20))))
     nxt = rows[-1]["seq"] if rows else since
     if not tiles:
         return {"cards": [card_out(r) for r in rows], "next": nxt}
@@ -1344,6 +1366,7 @@ async def events(request: Request, since: int = 0, once: int = 0,
 
     sess = request.scope.get("pdc_session")
     entrance = request.scope.get("pdc_entrance", "")
+    origin = device_of(request)
 
     async def stream():
         last, ticks = since, 0
@@ -1352,7 +1375,7 @@ async def events(request: Request, since: int = 0, once: int = 0,
             ticks += 1
             if sess and ticks % 4 == 0 and not WEB.session(sess[0], entrance):
                 break   # abgemeldet oder widerrufen: Verbindung trennen (FR-025)
-            rows = q("SELECT seq, job, body, ts FROM cards WHERE seq>? ORDER BY seq LIMIT 20", (last,))
+            rows = q(OWN_CARDS, (last, origin, 20))
             for r in rows:
                 last = r["seq"]
                 out = envelope(r, profil) if tiles else card_out(r)
