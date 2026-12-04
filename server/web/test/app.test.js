@@ -23,8 +23,9 @@ function element(tag) {
   };
 }
 
-async function start({ tiles = true, events = [base], search = "", bestand = null, interaction = 200 } = {}) {
-  const calls = [], storage = new Map(), docListeners = {}, log = [];
+async function start({ tiles = true, events = [base], search = "", bestand = null, interaction = 200, stored = null,
+  job = "j1" } = {}) {
+  const calls = [], storage = new Map(stored || []), docListeners = {}, log = [];
   const screen = Object.assign(fakeCanvas(null), { width: 400, height: 240, clientWidth: 400, clientHeight: 240, clientLeft: 0, clientTop: 0, classList: { toggle() {} } });
   const els = new Proxy({ screen, window: Object.assign(fakeCanvas(null), { classList: { toggle() {} } }),
     "screen-wrap": Object.assign(element(), { clientWidth: 408, clientHeight: 248 }), text: element("INPUT"), panel: Object.assign(element(), { hidden: true }) }, {
@@ -44,7 +45,7 @@ async function start({ tiles = true, events = [base], search = "", bestand = nul
     isSecureContext: false, devicePixelRatio: 1, navigator: {},
     addEventListener() {},
     document: {
-      getElementById: (id) => els[id], activeElement: null,
+      getElementById: (id) => els[id], activeElement: null, body: element("BODY"),
       createElement: () => fakeCanvas(log),
       addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
     },
@@ -60,6 +61,7 @@ async function start({ tiles = true, events = [base], search = "", bestand = nul
         return { ok: true, status: 200, headers, body: { getReader: () => ({ read: () => (sent ? new Promise(() => {})
           : (sent = true, Promise.resolve({ value: Buffer.from(sse), done: false }))) }) } };
       }
+      if (url === "api/task-text") return { ok: true, status: 200, headers, json: async () => ({ job }) };
       if (url === "api/interaction" && interaction !== 200) return { ok: false, status: interaction, headers, json: async () => ({}) };
       return { ok: true, status: 200, headers, json: async () => ({ ok: true }) };
     },
@@ -72,7 +74,9 @@ async function start({ tiles = true, events = [base], search = "", bestand = nul
   const key = async (k) => { for (const fn of docListeners.keydown || []) fn({ key: k, preventDefault() {} }); await settle(); };
   const click = async (x, y) => { for (const fn of screen.listeners.click || []) fn({ clientX: x, clientY: y }); await settle(); };
   const posts = () => calls.filter((c) => c[0] === "api/interaction").map((c) => JSON.parse(c[1].body));
-  return { calls, storage, key, click, posts, els };
+  // Texteingabe im Formular absenden (Spec 051: macht job der Antwort zur eigenen Kennung)
+  const type = async (t) => { els.text.value = t; for (const fn of els["text-form"].listeners.submit || []) fn({ preventDefault() {} }); await settle(); };
+  return { calls, storage, key, click, posts, els, type };
 }
 
 test("Abruf mit X-PDC-Format: tiles-1; A schickt f[0].a mit Karte und ID", async () => {
@@ -100,6 +104,7 @@ test("Klick auf ein Fokusziel sendet dessen Interaktion", async () => {
 
 test("Fenster: Enter wählt und schließt, B schließt ohne Senden", async () => {
   const app = await start({ events: [base, frage] });
+  await app.type("Frage von hier");
   await app.key("ArrowDown");
   await app.key("Enter");
   assert.deepEqual(app.posts().map((p) => [p.card, p.action, p.value]), [[22, "choose", "morgen"]]);
@@ -109,6 +114,7 @@ test("Fenster: Enter wählt und schließt, B schließt ohne Senden", async () =>
 
 test("B bzw. Escape schließt das Fenster", async () => {
   const app = await start({ events: [base, frage] });
+  await app.type("Frage von hier");
   await app.key("Escape");
   await app.key("a");
   assert.deepEqual(app.posts().map((p) => [p.card, p.action]).slice(0, 1), [[22, "close"]]);   // Spec 045: an den Server
@@ -144,4 +150,29 @@ test("Spec 044: 410 auf eine Interaktion verwirft die Karte und wiederholt nicht
   await app.key("a");
   assert.equal(app.posts().length, 1, "keine Wiederholung");
   assert.deepEqual(JSON.parse(app.storage.get("pdc.t.cards")), []);
+});
+
+test("Spec 051: Laden zeigt nur die Tageskarte, auch mit Fenstern im Speicher und im ersten Abruf", async () => {
+  const alt = { id: 9, key: "eingang-alt", job: "alt", ansicht: "fenster", r: frage.r };
+  const app = await start({ events: [base, frage], stored: [["pdc.t.cards", JSON.stringify([alt, base])]] });
+  assert.deepEqual(JSON.parse(app.storage.get("pdc.t.cards")).map((c) => c.id), [21], "Speicher nur mit Tageskarte");
+  await app.key("a");                // kein Fenster offen: A wirkt auf die Tageskarte
+  assert.deepEqual(app.posts().map((p) => p.card), [21]);
+  await app.key("Escape");           // nichts zu schließen
+  assert.equal(app.posts().filter((p) => p.action === "close").length, 0, "kein close für den Rückstau");
+});
+
+test("Spec 051: Fenster einer eigenen Eingabe erscheint, fremdes nicht", async () => {
+  const quittung = { id: 23, key: "eingang-t1", job: "t1", ansicht: "fenster", r: frage.r };
+  const fremd = { id: 24, key: "eingang-pd", job: "pd", ansicht: "fenster", r: frage.r };
+  // Quittung kommt vor der Antwort von /task-text an: zurückgehalten, dann gezeigt
+  const app = await start({ events: [base, quittung, fremd], job: "t1" });
+  await app.key("Escape");
+  assert.deepEqual(app.posts().map((p) => p.action), [], "vor der Eingabe kein Fenster");
+  await app.type("Hallo");
+  await app.key("Escape");
+  assert.deepEqual(app.posts().map((p) => [p.card, p.action]), [[23, "close"]]);
+  await app.key("Escape");           // das fremde Fenster ist nie erschienen
+  assert.equal(app.posts().length, 1);
+  assert.deepEqual(JSON.parse(app.storage.get("pdc.t.cards")).map((c) => c.id), [21]);
 });

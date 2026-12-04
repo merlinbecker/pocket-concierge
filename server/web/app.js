@@ -5,6 +5,9 @@
 // Eine Ansicht (Spec 033): Es gibt nur die Übersichtskarte (Tageskarte, layout day; day-summary nur Altbestand, Spec 041).
 // Alle anderen Karten (Quittung, Antwort, Frage, Fehler, Auswahl) erscheinen nacheinander im Interaktionsfenster
 // über ihr; B bzw. eine Auswahl schließt das Fenster, danach ist man wieder auf der Übersichtskarte.
+// Spec 051: Beim Laden nur die Tageskarte. Fenster erscheinen nur, wenn sie zu einer Eingabe aus diesem Tab
+// gehören (job bzw. Schlüssel eingang-<id> einer Aufnahme, Interaktion oder Texteingabe); gespeichert wird
+// nur die Tageskarte.
 // Spec 042: Die Web-UI fragt mit X-PDC-Format: tiles-1 und zeichnet nur noch Tile-Raster (tiles.js):
 // Hüllen {id, key, job?, ansicht, r}, Basis plus Fenster, Fokus lokal, A/Enter/Klick schickt f[i].a.
 // Antwortet der Server ohne diesen Kopf (alter Server), zeichnet weiter render.js (bis Paket G).
@@ -12,6 +15,7 @@
 
 (() => {
   const MAX_CARDS = 30;
+  const MAX_HELD = 50;
   const MAX_RECORD_MS = 60000;
   const CHUNK = 32 * 1024;
   const RATE = 16000;
@@ -55,7 +59,7 @@
   const state = {
     csrf: "",
     mode: startMode,
-    cards: store.get(KEYS[startMode][0], []),
+    cards: baseOnly(store.get(KEYS[startMode][0], [])),   // Spec 051: kein Rückstau aus dem Speicher
     since: store.get(KEYS[startMode][1], 0),
     tv: { focus: 0, scroll: 0 },   // Fokus und Scrollen im aktiven Raster (lokal)
     tpend: {},                     // Hülle -> Vormerkungen [[x, y, id], …] bis zur neuen Fassung
@@ -69,12 +73,11 @@
     layout: { hits: [], focusables: [], actions: [], contentHeight: 0 },
   };
   const tiles = () => state.mode === "tiles";
-  // Spec 033: einmalig den alten Kartenstapel leeren, nur die Übersichtskarte bleibt
-  if (!tiles() && !store.get("pdc.oneview", false)) {
-    state.cards = state.cards.filter(isBase).slice(-1);
-    store.set("pdc.cards", state.cards);
-    store.set("pdc.oneview", true);
-  }
+  // Spec 051: Kennungen eigener Eingaben dieses Tabs (Aufnahme, Interaktion, job von /task-text) und Fenster,
+  // die noch keiner Eingabe zugeordnet sind (nur im Speicher, die Quittung kann vor der Antwort ankommen)
+  const mine = new Set();
+  let held = [];
+  if (store.get(KEYS[startMode][0], []).length !== state.cards.length) save();   // alte Fenster aus dem Speicher
   state.index = state.cards.length;
 
   const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -88,6 +91,31 @@
     return c.layout === "day" || c.layout === "day-summary";
   }
   function baseCard() { return state.cards.filter(isBase).slice(-1)[0] || null; }
+  function baseOnly(list) { return (Array.isArray(list) ? list : []).filter(isBase).slice(-1); }
+  // Spec 051: Speicher hält nur die Tageskarte, offene Fenster gehören allein zu diesem Tab
+  function save() { store.set(KEYS[state.mode][0], baseOnly(state.cards)); }
+  // Fenster einer eigenen Eingabe: gleicher job oder Quittung eingang-<id>
+  function own(c) {
+    const key = String((c && c.key) || "");
+    return mine.has(String((c && c.job) || "")) || (key.startsWith("eingang-") && mine.has(key.slice(8)));
+  }
+  // Basis und eigene Fenster sofort, fremde Fenster zurückhalten (neueste Fassung je Schlüssel bzw. job)
+  function admit(c) {
+    if (isBase(c) || own(c)) return true;
+    held = held.filter((h) => h.id !== c.id && !(c.key && h.key === c.key) && !(c.job && h.job === c.job));
+    held.push(c);
+    if (held.length > MAX_HELD) held = held.slice(-MAX_HELD);
+    return false;
+  }
+  // Neue eigene Kennung: zurückgehaltene Fenster dazu zeigen
+  function remember(id) {
+    if (!id) return;
+    mine.add(String(id));
+    const hit = held.filter(own);
+    if (!hit.length) return;
+    held = held.filter((h) => !hit.includes(h));
+    addCards(hit);
+  }
   function windows() { return state.cards.filter((c) => !isBase(c)); }
   // Aktive Karte: das älteste offene Interaktionsfenster, sonst die Übersichtskarte
   function current() { return windows()[0] || baseCard(); }
@@ -107,7 +135,7 @@
     delete state.pending[card.id];
     delete state.tpend[card.id];
     state.cards = state.cards.filter((c) => c !== card);
-    store.set(KEYS[state.mode][0], state.cards);
+    save();
     show();
   }
 
@@ -210,6 +238,7 @@
       if (!env || typeof env.id !== "number" || !env.r || !Array.isArray(env.r.t)) continue;
       state.since = Math.max(state.since, env.id);
       if (state.cards.some((c) => c.id === env.id)) continue;
+      if (!admit(env)) continue;
       const basis = env.ansicht === "basis";
       const drop = (c) => (env.key && c.key === env.key) || (env.job && c.job === env.job) || (basis && isBase(c));
       for (const c of state.cards.filter(drop)) delete state.tpend[c.id];
@@ -221,7 +250,7 @@
     if (!added) return;
     const open = windows();
     if (open.length > MAX_CARDS) state.cards = state.cards.filter((c) => !open.slice(0, open.length - MAX_CARDS).includes(c));
-    store.set(KEYS.tiles[0], state.cards);
+    save();
     state.info = "";
     keepFocus(before, target);
     draw();
@@ -235,9 +264,10 @@
     if (mode === state.mode) return false;
     state.mode = mode;
     store.set("pdc.mode", mode);
-    state.cards = store.get(KEYS[mode][0], []);
+    state.cards = baseOnly(store.get(KEYS[mode][0], []));
     state.since = store.get(KEYS[mode][1], 0);
     state.tpend = {}; state.pending = {};
+    held = [];
     if (mode === "alt") loadRender();
     show();
     return true;
@@ -257,6 +287,7 @@
       if (!card || typeof card.id !== "number") continue;
       state.since = Math.max(state.since, card.id);
       if (state.cards.some((c) => c.id === card.id)) continue;
+      if (!admit(card)) continue;
       if (card.kind === "status" && state.cards.some((c) => c.job === card.job && c.kind !== "status")) continue;
       const drop = (c) => (card.kind !== "status" && c.job === card.job && c.kind === "status") ||
         (card.key && c.key === card.key);
@@ -271,7 +302,7 @@
     state.cards = state.cards.filter((c) => !isBase(c) || c === base);
     const open = windows();
     if (open.length > MAX_CARDS) state.cards = state.cards.filter((c) => !open.slice(0, open.length - MAX_CARDS).includes(c));
-    store.set("pdc.cards", state.cards);
+    save();
     store.set("pdc.since", state.since);
     state.info = "";
     show();
@@ -282,6 +313,7 @@
   function applyBestand(ids) {
     if (!Array.isArray(ids)) return;
     const keep = new Set(ids);
+    held = held.filter((c) => keep.has(c.id));
     const gone = state.cards.filter((c) => !keep.has(c.id));
     if (gone.length) forget(gone);
   }
@@ -290,7 +322,7 @@
     for (const c of gone) { delete state.pending[c.id]; delete state.tpend[c.id]; }
     const before = current();
     state.cards = state.cards.filter((c) => !gone.includes(c));
-    store.set(KEYS[state.mode][0], state.cards);
+    save();
     if (current() !== before) show(); else draw();
   }
 
@@ -385,13 +417,15 @@
   async function sendText(text) {
     setInfo("sende …");
     try {
-      await withRetry(() => api("POST", "/task-text", text, { "Content-Type": "text/plain; charset=utf-8" }), 4);
+      const res = await withRetry(() => api("POST", "/task-text", text, { "Content-Type": "text/plain; charset=utf-8" }), 4);
+      remember(res && res.job);      // Spec 051: Quittung und Antwort zu diesem Auftrag gehören zum Tab
       setInfo("gesendet", 4000);
     } catch (e) { setInfo(`nicht gesendet (${e.message})`); }
   }
 
   async function sendInteraction(payload, label) {
     payload.id = rid();              // gleiche Kennung bei jeder Wiederholung: idempotent
+    remember(payload.id);            // Spec 051: Antworten auf diese Interaktion erscheinen als Fenster
     setInfo(`sende: ${label}`);
     try {
       await withRetry(() => api("POST", "/interaction", JSON.stringify(payload), { "Content-Type": "application/json" }), 6);
@@ -576,6 +610,7 @@
     }
 
     async function send(item) {
+      remember(item.id);             // Spec 051: Quittung zu dieser Aufnahme erscheint als Fenster
       const pcm = new Uint8Array(item.pcm), n = Math.ceil(pcm.length / CHUNK);
       const have = new Set((await api("GET", `/rec/${item.id}`)).have);
       let sent = [...have].reduce((sum, i) => sum + Math.min(CHUNK, pcm.length - i * CHUNK), 0);
