@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from pocket_broker import web
 from pocket_broker.config import Config
-from pocket_broker.core import Broker
+from pocket_broker.core import Broker, BrokerError
 
 from conftest import HOST, LOGIN, TOKEN, UNSEAL_KEY, files_text
 
@@ -223,3 +223,121 @@ def test_old_passkey_table_migrated(tmp_path, vault, clock):
     assert b.store.audit_entries(event="passkeys-entfallen")
     Broker(cfg, vault=vault, now=clock)
     assert len(b.store.audit_entries(event="passkeys-entfallen")) == 1
+
+
+# ---------- Spec 056: HTTP-Zugang bearbeiten, ohne den Wert neu einzutragen ----------
+
+STT = {"kind": "http", "name": "mistral", "value": TOKEN, "base_url": "https://stt.example",
+       "methods": ["POST"], "paths": ["/v1/audio/transcriptions"], "header": "Authorization: Bearer {secret}",
+       "attributes": {}, "redact_prefix": "tok_"}
+
+
+@pytest.fixture
+def stt_upstream():
+    import httpx
+    from pocket_broker import proxy
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if req.headers.get("authorization") != f"Bearer {TOKEN}":
+            return httpx.Response(401, text="nein")
+        return httpx.Response(200, json={"ok": True})
+
+    proxy.TRANSPORT = httpx.MockTransport(handler)
+    yield calls
+    proxy.TRANSPORT = None
+
+
+def test_edit_adds_path_keeps_value_and_grants(ui, broker, vault, stt_upstream):
+    """Anwendungsfall: Zugang mit /v1/audio/transcriptions bekommt POST /v1/ocr; Key, Freigaben, Protokoll."""
+    assert post(ui, "secrets", STT).status_code == 200
+    for who_ in ("dienst:pocket-server", "rolle:concierge"):
+        assert post(ui, "grants", {"identity": who_, "secret": "mistral", "duration": "unbefristet"}).status_code == 200
+    before = sorted((g["id"], g["identity"], g["expires"]) for g in broker.grants())
+    with pytest.raises(BrokerError) as e:
+        broker.use_http("dienst:pocket-server", "mistral", "POST", "/v1/ocr", {}, b"{}")
+    assert e.value.code == "binding"
+
+    st = ui.get("/broker/api/state")
+    s = next(x for x in st.json()["secrets"] if x["name"] == "mistral")
+    assert TOKEN not in st.text and "value" not in s                 # vorbelegt wird nur die Bindung
+    r = post(ui, "secrets/mistral/update", {"base_url": s["base_url"], "methods": s["methods"],
+                                            "paths": s["paths"] + ["/v1/ocr"], "attributes": s["attributes"]})
+    assert r.status_code == 200 and TOKEN not in r.text
+    assert r.json()["secret"]["paths"] == ["/v1/audio/transcriptions", "/v1/ocr"]
+
+    assert vault.data["mistral"]["value"] == TOKEN                    # alter Key bleibt
+    row = broker.secret("mistral")
+    assert row["header"] == "Authorization: Bearer {secret}" and row["redact_prefix"] == "tok_"
+    assert sorted((g["id"], g["identity"], g["expires"]) for g in broker.grants()) == before
+    for who_ in ("dienst:pocket-server", "rolle:concierge"):
+        res = broker.use_http(who_, "mistral", "POST", "/v1/ocr", {"Content-Type": "application/json"}, b"{}")
+        assert res.status == 200
+    assert broker.use_http("dienst:pocket-server", "mistral", "POST", "/v1/audio/transcriptions", {},
+                           b"x").status == 200
+    assert str(stt_upstream[-2].url) == "https://stt.example/v1/ocr"
+
+    audit = ui.get("/broker/api/audit", params={"event": "geheimnis-geändert"})
+    entries = audit.json()["entries"]
+    assert len(entries) == 1 and entries[0]["actor"] == f"tailnet:{LOGIN}" and entries[0]["secret"] == "mistral"
+    assert "Pfadmuster" in entries[0]["detail"] and "Wert unverändert" in entries[0]["detail"]
+    assert TOKEN not in audit.text and audit.json()["chain_ok"]
+
+
+def test_edit_only_for_owner(cfg, vault, clock, broker):
+    """Nicht-Eigentümer: fremder Tailscale-Login, ohne Sitzung/CSRF, von außen mit H1 – nichts ändert sich."""
+    broker.put_secret("nutzer", dict(STT))
+    app = web.create_app(broker, now=clock)
+    c = TestClient(app, base_url=f"https://{HOST}")
+    c.headers.update({"X-PDC-Zone": "tailnet", "Tailscale-User-Login": "fremd@example.org", "Host": HOST})
+    body = {"paths": ["/v1/ocr"]}
+    assert c.post("/broker/api/secrets/mistral/update", json=body).status_code == 403
+    c.headers.update({"Tailscale-User-Login": LOGIN})
+    assert c.post("/broker/api/secrets/mistral/update", json=body).status_code == 401      # keine Sitzung
+    c.get("/broker/api/state")
+    r = c.post("/broker/api/secrets/mistral/update", json=body)
+    assert r.status_code == 403 and r.json()["error"] == "csrf"
+    cfg.hardening = True
+    h1 = TestClient(web.create_app(broker, now=clock), base_url=f"https://{HOST}")
+    h1.headers.update({"X-PDC-Zone": "public", "Host": HOST})
+    h1.token = csrf(h1)
+    r = post(h1, "secrets/mistral/update", body)
+    assert r.status_code == 403 and r.json()["error"] == "tailnet_only"
+    assert broker.secret("mistral")["paths"] == '["/v1/audio/transcriptions"]'
+    assert broker.store.audit_entries(event="geheimnis-geändert") == []
+
+
+def test_edit_new_value_optional_and_errors(ui, broker, vault):
+    assert post(ui, "secrets", STT).status_code == 200
+    new = "tok_NEU0987654321zyxwvu"
+    r = post(ui, "secrets/mistral/update", {"value": new, "methods": ["POST", "GET"]})
+    assert r.status_code == 200 and new not in r.text and r.json()["secret"]["paths"] == STT["paths"]
+    assert vault.data["mistral"]["value"] == new and r.json()["secret"]["methods"] == ["GET", "POST"]
+    e = broker.store.audit_entries(event="geheimnis-geändert")[0]
+    assert "Methoden" in e["detail"] and "neuer Wert" in e["detail"] and new not in str(e)
+    assert post(ui, "secrets/fehlt/update", {"paths": ["/x"]}).status_code == 404
+    assert post(ui, "secrets/mistral/update", {"paths": []}).status_code == 400
+    assert broker.secret("mistral")["paths"] == '["/v1/audio/transcriptions"]'
+
+
+def test_replace_without_value_keeps_value_header_and_grants(ui, broker, vault):
+    """„Ersetzen“ mit leerem Wert: alter Wert, Kopfzeile, Präfix und Freigaben bleiben; neu ohne Wert geht nicht."""
+    assert post(ui, "secrets", {**STT, "header": "X-Key: {secret}"}).status_code == 200
+    post(ui, "grants", {"identity": "dienst:pocket-server", "secret": "mistral", "duration": "unbefristet"})
+    body = {k: v for k, v in STT.items() if k not in ("header", "redact_prefix")}
+    r = post(ui, "secrets", {**body, "value": "", "replace": True, "paths": STT["paths"] + ["/v1/ocr"]})
+    assert r.status_code == 200
+    row = broker.secret("mistral")
+    assert row["header"] == "X-Key: {secret}" and row["redact_prefix"] == "tok_"
+    assert vault.data["mistral"]["value"] == TOKEN and len(broker.grants("dienst:pocket-server")) == 1
+    r = post(ui, "secrets", {**STT, "name": "neu", "value": ""})
+    assert r.status_code == 400
+
+
+def test_edit_button_in_page():
+    from pathlib import Path
+    static = Path(web.__file__).resolve().parent / "static"
+    js = (static / "app.js").read_text()
+    assert "/update" in js and "httpEdit" in js and "Bearbeiten" in js
+    assert 'id="http-cancel"' in (static / "index.html").read_text()

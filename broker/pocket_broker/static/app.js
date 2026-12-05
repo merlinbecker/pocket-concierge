@@ -104,7 +104,9 @@ function render() {
     const target = s.kind === "http" ? s.methods.join(",") + " " + s.base_url + " " + s.paths.join(" ")
       : s.kind === "github" ? "nur im Broker (Bereich GitHub)" : "Dienst " + s.service + " / " + s.credential + " (" + s.fields.join(", ") + ")";
     const tr = el("tr"); [s.name, { http: "HTTP-Zugang", github: "GitHub-Zugang" }[s.kind] || "Dienst-Zugang", target, (s.hint ? s.hint + ", " : "") + "geändert " + fmt(s.updated)].forEach((t) => tr.appendChild(el("td", t)));
-    const td = el("td"); td.appendChild(button("Löschen", "danger", action(async () => { if (confirm("Geheimnis " + s.name + " löschen? Freigaben verfallen.")) await call("secrets/" + encodeURIComponent(s.name) + "/delete", {}); }, "Gelöscht.")));
+    const td = el("td");
+    if (s.kind === "http") td.appendChild(button("Bearbeiten", "small", () => httpEdit(s)));
+    td.appendChild(button("Löschen", "danger", action(async () => { if (confirm("Geheimnis " + s.name + " löschen? Freigaben verfallen.")) await call("secrets/" + encodeURIComponent(s.name) + "/delete", {}); }, "Gelöscht.")));
     tr.appendChild(td); se.appendChild(tr);
     const o = el("option", s.name); o.value = s.name; gs.appendChild(o);
   });
@@ -274,6 +276,31 @@ function httpPreset() {
   $("http-paths").value = p.paths; $("http-header").value = p.header; $("http-attrs").value = p.attrs; $("http-prefix").value = p.prefix;
 }
 $("http-preset").onchange = httpPreset;
+
+// Bearbeiten (Spec 056): Formular mit der Bindung vorbelegen, nie mit dem Wert. Kopfzeile und Präfix zeigt der Broker
+// nicht ganz; leer gelassen bleiben sie, wie sie sind. Leerer Wert = alter Wert bleibt, Freigaben bleiben.
+let httpEditing = "";
+function httpEditMode(name) {
+  httpEditing = name || "";
+  const on = Boolean(httpEditing);
+  $("http-summary").textContent = on ? "HTTP-Zugang „" + httpEditing + "“ bearbeiten" : "HTTP-Zugang anlegen oder ersetzen";
+  $("http-name").readOnly = on; $("http-preset").disabled = on;
+  $("http-replace-row").hidden = on; $("http-cancel").hidden = !on;
+  $("http-value").placeholder = on ? "leer lassen = alter Wert bleibt" : "";
+  if (!on) { $("http-header").placeholder = ""; $("http-prefix").placeholder = ""; }
+}
+function httpEdit(s) {
+  $("http-preset").value = ""; httpPreset();
+  $("http-name").value = s.name; $("http-base").value = s.base_url || "";
+  $("http-methods").value = (s.methods || []).join(", "); $("http-paths").value = (s.paths || []).join("\n");
+  $("http-attrs").value = Object.entries(s.attributes || {}).map(([k, v]) => k + "=" + v).join("\n");
+  $("http-header").value = ""; $("http-header").placeholder = "unverändert (" + (s.header || "Authorization") + ": …)";
+  $("http-prefix").value = ""; $("http-prefix").placeholder = "unverändert";
+  $("http-value").value = ""; $("http-replace").checked = false;
+  httpEditMode(s.name);
+  $("details-http").open = true; $("form-http").scrollIntoView({ block: "start" });
+}
+$("http-cancel").onclick = () => { httpEditMode(""); $("form-http").reset(); httpPreset(); };
 $("svc-add").onclick = () => svcField("");
 
 $("btn-init").onclick = async () => {
@@ -306,6 +333,21 @@ $("form-http").onsubmit = async (ev) => {
   const body = { kind: "http", name: $("http-name").value.trim(), base_url: $("http-base").value.trim(), methods: $("http-methods").value.split(/[ ,]+/).filter(Boolean),
     paths: lines($("http-paths").value), header: $("http-header").value, attributes: attrs, redact_prefix: $("http-prefix").value.trim(), value: $("http-value").value, replace: $("http-replace").checked };
   $("http-value").value = "";
+  if (httpEditing) {
+    // nur Bindung schicken; Wert, Kopfzeile und Präfix nur, wenn neu eingetragen
+    const upd = { base_url: body.base_url, methods: body.methods, paths: body.paths, attributes: body.attributes };
+    if (body.header.trim()) upd.header = body.header;
+    if (body.redact_prefix) upd.redact_prefix = body.redact_prefix;
+    if (body.value) upd.value = body.value;
+    body.value = "";
+    try {
+      await call("secrets/" + encodeURIComponent(httpEditing) + "/update", upd);
+      const newValue = Boolean(upd.value); upd.value = "";
+      formSay(form, "Geändert. " + (newValue ? "Neuer Wert gespeichert, Freigaben sind geblieben." : "Wert und Freigaben sind geblieben."));
+      httpEditMode(""); form.reset(); httpPreset(); await load();
+    } catch (e) { upd.value = ""; failed(form, e); }
+    return;
+  }
   const preset = HTTP_PRESETS[$("http-preset").value];
   const grantFor = preset && $("http-grant").checked && body.name === preset.name ? preset.grant : "";
   try {

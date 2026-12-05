@@ -35,6 +35,9 @@ UNSEAL_WINDOW = 15 * 60
 UNSEAL_PAUSE = 15 * 60
 MODES = ("use", "deliver")
 MODE_LABEL = {"use": "benutzen", "deliver": "ausliefern"}
+# Felder eines HTTP-Zugangs, die das Protokoll beim Ersetzen und Bearbeiten als geändert nennt (nur Namen)
+HTTP_FIELDS = (("base_url", "Basis-URL"), ("methods", "Methoden"), ("paths", "Pfadmuster"), ("header", "Kopfzeile"),
+               ("attributes", "Attribute"), ("redact_prefix", "Präfix"))
 
 # HTTP-Status der Fehler an Webseite und Rollen-Schnittstelle
 ERROR_STATUS = {"sealed": 503, "unavailable": 503, "uninitialized": 503, "locked": 403, "no_grant": 403,
@@ -331,8 +334,10 @@ class Broker:
                 "hint": s["hint"] or "", "created": s["created"], "updated": s["updated"],
                 "delivered": s["delivered"]}
 
-    def put_secret(self, actor: str, data: dict) -> dict:
-        """Anlegen oder ersetzen. Werte nur schreibend; ohne neuen Wert bleibt der alte (nur Ersetzen)."""
+    def put_secret(self, actor: str, data: dict, event: str | None = None) -> dict:
+        """Anlegen oder ersetzen. Werte nur schreibend; ohne neuen Wert bleibt der alte (nur Ersetzen).
+
+        Freigaben hängen am Namen, nicht an der Zeile: Ersetzen und Bearbeiten lassen sie stehen (Spec 056)."""
         name = str(data.get("name", "")).strip()
         if not SECRET_NAME.fullmatch(name):
             raise BrokerError("bad_request", "Name: a–z, 0–9 und '-', höchstens 63 Zeichen")
@@ -344,7 +349,10 @@ class Broker:
             raise BrokerError("bad_request", "Typ lässt sich nicht ändern; löschen und neu anlegen")
         now = self.now()
         if kind == "http":
-            row, value = self._check_http(data, old)
+            try:
+                row, value = self._check_http(data, old)
+            except proxy.ProxyError as e:   # sonst 500 statt 400 auf der Seite
+                raise BrokerError("bad_request", str(e)) from None
         elif kind == "service":
             row, value = self._check_service(data, old)
         elif kind == "github":
@@ -360,9 +368,13 @@ class Broker:
                      tuple(row.values()))
         if kind == "github":
             self.github.token.forget()
-        self.store.audit(actor, "geheimnis-ersetzt" if old else "geheimnis-angelegt", secret=name,
-                         target=row.get("base_url") or f"dienst:{row.get('service')}",
-                         detail="neuer Wert" if value is not None else "nur Bindung geändert")
+        detail = "neuer Wert" if value is not None else "nur Bindung geändert"
+        if old and kind == "http":
+            changed = [label for col, label in HTTP_FIELDS if row.get(col) != old[col]]
+            detail = ", ".join(changed or ["Bindung unverändert"]) + ("; neuer Wert" if value is not None
+                                                                        else "; Wert unverändert")
+        self.store.audit(actor, event or ("geheimnis-ersetzt" if old else "geheimnis-angelegt"), secret=name,
+                         target=row.get("base_url") or f"dienst:{row.get('service')}", detail=detail)
         if kind == "service":
             if not old:
                 self.grant(actor, f"dienst:{row['service']}", name, "unbefristet", mode="deliver")
@@ -370,11 +382,38 @@ class Broker:
                 self._deliver_secret(actor, name)
         return self._public_secret(self.secret(name))
 
+    def update_secret(self, actor: str, name: str, data: dict) -> dict:
+        """HTTP-Zugang bearbeiten (Spec 056): Bindung ändern, ohne den Wert neu einzutragen.
+
+        Fehlende Felder bleiben, wie sie sind; ein leerer oder fehlender Wert lässt den alten im Tresor.
+        Freigaben bleiben unberührt. Protokoll ``geheimnis-geändert`` mit den geänderten Feldern, nie mit Werten."""
+        old = self.secret(str(name or ""))
+        if not old:
+            raise BrokerError("not_found", "Geheimnis unbekannt")
+        if old["kind"] != "http":
+            raise BrokerError("bad_request", "Bearbeiten gibt es nur für HTTP-Zugänge; sonst ersetzen")
+        merged = {"kind": "http", "name": old["name"], "replace": True,
+                  "base_url": data.get("base_url") or old["base_url"],
+                  "methods": data["methods"] if "methods" in data else json.loads(old["methods"] or "[]"),
+                  "paths": data["paths"] if "paths" in data else json.loads(old["paths"] or "[]"),
+                  "attributes": data["attributes"] if "attributes" in data
+                  else json.loads(old["attributes"] or "{}"),
+                  "value": data.get("value") or None}
+        if data.get("header"):
+            merged["header"] = data["header"]
+        if "redact_prefix" in data:
+            merged["redact_prefix"] = data["redact_prefix"]
+        try:
+            return self.put_secret(actor, merged, event="geheimnis-geändert")
+        finally:
+            merged.clear()
+
     def _check_http(self, data: dict, old: dict | None):
         base = proxy.check_base_url(str(data.get("base_url", "")), self.cfg.allow_http_local)
         methods = proxy.check_methods(list(data.get("methods") or []))
         paths = proxy.check_paths(list(data.get("paths") or []))
-        header = str(data.get("header") or "Authorization: Bearer {secret}")
+        # Kopfzeile und Präfix zeigt die Seite nicht ganz; fehlen sie beim Ersetzen, bleiben die alten (Spec 056)
+        header = str(data.get("header") or (old["header"] if old else "") or "Authorization: Bearer {secret}")
         proxy.check_header_template(header)
         attrs = data.get("attributes") or {}
         if not isinstance(attrs, dict) or len(attrs) > 20:
@@ -384,7 +423,8 @@ class Broker:
             if not ATTR_NAME.fullmatch(str(k)) or not str(v).isprintable() or len(str(v)) > 200:
                 raise BrokerError("bad_request", f"Attribut {str(k)[:30]} ungültig")
             clean_attrs[str(k)] = str(v)
-        prefix = str(data.get("redact_prefix") or "")
+        prefix = data["redact_prefix"] if "redact_prefix" in data else (old["redact_prefix"] if old else "")
+        prefix = str(prefix or "").strip()
         if prefix and not re.fullmatch(r"[A-Za-z0-9_-]{2,12}", prefix):
             raise BrokerError("bad_request", "Präfix für die Bereinigung: 2 bis 12 Zeichen A–Z, 0–9, _ oder -")
         value = data.get("value")

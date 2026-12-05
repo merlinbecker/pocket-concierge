@@ -90,6 +90,8 @@ Als Nächstes, wenn du die Webseite auch aus dem Internet nutzen willst: die Git
 
 Der Wert ist ab jetzt **nicht mehr lesbar**, auch nicht für dich. Angezeigt werden nur Name, Ziel und die letzten vier Zeichen. Neues Token: dasselbe Formular mit „vorhandenes ersetzen“.
 
+**Bearbeiten** (Spec 056): Pfad, Methode oder Attribut ändern, ohne den Key neu einzutragen. In der Tabelle **Geheimnisse** beim Zugang auf **Bearbeiten** klicken. Das Formular zeigt Basis-URL, Methoden, Pfadmuster und Attribute; Wert, Kopfzeile und Präfix bleiben leer und damit unverändert. Zeile ergänzen, z. B. `/v1/ocr` unter `/v1/audio/transcriptions`, **Speichern**. Freigaben bleiben bestehen, im Protokoll steht `geheimnis-geändert` mit den geänderten Feldern. Trägst du dort einen Wert ein, ersetzt er den alten. **Abbrechen** führt zurück zum Anlegen.
+
 **Vorlage „Mistral (Voxtral)“** (Spec 029): füllt Name `mistral`, Basis-URL, `POST` und `/v1/audio/transcriptions`; du fügst nur den Key ein und lässt das Häkchen „gleich freigeben für `dienst:pocket-server`“ stehen. Danach transkribiert pocket-server über den Broker: [anleitung-transkription.md](anleitung-transkription.md).
 
 ### Dienst-Zugang (z. B. GitHub-Anmeldung für pocket-server)
