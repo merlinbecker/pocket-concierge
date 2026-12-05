@@ -1,5 +1,6 @@
 # Grundausstattung des Servers (leichtgewichtig, auch für PDC_STT=voxtral)
-fastapi>=0.110
+# Spec 058: FileResponse mit Range (Starlette ab 0.39, kommt mit fastapi 0.115)
+fastapi>=0.115
 # opentelemetry-api 1.46.0 (04.12.2026) bricht fastapi beim Start (get_logger in fastapi/telemetry); bis ein Fix da ist
 opentelemetry-api<1.46
 uvicorn>=0.29

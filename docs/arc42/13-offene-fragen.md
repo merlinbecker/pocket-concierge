@@ -1,6 +1,6 @@
 # 13. Offene Fragen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
 
 ## Entscheidungen, die nur der Nutzer treffen kann
 
@@ -38,6 +38,12 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 - **Antwortzeit:** Reicht der Weg über Watcher und Inbox, oder braucht der Concierge für Geräte-Eingaben einen schnelleren Weckweg?
 - **Weitere Geräte:** Eine Brille (Even Realities G1 über MentraOS) war früh als Gerät vorgesehen, ist aber nicht gebaut. Welches weitere Gerät kommt als Nächstes?
 - **Eingangs-Queue:** Ziehen die Inboxen der Rollen später in die Queue? Soll die Einordnung Termine erkennen und Erinnerungen vorschlagen?
+
+## Ablage für Dateien
+
+- **Grenzen von Funnel:** Ob große Uploads über den öffentlichen Eingang ohne Abbruch durchgehen, zeigt erst der Test auf dem Server.
+- **Weitere Geräte und Abgleich:** Welches Gerät oder welcher selbst betriebene Abgleichdienst dockt zuerst an die Ablage an, und braucht es dafür Umbenennen, Verschieben oder eine Kennung je Gerät?
+- **Aufräumen:** Soll die Ablage alte Dateien selbst löschen (etwa nach 90 Tagen), oder bleibt das beim Nutzer?
 
 ## Betrieb und Quota
 

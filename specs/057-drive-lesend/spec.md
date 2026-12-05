@@ -1,7 +1,7 @@
 # Feature Specification: Google Drive nur lesend auf dem Server
 
-> **Status:** gebaut · Stand 2026-12-05  
-> Standard aus. Wirkt erst, wenn der Nutzer `POCKET_CONCIERGE_DRIVE=1` setzt, einspielt und auf `/broker/` den Dienst-Zugang anlegt (`docs/anleitung-drive.md`).
+> **Status:** zurückgebaut 2026-12-05, ersetzt durch [Spec 058](../058-dateien/spec.md)  
+> Der Code (Dienst `pocket-drived`, `pocket-drive`, rclone, Broker-Vorlage, Tests, Anleitung) ist entfernt; `setup-host.sh` räumt Reste auf schon aktualisierten Servern ab. Grund: Ein dauerhafter Zugang bräuchte eine eigene Google-OAuth-App „In Produktion“ mit Datenschutzerklärung, das war dem Nutzer zu aufwendig. Drive bleibt nur über die Anbindung der Sitzung des Concierge (bis etwa 10 MB) erreichbar; große Dateien kommen über die Ablage aus Spec 058. Der Text unten bleibt als Geschichte.
 
 **Feature Branch**: `057-drive-lesend`
 

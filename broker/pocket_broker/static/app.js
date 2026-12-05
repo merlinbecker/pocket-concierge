@@ -6,8 +6,6 @@ let csrf = "";
 let state = null;
 const DURATIONS = [["1h", "1 Stunde"], ["1d", "1 Tag"], ["7d", "7 Tage"], ["30d", "30 Tage"], ["unbefristet", "bis Widerruf"]];
 const GITHUB_FIELDS = ["PDC_GITHUB_CLIENT_ID", "PDC_GITHUB_CLIENT_SECRET", "PDC_GITHUB_ALLOWED_ID"];
-// Spec 057: Google Drive nur lesend; CLIENT_ID/CLIENT_SECRET nur mit eigener OAuth-App (beide oder keins)
-const DRIVE_FIELDS = ["TOKEN", "ROOT_FOLDER_ID", "CLIENT_ID", "CLIENT_SECRET"];
 // Vorlagen für HTTP-Zugänge (Spec 029): füllen nur die Bindung, nie den Wert. grant = Identität für „gleich freigeben“.
 const HTTP_PRESETS = {
   mistral: { name: "mistral", base: "https://api.mistral.ai", methods: "POST", paths: "/v1/audio/transcriptions",
@@ -260,13 +258,7 @@ function svcField(name) {
 
 function svcPreset() {
   $("svc-fields").textContent = "";
-  const p = $("svc-preset").value;
-  if (p === "github") { $("svc-name").value = "github-oauth"; $("svc-credential").value = "github-oauth"; GITHUB_FIELDS.forEach(svcField); }
-  else if (p === "drive") {
-    $("svc-name").value = "google-drive"; $("svc-credential").value = "drive"; DRIVE_FIELDS.forEach(svcField);
-    const sv = $("svc-service"); if ([...sv.options].some((o) => o.value === "pocket-drived")) sv.value = "pocket-drived";
-    else formSay($("form-service"), "Dienst pocket-drived ist kein Auslieferungsziel: erst POCKET_CONCIERGE_DRIVE=1 setzen und sudo pocket-update.", true);
-  }
+  if ($("svc-preset").value === "github") { $("svc-name").value = "github-oauth"; $("svc-credential").value = "github-oauth"; GITHUB_FIELDS.forEach(svcField); }
   else svcField("");
 }
 

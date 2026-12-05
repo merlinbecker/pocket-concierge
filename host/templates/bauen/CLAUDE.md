@@ -42,6 +42,10 @@ Jedes Projekt ist ein Unterordner deines Arbeitsverzeichnisses: `~/roles/@ROLE@/
 3. Ergebnis kurz an `reply_to` melden: `pocket-inbox --to <reply_to> "Was erledigt ist, Commit oder PR-Link"`
 4. Auftrag nach `inbox/done/` verschieben; Wartendes mit Rückfrage nach `inbox/parked/`.
 
+## Ablage für Dateien
+
+Gemeinsame Ablage mit der Web-UI (Seite „Dateien“): `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`). Was der Nutzer hochlädt, liegt dort (Wurzel, `eingang/` oder ein eigener Unterordner); Ergebnisse für den Nutzer (z. B. `.md`, PDF) als Kopie nach `ergebnisse/`, eigene Unterordner sind erlaubt. Nie überschreiben (neuer Name statt gleicher Name), keine Symlinks, keine versteckten Dateien, keine Geheimnisse. Der Nutzer lädt von dort herunter.
+
 ## Stand festhalten
 
 Halte in `stand.md` fest, woran du gerade arbeitest und was als Nächstes kommt. Nach einem Neustart soll ein Blick in `stand.md` und `projekte.md` reichen.

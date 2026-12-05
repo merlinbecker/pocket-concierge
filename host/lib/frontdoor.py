@@ -50,6 +50,10 @@ PICPAK_RETRY_AFTER = 60
 # Datenpakete (Spec 054) mit demselben Schalter: nur GET und HEAD mit Geräteschlüssel (prüft pocket-server),
 # Bremse wie die übrige Geräte-API; als Präfix mit ^~, damit die Regel „übrige Geräte-Pfade 404“ nicht greift.
 PAKET_PREFIX = "/geraet/v1/paket/"
+# Ablage für Dateien (Spec 058): Upload als roher Strom an pocket-server, nginx puffert nicht. Grenze je Datei
+# (--files-max-mb, aus POCKET_CONCIERGE_FILES_MAX_MB), Pause zwischen zwei Paketen höchstens 300 s.
+FILES_UPLOAD = "/concierge/dateien/api/hochladen"
+FILES_BODY_TIMEOUT_S = 300
 TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
 SHARED_MARK = "# pdc-entry: shared"
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
@@ -325,7 +329,7 @@ def eingang_locations(socket_path: str, zone: str) -> list[str]:
 
 def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
                  listen: str = "", broker_public: bool = True, karten_socket: str = "",
-                 eingang_socket: str = "", devices_public: bool = False) -> list[str]:
+                 eingang_socket: str = "", devices_public: bool = False, files_max_mb: int = 0) -> list[str]:
     server = f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
@@ -334,8 +338,11 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
            f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};", '    set $pdc_site "";',
            '    set $pdc_site_zone "";',
            "    absolute_redirect off;", ""]
+    # Spec 058: nginx prüft client_max_body_size auch in der Prüf-Anfrage (Content-Length der Hauptanfrage);
+    # der Körper geht nie mit, die echte Grenze setzt die Location der Hauptanfrage vorher.
+    auth_body = [f"client_max_body_size {max(files_max_mb, 10)}m;"] if files_max_mb > 0 else []
     out += block("location = /_pdc_auth", [
-        "internal;", f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
+        "internal;"] + auth_body + [f"proxy_pass {server}/auth/check;", "proxy_pass_request_body off;",
         'proxy_set_header Content-Length "";', "proxy_set_header X-Original-Method $request_method;",
         "proxy_set_header X-Original-URI $request_uri;",
         "proxy_set_header X-PDC-Site $pdc_site;",
@@ -405,6 +412,14 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         out += eingang_locations(eingang_socket, zone)
     else:
         out += block("location ~ ^/eingang(/|$)", ["return 404;"])
+    if files_max_mb > 0:
+        out += [f"    # Ablage für Dateien (Spec 058): Upload bis {files_max_mb} MB, gestreamt (pocket-server prüft Eigentümer,",
+                "    # CSRF und Grenze noch einmal)"]
+        out += block(f"location = {FILES_UPLOAD}", [
+            "set $pdc_site concierge;", "auth_request /_pdc_auth;", "error_page 401 = @pdc_login;",
+            "limit_except PUT { deny all; }",
+            f"client_max_body_size {files_max_mb}m;", f"client_body_timeout {FILES_BODY_TIMEOUT_S}s;",
+            "proxy_request_buffering off;", "proxy_send_timeout 3600s;"] + to_server)
     out += ["    # Web-UI des Concierge"]
     out += block("location /concierge/", ["set $pdc_site concierge;", "auth_request /_pdc_auth;",
                                           "error_page 401 = @pdc_login;"] + to_server)
@@ -463,18 +478,20 @@ def render(sites: list[Site], a) -> str:
                   "  limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;",   # Spec 037
                   "  limit_req_zone $binary_remote_addr zone=pdc_picpak:1m rate=6r/m;"]     # Spec 039
     if a.entrance == "shared":
-        lines += entry_block(a.port, rt)
+        lines += entry_block(a.port, rt, files_max_mb(a))
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",
-                              karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
+                              karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
+                              files_max_mb=files_max_mb(a))
         lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock",
                               broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
-                              devices_public=devices_public(a))
+                              devices_public=devices_public(a), files_max_mb=files_max_mb(a))
         lines.insert(0, SHARED_MARK)
     else:
-        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a), eingang_socket=eingang_socket(a))
+        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a),
+                              eingang_socket=eingang_socket(a), files_max_mb=files_max_mb(a))
         lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket,
                               broker_public=broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
-                              devices_public=devices_public(a))
+                              devices_public=devices_public(a), files_max_mb=files_max_mb(a))
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -483,7 +500,7 @@ ENTRY_IDENTITY = {"Tailscale-User-Login": "login", "Tailscale-User-Name": "name"
                   "Tailscale-User-Profile-Pic": "pic", "Tailscale-Headers-Info": "info"}
 
 
-def entry_block(port: int, rt: str) -> list[str]:
+def entry_block(port: int, rt: str, files_max_mb: int = 0) -> list[str]:
     """Gemeinsamer Eingang (Spec 015, Teil B): Zone allein aus den Kopfzeilen, die tailscaled setzt.
 
     Funnel-Kennung gesetzt → öffentlich; sonst Tailscale-Identität nicht leer → Tailnet; sonst öffentlich.
@@ -510,7 +527,10 @@ def entry_block(port: int, rt: str) -> list[str]:
         'proxy_set_header X-PDC-Zone "";',
     ] + [f"proxy_set_header {h} $pdc_entry_{short};" for h, short in ENTRY_IDENTITY.items()] + [
         "proxy_buffering off;", "proxy_request_buffering off;",
-        "proxy_read_timeout 3600s;", "proxy_send_timeout 3600s;"])
+        "proxy_read_timeout 3600s;", "proxy_send_timeout 3600s;"]
+        # Spec 058: große Uploads nicht schon hier abweisen; die Zonen-Blöcke begrenzen je Location selbst
+        + ([f"client_max_body_size {files_max_mb}m;", f"client_body_timeout {FILES_BODY_TIMEOUT_S}s;"]
+           if files_max_mb > 0 else []))
     out += ["  }"]
     return out
 
@@ -521,6 +541,11 @@ def karten_socket(a) -> str:
 
 def eingang_socket(a) -> str:
     return getattr(a, "eingang_socket", "") or ""
+
+
+def files_max_mb(a) -> int:
+    """Grenze je Datei für die Ablage (Spec 058); 0 = keine eigene Upload-Location."""
+    return int(getattr(a, "files_max_mb", 0) or 0)
 
 
 def broker_public(a) -> bool:
@@ -592,6 +617,8 @@ def main(argv=None) -> int:
                    help="Rechte-Broker öffentlich für den Eigentümer (Spec 018); 0 = nur Tailnet")
     p.add_argument("--devices-public", choices=["0", "1"], default="0",
                    help="R1-Seite und Geräte-API öffentlich, nur mit Geräteschlüssel (Spec 028 B); 0 = nur Tailnet")
+    p.add_argument("--files-max-mb", type=int, default=0,
+                   help="Ablage für Dateien (Spec 058): Grenze je Upload in MB, 0 = keine Upload-Location")
     p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
                    help="separate: Tailnet und öffentlich an eigenen Ports; shared: ein Eingang an --port (Spec 015)")
     p.add_argument("--name", default="")
@@ -603,6 +630,9 @@ def main(argv=None) -> int:
     p.add_argument("--strip", default="0")
     p.add_argument("--replace", action="store_true")
     a = p.parse_args(argv)
+    if not 0 <= a.files_max_mb <= 10240:
+        print("--files-max-mb: 0 bis 10240", file=sys.stderr)
+        return 1
     if a.eingang_socket and not SAFE_PATH.fullmatch(a.eingang_socket):
         print("--eingang-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
         return 1

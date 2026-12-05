@@ -87,7 +87,9 @@ chmod 600 "$W/cred/github-oauth"
 printf '{"version":1,"accounts":[{"id":4242,"owner":true,"sites":"*"},{"id":5151,"owner":false,"sites":["testseite"]}]}\n' \
   > "$W/cred/github-accounts"
 chmod 600 "$W/cred/github-accounts"
-(cd "$REPO/server" && exec env PDC_DATA="$W/data" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo PDC_STT=none \
+mkdir -p "$W/ablage"   # Ablage für Dateien (Spec 058), Grenze 20 MB
+(cd "$REPO/server" && exec env PDC_FILES_DIR="$W/ablage" PDC_FILES_MAX_MB=20 PDC_FILES_MIN_FREE_MB=0 \
+  PDC_INBOX_CMD=true PDC_DATA="$W/data" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo PDC_STT=none \
   PDC_ALLOWED_LOGINS="$LOGIN" PDC_GITHUB_CREDENTIAL_FILE="$W/cred/github-oauth" \
   PDC_WEB_ORIGIN=https://knoten.example.invalid PDC_SITES_FILE="$W/out/sites.json" \
   PDC_PORT=$SP PDC_PUBLIC_PORT=$SPP "$PYTHON" serve.py >"$W/server.log" 2>&1) & pids+=($!)
@@ -100,7 +102,7 @@ mkdir -p "$W/brun"
 # --- Frontdoor -----------------------------------------------------------------------
 python3 -I "$REPO/host/lib/frontdoor.py" render --sites-dir "$W/sites" --root "$W/home" --out-dir "$W/out" \
   --port $FP --public-port $FPP --server-port $SP --server-public-port $SPP --runtime-dir "$W/rt" \
-  --mime-types "$MIME" --access-log "$W/access.log" --broker-socket "$W/brun/web.sock"
+  --mime-types "$MIME" --access-log "$W/access.log" --broker-socket "$W/brun/web.sock" --files-max-mb 20
 if "$NGX" -e stderr -t -q -c "$W/out/nginx.conf"; then ok "nginx -t"; else fail "nginx -t"; exit 1; fi
 "$NGX" -e "$W/error.log" -c "$W/out/nginx.conf" -g 'daemon off;' & pids+=($!)
 
@@ -300,6 +302,22 @@ expect "Broker: Step-up-Endpunkte gibt es nicht mehr" "$(tsn /broker/api/stepup/
 has "Broker: Akteur im Tailnet" "$(tsn /broker/api/state -H "Cookie: $BC")" "\"actor\":\"tailnet:$LOGIN\""
 expect "Broker: Alles sperren ohne Bestätigung" "$(tsn /broker/api/lock -o /dev/null -w '%{http_code}' -X POST -H "Cookie: $TC; $BC" -H "X-PKB-CSRF: $bcsrf" -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/json' --data '{}')" 200
 has "Startseite im Tailnet mit Broker" "$(tsn / -H "Cookie: $TC")" 'href="/broker/"'
+
+# --- Ablage für Dateien (Spec 058): Upload gestreamt durch nginx, Grenze an der Frontdoor -------------
+head -c $((15 * 1024 * 1024)) /dev/urandom > "$W/gross.bin"   # über der allgemeinen Grenze von 10m
+head -c $((21 * 1024 * 1024)) /dev/urandom > "$W/zugross.bin"
+tcsrf="$(tsn /auth/session | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"
+up() { tsn "/concierge/dateien/api/hochladen?name=$1" -o /dev/null -w '%{http_code}' -X PUT -H "X-PDC-CSRF: $tcsrf" \
+  -H "Origin: http://127.0.0.1:$FP" -H 'Content-Type: application/octet-stream' --data-binary "@$2"; }
+expect "Dateien: 15 MB durch die Frontdoor" "$(up gross.bin "$W/gross.bin")" 200
+expect "Dateien: Inhalt unverändert" "$(cmp -s "$W/gross.bin" "$W/ablage/gross.bin" && echo gleich)" gleich
+expect "Dateien: über der Grenze → 413 an der Frontdoor" "$(up zugross.bin "$W/zugross.bin")" 413
+expect "Dateien: nach 413 nichts Halbes" "$(find "$W/ablage" -name '*.part' | wc -l)" 0
+expect "Dateien: ohne CSRF → 403" "$(tsn '/concierge/dateien/api/hochladen?name=x' -o /dev/null -w '%{http_code}' -X PUT --data-binary x)" 403
+expect "Dateien: öffentlich ohne Sitzung → 401" "$(pub '/concierge/dateien/api/hochladen?name=x' -o /dev/null -w '%{http_code}' -X PUT --data-binary x)" 401
+expect "Dateien: andere Methode an der Upload-Location → 403" "$(tsn '/concierge/dateien/api/hochladen?name=x' -o /dev/null -w '%{http_code}' -X POST --data-binary x)" 403
+expect "Dateien: Herunterladen mit Range" "$(tsn '/concierge/dateien/api/datei?pfad=gross.bin' -o /dev/null -w '%{http_code} %{size_download}' -H 'Range: bytes=0-99')" "206 100"
+rm -f "$W/gross.bin" "$W/zugross.bin"
 
 # --- Abmelden gilt für alle Seiten -------------------------------------------------------------
 csrf="$(pub /auth/session -H "Cookie: $PC" | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"

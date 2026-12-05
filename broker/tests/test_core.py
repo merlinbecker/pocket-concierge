@@ -6,7 +6,6 @@ import httpx
 import pytest
 
 from pocket_broker import proxy
-from pocket_broker.config import Config
 from pocket_broker.core import BrokerError
 
 from conftest import TOKEN, UNSEAL_KEY, files_text, http_secret
@@ -293,33 +292,6 @@ def test_service_secret_delivered_and_revoked(broker, cfg, vault):
     # Werte nicht in DB, Protokoll, Hinweisen
     db = broker.cfg.db_path.read_bytes() + files_text(cfg.notify_dir)
     assert b"cs_SECRET" not in db
-
-
-def test_drive_service_secret_for_pocket_drived(broker, cfg):
-    """Spec 057: Dienst-Zugang für pocket-drived; die ausgelieferte Datei liest pocket-drived so, wie sie ist."""
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "host" / "lib"))
-    import pocket_drived
-    token = ('{"access_token":"ya29.a0Af-xyz","token_type":"Bearer","refresh_token":"1//0g-refresh_ABC",'
-             '"expiry":"2026-12-05T20:00:00.123+01:00"}')
-    fields = {"TOKEN": token, "ROOT_FOLDER_ID": "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
-              "CLIENT_ID": "123-abc.apps.googleusercontent.com", "CLIENT_SECRET": "GOCSPX-geheim_123"}
-    with pytest.raises(BrokerError):     # erst Auslieferungsziel, wenn der Schalter an ist
-        broker.put_secret("nutzer", {"kind": "service", "name": "google-drive", "service": "pocket-drived",
-                                     "credential": "drive", "fields": fields})
-    cfg.deliver_targets.append("pocket-drived")
-    s = broker.put_secret("nutzer", {"kind": "service", "name": "google-drive", "service": "pocket-drived",
-                                     "credential": "drive", "fields": fields})
-    assert "refresh" not in json.dumps(s) and "GOCSPX" not in json.dumps(s)
-    out = cfg.outbox / "pocket-drived--drive"
-    cred = pocket_drived.read_credential(str(out))
-    assert cred == {"token": token, "folder": fields["ROOT_FOLDER_ID"], "client_id": fields["CLIENT_ID"],
-                    "client_secret": fields["CLIENT_SECRET"]}
-    assert broker.grants("dienst:pocket-drived")[0]["mode"] == "deliver"
-    assert b"refresh_ABC" not in broker.cfg.db_path.read_bytes()
-    assert Config.from_env({"PKB_DELIVER_TARGETS": "pocket-server pocket-drived"}).deliver_targets == \
-        ["pocket-server", "pocket-drived"]
 
 
 def test_no_secret_in_db_logs_notices_or_answers(broker, cfg, upstream, caplog):

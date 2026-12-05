@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Dateien · Pocket Concierge</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="files">
+  <!-- Spec 058: Ablage für Dateien, nur für den Eigentümer -->
+  <header>
+    <h1>Dateien</h1>
+    <a href="../">Concierge</a>
+    <span id="space" class="msg"></span>
+  </header>
+  <main class="files-main">
+    <nav id="crumbs" class="crumbs" aria-label="Ordner"></nav>
+    <section id="drop" class="drop" aria-label="Hochladen">
+      <p class="drop-text">Dateien hierher ziehen oder</p>
+      <label for="pick" class="button pick">Dateien wählen</label>
+      <input id="pick" type="file" multiple class="sr-only">
+      <p id="limit" class="msg"></p>
+    </section>
+    <ul id="uploads" class="uploads" aria-live="polite"></ul>
+    <p id="message" class="msg" role="status"></p>
+    <form id="mkdir" class="mkdir">
+      <label for="dirname" class="sr-only">Neuer Ordner</label>
+      <input id="dirname" type="text" maxlength="120" autocomplete="off" placeholder="Neuer Ordner">
+      <button type="submit">Anlegen</button>
+    </form>
+    <ul id="list" class="filelist"></ul>
+  </main>
+  <script src="dateien.js"></script>
+</body>
+</html>
