@@ -268,6 +268,15 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         finally:
             data.clear()
 
+    @app.post(PREFIX + "/api/secrets/{name}/update")
+    async def update_secret(name: str, request: Request):
+        """Bearbeiten ohne Wert (Spec 056): Rechte wie alle Änderungen über das Tor oben."""
+        data = await body(request)
+        try:
+            return ok(secret=broker.update_secret(who(request), name, data))
+        finally:
+            data.clear()
+
     @app.post(PREFIX + "/api/secrets/{name}/delete")
     def delete_secret(name: str, request: Request):
         broker.delete_secret(who(request), name)

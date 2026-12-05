@@ -125,10 +125,11 @@
 
   <section>
     <h2>Geheimnisse</h2>
-    <p class="hint">Werte lassen sich nur eintragen, nie anzeigen.</p>
+    <p class="hint">Werte lassen sich nur eintragen, nie anzeigen. „Bearbeiten“ ändert Pfade, Methoden und Attribute
+      eines HTTP-Zugangs, ohne den Wert neu einzutragen; Freigaben bleiben.</p>
     <table id="secrets"><thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th>Stand</th><th></th></tr></thead><tbody></tbody></table>
     <details id="details-http">
-      <summary>HTTP-Zugang anlegen oder ersetzen</summary>
+      <summary id="http-summary">HTTP-Zugang anlegen oder ersetzen</summary>
       <form id="form-http" autocomplete="off">
         <label>Vorlage <select id="http-preset"><option value="">frei</option><option value="mistral">Mistral (Voxtral-Transkription für pocket-server)</option></select></label>
         <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
@@ -139,9 +140,10 @@
         <label>Attribute (name=wert je Zeile, nicht geheim) <textarea id="http-attrs" rows="2" placeholder="frame_id=…"></textarea></label>
         <label>Token-Präfix für die Bereinigung (optional) <input id="http-prefix" maxlength="12"></label>
         <label>Wert (Token) <input id="http-value" type="password" autocomplete="new-password" spellcheck="false"></label>
-        <label class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
+        <label id="http-replace-row" class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
         <label id="http-grant-row" class="inline" hidden><input id="http-grant" type="checkbox"> gleich freigeben für <code id="http-grant-who"></code> (bis Widerruf)</label>
         <button type="submit">Speichern</button>
+        <button id="http-cancel" type="button" class="secondary" hidden>Abbrechen</button>
       </form>
     </details>
     <details id="details-service">

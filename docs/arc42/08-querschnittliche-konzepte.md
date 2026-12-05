@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -144,7 +144,7 @@ Das Bild zeigt den Stand vom 01.12.: Für den Eigentümer gibt es **keinen Unter
 
 Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimmt, darf von außen alles. Dagegen helfen ein Hardware-Schlüssel bei GitHub, das Abmelden auf fremden Geräten und die **Härtung H1**. Mit H1 verlieren die Rollen das allgemeine root-Recht, und der Eigentümer darf von außen im Broker wieder nur ansehen, im Kartenverteiler nur ansehen und Rechte mindern. Der Grund: Die Anmeldung von außen stammt dann von einem Dienst, den die Rollen mitbenutzen, und gilt deshalb als schwächer. H1 ist gebaut, lässt sich aber erst einschalten, wenn die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann.
 
-**Geheimnisse** liegen nur im Tresor hinter dem Broker. Rollen benutzen sie stellvertretend nach Freigabe und sehen nie einen Wert. **GitHub ist eine Fähigkeit, kein Geheimnis:** Die Werkzeuge der Rollen enden im Broker, der jeden Aufruf einer Regel je Repo zuordnet – lesen, arbeiten oder nur mit Freigabe – und Unumkehrbares nur nach einer einmaligen, an genau diesen Stand gebundenen Freigabe durchlässt. Diesen Weg schaltet der Nutzer ein; bis dahin arbeitet die Bau-Rolle mit einem eigenen, auf wenige Repos beschränkten Token.
+**Geheimnisse** liegen nur im Tresor hinter dem Broker. Rollen benutzen sie stellvertretend nach Freigabe und sehen nie einen Wert. Auch der Eigentümer sieht einen Wert nach dem Eintragen nie wieder. Damit das im Alltag nicht stört, sind **Wert und Bindung getrennt**: Wohin ein Zugang darf (Pfade, Methoden, Attribute), lässt sich bearbeiten, ohne den Wert erneut einzutragen, und Freigaben hängen am Namen des Zugangs, nicht an seiner Bindung. Wer einen Zugang um einen Pfad erweitert, gibt also nicht nebenbei alle Freigaben neu; das Protokoll hält fest, welche Teile sich geändert haben (Spec 056). **GitHub ist eine Fähigkeit, kein Geheimnis:** Die Werkzeuge der Rollen enden im Broker, der jeden Aufruf einer Regel je Repo zuordnet – lesen, arbeiten oder nur mit Freigabe – und Unumkehrbares nur nach einer einmaligen, an genau diesen Stand gebundenen Freigabe durchlässt. Diesen Weg schaltet der Nutzer ein; bis dahin arbeitet die Bau-Rolle mit einem eigenen, auf wenige Repos beschränkten Token.
 
 ## Quota: warten statt scheitern
 
