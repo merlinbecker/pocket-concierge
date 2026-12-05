@@ -1,5 +1,5 @@
 # Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
-# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Google Drive, Ablage für Dateien, Härtung H1, Architektur-Seite) mit Attrappen; dazu mit pytest den Generator der Frontdoor
+# pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Ablage für Dateien, Härtung H1, Architektur-Seite) mit Attrappen; dazu mit pytest den Generator der Frontdoor
 # (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
 # Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
@@ -54,10 +54,10 @@ jobs:
         run: bash host/tests/test-architektur.sh
       - name: Test GitHub über den Broker (pocket-github-mode, Inventur)
         run: bash host/tests/test-github-mode.sh
-      - name: Test Google Drive nur lesend (rclone mit Prüfsumme, Ein/Aus, Auslieferungsziel, Unit, Status)
-        run: bash host/tests/test-drive.sh
       - name: Test Ablage für Dateien (Gruppe, Verzeichnis 2770, Units, Frontdoor, Status)
         run: bash host/tests/test-dateien.sh
+      - name: Test Rückbau Google Drive (Spec 057, Dienst, rclone, Kennung, Credential)
+        run: bash host/tests/test-rueckbau.sh
       - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
         run: bash host/tests/test-hardening.sh
       - name: sudoers der Härtung mit dem echten visudo

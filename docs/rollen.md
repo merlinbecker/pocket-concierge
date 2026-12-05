@@ -227,7 +227,6 @@ Der POC-Server (`server/`, [Spec 007](../specs/007-web-poc/spec.md)) läuft als 
 | `/etc/pocket-concierge/server.env` (root, 0600) | `PDC_TOKEN` (zufällig erzeugt), `PDC_ALLOWED_LOGINS`, `PDC_AGENT=concierge`, `PDC_STT`, `PDC_VOXTRAL_ZUGANG` (Name des Zugangs im Rechte-Broker, Spec 029; `MISTRAL_API_KEY` nur noch als veralteter Weg); `PDC_WEB_SESSIONS_NOT_BEFORE` (pflegt `pocket-web-login logout-all`), optional `PDC_WEB_GITHUB_SESSION_DAYS`; alte Einträge `PDC_WEB_PASSWORD_HASH` und `PDC_WEB_LOGIN_MODE` werden ignoriert | Nutzer |
 | `/etc/pocket-concierge/web-origin.env` (root, 0644) | `PDC_WEB_ORIGIN`: Adresse für den Rückruf von GitHub, aus dem Tailscale-Namen und dem öffentlichen Eingang | `setup-host.sh` |
 | `/etc/pocket-concierge/credentials/pocket-server/github-oauth` (0600, Dienstnutzer) | Client-ID, Client-Secret, erlaubte Konto-ID der OAuth App (daneben `github-accounts`, Kontenliste aus [Spec 017](../specs/017-web-konten/spec.md)) | Rechte-Broker |
-| `/etc/pocket-concierge/credentials/pocket-drived/drive` (0600, Kennung `pocket-drive`) | Token-JSON, Ordner-ID, Client-ID und -Secret für Google Drive nur lesend ([Spec 057](../specs/057-drive-lesend/spec.md)) | Rechte-Broker |
 | `/etc/pocket-concierge/card.env` (lesbar für den Pocket-Benutzer) | `PDC_CARD_TOKEN`, `PDC_URL` für `pocket-card` | `setup-host.sh` |
 | `pocket-concierge.env` | optional `POCKET_CONCIERGE_FRONTDOOR=0` (ohne Frontdoor), `POCKET_CONCIERGE_FRONTDOOR_PORT` (8080, öffentlich + 1), `POCKET_CONCIERGE_SITES_ROOT` (erlaubte Wurzel für statische Seiten, Standard Home des Pocket-Benutzers), `POCKET_CONCIERGE_SERVER=0` (abschalten), `POCKET_CONCIERGE_SERVER_PORT` (8000), `POCKET_CONCIERGE_SERVER_SERVE=none` (kein `tailscale serve`), `POCKET_CONCIERGE_SERVER_FUNNEL=1` (öffentlicher Eingang nur für die Web-UI), `POCKET_CONCIERGE_SERVER_PUBLIC_PORT` (8001), `POCKET_CONCIERGE_SERVER_FUNNEL_PORT` (8443, 10000 oder 443 für den gemeinsamen Eingang, nur nach Probe-Anmeldung über GitHub), optional `POCKET_CONCIERGE_WEB_ORIGIN` (Rückruf-Adresse von Hand) | Nutzer |
 
@@ -312,20 +311,6 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 ## Ablage für Dateien
 
 Seit [Spec 058](../specs/058-dateien/spec.md) ([Anleitung](anleitung-dateien.md), Standard an) teilen Web-UI und alle Rollen ein Verzeichnis, `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`, Gruppe `pocket-dateien`, `2770`). Der Nutzer lädt auf der Seite `/concierge/dateien/` hoch (bis `POCKET_CONCIERGE_FILES_MAX_MB`, Standard 200) und herunter; der Concierge bekommt je Vorgang einen Hinweis per `pocket-inbox` (Name, Größe, Pfad). Rollen legen Ergebnisse als Kopie nach `ergebnisse/`, ohne zu überschreiben; `eingang/` und `ergebnisse/` sind stabile Pfade für künftige Geräte und Dienste.
-
-## Dateien aus Google Drive holen
-
-Mit `POCKET_CONCIERGE_DRIVE=1` ([Spec 057](../specs/057-drive-lesend/spec.md), [Anleitung](anleitung-drive.md), Standard aus) holen Rollen Dateien aus genau einem freigegebenen Drive-Ordner, nur lesend und nur auf Abruf, auch große PDFs, die über die Google-Anbindung in Claude oder den Broker nicht gehen:
-
-```bash
-pocket-drive ls [pfad] [--json]              # Ordner auflisten
-pocket-drive get <pfad> [ziel] [--force]     # holen, nur ins eigene Home, ohne --force nichts überschreiben
-pocket-drive status                          # Zugang, Grenzen, letzter Fehler
-```
-
-- Die Zugangsdaten hat nur der Dienst `pocket-drived` (eigene Kennung); er erkennt die Rolle selbst und schreibt jede Abholung ins Journal (Rolle, Pfad, Bytes). Welche Rollen dürfen: `POCKET_CONCIERGE_DRIVE_ROLES` (Standard alle).
-- Grenzen: `POCKET_CONCIERGE_DRIVE_MAX_MB` (200), `POCKET_CONCIERGE_DRIVE_TIMEOUT` (600 s), zwei Abrufe zugleich. Google-Dokumente (Docs, Sheets) gibt es nicht, nur echte Dateien.
-- Exit-Codes: `0` ok, `1` Fehler bei Drive, `2` Aufruf falsch, `69` Dienst aus, `75` später erneut, `77` nicht erlaubt, `78` Zugang fehlt (Nutzer bitten, Schritt 5 der Anleitung).
 
 ## Härtung H1: Rollen ohne allgemeines sudo
 

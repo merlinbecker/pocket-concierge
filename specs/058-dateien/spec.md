@@ -7,7 +7,7 @@
 
 **Created**: 2026-12-05
 
-**Input**: Entscheidung des Nutzers (über die Bau-Rolle, 05.12.): Große Dateien (PDFs bis etwa 200 MB) sollen vom Rechner oder Handy auf den Server kommen, und Ergebnisse der Rollen (z. B. Markdown) sollen sich dort herunterladen lassen. Eine Seite in der Web-UI des Concierge, nur für den Eigentümer, auch von außen erreichbar wie `/concierge/`. Die Google-Drive-Anbindung (Spec 057) bleibt, wie sie ist (gemergt, Standard aus), und wird nicht ausgebaut.
+**Input**: Entscheidung des Nutzers (über die Bau-Rolle, 05.12.): Große Dateien (PDFs bis etwa 200 MB) sollen vom Rechner oder Handy auf den Server kommen, und Ergebnisse der Rollen (z. B. Markdown) sollen sich dort herunterladen lassen. Eine Seite in der Web-UI des Concierge, nur für den Eigentümer, auch von außen erreichbar wie `/concierge/`. Ergänzung des Nutzers am selben Abend: Spec 057 (Google Drive über rclone) wird im selben PR zurückgebaut, und die Ablage soll so angelegt sein, dass später ein E-Ink-Tablet über einen selbst betriebenen Abgleichdienst andocken kann (nicht Teil dieser Spec).
 
 ## Überblick
 
@@ -89,6 +89,11 @@ Der Nutzer legt „Scans“ an, wechselt hinein und lädt dorthin hoch. Eine Bro
 - **Speicherreserve:** 1 GB (`PDC_FILES_MIN_FREE_MB`), damit eine volle Ablage nicht den Server (SQLite, Journal) stört. Ohne `Content-Length` (selten, chunked) prüft der Server nur die Reserve.
 - **Zeitlimits:** nginx `client_body_timeout` 300 s (Pause zwischen zwei Paketen), `proxy_send_timeout`/`proxy_read_timeout` 3600 s. 200 MB brauchen bei 1 MBit/s etwa 27 Minuten.
 - **Größe nur in nginx und pocket-server prüfbar:** Grenzen von `tailscale serve`/Funnel für große Körper sind nicht dokumentiert; das Risiko steht in arc42 Kapitel 11. Ein Test auf dem Server mit einer großen Datei folgt nach dem Einspielen.
+
+## Nachtrag: Rückbau von Spec 057 und Ausblick (2026-12-05)
+
+- **Rückbau:** Dienst `pocket-drived`, `pocket-drive`, `host/lib/drive.sh` (rclone), Unit, Broker-Vorlage „Google Drive nur lesend“ und Auslieferungsziel `pocket-drived`, Tests, CI-Schritt, `THIRD_PARTY.md`-Zeile, Anleitung und arc42-Stellen entfallen. ADR 83 bleibt als „zurückgenommen“ in Kapitel 9 und im Anhang. `setup-host.sh` entfernt auf schon aktualisierten Servern idempotent: Dienst und Unit, rclone aus `/usr/local/lib/rclone` samt Link, den Link `pocket-drive`, die ausgelieferte Credential-Datei unter `credentials/pocket-drived/`, die Kennung `pocket-drive` und `/run/pocket-drive` (`host/lib/rueckbau.sh`). Den Zugang im Tresor löscht der Nutzer auf `/broker/`; ausgeliefert wird er nicht mehr. Drive bleibt über die Anbindung der Sitzung des Concierge erreichbar (bis etwa 10 MB).
+- **Ausblick (nicht gebaut):** Weitere Geräte, etwa ein Tablet über einen selbst betriebenen Abgleichdienst, sollen an die Ablage andocken können. Dafür ist sie schon jetzt so angelegt: feste Unterordner `eingang/` und `ergebnisse/` (legt `setup-host.sh` an), freie Unterordner darunter, stabile Pfade relativ zur Wurzel, keine Annahme „nur flach“, keine versteckten Verwaltungsdateien außer kurzlebigen `.upload-*.part`. Ein Abgleichdienst bräuchte später nur die Gruppe `pocket-dateien`.
 
 ## Success Criteria
 

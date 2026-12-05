@@ -148,30 +148,6 @@ Der Broker ist die einzige Stelle, die Geheimnisse benutzen darf. Er läuft unte
 
 Für GitHub hat der Broker zwei eigene Eingänge, einen für das GitHub-Werkzeug und einen für Git. Beide ordnen jeden Aufruf einer Regel zu – lesen, arbeiten oder nur mit Freigabe – und setzen das Token erst nach der Prüfung ein. Ein Push landet zunächst in einer Quarantäne neben einem Spiegel und geht erst weiter, wenn er die Regeln erfüllt.
 
-### Google Drive nur lesend
-
-Ein kleiner Dienst `pocket-drived` unter eigener Kennung holt Dateien aus genau einem Drive-Ordner, nur lesend und nur, wenn eine Rolle danach fragt (Spec 057, Standard aus). Er ist der Einzige, der die Zugangsdaten bekommt: Der Broker liefert sie ihm als Datei aus, die nur seine Kennung lesen kann.
-
-```plantuml
-@startuml
-!include C4_Container.puml
-!include stil.puml
-Container(ro, "Rolle", "pocket-drive", "fragt nach einer Datei, schreibt sie ins eigene Home")
-System_Boundary(s, "eigene Kennung pocket-drive") {
-  Container(dd, "pocket-drived", "Python", "erkennt die Rolle, prüft Pfad und Größe, protokolliert")
-  Container(rc, "rclone", "je Abruf ein Prozess", "nur lesen, nur ein Ordner")
-}
-Container(br, "Rechte-Broker", "", "liefert den Zugang als Datei aus")
-System_Ext(g, "Google Drive", "")
-Rel_D(ro, dd, "Socket mit Identität")
-Rel_D(dd, rc, "ohne Shell")
-Rel_D(rc, g, "drive.readonly")
-Rel_L(br, dd, "Zugang")
-@enduml
-```
-
-Das Bild zeigt, warum der Dienst eigenständig ist: Die Rolle bekommt nur den Inhalt, nie den Zugang, und der Zugang reicht nur für einen Ordner und nur zum Lesen. Warum Abruf statt eingehängtem Ordner: ADR 83 in [Kapitel 9](09-architekturentscheidungen.md).
-
 ### Ablage für Dateien
 
 Ein festes Verzeichnis auf dem Server, das die Web-Oberfläche und alle Rollen teilen (Spec 058). Der Nutzer lädt auf der Seite „Dateien“ hoch, auch große PDFs vom Handy, und lädt Ergebnisse der Rollen herunter; die Rollen lesen und schreiben dasselbe Verzeichnis mit gewöhnlichen Dateibefehlen. Es gibt keinen eigenen Dienst: pocket-server bedient die Seite, die Frontdoor lässt große Uploads ungepuffert durch.
@@ -235,7 +211,6 @@ Die [Vision](../vision.md) nennt die Bausteine nach ihrer Aufgabe. Die Tabelle o
 | Rechte-Broker | Freigaben, stellvertretende Anfragen, Konten der Webseite, GitHub als Fähigkeit, privilegierte Aktionen, Protokoll | gebaut, an; GitHub-Weg nach Umstellung durch den Nutzer |
 | Tresor (OpenBao) | Werte, versiegelt nach Neustart | gebaut, an |
 | root-Helfer | Katalog freigegebener root-Aktionen | gebaut, wirkt nur mit H1 |
-| Google Drive nur lesend (pocket-drived) | Dateien aus einem Drive-Ordner auf Abruf holen, für Rollen mit Recht, protokolliert | gebaut, Standard aus (Spec 057) |
 | Ablage für Dateien (pocket-server) | Hochladen, Herunterladen und Löschen auf der Seite „Dateien“, gemeinsames Verzeichnis mit den Rollen | gebaut, Standard an (Spec 058) |
 | Upload-Dienst für den Bilderrahmen | Lädt die Tageskarte zu festen Zeiten über den Broker hoch | gebaut, Standard aus; entfällt mit dem Bild-Abruf |
 | Zeitgeber und Watcher | Erinnerungen, Quota, Nachtwartung, Wecken der Rollen | gebaut |

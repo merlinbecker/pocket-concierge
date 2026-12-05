@@ -25,20 +25,15 @@ Deployment_Node(srv, "Server", "Ubuntu, kein offener Port") {
   Deployment_Node(ko, "Tresor-Kennung") {
     ContainerDb(ob, "OpenBao", "", "nur lokaler Socket")
   }
-  Deployment_Node(kd, "Drive-Kennung") {
-    Container(dd, "pocket-drived", "", "nur mit Schalter")
-  }
 }
 Rel_D(ts, dienste, "")
 Rel_D(ro, br, "Socket mit Identität")
 Rel_D(br, ob, "")
 Rel_U(br, pv, "")
-Rel_D(ro, dd, "Socket mit Identität")
-Rel_R(br, dd, "Zugang als Datei")
 @enduml
 ```
 
-Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen können, läuft unter der Agenten-Kennung: die Rollen selbst, aber heute auch Frontdoor, pocket-server, Eingangs-Queue und Kartenverteiler. Der Broker und der Tresor haben je eine eigene Kennung und sind nur über Sockets erreichbar, an denen der Empfänger nachprüft, wer anfragt. Dasselbe gilt für den Drive-Dienst (Spec 057, Standard aus): Er bekommt den Zugang zu Google Drive als Datei, die nur seine Kennung lesen kann, und rclone in fester Version mit geprüfter Prüfsumme; Rollen erreichen ihn nur über seinen Socket. root bleibt dem Tailscale-Dienst und, mit H1, einem kleinen Helfer mit festem Katalog vorbehalten.
+Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen können, läuft unter der Agenten-Kennung: die Rollen selbst, aber heute auch Frontdoor, pocket-server, Eingangs-Queue und Kartenverteiler. Der Broker und der Tresor haben je eine eigene Kennung und sind nur über Sockets erreichbar, an denen der Empfänger nachprüft, wer anfragt. root bleibt dem Tailscale-Dienst und, mit H1, einem kleinen Helfer mit festem Katalog vorbehalten.
 
 Die **Ablage für Dateien** (Spec 058) ist ein Verzeichnis außerhalb der Homes. Es gehört der Agenten-Kennung, weil Rollen und pocket-server heute (H0 und H1) unter ihr laufen, und trägt die Gruppe `pocket-dateien` mit setgid: Neue Dateien erben die Gruppe, und eine spätere eigene Kennung für pocket-server oder ein weiterer Dienst bekommt nur diese Gruppe, nicht mehr.
 

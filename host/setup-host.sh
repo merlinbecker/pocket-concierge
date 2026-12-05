@@ -28,12 +28,10 @@
 #   6c. Bilderrahmen-Upload (Spec 020, POCKET_CONCIERGE_FRAME_PUSH, Standard aus): pocket-frame-push.service,
 #       dazu Kartenverteiler (Spec 023, POCKET_CONCIERGE_KARTEN, Standard an; PicPak im Schatten),
 #      Identität dienst:pocket-frame-push beim Broker
-#   7b. Google Drive nur lesend (Spec 057, POCKET_CONCIERGE_DRIVE=1, Standard 0): rclone (festgelegte Version,
-#      SHA-256 geprüft), Systemnutzer pocket-drive, Dienst pocket-drived (Socket /run/pocket-drive/drive.sock),
-#      Zugang als Dienst-Zugang im Broker (Auslieferungsziel pocket-drived)
 #   4c. Ablage für Dateien (Spec 058, POCKET_CONCIERGE_FILES=1 Standard): Verzeichnis (Standard
 #      /srv/pocket-concierge/dateien, Agenten-Kennung:pocket-dateien, 2770, Unterordner eingang/ und ergebnisse/),
 #      Pfad an pocket-server (PDC_FILES_DIR) und Rollen (POCKET_FILES_DIR), Seite /concierge/dateien/
+#   7b. Rückbau Google Drive (Spec 057, zurückgebaut): Reste entfernen, falls vorhanden
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
 #      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
@@ -62,10 +60,10 @@ source "$HOST_DIR/lib/karten.sh"
 source "$HOST_DIR/lib/eingang.sh"
 # shellcheck source=/dev/null  # host/lib/architektur.sh (Architektur-Seite, Spec 019)
 source "$HOST_DIR/lib/architektur.sh"
-# shellcheck source=/dev/null  # host/lib/drive.sh (Google Drive nur lesend, Spec 057)
-source "$HOST_DIR/lib/drive.sh"
 # shellcheck source=/dev/null  # host/lib/dateien.sh (Ablage für Dateien, Spec 058)
 source "$HOST_DIR/lib/dateien.sh"
+# shellcheck source=/dev/null  # host/lib/rueckbau.sh (Reste zurückgenommener Teile, z. B. Spec 057)
+source "$HOST_DIR/lib/rueckbau.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -629,9 +627,9 @@ eingang_apply || true
 broker_settings
 setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
 
-# --- 7b. Google Drive nur lesend (Spec 057, Standard aus) -----------------------------------
-# Den Zugang trägt der Nutzer auf /broker/ ein (docs/anleitung-drive.md); pocket-update schaltet nichts ein.
-drive_apply || true
+# --- 7b. Rückbau Google Drive (Spec 057, zurückgebaut 2026-12-05, ersetzt durch Spec 058) ---------------
+# Reste auf schon aktualisierten Servern entfernen (Dienst, Unit, rclone, Befehl, Credential, Kennung).
+drive_remnants_cleanup || true
 
 # --- 8. Härtung H1 (Spec 016) ------------------------------------------------------------
 if ((HARDENING_ACTIVE)); then

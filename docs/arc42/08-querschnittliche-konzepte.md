@@ -148,7 +148,6 @@ Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimm
 
 **Dateien** tauschen Nutzer und Rollen über eine gemeinsame Ablage aus (Spec 058), nicht über den Broker. Die Seite dazu öffnet nur der Eigentümer, auch wenn ein Gast die Web-Oberfläche sehen darf; verändernde Aufrufe brauchen dasselbe Token gegen fremde Seiten wie alle anderen. Pfade werden Teil für Teil geprüft, Verknüpfungen und versteckte Dateien gibt es für die Seite nicht, und jeder Upload, Download und jedes Löschen steht ohne Inhalte im Journal.
 
-**Daten statt Zugang** gilt auch für Google Drive (Spec 057): Braucht eine Rolle große Dateien, die der Broker nicht durchreicht, bekommt sie den Inhalt von einem eigenen Dienst, der als Einziger den Zugang hat. Der Zugang reicht nur zum Lesen und nur für einen Ordner, jede Abholung prüft Rolle, Pfad und Größe und steht im Journal. Der Broker bleibt die einzige Stelle, an der der Nutzer Zugänge einträgt; er liefert ihn als Datei an genau diesen Dienst aus, und nur, solange der Schalter an ist.
 
 ## Quota: warten statt scheitern
 
