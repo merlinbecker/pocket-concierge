@@ -250,6 +250,31 @@ Rel(r, r, "vollständig? dann umbenennen")
 
 Warum so: Jede Abholung ist ein ausdrücklicher Schritt mit Ende. Fällt das Netz weg, bricht sie nach dem Zeitlimit ab, und keine halbe Datei bleibt liegen. Das Journal nennt Rolle, Pfad und Bytes. Den Access-Token holt rclone bei jedem Abruf neu aus dem Refresh-Token und behält ihn nur im Speicher; auf Platte liegt nichts außer der Datei des Brokers.
 
+## Ablauf 11: Datei hochladen
+
+Der Nutzer wählt am Handy drei PDFs auf der Seite „Dateien“. Die Seite schickt sie nacheinander, jede als eigene Anfrage mit der Datei als Inhalt, und zeigt je Datei einen Balken. Die Frontdoor prüft Anmeldung und Größe und reicht den Strom ungepuffert an pocket-server weiter. Der prüft, ob der Nutzer der Eigentümer ist, ob das Token gegen fremde Seiten stimmt und ob genug Platz frei ist, schreibt Stück für Stück in eine versteckte Datei im Zielordner und legt sie erst am Ende unter ihrem Namen ab, ohne eine vorhandene Datei zu überschreiben. Nach der letzten Datei bekommt der Concierge einen Hinweis.
+
+```plantuml
+@startuml
+!include C4_Sequence.puml
+!include stil.puml
+Person(n, "Eigentümer")
+Container(fd, "Frontdoor")
+Container(ps, "pocket-server")
+ContainerDb(ab, "Ablage")
+Container(co, "Concierge")
+Rel(n, fd, "Datei als Strom")
+Rel(fd, ps, "angemeldet? zu groß?")
+Rel(ps, ab, "Stücke in versteckte Datei")
+Rel(ps, ab, "fertig: unter freiem Namen ablegen")
+Rel(ps, n, "abgelegt als …")
+Rel(n, ps, "Vorgang fertig")
+Rel(ps, co, "ein Hinweis mit allen Dateien")
+@enduml
+```
+
+Warum so: Eine 200-MB-Datei liegt nie am Stück im Speicher, weder in nginx noch im Server. Bricht die Verbindung ab, bleibt nur eine versteckte Datei, die sofort gelöscht wird. Der Name entsteht erst am Schluss und nur, wenn er frei ist; so kann auch eine Rolle, die gleichzeitig eine Datei gleichen Namens schreibt, nichts verlieren. Der Hinweis ist Bequemlichkeit: Fehlt er, liegen die Dateien trotzdem in der Ablage.
+
 ## Weitere Abläufe in Kürze
 
 **Erinnerungen** laufen ohne Modell. Ein Timer prüft jede Minute, ob eine Erinnerung fällig ist, und gibt sie dem Concierge als dringenden Auftrag. Ist er in der Quota-Pause oder übernimmt er nicht rechtzeitig, schickt der Timer selbst eine einfache Karte. Antworten wie „in einer Stunde“ führt der Server sofort aus.

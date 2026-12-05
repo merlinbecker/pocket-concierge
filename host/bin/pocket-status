@@ -161,6 +161,15 @@ if [[ -r $here/../lib/drive.sh ]]; then
   drive_status
 fi
 
+# Ablage für Dateien (Spec 058): Pfad, Anzahl, freier Platz
+if [[ -r $here/../lib/dateien.sh ]]; then
+  log() { :; }
+  warn() { :; }
+  # shellcheck source=/dev/null  # host/lib/dateien.sh
+  source "$here/../lib/dateien.sh"
+  files_status
+fi
+
 # Architektur-Seite (Spec 019): letzter Bau, PlantUML, Timer
 if [[ -r $here/../lib/architektur.sh ]]; then
   # shellcheck source=/dev/null  # host/lib/architektur.sh

@@ -1,6 +1,6 @@
 # 12. Meilensteine
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
 Pocket Concierge ist in wenigen Tagen gewachsen, weil der Agent sich seit dem ersten Meilenstein selbst weiterbaut. Die Meilensteine folgen der Vision; was sie im Einzelnen umfassen, steht in den Specs ([Übersicht](../../specs/README.md)).
 
@@ -12,7 +12,7 @@ Der **Bootstrap in der Cloud** steht: Ein Server mit Claude Code, Rollen und Fer
 
 Die **Tilemap als einziges Medium** ([Spec 042](../../specs/README.md)) ist im Kern gebaut: ein Renderer im Server, das Bild des Rahmens aus dem Raster, die Formatweiche für alte Geräte und eine Playdate-App, die nur noch Tiles setzt und damit die Tageskarte erstmals im Layout zeigt. Die Tilemap kommt aus dem HansDither-Projekt des Nutzers.
 
-Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwachen ist auf unserer Seite gebaut. Playdate-App (aus der CI, mit Kopplung per Gerätecode) und Rabbit R1 sind gebaut. Die **Architektur-Seite** zeigt Specs und arc42 aller Bau-Repos mit lokal gerenderten Diagrammen.
+Für die **Geräte** ist der Bilderrahmen in Betrieb; der Bild-Abruf beim Aufwachen ist auf unserer Seite gebaut. Playdate-App (aus der CI, mit Kopplung per Gerätecode) und Rabbit R1 sind gebaut. Die **Architektur-Seite** zeigt Specs und arc42 aller Bau-Repos mit lokal gerenderten Diagrammen. Seit dem 05.12. gibt es eine **Ablage für Dateien**: große Dateien vom Handy hochladen, Ergebnisse der Rollen herunterladen (Spec 058; der Test mit einer großen Datei über den öffentlichen Eingang steht nach dem Einspielen aus).
 
 ## In Arbeit
 
@@ -51,3 +51,4 @@ Rel_D(m4, m5, "")
 | Weitere Geräte | Bilderrahmen in Betrieb, Bild-Abruf gebaut; Rabbit R1 gebaut, nicht auf Hardware erprobt |
 | Tilemap als einziges Medium | Server, Rahmen und Playdate gebaut; Web und R1 folgen; Abbau des alten Formats später |
 | Architektur-Seite | gebaut; andere Repos und GitHub-Status offen |
+| Ablage für Dateien | gebaut; Test mit großer Datei über den öffentlichen Eingang offen |

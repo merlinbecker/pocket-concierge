@@ -36,6 +36,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.requests import cookie_parser
 
 import cards as cardlib
+import dateien
 import eingang_client
 import ghauth
 import livesperre
@@ -89,6 +90,10 @@ PUBLIC_DEVICES = os.environ.get("PDC_PUBLIC_DEVICES", "0") == "1"
 # die Creation liest den Wert aus /r1/config.json. Unbekannte Werte gelten als Standard.
 R1_STT = os.environ.get("PDC_R1_STT", "rabbit").strip().lower()
 R1_STT = R1_STT if R1_STT in ("rabbit", "aus") else "rabbit"
+# Ablage für Dateien (Spec 058): festes Verzeichnis, das Web-UI und Rollen teilen; leer = aus
+FILES_DIR = os.environ.get("PDC_FILES_DIR", "").strip()
+FILES_MAX = int(max(1.0, float(os.environ.get("PDC_FILES_MAX_MB") or 200)) * 1024 * 1024)
+FILES_MIN_FREE = int(max(0.0, float(os.environ.get("PDC_FILES_MIN_FREE_MB") or 1024)) * 1024 * 1024)
 
 DATA.mkdir(parents=True, exist_ok=True)
 (DATA / "rec").mkdir(exist_ok=True)
@@ -207,15 +212,16 @@ GFX_PREFIX = "/concierge/gfx/"
 WEB_FILES = {
     UI: "index.html", UI + "index.html": "index.html", UI + "app.js": "app.js", UI + "render.js": "render.js",
     UI + "tiles.js": "tiles.js",
-    UI + "style.css": "style.css", "/login": "login.html", "/auth/login.js": "login.js",
+    UI + "style.css": "style.css", UI + "dateien/": "dateien.html", UI + "dateien/dateien.js": "dateien.js",
+    "/login": "login.html", "/auth/login.js": "login.js",
     "/auth/style.css": "style.css", "/auth/home.js": "home.js",
 }
 WEB_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/login", "/auth/check"}
 # Öffentlich ohne GitHub-Zugangsdaten: nur die Anmeldeseite („nicht eingerichtet“) und ihre Teile, sonst 404
 PUBLIC_CLOSED_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/methods", "/auth/check"}
-WEB_PAGES = {"/", UI, UI + "index.html"}   # ohne Sitzung: Weiterleitung zur Anmeldung
+WEB_PAGES = {"/", UI, UI + "index.html", UI + "dateien/"}   # ohne Sitzung: Weiterleitung zur Anmeldung
 # Alte Pfade (Spec 007/008/010) → neue (Spec 011); /web/… nach Präfix, siehe legacy_target()
-LEGACY = {"/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", "/render.js": UI + "render.js",
+LEGACY = {UI + "dateien": UI + "dateien/", "/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", "/render.js": UI + "render.js",
           "/style.css": UI + "style.css", "/login.js": "/auth/login.js", "/concierge": UI}
 LEGACY_AUTH = {"/web/login": "/auth/login", "/web/logout": "/auth/logout", "/web/session": "/auth/session"}
 SITE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?")
@@ -1897,6 +1903,8 @@ def home(request: Request):
     items = []
     if may_open(row, "concierge"):
         items.append('<li><a href="/concierge/">Concierge</a><span class="zone">Web-UI</span></li>')
+    if FILES.ready and may_open(row, "dateien", OWNER_ONLY_ZONE):   # Spec 058
+        items.append('<li><a href="/concierge/dateien/">Dateien</a><span class="zone">Ablage, nur Eigentümer</span></li>')
     for name, title, zone in load_sites():
         if not may_open(row, name, zone):
             continue
@@ -1974,6 +1982,167 @@ def r1_file(name: str = "index.html"):
 def r1_gfx(folder: str, name: str, request: Request):
     """Tiles und Schrift für die R1-Creation, dieselben Regeln wie /concierge/gfx/ (ohne Sitzung)."""
     return gfx_response(folder, name, request)
+
+
+# ---------- Ablage für Dateien (Spec 058) ----------
+# Seite /concierge/dateien/, nur für den Eigentümer. Upload als roher Strom (PUT, Körper = Datei), nginx puffert
+# nicht (eigene Location der Frontdoor), pocket-server schreibt stückweise in eine temporäre Datei im Zielordner.
+
+FILES = dateien.Store(FILES_DIR or None)
+FILES_API = UI + "dateien/api/"
+files_log = logging.getLogger("pdc.dateien")
+
+
+def require_owner(request: Request):
+    """Sitzung und CSRF wie require_session, dazu nur der Eigentümer (Tailnet, lokal oder GitHub-Eigentümerkonto)."""
+    require_session(request)
+    row = request.scope["pdc_session"][1]
+    if not may_open(row, "dateien", OWNER_ONLY_ZONE):
+        raise HTTPException(403, "nur für den Eigentümer")
+
+
+def files_error(e: dateien.FilesError) -> JSONResponse:
+    return JSONResponse({"detail": e.reason}, status_code=e.status, headers={"Cache-Control": "no-store"})
+
+
+def zone_label(request: Request) -> str:
+    return str(request.scope.get("pdc_entrance") or "unbekannt")
+
+
+@app.get(FILES_API + "liste", dependencies=[Depends(require_owner)])
+def files_list(ordner: str = ""):
+    try:
+        items = FILES.listing(ordner)
+    except dateien.FilesError as e:
+        return files_error(e)
+    return {"ordner": ordner.strip("/"), "eintraege": items, "frei": FILES.free_bytes(), "max": FILES_MAX,
+            "max_mb": FILES_MAX // (1024 * 1024)}
+
+
+@app.put(FILES_API + "hochladen", dependencies=[Depends(require_owner)])
+async def files_upload(request: Request, name: str = "", ordner: str = ""):
+    """Datei als Körper; Grenze und Platz vorab (Content-Length) und beim Lesen. 413, 507, 400, 404."""
+    if not FILES.ready:
+        return files_error(dateien.FilesError(503, "Ablage nicht eingerichtet"))
+    length_raw = request.headers.get("content-length")
+    try:
+        length = int(length_raw) if length_raw is not None else None
+    except ValueError:
+        return files_error(dateien.FilesError(400, "Content-Length ungültig"))
+    if length is not None and length > FILES_MAX:
+        return files_error(dateien.FilesError(413, f"größer als {FILES_MAX // (1024 * 1024)} MB"))
+    if FILES.free_bytes() < (length or 0) + FILES_MIN_FREE:
+        return files_error(dateien.FilesError(507, "zu wenig freier Speicher"))
+    try:
+        up = FILES.begin_upload(ordner, name)
+    except dateien.FilesError as e:
+        return files_error(e)
+    except OSError as e:
+        files_log.error("dateien: Upload nicht möglich (%s)", type(e).__name__)
+        return files_error(dateien.FilesError(500, "Ablage nicht beschreibbar"))
+    try:
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            if up.size + len(chunk) > FILES_MAX:
+                raise dateien.FilesError(413, f"größer als {FILES_MAX // (1024 * 1024)} MB")
+            await run_in_threadpool(FILES.write, up, chunk)
+        if length is not None and up.size != length:
+            raise dateien.FilesError(400, "unvollständig")
+        rel = await run_in_threadpool(FILES.finish_upload, up)
+    except dateien.FilesError as e:
+        FILES.abort(up)
+        files_log.info("dateien: Upload abgebrochen ordner=%s bytes=%d zone=%s grund=%s", up.rel_folder or "/",
+                       up.size, zone_label(request), e.reason)
+        return files_error(e)
+    except Exception as e:  # noqa: BLE001  Abbruch des Clients oder Plattenfehler: nichts Halbes liegen lassen
+        FILES.abort(up)
+        files_log.info("dateien: Upload abgebrochen ordner=%s bytes=%d zone=%s grund=%s", up.rel_folder or "/",
+                       up.size, zone_label(request), type(e).__name__)
+        return files_error(dateien.FilesError(400, "Upload abgebrochen"))
+    files_log.info("dateien: hochgeladen pfad=%s bytes=%d zone=%s", rel, up.size, zone_label(request))
+    return {"pfad": rel, "name": rel.rsplit("/", 1)[-1], "groesse": up.size}
+
+
+@app.get(FILES_API + "datei", dependencies=[Depends(require_owner)])
+def files_download(request: Request, pfad: str = ""):
+    """Herunterladen als Anhang; Starlette streamt von Platte und kann Range (206, 416)."""
+    try:
+        p = FILES.file(pfad)
+        size = p.stat().st_size
+    except dateien.FilesError as e:
+        return files_error(e)
+    except OSError:
+        return files_error(dateien.FilesError(404, "nicht gefunden"))
+    rng = request.headers.get("range")
+    files_log.info("dateien: heruntergeladen pfad=%s bytes=%d zone=%s%s", FILES.rel(p), size, zone_label(request),
+                   " teil" if rng else "")
+    return FileResponse(p, filename=p.name, content_disposition_type="attachment",
+                        media_type="application/octet-stream", headers={"Cache-Control": "no-store"})
+
+
+@app.post(FILES_API + "loeschen", dependencies=[Depends(require_owner)])
+async def files_delete(request: Request):
+    body = await small_json(request)
+    try:
+        kind, size = FILES.delete(str(body.get("pfad") or ""))
+    except dateien.FilesError as e:
+        return files_error(e)
+    files_log.info("dateien: gelöscht %s pfad=%s bytes=%d zone=%s", kind, str(body.get("pfad"))[:300], size,
+                   zone_label(request))
+    return {"ok": True}
+
+
+@app.post(FILES_API + "ordner", dependencies=[Depends(require_owner)])
+async def files_mkdir(request: Request):
+    body = await small_json(request)
+    try:
+        rel = FILES.mkdir(str(body.get("ordner") or ""), str(body.get("name") or ""))
+    except dateien.FilesError as e:
+        return files_error(e)
+    files_log.info("dateien: Ordner angelegt pfad=%s zone=%s", rel, zone_label(request))
+    return {"pfad": rel}
+
+
+@app.post(FILES_API + "fertig", dependencies=[Depends(require_owner)])
+async def files_done(request: Request):
+    """Ein Hinweis an den Concierge je Vorgang (FR-012): nur vorhandene Dateien, im Hintergrund."""
+    body = await small_json(request)
+    names = body.get("pfade")
+    if not FILES.ready or not isinstance(names, list):
+        return files_error(dateien.FilesError(400, "pfade fehlt"))
+    found = FILES.describe([str(n) for n in names if isinstance(n, str)])
+    if not found:
+        return {"hinweis": False}
+    text = dateien.notice_text(found, zone_label(request), str(FILES.root))
+    threading.Thread(target=files_notice, args=(text, len(found)), daemon=True).start()
+    return {"hinweis": True, "dateien": len(found)}
+
+
+def files_notice(text: str, count: int) -> None:
+    cmd = INBOX_CMD + ["--to", CONCIERGE_ROLE, "--from", DEVICE, "-"]
+    try:
+        r = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        files_log.warning("dateien: Hinweis an den Concierge nicht möglich (%s)", type(e).__name__)
+        return
+    if r.returncode != 0:
+        files_log.warning("dateien: Hinweis an den Concierge, pocket-inbox Code %s", r.returncode)
+    else:
+        files_log.info("dateien: Hinweis an den Concierge (%d Dateien)", count)
+
+
+async def small_json(request: Request) -> dict:
+    raw = await request.body()
+    if len(raw) > BODY_MAX:
+        raise HTTPException(413, "zu groß")
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(400, "JSON erwartet") from None
+    if not isinstance(data, dict):
+        raise HTTPException(400, "JSON-Objekt erwartet")
+    return data
 
 
 # ---------- Web-UI: Tiles und Schriften (Spec 010) ----------

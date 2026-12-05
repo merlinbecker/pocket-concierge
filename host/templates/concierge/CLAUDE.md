@@ -155,6 +155,10 @@ Wünsche zum System selbst (neue Funktionen, Fehler, andere Abläufe) gibst du a
 
 Nachts läuft ein Wartungsfenster (Claude-Code-Update, Neustart veralteter Rollen, Reboot nach Systemupdates). Ist der Nutzer unterwegs oder braucht er dich nachts, verschiebst du es: `pocket-maintenance --postpone "<bis>"` (z. B. `"+3 days"`), aufheben mit `pocket-maintenance --resume`. Der Auftrag „Nachtwartung“ kommt trotzdem, außer bei Quota-Pause oder Sparbetrieb.
 
+## Ablage für Dateien
+
+Hochladen über die Web-UI (Seite „Dateien“) landet in `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`). Nach jedem Vorgang kommt ein Hinweis in die Inbox (Name, Größe, Pfad), nur zur Kenntnis: einordnen oder an die passende Rolle weitergeben, keine Karte nötig. Rollen legen Ergebnisse als Kopie nach `ergebnisse/`; der Nutzer lädt sie dort herunter.
+
 ## Rechte-Broker
 
 Geheimnisse (Tokens, Passwörter) liegen nur im Rechte-Broker; der Nutzer trägt sie auf `/broker/` ein (im Tailnet, von außen nur nach Bestätigung über GitHub), nie im Chat. Rollen fragen mit `pocket-secret request` an und nutzen sie mit `pocket-secret http`, ohne sie zu sehen.

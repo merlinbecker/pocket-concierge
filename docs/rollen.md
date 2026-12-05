@@ -309,6 +309,10 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 - Dienste des Servers mit eigener Unit nutzen `pocket-secret` unter eigener Identität `dienst:<unit>`, z. B. der Bilderrahmen-Upload `dienst:pocket-frame-push` (Spec 020, `POCKET_CONCIERGE_FRAME_PUSH`, Standard aus; [Anleitung](anleitung-broker.md), Abschnitt 7). Eine Freigabe für eine Rolle gilt nicht für den Dienst und umgekehrt.
 - Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
 
+## Ablage für Dateien
+
+Seit [Spec 058](../specs/058-dateien/spec.md) ([Anleitung](anleitung-dateien.md), Standard an) teilen Web-UI und alle Rollen ein Verzeichnis, `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`, Gruppe `pocket-dateien`, `2770`). Der Nutzer lädt auf der Seite `/concierge/dateien/` hoch (bis `POCKET_CONCIERGE_FILES_MAX_MB`, Standard 200) und herunter; der Concierge bekommt je Vorgang einen Hinweis per `pocket-inbox` (Name, Größe, Pfad). Rollen legen Ergebnisse als Kopie nach `ergebnisse/`, ohne zu überschreiben; `eingang/` und `ergebnisse/` sind stabile Pfade für künftige Geräte und Dienste.
+
 ## Dateien aus Google Drive holen
 
 Mit `POCKET_CONCIERGE_DRIVE=1` ([Spec 057](../specs/057-drive-lesend/spec.md), [Anleitung](anleitung-drive.md), Standard aus) holen Rollen Dateien aus genau einem freigegebenen Drive-Ordner, nur lesend und nur auf Abruf, auch große PDFs, die über die Google-Anbindung in Claude oder den Broker nicht gehen:

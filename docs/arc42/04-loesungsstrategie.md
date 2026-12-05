@@ -1,6 +1,6 @@
 # 4. Lösungsstrategie
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
 Die Strategie lässt sich in einem Satz sagen: **Vorne nimmt eine Queue alles sofort an, in der Mitte arbeitet der Agent in seinem eigenen Takt, hinten verteilt ein eigener Dienst eine einzige Karte an dumme Geräte, und alles, was ein Geheimnis braucht, geht durch den Broker.** Die folgenden Abschnitte begründen die einzelnen Teile aus den Qualitätszielen.
 
@@ -60,6 +60,10 @@ Alles mit Außenwirkung wird gebaut, aber standardmäßig ausgelassen. Umschalte
 ## Im Rahmen der Quota
 
 Der Assistent arbeitet ereignisgesteuert und kostet im Leerlauf nichts. Läuft eine Rolle ins Limit, pausiert alles bis zur echten Reset-Zeit und wird danach in sinnvoller Reihenfolge geweckt. Erinnerungen und Antworten auf Erinnerungskarten laufen ohne Modell, damit sie auch in der Pause pünktlich sind.
+
+## Eine Ablage für Dateien
+
+Große Dateien kommen über die Web-Oberfläche auf den Server und Ergebnisse über dieselbe Seite zurück. Dazwischen liegt nur ein Verzeichnis, das alle Rollen kennen; es braucht weder einen neuen Dienst noch einen fremden Speicher. Die Ablage ist so angelegt, dass später weitere Geräte oder ein selbst betriebener Abgleichdienst andocken können: feste Unterordner für Eingang und Ergebnisse, freie Unterordner darunter und Pfade, die sich nicht ändern.
 
 ## Nachvollziehbare Architektur
 

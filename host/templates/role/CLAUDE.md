@@ -22,6 +22,10 @@ Wenn du geweckt wirst oder eine Arbeit abgeschlossen hast:
 
 Braucht deine Arbeit eine Webseite, baust du sie als statischen Ordner in deinem Arbeitsverzeichnis (kein versteckter Ordner, bei Vite mit `base: "/<name>/"`) oder als Dienst auf `127.0.0.1:<port>`. Dann bittest du den Concierge per Inbox, sie anmelden zu lassen (Name, Ordner bzw. Port, Titel, SPA-Rückfall ja oder nein; Zone nur, wenn abweichend: Standard ist `public`, `tailnet-only` ist normalerweise nicht nötig). Sie ist danach unter `/<name>/` hinter der Frontdoor mit dem gemeinsamen Login erreichbar; Neu-Builds gelten sofort. Details: `docs/rollen.md`, Abschnitt „Webseiten von Rollen“.
 
+## Ablage für Dateien
+
+Gemeinsame Ablage mit der Web-UI (Seite „Dateien“): `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`). Was der Nutzer hochlädt, liegt dort (Wurzel, `eingang/` oder ein eigener Unterordner); Ergebnisse für den Nutzer (z. B. `.md`, PDF) als Kopie nach `ergebnisse/`, eigene Unterordner sind erlaubt. Nie überschreiben (neuer Name statt gleicher Name), keine Symlinks, keine versteckten Dateien, keine Geheimnisse. Der Nutzer lädt von dort herunter.
+
 ## Stand festhalten
 
 Halte deinen Arbeitsstand in Dateien fest (z. B. `stand.md`), nicht nur im Gespräch. Nach einem Neustart soll ein frischer Blick in diese Dateien reichen, um weiterzumachen.

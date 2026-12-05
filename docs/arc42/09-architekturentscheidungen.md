@@ -2,7 +2,7 @@
 
 > Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
-Hier stehen die siebzehn Entscheidungen, die das System am stärksten prägen, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
+Hier stehen die achtzehn Entscheidungen, die das System am stärksten prägen, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
 
 ```plantuml
 @startuml
@@ -12,7 +12,7 @@ Container(a, "Fundament", "ADR 12, 14, 20", "Abo, Rollen, Tailscale")
 Container(b, "Eingang", "ADR 62", "Queue zuerst")
 Container(c, "Karten", "ADR 59, 73, 76, 77, 78", "eine Tageskarte, bei Abruf geprüft")
 Container(d, "Zugang", "ADR 45, 70, 41", "GitHub von außen, Eigentümer darf alles, H1")
-Container(e, "Geheimnisse", "ADR 37, 58, 83", "Broker, GitHub als Fähigkeit, Drive auf Abruf")
+Container(e, "Geheimnisse und Daten", "ADR 37, 58, 83, 84", "Broker, GitHub als Fähigkeit, Ablage für Dateien")
 Container(f, "Betrieb", "ADR 33", "Quota passiv")
 Rel_D(a, b, "")
 Rel_D(b, c, "")
@@ -129,6 +129,12 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 *2026-12-05 · gebaut, Standard aus (Spec 057)*
 
 **Kontext:** Rollen sollen große Dateien aus einem Drive-Ordner verarbeiten, die weder die Google-Anbindung in Claude (bis etwa 10 MB) noch der Broker (5 MB je Antwort) durchreichen. Naheliegend wäre, den Ordner mit rclone als Dateisystem einzuhängen. **Entscheidung:** Kein Mount. Ein eigener Dienst unter eigener Kennung holt einzelne Dateien nur auf Abruf (`pocket-drive get`), prüft je Abruf Rolle, Pfad und Größe, ruft rclone ohne Shell und reicht den Inhalt über einen Socket durch; die Rolle schreibt ihn in ihr Home. Der Zugang reicht nur zum Lesen und nur für einen Ordner, liegt im Tresor und kommt als Datei nur bei diesem Dienst an. **Begründung:** Ein Mount bräuchte FUSE mit `allow_other`, damit die Rollen unter ihrer Kennung hineinsehen; er wäre dauernd für alle Rollen sichtbar, ließe Prozesse bei Netzausfall an einem toten Mount hängen und legte einen Zwischenspeicher auf Platte. Auf Abruf ist jede Abholung ausdrücklich, hat ein Zeitlimit, steht im Journal und lässt sich je Rolle erlauben. Der Preis: kein bequemes `cp` aus einem Ordner, sondern ein Befehl je Datei.
+
+### ADR 84 – Ablage im Dateisystem statt Broker oder Drive
+
+*2026-12-05 · gebaut (Spec 058)*
+
+**Kontext:** Der Nutzer will große Dateien, etwa PDFs bis 200 MB, vom Rechner oder Handy auf den Server bringen und Ergebnisse der Rollen herunterladen. Der Broker reicht höchstens 5 MB je Antwort durch und ist für Geheimnisse gebaut, nicht für Daten; Google Drive ist ein fremder Speicher mit eigenem Zugang. **Entscheidung:** Ein festes Verzeichnis auf dem Server, das alle Rollen und die Web-Oberfläche teilen. Hochgeladen wird über eine Seite der Web-Oberfläche, nur für den Eigentümer, als ungepufferter Strom in eine versteckte Datei, die erst am Ende und nur unter einem freien Namen erscheint. Der Concierge bekommt einen Hinweis in seine Inbox. **Begründung:** Rollen brauchen kein neues Werkzeug, Anmeldung und Rechte gibt es schon, und es gibt keinen weiteren Zugang, der verloren gehen kann. Feste Unterordner für Eingang und Ergebnisse geben stabile Pfade, an die später weitere Geräte oder ein selbst betriebener Abgleichdienst andocken können, ohne dass sich an der Ablage etwas ändert. Der Preis: Die Ablage teilt sich die Platte mit dem Server; deshalb prüft der Upload den freien Platz und lässt eine Reserve.
 
 ## Betrieb
 

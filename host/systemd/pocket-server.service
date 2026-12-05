@@ -34,6 +34,9 @@ EnvironmentFile=-/etc/pocket-concierge/card.env
 EnvironmentFile=-/etc/pocket-concierge/web-origin.env
 # Eingangs-Queue (Spec 024): Schalter PDC_EINGANG_MODE=inbox|queue, nur über pocket-eingang-mode (fehlt: inbox)
 Environment=PDC_EINGANG_SOCKET=/run/pocket-eingang/rolle.sock
+# Ablage für Dateien (Spec 058): Seite /concierge/dateien/, leer = aus (POCKET_CONCIERGE_FILES=0)
+Environment=PDC_FILES_DIR=@FILES_DIR@
+Environment=PDC_FILES_MAX_MB=@FILES_MAX_MB@
 EnvironmentFile=-/etc/pocket-concierge/eingang-mode.env
 ExecStart=@REPO_DIR@/server/.venv/bin/python serve.py
 Restart=always

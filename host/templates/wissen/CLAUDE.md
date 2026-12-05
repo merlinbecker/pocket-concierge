@@ -24,6 +24,10 @@ _Hier eintragen: Ordnerstruktur, Namensregeln, Verlinkung, Vorlagen für Notizen
 
 Ist der Speicher ein Git-Repo: Änderungen in sinnvollen Schritten committen und pushen.
 
+## Ablage für Dateien
+
+Gemeinsame Ablage mit der Web-UI (Seite „Dateien“): `$POCKET_FILES_DIR` (Standard `/srv/pocket-concierge/dateien`). Was der Nutzer hochlädt, liegt dort (Wurzel, `eingang/` oder ein eigener Unterordner); Ergebnisse für den Nutzer (z. B. `.md`, PDF) als Kopie nach `ergebnisse/`, eigene Unterordner sind erlaubt. Nie überschreiben (neuer Name statt gleicher Name), keine Symlinks, keine versteckten Dateien, keine Geheimnisse. Der Nutzer lädt von dort herunter.
+
 ## Regeln
 
 - Sparsam mit der Quota: bündeln, nicht hin und her fragen.

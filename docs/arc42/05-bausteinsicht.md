@@ -172,6 +172,30 @@ Rel_L(br, dd, "Zugang")
 
 Das Bild zeigt, warum der Dienst eigenständig ist: Die Rolle bekommt nur den Inhalt, nie den Zugang, und der Zugang reicht nur für einen Ordner und nur zum Lesen. Warum Abruf statt eingehängtem Ordner: ADR 83 in [Kapitel 9](09-architekturentscheidungen.md).
 
+### Ablage für Dateien
+
+Ein festes Verzeichnis auf dem Server, das die Web-Oberfläche und alle Rollen teilen (Spec 058). Der Nutzer lädt auf der Seite „Dateien“ hoch, auch große PDFs vom Handy, und lädt Ergebnisse der Rollen herunter; die Rollen lesen und schreiben dasselbe Verzeichnis mit gewöhnlichen Dateibefehlen. Es gibt keinen eigenen Dienst: pocket-server bedient die Seite, die Frontdoor lässt große Uploads ungepuffert durch.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person(n, "Eigentümer", "Browser oder Handy")
+Container(fd, "Frontdoor", "nginx", "Anmeldung, Grenze je Upload, kein Puffern")
+Container(ps, "pocket-server", "Seite Dateien", "nur Eigentümer, Namen säubern, nie überschreiben")
+ContainerDb(ab, "Ablage", "Verzeichnis", "gemeinsame Gruppe, setgid")
+Container(ro, "Rollen", "Claude Code", "legen Ergebnisse ab")
+Container(co, "Concierge", "", "bekommt einen Hinweis")
+Rel_D(n, fd, "hochladen, herunterladen")
+Rel_D(fd, ps, "Strom")
+Rel_D(ps, ab, "temporäre Datei, dann Name")
+Rel_U(ro, ab, "lesen, schreiben")
+Rel_R(ps, co, "Inbox: Name, Größe, Pfad")
+@enduml
+```
+
+Das Bild zeigt, warum es keinen neuen Dienst braucht: Die Ablage ist nur ein Verzeichnis, Anmeldung und Rechte kommen von der Web-Oberfläche, die es schon gibt, und die Rollen brauchen kein neues Werkzeug. Warum Dateisystem statt Broker oder Drive: ADR 84 in [Kapitel 9](09-architekturentscheidungen.md).
+
 ### root-Helfer (nur mit H1)
 
 Mit der Härtung H1 verlieren die Rollen das allgemeine root-Recht. Was dann noch root braucht, beschreibt ein Katalog in einem kleinen root-Helfer. Er macht aus jeder Anfrage einen festen Befehl mit Prüfsumme; der Broker zeigt ihn dem Nutzer wörtlich, und ausgeführt wird nur, was genau so freigegeben wurde.
@@ -212,6 +236,7 @@ Die [Vision](../vision.md) nennt die Bausteine nach ihrer Aufgabe. Die Tabelle o
 | Tresor (OpenBao) | Werte, versiegelt nach Neustart | gebaut, an |
 | root-Helfer | Katalog freigegebener root-Aktionen | gebaut, wirkt nur mit H1 |
 | Google Drive nur lesend (pocket-drived) | Dateien aus einem Drive-Ordner auf Abruf holen, für Rollen mit Recht, protokolliert | gebaut, Standard aus (Spec 057) |
+| Ablage für Dateien (pocket-server) | Hochladen, Herunterladen und Löschen auf der Seite „Dateien“, gemeinsames Verzeichnis mit den Rollen | gebaut, Standard an (Spec 058) |
 | Upload-Dienst für den Bilderrahmen | Lädt die Tageskarte zu festen Zeiten über den Broker hoch | gebaut, Standard aus; entfällt mit dem Bild-Abruf |
 | Zeitgeber und Watcher | Erinnerungen, Quota, Nachtwartung, Wecken der Rollen | gebaut |
 | Architektur-Seite | Specs und arc42 aller Bau-Repos | gebaut, an |

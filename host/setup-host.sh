@@ -31,6 +31,9 @@
 #   7b. Google Drive nur lesend (Spec 057, POCKET_CONCIERGE_DRIVE=1, Standard 0): rclone (festgelegte Version,
 #      SHA-256 geprüft), Systemnutzer pocket-drive, Dienst pocket-drived (Socket /run/pocket-drive/drive.sock),
 #      Zugang als Dienst-Zugang im Broker (Auslieferungsziel pocket-drived)
+#   4c. Ablage für Dateien (Spec 058, POCKET_CONCIERGE_FILES=1 Standard): Verzeichnis (Standard
+#      /srv/pocket-concierge/dateien, Agenten-Kennung:pocket-dateien, 2770, Unterordner eingang/ und ergebnisse/),
+#      Pfad an pocket-server (PDC_FILES_DIR) und Rollen (POCKET_FILES_DIR), Seite /concierge/dateien/
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
 #      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
@@ -61,6 +64,8 @@ source "$HOST_DIR/lib/eingang.sh"
 source "$HOST_DIR/lib/architektur.sh"
 # shellcheck source=/dev/null  # host/lib/drive.sh (Google Drive nur lesend, Spec 057)
 source "$HOST_DIR/lib/drive.sh"
+# shellcheck source=/dev/null  # host/lib/dateien.sh (Ablage für Dateien, Spec 058)
+source "$HOST_DIR/lib/dateien.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -256,6 +261,10 @@ if ((HARDENING_ACTIVE)); then
   hardening_frontdoor_user || warn "Härtung: Kennung pocket-frontdoor nicht angelegt"
 fi
 
+# --- 4c. Ablage für Dateien (Spec 058) ------------------------------------------------
+# Vor den Units: Pfad und Grenze gehen als @FILES_DIR@ und @FILES_MAX_MB@ in pocket-server und die Rollen.
+files_apply "$POCKET_CONCIERGE_USER" || warn "Dateien: Ablage nicht vollständig eingerichtet"
+
 # --- 5. systemd ---------------------------------------------------------------
 log "systemd-Units"
 # Zeiten des Wartungsfensters (HH:MM, Serverzeit), optional aus maintenance.env
@@ -324,6 +333,8 @@ for unit in "$HOST_DIR"/systemd/*; do
       -e "s/@REBOOT_TIME@/$REBOOT_TIME/g" \
       -e "s|@REMIND_CALENDAR@|$REMIND_CALENDAR|g" \
       -e "s/@FRONTDOOR_USER@/$FRONTDOOR_RUN_USER/g" \
+      -e "s|@FILES_DIR@|$FILES_UNIT_DIR|g" \
+      -e "s/@FILES_MAX_MB@/$FILES_MAX_MB/g" \
       "$unit" > "/etc/systemd/system/$(basename "$unit")"
 done
 systemctl daemon-reload

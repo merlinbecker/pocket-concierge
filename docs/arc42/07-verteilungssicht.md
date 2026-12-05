@@ -40,6 +40,8 @@ Rel_R(br, dd, "Zugang als Datei")
 
 Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen können, läuft unter der Agenten-Kennung: die Rollen selbst, aber heute auch Frontdoor, pocket-server, Eingangs-Queue und Kartenverteiler. Der Broker und der Tresor haben je eine eigene Kennung und sind nur über Sockets erreichbar, an denen der Empfänger nachprüft, wer anfragt. Dasselbe gilt für den Drive-Dienst (Spec 057, Standard aus): Er bekommt den Zugang zu Google Drive als Datei, die nur seine Kennung lesen kann, und rclone in fester Version mit geprüfter Prüfsumme; Rollen erreichen ihn nur über seinen Socket. root bleibt dem Tailscale-Dienst und, mit H1, einem kleinen Helfer mit festem Katalog vorbehalten.
 
+Die **Ablage für Dateien** (Spec 058) ist ein Verzeichnis außerhalb der Homes. Es gehört der Agenten-Kennung, weil Rollen und pocket-server heute (H0 und H1) unter ihr laufen, und trägt die Gruppe `pocket-dateien` mit setgid: Neue Dateien erben die Gruppe, und eine spätere eigene Kennung für pocket-server oder ein weiterer Dienst bekommt nur diese Gruppe, nicht mehr.
+
 Daraus folgt eine bekannte Schwäche: Solange die Rollen allgemeines root-Recht haben (Stufe H0, heute), schützt keine Kennung wirklich vor einer verführten Rolle. Die Härtung H1 behebt das, setzt aber voraus, dass die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann ([Kapitel 11](11-risiken.md)).
 
 ## Zwei Wege hinein

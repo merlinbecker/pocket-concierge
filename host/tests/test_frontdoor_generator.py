@@ -252,7 +252,7 @@ def test_nginx_accepts_config(tmp_path, home):
     assert fd.main(render_args(tmp_path, home, d, "--mime-types", mime,
                                "--broker-socket", "/run/pocket-broker/web.sock",
                                "--karten-socket", "/run/pocket-karten/web.sock",
-                               "--eingang-socket", "/run/pocket-eingang/web.sock")) == 0
+                               "--eingang-socket", "/run/pocket-eingang/web.sock", "--files-max-mb", "200")) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
     r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
                        capture_output=True, text=True, env=env)
@@ -434,7 +434,8 @@ def test_shared_nginx_accepts_config(tmp_path, home, devices):
     mime = os.environ.get("MIME_TYPES", "/etc/nginx/mime.types")
     d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
     rt = tempfile.mkdtemp(prefix="fd-")   # kurzer Pfad für Unix-Sockets
-    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", "shared", "--devices-public", devices)
+    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", "shared", "--devices-public", devices,
+                       "--files-max-mb", "200")
     args[args.index("--runtime-dir") + 1] = rt
     assert fd.main(args) == 0
     env = {k: v for k, v in os.environ.items() if k != "NGINX"}
@@ -604,3 +605,45 @@ def test_devices_public_datenpakete(tmp_path, home):
     s2 = site(d2, "app", static("app", home / "rolle/app/dist"))
     assert fd.main(render_args(d2, home, s2)) == 0
     assert "/geraet/v1/paket" not in conf_of(d2)
+
+
+# ---------- Ablage für Dateien (Spec 058) ----------
+
+def location(conf, head):
+    i = conf.index(head)
+    return conf[i:conf.index("\n    }", i)]
+
+
+def test_files_upload_location_in_both_zones(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--files-max-mb", "200")) == 0
+    for zone in blocks(conf_of(tmp_path)):
+        loc = location(zone, "location = /concierge/dateien/api/hochladen {")
+        for line in ("set $pdc_site concierge;", "auth_request /_pdc_auth;", "client_max_body_size 200m;",
+                     "proxy_request_buffering off;", "proxy_send_timeout 3600s;", "proxy_read_timeout 3600s;",
+                     "client_body_timeout 300s;", "limit_except PUT { deny all; }"):
+            assert line in loc, line
+        # Die übrige Web-UI behält die allgemeine Grenze (10m) und puffert wie bisher
+        rest = location(zone, "location /concierge/ {")
+        assert "client_max_body_size" not in rest and "proxy_request_buffering" not in rest
+    tailnet, public = blocks(conf_of(tmp_path))
+    assert tailnet.index("location = /concierge/dateien/api/hochladen") < tailnet.index("location /concierge/ {")
+    for zone in (tailnet, public):   # die Prüf-Anfrage trägt die Content-Length der Hauptanfrage mit
+        assert "client_max_body_size 200m;" in location(zone, "location = /_pdc_auth {")
+
+
+def test_files_off_without_location(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    assert "dateien" not in conf_of(tmp_path) and "client_max_body_size" not in location(conf_of(tmp_path),
+                                                                                         "location = /_pdc_auth {")
+    assert fd.main(render_args(tmp_path, home, d, "--files-max-mb", "99999")) == 1
+
+
+def test_files_shared_entry_lets_large_body_through(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--entrance", "shared", "--files-max-mb", "150")) == 0
+    conf = conf_of(tmp_path)
+    entry = conf[conf.index("# Gemeinsamer Eingang"):conf.index("# Zone tailnet")]
+    assert "client_max_body_size 150m;" in entry and "proxy_request_buffering off;" in entry
+    assert conf.count("location = /concierge/dateien/api/hochladen") == 2
