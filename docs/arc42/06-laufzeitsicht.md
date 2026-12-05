@@ -1,6 +1,6 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
 Dieses Kapitel zeigt die Abläufe, an denen sich die Architektur am besten erklären lässt. Jeder beginnt mit der Frage, warum er so abläuft und nicht einfacher. Die Bilder zeigen nur die Beteiligten, die für diese Frage zählen.
 
@@ -227,6 +227,28 @@ Rel(w, r, "nach dem Reset: dringend zuerst, dann weitermachen")
 ```
 
 Warum so: Wecken während der Pause erzeugt nur Fehlversuche, pauschales Warten verschenkt Quota. Die echte Reset-Zeit ist die genaueste Quelle, die es gibt.
+
+## Ablauf 10: Ein großes PDF aus Drive holen
+
+Ein Scan mit 40 MB liegt im freigegebenen Drive-Ordner; die Wissens-Rolle soll ihn per Texterkennung lesen. Über die Google-Anbindung in Claude geht das nicht (bis etwa 10 MB), über den Broker auch nicht (5 MB je Antwort). Die Rolle ruft `pocket-drive get Scans/vertrag.pdf ~/eingang/`. Der Dienst erkennt sie am Prozess, prüft Recht und Pfad, fragt bei Drive die Größe ab und holt die Datei erst, wenn sie unter der Grenze liegt. Den Inhalt reicht er durch; die Rolle schreibt ihn erst in eine versteckte Datei und benennt sie um, wenn alle Bytes da sind.
+
+```plantuml
+@startuml
+!include C4_Sequence.puml
+!include stil.puml
+Container(r, "Rolle", "pocket-drive")
+Container(d, "pocket-drived")
+System_Ext(g, "Google Drive")
+Rel(r, d, "get Pfad")
+Rel(d, d, "Rolle, Pfad, Recht prüfen")
+Rel(d, g, "Größe abfragen")
+Rel(d, g, "Datei lesen")
+Rel(d, r, "Kopf, Bytes, Schluss")
+Rel(r, r, "vollständig? dann umbenennen")
+@enduml
+```
+
+Warum so: Jede Abholung ist ein ausdrücklicher Schritt mit Ende. Fällt das Netz weg, bricht sie nach dem Zeitlimit ab, und keine halbe Datei bleibt liegen. Das Journal nennt Rolle, Pfad und Bytes. Den Access-Token holt rclone bei jedem Abruf neu aus dem Refresh-Token und behält ihn nur im Speicher; auf Platte liegt nichts außer der Datei des Brokers.
 
 ## Weitere Abläufe in Kürze
 

@@ -1,0 +1,56 @@
+# Google Drive nur lesend (Spec 057): pocket-drived holt Dateien aus genau einem Drive-Ordner, nur auf Abruf
+# (kein FUSE-Mount, ADR 83). Rollen sprechen über /run/pocket-drive/drive.sock (pocket-drive ls|get|status),
+# der Dienst erkennt sie an SO_PEERCRED und cgroup und ruft rclone ohne Shell auf (Scope drive.readonly).
+# Zugangsdaten nur aus der Credential-Datei des Rechte-Brokers (0600, Kennung pocket-drive); rclone bekommt den
+# Remote über Umgebungsvariablen und --config "", schreibt also keine Konfiguration und kein Token auf Platte.
+# Schalter: POCKET_CONCIERGE_DRIVE (Standard 0), dazu _ROLES, _MAX_MB, _TIMEOUT (pocket-concierge.env).
+# Im Journal steht je Abholung Rolle, Pfad und Byte-Zahl, nie ein Token.
+
+[Unit]
+Description=Pocket Concierge: Google Drive nur lesend (pocket-drived)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=pocket-drive
+Group=pocket-drive
+EnvironmentFile=-/etc/pocket-concierge/pocket-concierge.env
+Environment=PKD_SOCKET=/run/pocket-drive/drive.sock
+Environment=PKD_RUN=/run/pocket-drive
+Environment=PKD_CREDENTIAL=/etc/pocket-concierge/credentials/pocket-drived/drive
+Environment=PKD_RCLONE=/usr/local/bin/rclone
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -I @REPO_DIR@/host/lib/pocket_drived.py serve
+Restart=always
+RestartSec=10
+RuntimeDirectory=pocket-drive
+RuntimeDirectoryMode=0755
+UMask=0077
+MemorySwapMax=0
+LimitCORE=0
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

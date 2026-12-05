@@ -152,6 +152,15 @@ if [[ -r $here/../lib/eingang.sh ]]; then
   eingang_status "$repo" as_agent python3 -I
 fi
 
+# Google Drive nur lesend (Spec 057): Dienst, Zugang ausgeliefert, letzte Abholung, letzter Fehler
+if [[ -r $here/../lib/drive.sh ]]; then
+  log() { :; }
+  warn() { :; }
+  # shellcheck source=/dev/null  # host/lib/drive.sh
+  source "$here/../lib/drive.sh"
+  drive_status
+fi
+
 # Architektur-Seite (Spec 019): letzter Bau, PlantUML, Timer
 if [[ -r $here/../lib/architektur.sh ]]; then
   # shellcheck source=/dev/null  # host/lib/architektur.sh

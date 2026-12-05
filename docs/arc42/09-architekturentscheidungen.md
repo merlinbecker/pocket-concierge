@@ -1,8 +1,8 @@
 # 9. Architekturentscheidungen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-02.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
-Hier stehen die fünfzehn Entscheidungen, die das System am stärksten prägen, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
+Hier stehen die siebzehn Entscheidungen, die das System am stärksten prägen, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
 
 ```plantuml
 @startuml
@@ -12,7 +12,7 @@ Container(a, "Fundament", "ADR 12, 14, 20", "Abo, Rollen, Tailscale")
 Container(b, "Eingang", "ADR 62", "Queue zuerst")
 Container(c, "Karten", "ADR 59, 73, 76, 77, 78", "eine Tageskarte, bei Abruf geprüft")
 Container(d, "Zugang", "ADR 45, 70, 41", "GitHub von außen, Eigentümer darf alles, H1")
-Container(e, "Geheimnisse", "ADR 37, 58", "Broker, GitHub als Fähigkeit")
+Container(e, "Geheimnisse", "ADR 37, 58, 83", "Broker, GitHub als Fähigkeit, Drive auf Abruf")
 Container(f, "Betrieb", "ADR 33", "Quota passiv")
 Rel_D(a, b, "")
 Rel_D(b, c, "")
@@ -123,6 +123,12 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 *2026-11-30 · gebaut, wirkt nach Umstellung durch den Nutzer*
 
 **Kontext:** Das GitHub-Token lag im gemeinsamen Home, war für jede Rolle und jede eingeschleuste Anweisung lesbar und galt für alles, was es darf. **Entscheidung:** Fähigkeit statt Geheimnis: Das Token liegt nur im Tresor. Die gewohnten Werkzeuge der Rollen enden im Broker, der jeden Aufruf einer Regel je Repo zuordnet und Unumkehrbares nur nach einer einmaligen, gebundenen Freigabe durchlässt. **Begründung:** Rollen arbeiten weiter wie gewohnt, aber nichts Unumkehrbares geschieht ohne den Nutzer, und es gibt nichts mehr zu stehlen.
+
+### ADR 83 – Google Drive auf Abruf statt eingehängt
+
+*2026-12-05 · gebaut, Standard aus (Spec 057)*
+
+**Kontext:** Rollen sollen große Dateien aus einem Drive-Ordner verarbeiten, die weder die Google-Anbindung in Claude (bis etwa 10 MB) noch der Broker (5 MB je Antwort) durchreichen. Naheliegend wäre, den Ordner mit rclone als Dateisystem einzuhängen. **Entscheidung:** Kein Mount. Ein eigener Dienst unter eigener Kennung holt einzelne Dateien nur auf Abruf (`pocket-drive get`), prüft je Abruf Rolle, Pfad und Größe, ruft rclone ohne Shell und reicht den Inhalt über einen Socket durch; die Rolle schreibt ihn in ihr Home. Der Zugang reicht nur zum Lesen und nur für einen Ordner, liegt im Tresor und kommt als Datei nur bei diesem Dienst an. **Begründung:** Ein Mount bräuchte FUSE mit `allow_other`, damit die Rollen unter ihrer Kennung hineinsehen; er wäre dauernd für alle Rollen sichtbar, ließe Prozesse bei Netzausfall an einem toten Mount hängen und legte einen Zwischenspeicher auf Platte. Auf Abruf ist jede Abholung ausdrücklich, hat ein Zeitlimit, steht im Journal und lässt sich je Rolle erlauben. Der Preis: kein bequemes `cp` aus einem Ordner, sondern ein Befehl je Datei.
 
 ## Betrieb
 

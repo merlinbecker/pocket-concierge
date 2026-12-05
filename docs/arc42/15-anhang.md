@@ -27,6 +27,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Einordnung durch ein kleines Modell | an | aus: nur Einordnung nach Regeln |
 | Seite der Eingangs-Queue von außen | schreibbar | nur lesbar |
 | Architektur-Seite | an | aus |
+| Google Drive nur lesend | aus | an: Rollen holen mit `pocket-drive` Dateien aus einem Drive-Ordner; Zugang auf der Broker-Seite |
 | Transkription | keine | lokal oder Voxtral; Voxtral mit Schlüssel nur im Broker |
 | Farbe des Bilderrahmens | Rot | Gelb |
 | Altes Kartenformat für Geräte | an (jedes Gerät wählt je Anfrage) | aus: nur noch Raster; erst wenn kein Gerät es mehr nutzt und der Nutzer zustimmt, noch nicht gebaut |
@@ -120,3 +121,4 @@ Fünfzehn davon stehen ausführlich in [Kapitel 9](09-architekturentscheidungen.
 | 80 | Geräte gleichen ihren Bestand ab, gelöschte Karten sind 410 | 2026-12-02 | Abruf und Strom tragen die gültigen Fassungen, Geräte verwerfen den Rest; Antworten auf gelöschte Karten gehen nirgends hin. | gilt (Spec 044) |
 | 81 | Geräte zeigen nur die Tageskarte und die Quittung | 2026-12-03 | Fenster an Geräten nur für die Typen aus einer Liste (Standard: Quittung); Schließen meldet das Gerät, danach kommt das Fenster dort nie wieder. | gilt (Spec 045) · Entscheidung des Nutzers |
 | 82 | Diktat am R1 über die Spracherkennung von rabbitOS | 2026-12-03 | Langes Drücken startet die Erkennung des Systems, die Creation schickt nur den Text; Ton vom R1 kommt nicht mehr bei uns an. Abschaltbar. | gilt (Spec 046), Standard an bis Entscheidung des Nutzers |
+| 83 | Google Drive auf Abruf statt eingehängt | 2026-12-05 | Ein eigener Dienst holt einzelne Dateien nur auf Abruf, nur lesend und aus einem Ordner; kein FUSE-Mount. | gebaut, Standard aus (Spec 057) |

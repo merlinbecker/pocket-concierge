@@ -28,6 +28,9 @@
 #   6c. Bilderrahmen-Upload (Spec 020, POCKET_CONCIERGE_FRAME_PUSH, Standard aus): pocket-frame-push.service,
 #       dazu Kartenverteiler (Spec 023, POCKET_CONCIERGE_KARTEN, Standard an; PicPak im Schatten),
 #      Identität dienst:pocket-frame-push beim Broker
+#   7b. Google Drive nur lesend (Spec 057, POCKET_CONCIERGE_DRIVE=1, Standard 0): rclone (festgelegte Version,
+#      SHA-256 geprüft), Systemnutzer pocket-drive, Dienst pocket-drived (Socket /run/pocket-drive/drive.sock),
+#      Zugang als Dienst-Zugang im Broker (Auslieferungsziel pocket-drived)
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
 #      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
@@ -56,6 +59,8 @@ source "$HOST_DIR/lib/karten.sh"
 source "$HOST_DIR/lib/eingang.sh"
 # shellcheck source=/dev/null  # host/lib/architektur.sh (Architektur-Seite, Spec 019)
 source "$HOST_DIR/lib/architektur.sh"
+# shellcheck source=/dev/null  # host/lib/drive.sh (Google Drive nur lesend, Spec 057)
+source "$HOST_DIR/lib/drive.sh"
 
 log() { printf '[pocket-setup] %s\n' "$*"; }
 warn() { printf '[pocket-setup] WARNUNG: %s\n' "$*" >&2; }
@@ -612,6 +617,10 @@ eingang_apply || true
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings
 setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
+
+# --- 7b. Google Drive nur lesend (Spec 057, Standard aus) -----------------------------------
+# Den Zugang trägt der Nutzer auf /broker/ ein (docs/anleitung-drive.md); pocket-update schaltet nichts ein.
+drive_apply || true
 
 # --- 8. Härtung H1 (Spec 016) ------------------------------------------------------------
 if ((HARDENING_ACTIVE)); then

@@ -1,6 +1,6 @@
 # Specs: Übersicht und Stand
 
-Stand 2026-12-02. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
+Stand 2026-12-05. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
 
 ## Was heute gilt
 
@@ -61,6 +61,7 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 | [045](045-geraete-nur-tageskarte/spec.md) | Geräte zeigen nur die Tageskarte und die Quittung | umgesetzt | – | Fenster an Geräten nur noch für Quittungen; weggeklickt oder beantwortet kommt ein Fenster nie wieder. |
 | [046](046-r1-sprachbruecke/spec.md) | Diktat am R1 über die Sprachbrücke von rabbitOS | umgesetzt (Gerätetest offen) | – | Langes Drücken startet die Spracherkennung des R1, die Creation schickt den Text als Eingabe; getUserMedia nur noch als Rückfall. |
 | [047](047-playdate-aufnahme/spec.md) | Playdate: schneller Upload, Aufnahme mit B und Pegel | umgesetzt (Gerätetest offen) | – | Eine gehaltene Verbindung und größere Stücke statt Handshake je Anfrage; B halten startet die Aufnahme, ein Fenster zeigt den Pegel. |
+| [057](057-drive-lesend/spec.md) | Google Drive nur lesend auf dem Server | gebaut (Standard aus) | – | Rollen holen mit `pocket-drive ls` und `get` Dateien aus einem Drive-Ordner, auch über 10 MB; Dienst `pocket-drived` unter eigener Kennung, rclone auf Abruf statt Mount, Zugang nur im Broker. |
 | [056](056-zugang-bearbeiten/spec.md) | HTTP-Zugang bearbeiten ohne Key | umgesetzt | – | „Bearbeiten“ auf `/broker/` ändert Pfade, Methoden und Attribute eines HTTP-Zugangs; Wert und Freigaben bleiben, Protokoll nennt die geänderten Felder. |
 | [054](054-datenpakete/spec.md) | Datenpakete für gekoppelte Geräte | umgesetzt | – | `GET /geraet/v1/paket/{name}/{pfad}` mit Geräteschlüssel und ETag für Geräte der neuen Art `app`; Ordner nur aus `PDC_PAKETE`, Standard aus. |
 | [055](055-paket-teilabruf/spec.md) | Teilabruf von Datenpaketen | umgesetzt | – | `Range`/`If-Range` an `/geraet/v1/paket/…`: 206 mit `Content-Range`, 416 hinter dem Ende; für Geräte, die große Antworten nicht ganz empfangen. |
