@@ -9,6 +9,7 @@
 #   POCKET_OPENBAO_VERSION=2.7.3            Version von OpenBao (Standard: unten festgelegt)
 #   POCKET_OPENBAO_SHA256=…                 Pflicht, wenn die Version abweicht (SHA-256 des tar.gz)
 #   POCKET_CONCIERGE_BROKER_DELIVER=pocket-server   Dienste, die Credential-Dateien bekommen dürfen
+#                                           (mit POCKET_CONCIERGE_DRIVE=1 kommt pocket-drived dazu, Spec 057)
 #   POCKET_CONCIERGE_BROKER_GITHUB=1        Spec 022: gh.sock und Git-Gateway (Standard 1; Umstellen der Rollen
 #                                           macht erst pocket-github-mode, nie pocket-update)
 #   POCKET_CONCIERGE_BROKER_GIT_PORT=7380   Port des Git-Gateways auf 127.0.0.1
@@ -151,6 +152,16 @@ listener "unix" {
 EOF
 }
 
+# Auslieferungsziele: POCKET_CONCIERGE_BROKER_DELIVER (Standard pocket-server), dazu pocket-drived, solange
+# Google Drive an ist (Spec 057, POCKET_CONCIERGE_DRIVE=1).
+broker_deliver_targets() {
+  local targets="${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}"
+  if [[ ${POCKET_CONCIERGE_DRIVE:-0} == 1 && " ${targets//,/ } " != *" pocket-drived "* ]]; then
+    targets="$targets pocket-drived"
+  fi
+  printf '%s\n' "$targets"
+}
+
 # broker.env: ohne Geheimnisse. Die Allowlist der Tailscale-Logins kommt aus server.env (PDC_ALLOWED_LOGINS).
 broker_env() {
   local logins=""
@@ -163,7 +174,7 @@ broker_env() {
 PKB_ALLOWED_LOGINS=$logins
 PKB_ROLES=${POCKET_CONCIERGE_ROLES:-}
 PKB_CONCIERGE_ROLE=${POCKET_CONCIERGE_BROKER_CONCIERGE:-concierge}
-PKB_DELIVER_TARGETS=${POCKET_CONCIERGE_BROKER_DELIVER:-pocket-server}
+PKB_DELIVER_TARGETS=$(broker_deliver_targets)
 EOF
   # Spec 022: nur Abweichungen vom Standard (gh.sock und Gateway an, Port 7380), damit broker.env sonst gleich bleibt
   if [[ ${POCKET_CONCIERGE_BROKER_GITHUB:-1} == 0 ]]; then

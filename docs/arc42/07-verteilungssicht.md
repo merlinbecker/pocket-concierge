@@ -1,6 +1,6 @@
 # 7. Verteilungssicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-04.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
 
 ## Ein Server, getrennt durch Kennungen
 
@@ -25,15 +25,20 @@ Deployment_Node(srv, "Server", "Ubuntu, kein offener Port") {
   Deployment_Node(ko, "Tresor-Kennung") {
     ContainerDb(ob, "OpenBao", "", "nur lokaler Socket")
   }
+  Deployment_Node(kd, "Drive-Kennung") {
+    Container(dd, "pocket-drived", "", "nur mit Schalter")
+  }
 }
 Rel_D(ts, dienste, "")
 Rel_D(ro, br, "Socket mit Identität")
 Rel_D(br, ob, "")
 Rel_U(br, pv, "")
+Rel_D(ro, dd, "Socket mit Identität")
+Rel_R(br, dd, "Zugang als Datei")
 @enduml
 ```
 
-Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen können, läuft unter der Agenten-Kennung: die Rollen selbst, aber heute auch Frontdoor, pocket-server, Eingangs-Queue und Kartenverteiler. Der Broker und der Tresor haben je eine eigene Kennung und sind nur über Sockets erreichbar, an denen der Empfänger nachprüft, wer anfragt. root bleibt dem Tailscale-Dienst und, mit H1, einem kleinen Helfer mit festem Katalog vorbehalten.
+Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen können, läuft unter der Agenten-Kennung: die Rollen selbst, aber heute auch Frontdoor, pocket-server, Eingangs-Queue und Kartenverteiler. Der Broker und der Tresor haben je eine eigene Kennung und sind nur über Sockets erreichbar, an denen der Empfänger nachprüft, wer anfragt. Dasselbe gilt für den Drive-Dienst (Spec 057, Standard aus): Er bekommt den Zugang zu Google Drive als Datei, die nur seine Kennung lesen kann, und rclone in fester Version mit geprüfter Prüfsumme; Rollen erreichen ihn nur über seinen Socket. root bleibt dem Tailscale-Dienst und, mit H1, einem kleinen Helfer mit festem Katalog vorbehalten.
 
 Daraus folgt eine bekannte Schwäche: Solange die Rollen allgemeines root-Recht haben (Stufe H0, heute), schützt keine Kennung wirklich vor einer verführten Rolle. Die Härtung H1 behebt das, setzt aber voraus, dass die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann ([Kapitel 11](11-risiken.md)).
 

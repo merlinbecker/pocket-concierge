@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Google Drive nur lesend (Spec 057): Dateien aus dem freigegebenen Ordner holen, ohne die Zugangsdaten zu sehen.
+#
+#   pocket-drive ls [pfad] [--json]
+#   pocket-drive get <pfad> [ziel] [--force]     Ziel nur im eigenen Home, ohne --force nichts überschreiben
+#   pocket-drive status
+#
+# Exit-Codes: 0 ok, 1 Fehler bei Drive, 2 Aufruf falsch, 69 Dienst nicht erreichbar, 75 später erneut,
+# 77 nicht erlaubt, 78 Zugang fehlt (docs/anleitung-drive.md).
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec python3 -I "$here/../lib/pocket_drive.py" "$@"

@@ -10,7 +10,7 @@
 
 **Zugang, Rechte und Geheimnisse:** [Kapitel 8, Zugang und Rechte](08-querschnittliche-konzepte.md#zugang-und-rechte), dann [Kapitel 11](11-risiken.md) für das, was daran heute noch offen ist.
 
-**Warum etwas so ist:** [Kapitel 9](09-architekturentscheidungen.md) mit den fünfzehn prägenden Entscheidungen, alle übrigen im [Anhang](15-anhang.md#b-alle-architekturentscheidungen).
+**Warum etwas so ist:** [Kapitel 9](09-architekturentscheidungen.md) mit den siebzehn prägenden Entscheidungen, alle übrigen im [Anhang](15-anhang.md#b-alle-architekturentscheidungen).
 
 **Was der Nutzer noch entscheiden muss:** [Kapitel 13](13-offene-fragen.md).
 
