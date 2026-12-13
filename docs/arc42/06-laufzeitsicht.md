@@ -1,6 +1,6 @@
 # 6. Laufzeitsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Dieses Kapitel zeigt die Abläufe, an denen sich die Architektur am besten erklären lässt. Jeder beginnt mit der Frage, warum er so abläuft und nicht einfacher. Die Bilder zeigen nur die Beteiligten, die für diese Frage zählen.
 
@@ -252,6 +252,56 @@ Rel(ps, co, "ein Hinweis mit allen Dateien")
 ```
 
 Warum so: Eine 200-MB-Datei liegt nie am Stück im Speicher, weder in nginx noch im Server. Bricht die Verbindung ab, bleibt nur eine versteckte Datei, die sofort gelöscht wird. Der Name entsteht erst am Schluss und nur, wenn er frei ist; so kann auch eine Rolle, die gleichzeitig eine Datei gleichen Namens schreibt, nichts verlieren. Der Hinweis ist Bequemlichkeit: Fehlt er, liegen die Dateien trotzdem in der Ablage.
+
+## Ablauf 11: Einen MCP-Dienst verbinden
+
+Nach dem Einspielen liegt auf der Broker-Seite eine offene Anfrage „Dienst verbinden“ mit vorbereiteten Freigaben; die Vorgabe dafür steht nur in der Konfiguration des Servers. Der Nutzer klickt „Verbinden“. Der Broker liest die OAuth-Angaben des Dienstes, registriert sich als Client mit der Adresse der Broker-Seite als Rückleitung und schickt den Browser mit einem einmaligen Zufallswert und einer PKCE-Prüfsumme zur Anmeldung. Nach der Zustimmung kommt der Browser zur Broker-Seite zurück; der Broker tauscht den Code gegen Tokens, legt sie im Tresor ab und legt die bestätigten Freigaben an. Über den Spool startet root die betroffenen Rollen neu, sobald sie frei sind; beim Start trägt `pocket-mcp einrichten` den Dienst in ihre `.mcp.json` ein.
+
+```plantuml
+@startuml
+!include C4_Sequence.puml
+!include stil.puml
+Person(n, "Nutzer", "Browser")
+Container(b, "Rechte-Broker")
+System_Ext(d, "MCP-Dienst")
+Container(r, "Rolle")
+Rel(n, b, "Anfrage bestätigen: verbinden")
+Rel(b, d, "Metadaten lesen, sich registrieren")
+Rel(b, n, "weiter zur Anmeldung (state, PKCE)")
+Rel(n, d, "anmelden, zustimmen")
+Rel(d, n, "zurück zur Broker-Seite mit Code")
+Rel(n, b, "Rückruf mit Code und state")
+Rel(b, d, "Code gegen Tokens tauschen")
+Rel(b, r, "Freigabe; Neustart, sobald frei")
+@enduml
+```
+
+Warum so: Der Rückruf läuft über den Browser des Nutzers, deshalb genügt die Adresse im Tailnet, und nach außen muss nichts offen sein. Der Zufallswert verhindert, dass jemand dem Broker fremde Codes unterschiebt; PKCE, dass ein abgefangener Code allein nützt. Die Freigaben entstehen erst nach dem gelungenen Tausch, damit nie eine Freigabe auf einen unverbundenen Dienst zeigt. Neu gestartet wird nur im Leerlauf, weil Claude Code die Liste seiner MCP-Server nur beim Start liest.
+
+## Ablauf 12: Eine Rolle ruft ein Werkzeug
+
+Claude Code in der Rolle schickt `tools/call list_files` an `pocket-mcp`. Die Brücke reicht die Nachricht an den Rollen-Socket. Der Broker erkennt die Rolle am Prozess, prüft Sperre, Freigabe und Werkzeug, erneuert das Token, falls es bald abläuft, und schickt die Nachricht mit dem Token an den Dienst. Die Antwort, als JSON oder als Ereignisstrom, liest er bis zur passenden Antwort, höchstens 20 MB, und gibt sie als eine Zeile zurück. Ins Protokoll kommen Rolle, Dienst, Werkzeug, gekürzte Argumente, Größe, Dauer und Ergebnis.
+
+```plantuml
+@startuml
+!include C4_Sequence.puml
+!include stil.puml
+Container(r, "Rolle", "Claude Code")
+Container(bz, "pocket-mcp")
+Container(b, "MCP-Gateway", "im Broker")
+ContainerDb(t, "Tresor")
+System_Ext(d, "MCP-Dienst")
+Rel(r, bz, "tools/call (stdio)")
+Rel(bz, b, "Nachricht, ohne Token")
+Rel(b, b, "Rolle, Freigabe, Werkzeug prüfen")
+Rel(b, t, "Token lesen")
+Rel(b, d, "Nachricht mit Bearer")
+Rel(d, b, "Antwort (JSON oder SSE)")
+Rel(b, r, "Antwort, bereinigt; Protokoll ohne Inhalt")
+@enduml
+```
+
+Warum so: Ein nicht freigegebenes Werkzeug kommt beim Dienst nie an, auch nicht `logout`, das beim Dienst die ganze Freigabe widerrufen würde. Lehnt der Dienst das Token ab, erneuert der Broker es einmal und wiederholt; scheitert das endgültig, zeigt die Seite „neu verbinden“, und der Concierge bekommt einen Hinweis, statt dass Rollen still scheitern.
 
 ## Weitere Abläufe in Kürze
 

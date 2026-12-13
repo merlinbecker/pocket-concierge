@@ -1,6 +1,6 @@
 # 7. Verteilungssicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 ## Ein Server, getrennt durch Kennungen
 
@@ -90,5 +90,7 @@ Rel_D(app, kv, "koppeln, abrufen")
 ## Updates und Wartung
 
 Der Server wird nach dem Anlegen nie neu gebaut. Neue Fassungen aus dem Repo spielt ein Update-Befehl ein; die Bau-Rolle darf das selbst tun. Ein Update stellt dabei nie einen Schalter um: Was standardmäßig aus ist, bleibt aus, bis der Nutzer es umstellt. Nachts aktualisiert die Wartung Claude Code und das System und startet bei Bedarf neu. Als Notzugang, unabhängig von Frontdoor und pocket-server, bleibt die Fernsteuerung von Claude Code.
+
+Seit Spec 059 ruft jede Rolle beim Start `pocket-mcp einrichten` auf (`ExecStartPre`, Fehler verhindern den Start nicht), und das Update gleicht die `.mcp.json` aller Rollen mit den Freigaben im Broker ab. Für neu freigegebene MCP-Dienste legt der Broker eine Marke in seinen Spool; root startet daraufhin eine kurzlebige Unit, die die Rolle wie die Nachtwartung nur im Leerlauf neu startet.
 
 Welche Schalter es gibt, was sie bewirken und wer sie umlegt, steht als Tabelle im [Anhang](15-anhang.md#a-schalter-und-standardwerte).

@@ -627,6 +627,17 @@ eingang_apply || true
 broker_settings
 setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
 
+# --- 7a. MCP-Dienste (Spec 059): .mcp.json jeder Rolle mit den Freigaben im Broker abgleichen ----------
+# Nur eigene Einträge (command pocket-mcp); fremde bleiben. Wirkt ab dem nächsten Start der Rolle, der
+# ohnehin pocket-mcp einrichten aufruft (ExecStartPre). Broker nicht erreichbar: nichts ändert sich.
+if [[ $BROKER_ENABLED == 1 ]]; then
+  for role in $POCKET_CONCIERGE_ROLES; do
+    [[ -d $USER_HOME/roles/$role ]] || continue
+    "$HOST_DIR/bin/pocket-mcp" einrichten --rolle "$role" --dir "$USER_HOME/roles/$role" --warte 15 \
+      || warn "MCP: .mcp.json für $role nicht abgeglichen (pocket-mcp einrichten)"
+  done
+fi
+
 # --- 7b. Rückbau Google Drive (Spec 057, zurückgebaut 2026-12-05, ersetzt durch Spec 058) ---------------
 # Reste auf schon aktualisierten Servern entfernen (Dienst, Unit, rclone, Befehl, Credential, Kennung).
 drive_remnants_cleanup || true

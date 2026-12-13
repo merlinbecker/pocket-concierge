@@ -98,6 +98,10 @@ def main() -> None:
     broker.store.audit("broker", "start", detail=f"Version {__import__('pocket_broker').__version__}"
                        + (", Härtung H1" if cfg.hardening else ""))
     broker.priv.recover()
+    try:
+        broker.mcp.apply_proposals(cfg.mcp_proposals)     # Spec 059: offene Anfragen aus der Konfiguration
+    except Exception:
+        log.exception("MCP: Vorschläge aus PKB_MCP_VORSCHLAG nicht angelegt")
     stop = threading.Event()
     role = make_server(broker, str(cfg.role_socket))
     serve_in_thread(role)

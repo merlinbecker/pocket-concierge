@@ -211,6 +211,37 @@ run_spool >"$W/spool.out" 2>&1
 check "Spool: ohne systemd-creds nur root-lesbar als Rückfall" \
   '[[ $(stat -c %a "$D/credplain/pocket-broker.openbao-approle") == 600 ]] && grep -q "systemd-creds nicht nutzbar" "$W/spool.out"'
 
+# ---------- Spool: Neustart einer Rolle nach MCP-Freigabe (Spec 059) ----------
+printf 'PKB_DELIVER_TARGETS=pocket-server\nPKB_CONCIERGE_ROLE=concierge\nPKB_ROLES=concierge bauen\n' > "$D/broker.env"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/systemd-run.log"\n' "$D" > "$W/bin/systemd-run"
+chmod 755 "$W/bin/systemd-run"
+: > "$D/data/outbox/rolle-neustart--bauen"
+: > "$D/data/outbox/rolle-neustart--fremd"
+run_spool >"$W/spool.out" 2>&1
+check "Spool: Neustart der Rolle als eigene Unit, sobald frei" \
+  'grep -q -- "--unit=pocket-role-neustart-bauen /usr/local/bin/pocket-maintenance restart-idle bauen" "$D/systemd-run.log"'
+check "Spool: Neustart unbekannter Rolle verworfen" '! grep -q fremd "$D/systemd-run.log" && grep -q "unbekannte Rolle" "$W/spool.out"'
+check "Spool: Marken entfernt" '[[ -z $(ls -A "$D/data/outbox") ]]'
+envmcp="$(POCKET_CONCIERGE_MCP_VORSCHLAG="plaud:rolle-a,rolle-b:lesen" broker_env)"
+check "broker.env: Vorschlag für MCP-Dienste übernommen" '[[ $envmcp == *"PKB_MCP_VORSCHLAG=plaud:rolle-a,rolle-b:lesen"* ]]'
+envbad="$(POCKET_CONCIERGE_MCP_VORSCHLAG='plaud:a$(id)' broker_env)"
+check "broker.env: Vorschlag mit fremden Zeichen nicht übernommen" '[[ $envbad != *PKB_MCP_VORSCHLAG* ]]'
+check "broker.env: ohne Vorschlag keine Zeile" '[[ $envtext != *PKB_MCP_VORSCHLAG* ]]'
+
+# ---------- Statuszeile: MCP-Dienste (Spec 059) ----------
+mkdir -p "$W/bin2" "$W/run"
+printf '#!/usr/bin/env bash\necho active\n' > "$W/bin2/systemctl"
+chmod +x "$W/bin2/systemctl"
+BROKER_RUN="$W/run"
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":1,"hardening":false,"audit_ok":true,"mcp":{"total":2,"connected":1,"reconnect":1}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: Zeile MCP mit verbunden und neu verbinden" '[[ $st == *"MCP:     1 von 2 Dienst(en) verbunden, NEU VERBINDEN nötig: 1"* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":1,"hardening":false,"audit_ok":true,"mcp":{"total":0,"connected":0,"reconnect":0}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: ohne MCP-Dienste keine Zeile" '[[ $st != *MCP* ]]'
+check "Rollen-Unit: pocket-mcp einrichten vor dem Start, Fehler erlaubt" \
+  'grep -qx "ExecStartPre=-/usr/local/bin/pocket-mcp einrichten --warte 5" "$REPO/host/systemd/pocket-role@.service"'
+
 # ---------- Ergebnis ----------
 if ((fails)); then
   [[ -r $W/warn.log ]] && { echo "--- Warnungen"; cat "$W/warn.log"; }

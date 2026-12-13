@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -145,6 +145,8 @@ Das Bild zeigt den Stand vom 01.12.: Für den Eigentümer gibt es **keinen Unter
 Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimmt, darf von außen alles. Dagegen helfen ein Hardware-Schlüssel bei GitHub, das Abmelden auf fremden Geräten und die **Härtung H1**. Mit H1 verlieren die Rollen das allgemeine root-Recht, und der Eigentümer darf von außen im Broker wieder nur ansehen, im Kartenverteiler nur ansehen und Rechte mindern. Der Grund: Die Anmeldung von außen stammt dann von einem Dienst, den die Rollen mitbenutzen, und gilt deshalb als schwächer. H1 ist gebaut, lässt sich aber erst einschalten, wenn die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann.
 
 **Geheimnisse** liegen nur im Tresor hinter dem Broker. Rollen benutzen sie stellvertretend nach Freigabe und sehen nie einen Wert. Auch der Eigentümer sieht einen Wert nach dem Eintragen nie wieder. Damit das im Alltag nicht stört, sind **Wert und Bindung getrennt**: Wohin ein Zugang darf (Pfade, Methoden, Attribute), lässt sich bearbeiten, ohne den Wert erneut einzutragen, und Freigaben hängen am Namen des Zugangs, nicht an seiner Bindung. Wer einen Zugang um einen Pfad erweitert, gibt also nicht nebenbei alle Freigaben neu; das Protokoll hält fest, welche Teile sich geändert haben (Spec 056). **GitHub ist eine Fähigkeit, kein Geheimnis:** Die Werkzeuge der Rollen enden im Broker, der jeden Aufruf einer Regel je Repo zuordnet – lesen, arbeiten oder nur mit Freigabe – und Unumkehrbares nur nach einer einmaligen, an genau diesen Stand gebundenen Freigabe durchlässt. Diesen Weg schaltet der Nutzer ein; bis dahin arbeitet die Bau-Rolle mit einem eigenen, auf wenige Repos beschränkten Token.
+
+**MCP-Dienste Dritter sind ebenfalls eine Fähigkeit** (Spec 059): Der Broker verbindet sie per OAuth selbst, Registrierung und Tokens liegen nur im Tresor, und er pflegt die Tokens (Erneuerung vor Ablauf und nach Ablehnung, rotierte Refresh-Token sofort gesichert). Rollen bekommen je Freigabe eine Positivliste von Werkzeugen; was neu beim Dienst auftaucht, bleibt gesperrt, bis der Nutzer es freigibt. Welche Rollen was bekommen sollen, kann der Nutzer in der Konfiguration des Servers vorgeben; daraus entsteht eine offene Anfrage, die er mit dem Verbinden in einem Schritt bestätigt. Das Protokoll hält jeden Aufruf fest, aber nie Inhalte oder Tokens, und wird wie alle Einträge nach 90 Tagen gekürzt.
 
 **Dateien** tauschen Nutzer und Rollen über eine gemeinsame Ablage aus (Spec 058), nicht über den Broker. Die Seite dazu öffnet nur der Eigentümer, auch wenn ein Gast die Web-Oberfläche sehen darf; verändernde Aufrufe brauchen dasselbe Token gegen fremde Seiten wie alle anderen. Pfade werden Teil für Teil geprüft, Verknüpfungen und versteckte Dateien gibt es für die Seite nicht, und jeder Upload, Download und jedes Löschen steht ohne Inhalte im Journal.
 

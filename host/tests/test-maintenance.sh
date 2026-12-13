@@ -147,6 +147,19 @@ touch "$WORK/quota-blocked"
 pm nightly; check "Quota-Pause oder Sparbetrieb: keine Nachtwartung, nur Protokoll" "[[ \$(grep -c 'pocket-inbox' '$calls') -eq 2 ]] && grep -q 'entfällt heute' '$WORK/out'"
 rm -f "$WORK/quota-blocked"
 
+echo "## Neustart, sobald frei (Spec 059)"
+reset
+pm restart-idle bauen; check "restart-idle: freie Rolle neu gestartet" "grep -q 'restart pocket-role@bauen' '$calls'"
+reset
+echo "esc to interrupt" > "$WORK/pane-bauen"
+pm restart-idle bauen concierge
+check "restart-idle: beschäftigte Rolle nicht, freie schon" "! grep -q 'restart pocket-role@bauen' '$calls' && grep -q 'restart pocket-role@concierge' '$calls' && grep -q 'Noch beschäftigt' '$WORK/out'"
+reset
+touch "$WORK/inactive-pocket-role@bauen.service"
+pm restart-idle bauen; check "restart-idle: gestoppte Rolle bleibt aus" "! grep -q 'restart' '$calls'"
+reset
+pm restart-idle fremd; check "restart-idle: unbekannte Rolle abgelehnt" "! grep -q restart '$calls' && grep -q 'Rolle unbekannt' '$WORK/out'"
+
 echo "## Status"
 reset
 mkdir -p "$home/.local/share/claude/versions"

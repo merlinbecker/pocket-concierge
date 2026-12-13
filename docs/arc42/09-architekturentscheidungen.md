@@ -1,6 +1,6 @@
 # 9. Architekturentscheidungen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Hier stehen die siebzehn Entscheidungen, die das System am stärksten prägen, dazu die am 05.12. zurückgenommene ADR 83, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
 
@@ -135,6 +135,12 @@ Das Bild ordnet die Entscheidungen nach dem Teil des Systems, den sie formen. Da
 *2026-12-05 · gebaut (Spec 058), ersetzt ADR 83*
 
 **Kontext:** Der Nutzer will große Dateien, etwa PDFs bis 200 MB, vom Rechner oder Handy auf den Server bringen und Ergebnisse der Rollen herunterladen. Der Broker reicht höchstens 5 MB je Antwort durch und ist für Geheimnisse gebaut, nicht für Daten; Google Drive ist ein fremder Speicher mit eigenem Zugang. **Entscheidung:** Ein festes Verzeichnis auf dem Server, das alle Rollen und die Web-Oberfläche teilen. Hochgeladen wird über eine Seite der Web-Oberfläche, nur für den Eigentümer, als ungepufferter Strom in eine versteckte Datei, die erst am Ende und nur unter einem freien Namen erscheint. Der Concierge bekommt einen Hinweis in seine Inbox. **Begründung:** Rollen brauchen kein neues Werkzeug, Anmeldung und Rechte gibt es schon, und es gibt keinen weiteren Zugang, der verloren gehen kann. Feste Unterordner für Eingang und Ergebnisse geben stabile Pfade, an die später weitere Geräte oder ein selbst betriebener Abgleichdienst andocken können, ohne dass sich an der Ablage etwas ändert. Der Preis: Die Ablage teilt sich die Platte mit dem Server; deshalb prüft der Upload den freien Platz und lässt eine Reserve.
+
+### ADR 85 – MCP-Gateway im Broker mit stdio-Brücke
+
+*2026-12-13 · gebaut (Spec 059)*
+
+**Kontext:** Rollen sollen Daten aus Diensten Dritter lesen, die einen MCP-Server mit OAuth anbieten. Bisher hing so etwas an den Konnektoren eines Chat-Kontos; die müssen bei jedem Wechsel des Kontos neu verbunden werden und liegen außerhalb des Servers. Direkt in die Rollen eingebunden, läge das Token in deren Konfiguration. **Entscheidung:** Der Rechte-Broker verbindet den Dienst selbst (Discovery, dynamische Registrierung, PKCE, Rückruf über die Broker-Seite) und reicht MCP-Nachrichten weiter. Rollen sprechen ihn über eine stdio-Brücke `pocket-mcp <dienst>` an, die über den Rollen-Socket geht; `.mcp.json` enthält kein Geheimnis. Freigaben nennen erlaubte Werkzeuge, `login`/`logout`, Ressourcen und Prompts sind gesperrt. **Begründung:** Tresor, Rollenerkennung, Freigaben mit Dauer, Protokoll und Seite gibt es im Broker schon; ein eigener Dienst wäre ein zweiter Ort für Tokens. Am Unix-Socket ist die Rolle sicher erkennbar, bei TCP auf localhost nicht. stdio kann jeder MCP-Client. **Verworfen:** eigener Gateway-Dienst; HTTP-Endpunkt auf localhost für die Rollen; Kommandozeilenwerkzeug des Anbieters unter eigener Kennung (Token läge in einer Datei); Anmeldung über localhost als Normalweg (bleibt Notlösung). **Preis:** Jede Nachricht ist eine eigene Anfrage, Fortschrittsmeldungen des Dienstes gehen verloren; neue Freigaben wirken erst nach einem Neustart der Rolle, den root im Leerlauf auslöst.
 
 ## Betrieb
 

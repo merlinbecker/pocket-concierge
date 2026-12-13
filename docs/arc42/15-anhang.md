@@ -27,6 +27,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Einordnung durch ein kleines Modell | an | aus: nur Einordnung nach Regeln |
 | Seite der Eingangs-Queue von außen | schreibbar | nur lesbar |
 | Architektur-Seite | an | aus |
+| Offene Anfrage „MCP-Dienst verbinden“ (Spec 059) | keine | `POCKET_CONCIERGE_MCP_VORSCHLAG="<dienst>:<rolle>[,…][:lesen]"`: nach dem Update liegt auf `/broker/` eine Anfrage mit vorbereiteten Freigaben; verbunden wird erst, wenn der Nutzer sie bestätigt |
 | Ablage für Dateien | an | aus (`POCKET_CONCIERGE_FILES=0`): keine Seite „Dateien“, keine Upload-Location; das Verzeichnis bleibt |
 | Transkription | keine | lokal oder Voxtral; Voxtral mit Schlüssel nur im Broker |
 | Farbe des Bilderrahmens | Rot | Gelb |

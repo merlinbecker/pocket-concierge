@@ -103,6 +103,46 @@
     </details>
   </section>
 
+  <section id="mcp">
+    <h2>MCP-Dienste</h2>
+    <p class="hint">MCP-Dienste Dritter (z. B. Plaud) verbindet der Broker selbst. Die Anmeldung beim Dienst und die Tokens
+      bleiben im Broker; Rollen sehen nur die freigegebenen Werkzeuge über <code>pocket-mcp</code>. <code>login</code> und
+      <code>logout</code> sind für Rollen immer gesperrt, Ressourcen und Prompts ebenso. Neue Freigaben wirken nach dem
+      nächsten Start der Rolle.</p>
+    <div id="mcp-proposals"></div>
+    <table id="mcp-services"><thead><tr><th>Name</th><th>Server</th><th>Zustand</th><th></th></tr></thead><tbody></tbody></table>
+    <details id="mcp-new">
+      <summary>MCP-Dienst verbinden</summary>
+      <form id="form-mcp" autocomplete="off">
+        <label>Vorlage <select id="mcp-template"><option value="">frei</option></select></label>
+        <label>Name <input id="mcp-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="dienst" required></label>
+        <label>Server-URL <input id="mcp-url" placeholder="https://dienst.example/mcp" required></label>
+        <button type="submit">Anlegen und beim Dienst anmelden</button>
+      </form>
+    </details>
+    <details id="mcp-manual">
+      <summary>Rückleitung klappt nicht?</summary>
+      <p class="hint">Der Broker registriert sich dann mit einer Rückruf-Adresse auf localhost. Nach der Anmeldung zeigt der
+        Browser eine Fehlerseite; die Adresse aus der Adresszeile hier einfügen.</p>
+      <form id="form-mcp-manual" autocomplete="off">
+        <label>Dienst <select id="mcp-manual-name"></select></label>
+        <button id="mcp-manual-start" type="button" class="secondary">Anmelde-Link erzeugen</button>
+        <p><a id="mcp-manual-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Beim Dienst anmelden (neues Fenster)</a></p>
+        <label>Rückruf-URL aus der Adresszeile <input id="mcp-manual-url" placeholder="http://localhost:…/callback?code=…&amp;state=…" spellcheck="false"></label>
+        <button type="submit">Code übernehmen</button>
+      </form>
+    </details>
+    <h3>Freigaben</h3>
+    <form id="form-mcp-grant" autocomplete="off">
+      <label>Für <input id="mcp-grant-identity" list="identities" placeholder="rolle:name" required></label>
+      <label>Dienst <select id="mcp-grant-service"></select></label>
+      <div id="mcp-grant-tools" class="row wrap"></div>
+      <button id="mcp-grant-read" type="button" class="small">Vorbelegung „nur lesen“</button>
+      <label>Dauer <select id="mcp-grant-duration" class="duration"></select></label>
+      <button type="submit">Freigeben</button>
+    </form>
+  </section>
+
   <section>
     <h2>Offene Anfragen</h2>
     <table id="requests"><thead><tr><th>#</th><th>Von</th><th>Geheimnis</th><th>Zweck</th><th>Dauer</th><th></th></tr></thead><tbody></tbody></table>
@@ -194,5 +234,6 @@
 
   <script src="/broker/static/app.js"></script>
   <script src="/broker/static/github.js"></script>
+  <script src="/broker/static/mcp.js"></script>
 </body>
 </html>

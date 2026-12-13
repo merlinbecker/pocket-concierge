@@ -12,6 +12,9 @@
 #   POCKET_CONCIERGE_BROKER_GITHUB=1        Spec 022: gh.sock und Git-Gateway (Standard 1; Umstellen der Rollen
 #                                           macht erst pocket-github-mode, nie pocket-update)
 #   POCKET_CONCIERGE_BROKER_GIT_PORT=7380   Port des Git-Gateways auf 127.0.0.1
+#   POCKET_CONCIERGE_MCP_VORSCHLAG="<dienst>:<rolle>[,<rolle>…][:lesen]"   Spec 059: offene Anfrage „MCP-Dienst
+#                                           verbinden“ mit vorbereiteten Freigaben (mehrere durch ';'), z. B.
+#                                           "plaud:rolle-a,rolle-b:lesen"; der Broker legt sie beim Start an
 # Mit Härtung H1 (Spec 016, HARDENING_ACTIVE=1 aus host/lib/hardening.sh) zusätzlich PKB_HARDENING=1.
 
 BROKER_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -172,6 +175,14 @@ EOF
   if [[ -n ${POCKET_CONCIERGE_BROKER_GIT_PORT:-} && ${POCKET_CONCIERGE_BROKER_GIT_PORT} =~ ^[0-9]+$ ]]; then
     printf 'PKB_GIT_PORT=%s\n' "$POCKET_CONCIERGE_BROKER_GIT_PORT"
   fi
+  # Spec 059: offene Anfragen für MCP-Dienste (nur wenn gesetzt; nur harmlose Zeichen in broker.env)
+  if [[ -n ${POCKET_CONCIERGE_MCP_VORSCHLAG:-} ]]; then
+    if [[ $POCKET_CONCIERGE_MCP_VORSCHLAG =~ ^[a-zA-Z0-9,:\;+_.\ -]{1,1000}$ ]]; then
+      printf 'PKB_MCP_VORSCHLAG=%s\n' "$POCKET_CONCIERGE_MCP_VORSCHLAG"
+    else
+      warn "Broker: POCKET_CONCIERGE_MCP_VORSCHLAG enthält ungültige Zeichen, nicht übernommen"
+    fi
+  fi
   # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor.
   # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
   if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then
@@ -277,4 +288,10 @@ broker_status_line() {
     (if .hardening then ", privilegierte Anfragen offen \(.priv_open // 0)" else "" end) +
     ", Protokoll " + (if .audit_ok then "unverändert" else "GESTÖRT" end)' "$file" 2>/dev/null \
     || printf 'Broker:  läuft (Status nicht lesbar)\n'
+  # Spec 059: MCP-Dienste Dritter (nur Anzahlen, keine Namen)
+  jq -r 'select((.mcp.total // 0) > 0) | .mcp |
+    "MCP:     \(.connected) von \(.total) Dienst(en) verbunden" +
+    (if .reconnect > 0 then ", NEU VERBINDEN nötig: \(.reconnect) (auf /broker/, Bereich MCP-Dienste)" else "" end) +
+    (if (.proposals // 0) > 0 then ", offene Anfrage zum Verbinden: \(.proposals) (auf /broker/)" else "" end)' \
+    "$file" 2>/dev/null || true
 }
