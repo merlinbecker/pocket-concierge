@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# MCP-Dienste Dritter über den Rechte-Broker nutzen (Spec 059).
+#
+#   pocket-mcp <dienst>               stdio-Brücke (Eintrag in .mcp.json: {"command": "pocket-mcp", "args": ["<dienst>"]})
+#   pocket-mcp liste                  eigene MCP-Dienste und erlaubte Werkzeuge
+#   pocket-mcp einrichten [--dir D]   .mcp.json der Rolle abgleichen (beim Start der Rolle und bei pocket-update)
+#
+# Exit-Codes: 0 ok, 1 Fehler, 2 Aufruf falsch, 69 Broker nicht erreichbar.
+set -euo pipefail
+here="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+exec python3 -I "$here/../lib/pocket_mcp.py" "$@"

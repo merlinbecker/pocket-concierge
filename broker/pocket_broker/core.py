@@ -33,8 +33,10 @@ DURATION = re.compile(r"([1-9][0-9]{0,3})([hd])")
 UNSEAL_FAILS = 5
 UNSEAL_WINDOW = 15 * 60
 UNSEAL_PAUSE = 15 * 60
-MODES = ("use", "deliver")
-MODE_LABEL = {"use": "benutzen", "deliver": "ausliefern"}
+MODES = ("use", "deliver", "mcp")
+MODE_LABEL = {"use": "benutzen", "deliver": "ausliefern", "mcp": "MCP-Werkzeuge"}
+# Spec 059: Art der Freigabe je Typ des Geheimnisses
+KIND_MODE = {"http": "use", "service": "deliver", "mcp": "mcp"}
 # Felder eines HTTP-Zugangs, die das Protokoll beim Ersetzen und Bearbeiten als geändert nennt (nur Namen)
 HTTP_FIELDS = (("base_url", "Basis-URL"), ("methods", "Methoden"), ("paths", "Pfadmuster"), ("header", "Kopfzeile"),
                ("attributes", "Attribute"), ("redact_prefix", "Präfix"))
@@ -43,7 +45,8 @@ HTTP_FIELDS = (("base_url", "Basis-URL"), ("methods", "Methoden"), ("paths", "Pf
 ERROR_STATUS = {"sealed": 503, "unavailable": 503, "uninitialized": 503, "locked": 403, "no_grant": 403,
                 "binding": 403, "not_found": 404, "bad_request": 400, "too_large": 413, "rate_limited": 429,
                 "upstream": 502, "timeout": 504, "forbidden": 403, "conflict": 409,
-                "bad_key": 400, "paused": 429, "too_many": 429, "priv_off": 403}
+                "bad_key": 400, "paused": 429, "too_many": 429, "priv_off": 403,
+                "reconnect": 409, "invalid_grant": 502}
 
 
 class BrokerError(Exception):
@@ -109,6 +112,8 @@ class Broker:
         self.web_accounts = WebAccounts(self)
         from .github.service import GitHub
         self.github = GitHub(self)          # Spec 022: GitHub über den Broker
+        from .mcp import Gateway
+        self.mcp = Gateway(self)            # Spec 059: MCP-Dienste Dritter
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
@@ -128,6 +133,13 @@ class Broker:
             self._atomic(self.cfg.outbox / (name + ".delete"), b"")
         else:
             self._atomic(self.cfg.outbox / name, content)
+
+    def request_role_restart(self, role: str) -> None:
+        """Spec 059: Rolle neu starten lassen, sobald sie frei ist (Spool → root → pocket-maintenance restart-idle)."""
+        from .config import ROLE_NAME
+        if ROLE_NAME.fullmatch(role or "") and (not self.cfg.roles or role in self.cfg.roles):
+            self._atomic(self.cfg.outbox / f"rolle-neustart--{role}", b"")
+            self.store.audit("broker", "rolle-neustart", target=f"rolle:{role}", result="angefordert")
 
     @staticmethod
     def _atomic(path: Path, data: bytes) -> None:
@@ -357,6 +369,8 @@ class Broker:
             row, value = self._check_service(data, old)
         elif kind == "github":
             row, value = self.github.check_secret(data, old)
+        elif kind == "mcp":
+            raise BrokerError("bad_request", "MCP-Dienste im Bereich „MCP-Dienste“ anlegen und verbinden")
         else:
             raise BrokerError("bad_request", "Typ: http (HTTP-Zugang), service (Dienst-Zugang) oder github")
         if value is not None:
@@ -471,6 +485,8 @@ class Broker:
         s = self.secret(name)
         if not s:
             raise BrokerError("not_found", "Geheimnis unbekannt")
+        if s["kind"] == "mcp":
+            self.mcp.forget(actor, name)      # Token beim Dienst widerrufen (best effort), Sitzungen weg
         self._vault_call(self.vault.delete, name)
         for g in self.store.q("SELECT id FROM grants WHERE secret=? AND state='active'", (name,)):
             self._end_grant(g["id"], "verfallen", actor, "geheimnis gelöscht")
@@ -533,9 +549,14 @@ class Broker:
             self.store.audit(actor, "anfrage-abgelehnt", secret=r["secret"], target=r["identity"],
                              detail=clip(reason, 200))
             return {"id": rid, "state": "abgelehnt"}
-        if not self.secret(r["secret"]):
+        s = self.secret(r["secret"])
+        if not s:
             raise BrokerError("not_found", "Geheimnis erst anlegen, dann freigeben")
-        g = self.grant(actor, r["identity"], r["secret"], duration or r["duration"], request_id=rid)
+        if s["kind"] == "mcp":       # Spec 059: Anfrage einer Rolle → Vorbelegung „nur lesen“ der Vorlage
+            g = self.grant(actor, r["identity"], r["secret"], duration or r["duration"], mode="mcp",
+                           request_id=rid, tools=self.mcp.public(self.mcp._row(r["secret"]))["read_tools"])
+        else:
+            g = self.grant(actor, r["identity"], r["secret"], duration or r["duration"], request_id=rid)
         self.store.x("UPDATE requests SET state='freigegeben', decided=?, grant_id=? WHERE id=?",
                      (self.now(), g["id"], rid))
         return {"id": rid, "state": "freigegeben", "grant": g}
@@ -543,28 +564,55 @@ class Broker:
     # ================= Freigaben =================
 
     def grant(self, actor: str, identity: str, name: str, duration: str | None, mode: str = "use",
-              request_id: int | None = None) -> dict:
+              request_id: int | None = None, tools: list | None = None) -> dict:
         if not IDENTITY.fullmatch(identity or ""):
             raise BrokerError("bad_request", "Identität: rolle:<name> oder dienst:<unit>")
         s = self.secret(name)
         if not s:
             raise BrokerError("not_found", "Geheimnis unbekannt")
-        if mode not in MODES or (mode == "use") != (s["kind"] == "http"):
-            raise BrokerError("bad_request", "HTTP-Zugänge werden benutzt, Dienst-Zugänge ausgeliefert")
+        if mode not in MODES or (mode == "use") != (s["kind"] == "http") or (mode == "mcp") != (s["kind"] == "mcp"):
+            raise BrokerError("bad_request", "HTTP-Zugänge werden benutzt, Dienst-Zugänge ausgeliefert, "
+                                             "MCP-Dienste mit Werkzeugliste freigegeben")
         if mode == "deliver" and identity != f"dienst:{s['service']}":
             raise BrokerError("bad_request", "Dienst-Zugang nur an seinen Dienst")
+        tool_list = self._check_tools(tools) if mode == "mcp" else None
         dur, secs = parse_duration(duration)
         for old in self.store.q("SELECT id FROM grants WHERE identity=? AND secret=? AND mode=? AND state='active'",
                                 (identity, name, mode)):
             self._end_grant(old["id"], "ersetzt", actor, "")
         now = self.now()
         expires = now + secs if secs else None
-        gid = self.store.x("INSERT INTO grants(identity, secret, mode, created, expires, state, request_id) "
-                           "VALUES(?, ?, ?, ?, ?, 'active', ?)", (identity, name, mode, now, expires, request_id))
-        self.store.audit(actor, "freigabe", secret=name, target=identity, detail=f"{MODE_LABEL[mode]}, {dur}")
+        gid = self.store.x("INSERT INTO grants(identity, secret, mode, created, expires, state, request_id, tools) "
+                           "VALUES(?, ?, ?, ?, ?, 'active', ?, ?)", (identity, name, mode, now, expires, request_id,
+                                                                     json.dumps(tool_list) if tool_list else None))
+        detail = f"{MODE_LABEL[mode]}, {dur}" + (f": {', '.join(tool_list)}" if tool_list else "")
+        self.store.audit(actor, "freigabe", secret=name, target=identity, detail=detail)
         if mode == "deliver":
             self._deliver_secret(actor, name)
-        return {"id": gid, "identity": identity, "secret": name, "mode": mode, "expires": expires}
+        if mode == "mcp" and identity.startswith("rolle:"):
+            self.request_role_restart(identity.split(":", 1)[1])
+            self.notify(f"Rechte-Broker: {identity} darf jetzt den MCP-Dienst „{name}“ nutzen "
+                        f"({', '.join(tool_list)}; {dur}). Die Rolle wird neu gestartet, sobald sie frei ist; "
+                        "beim Start trägt pocket-mcp einrichten den Dienst in ihre .mcp.json ein.")
+        return {"id": gid, "identity": identity, "secret": name, "mode": mode, "expires": expires,
+                "tools": tool_list}
+
+    @staticmethod
+    def _check_tools(tools) -> list[str]:
+        """Spec 059: erlaubte Werkzeuge einer MCP-Freigabe; login/logout nie."""
+        from .mcp import FORBIDDEN_TOOLS, TOOL_NAME
+        if not isinstance(tools, list) or not tools or len(tools) > 50:
+            raise BrokerError("bad_request", "Werkzeuge: mindestens eines, höchstens 50")
+        out = []
+        for t in tools:
+            t = str(t).strip()
+            if not TOOL_NAME.fullmatch(t):
+                raise BrokerError("bad_request", f"Werkzeugname ungültig: {clip(t, 40)}")
+            if t in FORBIDDEN_TOOLS:
+                raise BrokerError("bad_request", f"Werkzeug {t} ist für Rollen gesperrt")
+            if t not in out:
+                out.append(t)
+        return sorted(out)
 
     def extend(self, actor: str, gid: int, duration: str | None) -> dict:
         g = self.store.one("SELECT * FROM grants WHERE id=? AND state='active'", (gid,))
@@ -713,6 +761,7 @@ class Broker:
             "priv_open": len(self.store.q("SELECT id FROM priv_requests WHERE state='offen'")),
             "audit_ok": ok, "audit": msg,
             "github": self.github.status(),
+            "mcp": self.mcp.summary(),
             "updated": int(self.now()),
         }
 

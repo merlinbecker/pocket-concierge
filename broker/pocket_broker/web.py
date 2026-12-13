@@ -31,6 +31,7 @@ import logging
 import re
 import secrets
 import time
+import urllib.parse
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -47,6 +48,8 @@ LOGIN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38})")
 # Öffentlich mit H1 erlaubte POSTs: nur das Auflösen eines Logins (ändert nichts)
 PUBLIC_READ_POSTS = {PREFIX + "/api/web-accounts/resolve"}
 H1_MESSAGE = "Mit Härtung H1 von außen nur ansehen; Ändern im Tailnet."
+HOST = re.compile(r"[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?")
+CALLBACK = PREFIX + "/oauth/rueckruf"      # Spec 059: OAuth-Rückruf für MCP-Dienste
 SESSION_TTL = 12 * 3600
 MAX_SESSIONS = 200
 STATIC = Path(__file__).resolve().parent / "static"
@@ -184,6 +187,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def static(name: str):
         files = {"app.js": "text/javascript; charset=utf-8",
                  "github.js": "text/javascript; charset=utf-8",
+                 "mcp.js": "text/javascript; charset=utf-8",
                  "style.css": "text/css; charset=utf-8"}
         if name not in files:
             return error("not_found", "unbekannt", 404)
@@ -206,7 +210,8 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             web_accounts={"accounts": broker.web_accounts.accounts(), "sites": broker.web_accounts.known_sites(),
                           "legacy": broker.web_accounts.legacy_present()},
             github={"status": broker.github.status(), "repos": broker.github.entries(),
-                    "requests": broker.github.requests(limit=50), "rules": broker.github.rule_table()})
+                    "requests": broker.github.requests(limit=50), "rules": broker.github.rule_table()},
+            mcp={"services": broker.mcp.services(), "templates": broker.mcp.templates()})
 
     @app.get(PREFIX + "/api/audit")
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
@@ -298,9 +303,10 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     async def grant(request: Request):
         data = await body(request)
         s = broker.secret(str(data.get("secret") or ""))
-        mode = "deliver" if s and s["kind"] == "service" else "use"
+        mode = {"service": "deliver", "mcp": "mcp"}.get(s["kind"] if s else "", "use")
         return ok(grant=broker.grant(who(request), str(data.get("identity") or ""), str(data.get("secret") or ""),
-                                     data.get("duration"), mode=mode))
+                                     data.get("duration"), mode=mode,
+                                     tools=data.get("tools") if mode == "mcp" else None))
 
     @app.post(PREFIX + "/api/grants/{gid}/revoke")
     def revoke(gid: int, request: Request):
@@ -396,6 +402,72 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     async def github_rules(request: Request):
         data = await body(request)
         return ok(rules=broker.github.set_override(who(request), str(data.get("op") or ""), data.get("klass")))
+
+    # ---------- MCP-Dienste (Spec 059) ----------
+
+    def redirect_uri(request: Request, manual: bool) -> str:
+        """Rückruf-Adresse: Adresse dieser Seite (PKB_PUBLIC_URL oder Host der Anfrage) + /broker/oauth/rueckruf."""
+        if manual:
+            return cfg.mcp_manual_redirect
+        if cfg.public_url:
+            return cfg.public_url + CALLBACK
+        host = request.headers.get("host", "").strip().lower()
+        if not HOST.fullmatch(host):
+            raise BrokerError("bad_request", "Adresse der Seite unbekannt (PKB_PUBLIC_URL setzen)")
+        return f"https://{host}{CALLBACK}"
+
+    @app.post(PREFIX + "/api/mcp")
+    async def mcp_create(request: Request):
+        data = await body(request)
+        return ok(service=broker.mcp.create(who(request), data))
+
+    @app.post(PREFIX + "/api/mcp/{name}/connect")
+    async def mcp_connect(name: str, request: Request):
+        data = await body(request)
+        grants = data.get("grants")
+        if grants is not None and not isinstance(grants, list):
+            raise BrokerError("bad_request", "grants: Liste erwartet")
+        return ok(**broker.mcp.start(who(request), name, redirect_uri(request, data.get("manual") is True),
+                                     grants=grants, duration=data.get("duration")))
+
+    @app.post(PREFIX + "/api/mcp/{name}/dismiss")
+    def mcp_dismiss(name: str, request: Request):
+        broker.mcp.dismiss(who(request), name)
+        return ok()
+
+    @app.post(PREFIX + "/api/mcp/{name}/code")
+    async def mcp_code(name: str, request: Request):
+        data = await body(request)
+        try:
+            done = broker.mcp.finish_manual(who(request), name, str(data.get("url") or ""))
+        finally:
+            data.clear()
+        return ok(service=broker.mcp.public(broker.mcp._row(done)))
+
+    @app.post(PREFIX + "/api/mcp/{name}/check")
+    def mcp_check(name: str, request: Request):
+        return ok(service=broker.mcp.check(who(request), name))
+
+    @app.post(PREFIX + "/api/mcp/{name}/disconnect")
+    async def mcp_disconnect(name: str, request: Request):
+        data = await body(request)
+        return ok(**broker.mcp.disconnect(who(request), name, revoke=data.get("revoke", True) is not False))
+
+    @app.get(CALLBACK)
+    def mcp_callback(request: Request, state: str = "", code: str = "", error: str = ""):
+        """Rückruf des Dienstes im Browser des Nutzers. Ein GET, der etwas ändert: geschützt durch das Tor
+        (Zone, Login) und den einmaligen, zufälligen state; mit H1 von außen nur ansehen."""
+        if request.state.zone == "public" and cfg.hardening:
+            return error_page(H1_MESSAGE)
+        try:
+            broker.mcp.finish(who(request), state, code, error)
+        except BrokerError as e:
+            return error_page(e.message)
+        return RedirectResponse(PREFIX + "/?mcp=verbunden#mcp", status_code=303, headers=HEADERS)
+
+    def error_page(message: str) -> RedirectResponse:
+        q = urllib.parse.urlencode({"mcp_fehler": message[:200]})
+        return RedirectResponse(PREFIX + "/?" + q + "#mcp", status_code=303, headers=HEADERS)
 
     @app.post(PREFIX + "/api/lock")
     def lock(request: Request):

@@ -1,6 +1,6 @@
 # 13. Offene Fragen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
 
 ## Entscheidungen, die nur der Nutzer treffen kann
 
@@ -28,6 +28,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 - **Updates nach der GitHub-Umstellung:** Wie bekommt der Update-Befehl Lesezugriff auf private Instanz-Repos, wenn das Token nur noch im Broker liegt?
 - **GitHub-Regeln:** Ab wann lohnt „frei nach grüner CI“ für den Hauptzweig, ab wann eine GitHub App als Token-Quelle?
 - **Architektur-Seite:** Woher kommen „läuft“ und „Freigabe nötig“ aus GitHub?
+- **MCP-Dienste (Spec 059):** Brauchen spätere Dienste Ressourcen, Prompts oder Fortschrittsmeldungen über das Gateway? Kommen Kalender und Mail später über eine eigene OAuth-App, oder bleiben sie bei den Konnektoren des Chat-Kontos?
 
 ## Karten und Geräte
 

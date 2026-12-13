@@ -23,6 +23,7 @@ source "$here/../lib/broker.sh"
 broker_settings
 ROLE_SOCKET="${PKB_ROLE_SOCKET:-$BROKER_RUN/role.sock}"
 INBOX_CMD="${POCKET_BROKER_INBOX_CMD:-/usr/local/bin/pocket-inbox}"
+MAINT_CMD="${POCKET_BROKER_MAINT_CMD:-/usr/local/bin/pocket-maintenance}"
 MAX_FILE=65536
 
 # POCKET_BROKER_ALLOW_USER=1 nur für Tests (Attrappen statt root; gewinnt keine Rechte)
@@ -59,6 +60,12 @@ spool_outbox() {
     if [[ $name == .* ]]; then
       # angefangene Datei des Brokers; nach einer Minute gilt sie als liegengeblieben
       [[ -n $(find "$f" -mmin +1 2>/dev/null) ]] && remove_file "$f"
+      continue
+    fi
+    if [[ $name =~ ^rolle-neustart--([a-z][a-z0-9-]{0,30})$ && -f $f && ! -L $f ]]; then
+      # Spec 059: neue MCP-Freigabe → Rolle neu starten, sobald sie frei ist (eigene Unit, blockiert den Spool nicht)
+      role_restart "${BASH_REMATCH[1]}"
+      remove_file "$f"
       continue
     fi
     if [[ ! -f $f || -L $f || $(stat -c %s "$f") -gt $MAX_FILE ]] \
@@ -109,6 +116,20 @@ spool_outbox() {
     fi
     remove_file "$f"
   done
+}
+
+role_restart() {
+  local role="$1" r known=0
+  for r in $(env_value PKB_ROLES | tr ',' ' '); do [[ $r == "$role" ]] && known=1; done
+  if ((known == 0)); then
+    warn "Spool: Neustart für unbekannte Rolle verworfen: ${role:0:30}"
+    return 0
+  fi
+  if systemd-run --quiet --collect --unit="pocket-role-neustart-$role" "$MAINT_CMD" restart-idle "$role" >/dev/null 2>&1; then
+    log "Spool: Rolle $role wird neu gestartet, sobald sie frei ist (MCP-Dienste)"
+  else
+    log "Spool: Neustart für $role läuft schon oder ließ sich nicht planen"
+  fi
 }
 
 spool_notify() {

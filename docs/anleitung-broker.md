@@ -169,6 +169,10 @@ sudo pocket-update
 
 **Ausschalten:** Zeile leeren, `sudo pocket-update`. Entziehen der Freigabe auf `/broker/` stoppt den Upload sofort.
 
+## 7b. MCP-Dienste Dritter
+
+Dienste mit eigenem MCP-Server (Vorlage: Plaud) verbindet der Broker per OAuth selbst; Tokens bleiben im Tresor, Rollen bekommen nur freigegebene Werkzeuge über `pocket-mcp`. Mit `POCKET_CONCIERGE_MCP_VORSCHLAG` in `pocket-concierge.env` liegt nach `sudo pocket-update` eine offene Anfrage „verbinden“ mit vorbereiteten Freigaben bereit. Schritt für Schritt: [Anleitung MCP-Dienste](anleitung-mcp.md) (Spec 059).
+
 ## 8. Protokoll
 
 Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `github:<login>` von außen, `rolle:<name>`, `dienst:<unit>` wie `dienst:pocket-frame-push`, `admin`, `broker`); ältere Einträge `step-up` stammen aus der Zeit bis 2026-12-01, filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.

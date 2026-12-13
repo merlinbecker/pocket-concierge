@@ -1,6 +1,6 @@
 # 12. Meilensteine
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Pocket Concierge ist in wenigen Tagen gewachsen, weil der Agent sich seit dem ersten Meilenstein selbst weiterbaut. Die Meilensteine folgen der Vision; was sie im Einzelnen umfassen, steht in den Specs ([Übersicht](../../specs/README.md)).
 
@@ -20,7 +20,7 @@ Web und R1 sind seit dem 02.12. reine Tile-Setzer wie der Playdate. Nach dem Pla
 
 ## Offen
 
-Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, der Bild-Abruf durch den Rahmen über den PikPakFeeder, alle Geräte über den Kartenverteiler, der gemeinsame Eingang auf dem Standardport. Die Härtung H1 braucht vorher die nicht fälschbare Tailnet-Zone. Playdate und R1 müssen sich auf echter Hardware beweisen. Nicht gebaut sind ein eigener Lagebild-Subagent, die Anbindung fremder MCP-Server über den Broker und der Status aus GitHub auf der Architektur-Seite.
+Viel Gebautes wartet auf einen Schalter des Nutzers: GitHub über den Broker, der Bild-Abruf durch den Rahmen über den PikPakFeeder, alle Geräte über den Kartenverteiler, der gemeinsame Eingang auf dem Standardport. Die Härtung H1 braucht vorher die nicht fälschbare Tailnet-Zone. Playdate und R1 müssen sich auf echter Hardware beweisen. Nicht gebaut sind ein eigener Lagebild-Subagent und der Status aus GitHub auf der Architektur-Seite. Die Anbindung fremder MCP-Server über den Broker ist seit dem 13.12. gebaut (Spec 059); es fehlen Einspielen und die erste Verbindung durch den Nutzer.
 
 ```plantuml
 @startuml

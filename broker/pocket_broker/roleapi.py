@@ -19,6 +19,9 @@ Jede Verbindung beantwortet genau eine Anfrage. Endpunkte (contracts/role-api.md
     GET  /v1/github/requests/<id>   Zustand, ``?wait=<s>`` wartet höchstens 60 s
     POST /v1/github/requests/<id>/purpose   {"purpose"} Zweck nachreichen
     POST /v1/github/probe           {"ok", "detail"} Ergebnis von pocket-github probe
+    GET  /v1/mcp                    Spec 059: eigene MCP-Dienste mit Werkzeugen (root: ``?rolle=<name>``)
+    POST /v1/mcp/<dienst>           Spec 059: eine JSON-RPC-Nachricht; Kopfzeile X-PKB-MCP-Session hin und zurück;
+                                    200 mit JSON-RPC-Antwort (auch Fehler) oder 202 ohne Body
 
 Fehler: JSON ``{"error": code, "message": text}`` mit Kopfzeile ``X-PKB-Error``.
 """
@@ -159,6 +162,8 @@ class RoleHandler(BaseHTTPRequestHandler):
             return self._json(200, b.priv.get(who.identity, int(rid)))
         if path.startswith("/v1/github/"):
             return self._github(who, path)
+        if path == "/v1/mcp" or path.startswith("/v1/mcp/"):
+            return self._mcp(who, path)
         if self.command == "POST" and path == "/v1/admin/lock":
             self._body(MAX_JSON)     # Body erst lesen: sonst bricht der Client beim Senden ab (Broken pipe)
             if who.uid != 0:
@@ -201,6 +206,30 @@ class RoleHandler(BaseHTTPRequestHandler):
                 data = self._json_body()
                 return self._json(200, gh.set_purpose(who.identity, rid, str(data.get("purpose") or "")))
         raise BrokerError("not_found", "unbekannter Endpunkt")
+
+    def _mcp(self, who: peerlib.Peer, path: str) -> None:
+        """Spec 059: MCP-Gateway. Die Rolle erkennt der Broker am Socket; Angaben des Aufrufers zählen nicht."""
+        from .mcp import MAX_REQUEST
+        from .config import ROLE_NAME
+        mcp = self.broker.mcp
+        if self.command == "GET" and path == "/v1/mcp":
+            query = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            identity = who.identity
+            role = (query.get("rolle") or [""])[0]
+            if role:
+                # pocket-update (root) richtet .mcp.json für jede Rolle ein; nur root darf fremde Rollen abfragen
+                if who.uid != 0 or not ROLE_NAME.fullmatch(role):
+                    raise BrokerError("forbidden", "?rolle= nur für root")
+                identity = f"rolle:{role}"
+            return self._json(200, {"identity": identity, "services": mcp.allowed(identity)})
+        name = path[len("/v1/mcp/"):]
+        if self.command != "POST" or not name or "/" in name or len(name) > 63:
+            raise BrokerError("not_found", "unbekannter Endpunkt")
+        raw = self._body(MAX_REQUEST)
+        sid = self.headers.get("X-PKB-MCP-Session", "")[:64]
+        status, body, sid = mcp.handle(who.identity, name, raw, sid)
+        headers = {"X-PKB-MCP-Session": sid} if sid else {}
+        self._send(status, body, headers)
 
     def _http(self, who: peerlib.Peer) -> None:
         name = self.headers.get("X-PKB-Secret", "")

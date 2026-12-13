@@ -8,6 +8,7 @@
 #   pocket-maintenance run                Update und Neustarts (Timer, als root)
 #   pocket-maintenance reboot             Reboot, falls nötig (Timer, als root)
 #   pocket-maintenance nightly            Nachtwartung an den Concierge (Timer)
+#   pocket-maintenance restart-idle <rolle>…   Rollen neu starten, sobald sie frei sind (Spec 059, als root)
 #
 # <bis>: alles, was `date -d` versteht, z. B. 2026-12-03, "2026-12-03 18:00",
 # "+3 days", "tomorrow 20:00". Eine reine Uhrzeit (08:00) meint ihr nächstes Vorkommen.
@@ -34,7 +35,7 @@ log() { printf '[pocket-maintenance] %s\n' "$*"; }
 die() { printf '[pocket-maintenance] %s\n' "$*" >&2; exit "${2:-1}"; }
 now() { date +%s; }
 fmt() { date -d "@$1" '+%F %H:%M'; }
-usage() { sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 # Befehl als Pocket-Benutzer (direkt, wenn wir es schon sind).
 as_user() {
@@ -224,6 +225,40 @@ run_reboot() {
   done
 }
 
+# Spec 059: Rollen neu starten, sobald sie frei sind (neue MCP-Dienste wirken erst nach dem Start).
+# Läuft als eigene Unit (systemd-run aus dem Spool des Brokers); wartet wie die Nachtwartung höchstens RETRIES × DELAY.
+restart_idle() {
+  local pending=() left role attempt=0
+  for role in "$@"; do
+    [[ $role =~ ^[a-z][a-z0-9-]{0,30}$ && " $ROLES " == *" $role "* ]] || die "Rolle unbekannt: ${role:0:30}" 2
+    pending+=("$role")
+  done
+  ((${#pending[@]})) || die "Aufruf: pocket-maintenance restart-idle <rolle>…" 2
+  while ((${#pending[@]})); do
+    left=()
+    for role in "${pending[@]}"; do
+      if ! role_active "$role"; then
+        log "$role: läuft nicht, übernimmt den neuen Stand beim nächsten Start"
+      elif role_busy "$role"; then
+        left+=("$role")
+      else
+        log "$role: Neustart (neue MCP-Dienste)"
+        systemctl restart "pocket-role@$role.service" || log "$role: Neustart fehlgeschlagen"
+      fi
+    done
+    pending=("${left[@]}")
+    ((${#pending[@]})) || break
+    if (( attempt >= RETRIES )); then
+      log "Noch beschäftigt, kein Neustart: ${pending[*]} (übernimmt den neuen Stand beim nächsten Start)"
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    log "Beschäftigt: ${pending[*]}; neuer Versuch in ${DELAY}s ($attempt/$RETRIES)"
+    sleep "$DELAY"
+  done
+  return 0
+}
+
 # Nachtwartung (Spec 001); entfällt bei Quota-Pause oder Sparbetrieb, Budget prüft pocket-quota tick (Spec 003).
 run_nightly() {
   [[ -d $USER_HOME/roles/concierge/inbox ]] || { log "Keine Concierge-Inbox, übersprungen"; return 0; }
@@ -249,6 +284,7 @@ case "${1:-}" in
   run) run_maintenance ;;
   reboot) run_reboot ;;
   nightly) run_nightly ;;
+  restart-idle) shift; restart_idle "$@" ;;
   -h|--help|"") usage ;;
   *) echo "Unbekannter Befehl: $1" >&2; usage ;;
 esac

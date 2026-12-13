@@ -90,7 +90,8 @@ function render() {
 
   const gr = $("grants").tBodies[0]; gr.textContent = "";
   state.grants.forEach((g) => {
-    const tr = el("tr"); [g.id, g.identity, g.secret, g.mode === "use" ? "benutzen" : "ausliefern", g.expires ? fmt(g.expires) : "bis Widerruf"].forEach((t) => tr.appendChild(el("td", String(t))));
+    const art = g.mode === "use" ? "benutzen" : g.mode === "mcp" ? "MCP: " + JSON.parse(g.tools || "[]").join(", ") : "ausliefern";
+    const tr = el("tr"); [g.id, g.identity, g.secret, art, g.expires ? fmt(g.expires) : "bis Widerruf"].forEach((t) => tr.appendChild(el("td", String(t))));
     const td = el("td");
     td.appendChild(button("Entziehen", "danger", action(() => call("grants/" + g.id + "/revoke", {}), "Entzogen.")));
     const sel = durationSelect(el("select")); td.appendChild(sel);
@@ -102,13 +103,13 @@ function render() {
   const gs = $("grant-secret"); gs.textContent = "";
   state.secrets.forEach((s) => {
     const target = s.kind === "http" ? s.methods.join(",") + " " + s.base_url + " " + s.paths.join(" ")
-      : s.kind === "github" ? "nur im Broker (Bereich GitHub)" : "Dienst " + s.service + " / " + s.credential + " (" + s.fields.join(", ") + ")";
-    const tr = el("tr"); [s.name, { http: "HTTP-Zugang", github: "GitHub-Zugang" }[s.kind] || "Dienst-Zugang", target, (s.hint ? s.hint + ", " : "") + "geändert " + fmt(s.updated)].forEach((t) => tr.appendChild(el("td", t)));
+      : s.kind === "github" ? "nur im Broker (Bereich GitHub)" : s.kind === "mcp" ? s.base_url + " (Bereich MCP-Dienste)" : "Dienst " + s.service + " / " + s.credential + " (" + s.fields.join(", ") + ")";
+    const tr = el("tr"); [s.name, { http: "HTTP-Zugang", github: "GitHub-Zugang", mcp: "MCP-Dienst" }[s.kind] || "Dienst-Zugang", target, (s.hint ? s.hint + ", " : "") + "geändert " + fmt(s.updated)].forEach((t) => tr.appendChild(el("td", t)));
     const td = el("td");
     if (s.kind === "http") td.appendChild(button("Bearbeiten", "small", () => httpEdit(s)));
     td.appendChild(button("Löschen", "danger", action(async () => { if (confirm("Geheimnis " + s.name + " löschen? Freigaben verfallen.")) await call("secrets/" + encodeURIComponent(s.name) + "/delete", {}); }, "Gelöscht.")));
     tr.appendChild(td); se.appendChild(tr);
-    const o = el("option", s.name); o.value = s.name; gs.appendChild(o);
+    if (s.kind !== "mcp") { const o = el("option", s.name); o.value = s.name; gs.appendChild(o); }   // MCP: eigene Freigabe mit Werkzeugen
   });
 
   const dl = $("identities"); dl.textContent = "";
@@ -119,6 +120,7 @@ function render() {
   renderPriv();
   renderWebAccounts();
   if (window.renderGitHub) window.renderGitHub();
+  if (window.renderMcp) window.renderMcp();
 }
 
 // ---------- GitHub-Konten der Webseite (Spec 017) ----------

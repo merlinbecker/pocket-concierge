@@ -35,7 +35,13 @@ class Config:
     rate_per_minute: int = 60
     max_open_requests: int = 10
     request_ttl_days: int = 7
-    audit_days: int = 90
+    audit_days: int = 90               # Aufbewahrung des Protokolls (PKB_AUDIT_DAYS, Vorgabe 90; gilt auch für MCP)
+    mcp_max_response: int = 20 * 1024 * 1024   # Spec 059: Grenze je MCP-Antwort (PKB_MCP_MAX_MB)
+    mcp_timeout: float = 120.0         # Spec 059: Zeitgrenze je MCP-Aufruf beim Dienst (PKB_MCP_TIMEOUT)
+    mcp_rate_per_minute: int = 120     # Spec 059: Aufrufe je Rolle und Dienst und Minute
+    public_url: str = ""               # Spec 059: Adresse der Broker-Seite für den OAuth-Rückruf (sonst aus Host)
+    mcp_manual_redirect: str = "http://localhost:8199/callback"   # Spec 059: Rückfall „Anmeldung über localhost“
+    mcp_proposals: str = ""            # Spec 059: offene Anfragen „MCP-Dienst verbinden“ (PKB_MCP_VORSCHLAG)
     hardening: bool = False            # Härtung H1 (Spec 016): privilegierte Aktionen, Einrichtung nur mit Code
     priv_socket: str = "/run/pocket-privd/privd.sock"
     web_peer: str = ""                 # mit H1: nur Verbindungen aus dieser Identität am Web-Socket
@@ -95,7 +101,20 @@ class Config:
                 upstream = {str(k): str(v) for k, v in json.loads(env["PKB_GITHUB_UPSTREAM"]).items()}
             except (ValueError, AttributeError):
                 upstream = {}
+        def number(name, default, low, high):
+            try:
+                v = int(env.get(name, "") or default)
+            except ValueError:
+                return default
+            return v if low <= v <= high else default
+
         return cls(
+            audit_days=number("PKB_AUDIT_DAYS", 90, 7, 3650),
+            mcp_max_response=number("PKB_MCP_MAX_MB", 20, 1, 200) * 1024 * 1024,
+            mcp_timeout=float(number("PKB_MCP_TIMEOUT", 120, 5, 900)),
+            public_url=(env.get("PKB_PUBLIC_URL", "") or "").strip().rstrip("/"),
+            mcp_proposals=(env.get("PKB_MCP_VORSCHLAG", "") or "").strip(),
+            mcp_manual_redirect=(env.get("PKB_MCP_MANUAL_REDIRECT", "") or "http://localhost:8199/callback").strip(),
             github=flag("PKB_GITHUB", "1"),
             git_port=git_port if 1024 <= git_port <= 65535 else 7380,
             github_upstream=upstream,

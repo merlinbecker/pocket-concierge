@@ -1,6 +1,6 @@
 # 5. Bausteinsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Pocket Concierge besteht aus einer Handvoll kleiner Dienste auf einem Server. Jeder hält genau einen Zustand und hat eine Verantwortung. Sie sprechen über lokale Sockets miteinander, an denen der Empfänger nachprüft, welcher Prozess anfragt. Der Kontext mit Nutzer, Geräten und fremden Diensten steht in [Kapitel 3](03-kontextabgrenzung.md).
 
@@ -147,6 +147,32 @@ Der Agent läuft als mehrere Rollen, jede eine eigene Claude-Code-Sitzung mit ei
 Der Broker ist die einzige Stelle, die Geheimnisse benutzen darf. Er läuft unter eigener Kennung vor dem Tresor OpenBao, der nur über einen lokalen Socket erreichbar ist und nach jedem Neustart versiegelt. Rollen und Dienste stellen Anfragen über einen Socket; der Broker erkennt sie am Prozess, prüft die Freigabe, setzt den Schlüssel ein und führt die Anfrage stellvertretend aus. Jede Entscheidung landet in einem Protokoll mit Hash-Kette.
 
 Für GitHub hat der Broker zwei eigene Eingänge, einen für das GitHub-Werkzeug und einen für Git. Beide ordnen jeden Aufruf einer Regel zu – lesen, arbeiten oder nur mit Freigabe – und setzen das Token erst nach der Prüfung ein. Ein Push landet zunächst in einer Quarantäne neben einem Spiegel und geht erst weiter, wenn er die Regeln erfüllt.
+
+### MCP-Gateway (im Broker)
+
+Dienste Dritter mit eigenem MCP-Server (Vorlage: ein Diktiergerät-Dienst) hängen nicht direkt an den Rollen, sondern am Broker (Spec 059). Der Broker meldet sich per OAuth selbst beim Dienst an und hält Registrierung und Tokens im Tresor. Rollen starten über ihre `.mcp.json` die kleine Brücke `pocket-mcp`, die jede Nachricht über den Rollen-Socket an den Broker reicht. Dort entscheidet die Freigabe der Rolle, welche Werkzeuge sie sieht und rufen darf.
+
+```plantuml
+@startuml
+!include C4_Component.puml
+!include stil.puml
+Person(n, "Nutzer", "meldet sich einmal je Dienst an, gibt Werkzeuge frei")
+Container_Boundary(s, "Server") {
+  Component(ro, "Rolle", "Claude Code", ".mcp.json: pocket-mcp <dienst>")
+  Component(bz, "pocket-mcp", "stdio-Brücke", "ohne Geheimnis, nur Standardbibliothek")
+  Component(gw, "MCP-Gateway", "im Rechte-Broker", "Rolle erkennen, Werkzeuge filtern, Token einsetzen und erneuern, protokollieren")
+  ComponentDb(ob, "Tresor", "OpenBao", "Registrierung, Access- und Refresh-Token")
+}
+System_Ext(d, "MCP-Dienst", "OAuth, Streamable HTTP")
+Rel_D(ro, bz, "stdio")
+Rel_D(bz, gw, "Unix-Socket")
+Rel_R(gw, ob, "")
+Rel_D(gw, d, "HTTPS mit Bearer")
+Rel(n, gw, "/broker/: verbinden, freigeben")
+@enduml
+```
+
+Das Bild zeigt, warum das Token nie bei der Rolle ankommt: Zwischen Rolle und Dienst liegt immer der Broker, und die Brücke kennt nur den Namen des Dienstes. Werkzeuge stehen als Positivliste in der Freigabe; `login` und `logout` sind fest gesperrt, Ressourcen und Prompts ebenso.
 
 ### Ablage für Dateien
 

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS requests (
 CREATE INDEX IF NOT EXISTS requests_state ON requests (state);
 CREATE TABLE IF NOT EXISTS grants (
   id INTEGER PRIMARY KEY AUTOINCREMENT, identity TEXT NOT NULL, secret TEXT NOT NULL, mode TEXT NOT NULL,
-  created REAL, expires REAL, state TEXT NOT NULL, request_id INTEGER, ended REAL);
+  created REAL, expires REAL, state TEXT NOT NULL, request_id INTEGER, ended REAL, tools TEXT);
 CREATE INDEX IF NOT EXISTS grants_lookup ON grants (identity, secret, state);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS web_accounts (
@@ -80,6 +80,10 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA secure_delete=ON")
         self.db.executescript(SCHEMA)
+        # Spec 059: Werkzeugliste je Freigabe (MCP); ältere Datenbanken bekommen die Spalte nachträglich
+        cols = {r[1] for r in self.db.execute("PRAGMA table_info(grants)").fetchall()}
+        if "tools" not in cols:
+            self.db.execute("ALTER TABLE grants ADD COLUMN tools TEXT")
 
     # ---------- Hilfen ----------
 

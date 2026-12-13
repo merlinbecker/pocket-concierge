@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -42,6 +42,8 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 **8. Dienste mit sensiblen Daten laufen unter der Agenten-Kennung.** pocket-server, Kartenverteiler und Eingangs-Queue teilen sich die Kennung der Rollen. Rollen könnten deshalb Sitzungen fälschen und vertrauliche Karten lesen. Eigene Kennungen für diese Dienste sind offen ([Kapitel 13](13-offene-fragen.md)).
 
 **9. Die Tilemap ist auf dem Playdate noch nicht in der Hand erprobt.** Server, Rahmenbild und Playdate-App sind auf die Tilemap umgestellt, aber ob der Playdate die große Bildtabelle flüssig setzt und die Antwortköpfe des Servers zuverlässig liest, zeigt erst ein Test am echten Gerät. Bis dahin hält der Playdate seinen alten Zeichenweg als Rückfall, und die Formatweiche je Anfrage lässt alte Builds unverändert weiterlaufen. Das Layout des Rahmens hat sich mit dem Raster sichtbar verändert; ob es am echten Rahmen gut lesbar ist, prüft der Nutzer.
+
+**10. MCP-Dienste Dritter ändern sich oder sperren eigene Clients.** Der erste Dienst bietet die Registrierung offen an, seine Bedingungen für eigene Clients sind aber nicht gefunden; Werkzeuge und Schema können sich ändern. Folge wären Ausfälle, keine Rechteausweitung: Unbekannte Werkzeuge sind gesperrt, und die Seite zeigt „neu verbinden“, wenn die Tokens nicht mehr gelten. Die Daten laufen beim Dienst ohnehin über dessen Server, egal welcher Client fragt.
 
 ## Technische Schulden
 

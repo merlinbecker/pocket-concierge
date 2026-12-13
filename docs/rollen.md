@@ -306,6 +306,7 @@ pocket-secret http <name> PUT '/api/…/{attribut}' --data-file datei --header '
 - Nach jedem Neustart ist der Tresor versiegelt. Der Broker meldet das einmal an den Concierge; der Concierge schickt dem Nutzer eine Karte „Broker entsperren“.
 - Dienste des Servers (z. B. pocket-server für die GitHub-Anmeldung) können Zugangsdaten als Datei bekommen, die nur der Dienst lesen kann; an Rollen geht nie Klartext.
 - Dienste des Servers mit eigener Unit nutzen `pocket-secret` unter eigener Identität `dienst:<unit>`, z. B. der Bilderrahmen-Upload `dienst:pocket-frame-push` (Spec 020, `POCKET_CONCIERGE_FRAME_PUSH`, Standard aus; [Anleitung](anleitung-broker.md), Abschnitt 7). Eine Freigabe für eine Rolle gilt nicht für den Dienst und umgekehrt.
+- MCP-Dienste Dritter (z. B. ein Diktiergerät-Dienst) verbindet der Broker selbst ([Spec 059](../specs/059-mcp-gateway/spec.md), [Anleitung](anleitung-mcp.md)). Rollen bekommen nur freigegebene Werkzeuge über `pocket-mcp <dienst>` (stdio-Brücke); `pocket-mcp einrichten` trägt sie beim Start der Rolle in `.mcp.json` ein, `pocket-mcp liste` zeigt sie. Nach einer neuen Freigabe startet die Rolle neu, sobald sie frei ist.
 - Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo`: Der Broker schützt vor Versehen und Prompt-Injection, nicht vor einer Rolle mit Shell.
 
 ## Ablage für Dateien

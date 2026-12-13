@@ -36,4 +36,7 @@ details { margin: .6rem 0; } summary { cursor: pointer; color: var(--accent); }
 .priv-card .row select { width: auto; }
 .badge { display: inline-block; padding: 0 .4rem; border: 1px solid var(--accent); border-radius: 3px; font-size: .82rem; margin-right: .3rem; }
 .badge.raw { border-color: var(--warn); color: var(--warn); font-weight: 600; }
+.proposal { border: 2px solid var(--accent); background: #fff; padding: .6rem; margin: .6rem 0; }
+.proposal .row { align-items: center; flex-wrap: wrap; } .proposal .row select { width: auto; }
 .mono { font-family: ui-monospace, monospace; font-size: .85rem; }
+.row.wrap { flex-wrap: wrap; } .row.wrap label { margin: 0 .6rem 0 0; }
