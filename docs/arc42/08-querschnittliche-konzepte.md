@@ -148,6 +148,8 @@ Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimm
 
 **MCP-Dienste Dritter sind ebenfalls eine Fähigkeit** (Spec 059): Der Broker verbindet sie per OAuth selbst, Registrierung und Tokens liegen nur im Tresor, und er pflegt die Tokens (Erneuerung vor Ablauf und nach Ablehnung, rotierte Refresh-Token sofort gesichert). Rollen bekommen je Freigabe eine Positivliste von Werkzeugen; was neu beim Dienst auftaucht, bleibt gesperrt, bis der Nutzer es freigibt. Welche Rollen was bekommen sollen, kann der Nutzer in der Konfiguration des Servers vorgeben; daraus entsteht eine offene Anfrage, die er mit dem Verbinden in einem Schritt bestätigt. Das Protokoll hält jeden Aufruf fest, aber nie Inhalte oder Tokens, und wird wie alle Einträge nach 90 Tagen gekürzt.
 
+**Rückrufe fremder Dienste** passen nicht zum Strict-Cookie der Frontdoor (Spec 060). Der Rücksprung von der Seite des Dienstes ist seitenfremd, das Cookie fehlt. Nur für den Rückrufpfad des Brokers antwortet die Frontdoor deshalb mit einer Zwischenseite, die auf derselben Herkunft zur selben Adresse weiterleitet. Dann kommt das Cookie mit. Für alle anderen Seiten bleibt Strict voll wirksam, und den Rückruf selbst schützen `state` und PKCE.
+
 **Dateien** tauschen Nutzer und Rollen über eine gemeinsame Ablage aus (Spec 058), nicht über den Broker. Die Seite dazu öffnet nur der Eigentümer, auch wenn ein Gast die Web-Oberfläche sehen darf; verändernde Aufrufe brauchen dasselbe Token gegen fremde Seiten wie alle anderen. Pfade werden Teil für Teil geprüft, Verknüpfungen und versteckte Dateien gibt es für die Seite nicht, und jeder Upload, Download und jedes Löschen steht ohne Inhalte im Journal.
 
 

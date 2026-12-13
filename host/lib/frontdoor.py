@@ -347,9 +347,13 @@ def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_s
         "proxy_set_header X-Original-URI $request_uri;",
         "proxy_set_header X-PDC-Site $pdc_site;",
         "proxy_set_header X-PDC-Site-Zone $pdc_site_zone;"] + forward(zone))
+    # Ohne Sitzung entscheidet pocket-server (Spec 060): Rückruf von fremder Seite → Zwischenseite gleicher Herkunft,
+    # Navigation → /login?next=<Adresse samt Query, kodiert>, sonst 401
     out += block("location @pdc_login", [
-        "default_type text/plain;", 'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
-        "if ($pdc_navigate) { return 302 /login?next=$request_uri; }", 'return 401 "Anmeldung noetig\\n";'])
+        'add_header Cache-Control "no-store" always;'] + security(zone, False) + [
+        "rewrite ^ /auth/weiter? break;", f"proxy_pass {server};", "proxy_pass_request_body off;",
+        'proxy_set_header Content-Length "";', "proxy_set_header X-Original-URI $request_uri;"] + forward(zone)
+        + HIDE)
     out += ["    # nie über die Frontdoor"]
     out += block("location ~ /\\.", ["return 404;"])
     out += block("location ^~ /internal/", ["return 404;"])
@@ -459,8 +463,6 @@ def render(sites: list[Site], a) -> str:
         "  log_format pdc '$time_iso8601 $pdc_zone \"$request_method $uri\" $status $body_bytes_sent';",
         f"  access_log {access};",
         "  map $http_upgrade $pdc_connection { default upgrade; '' close; }",
-        "  # Navigation (Seite im Browser) → Weiterleitung zur Anmeldung, sonst 401",
-        "  map \"$request_method:$http_accept\" $pdc_navigate { default 0; \"~^(GET|HEAD):.*text/html\" 1; }",
         "  # Statische Seiten sind privat: nie in gemeinsame Zwischenspeicher, index.html gar nicht speichern",
         "  map $uri $pdc_static_cache { default \"private, no-cache\"; \"~(^|/)index\\.html$\" \"no-store\"; \"~/$\" \"no-store\"; }",
         "  # Sitzungs-Cookies der Frontdoor (__Host-pdc-*) nie an lokale Dienste",

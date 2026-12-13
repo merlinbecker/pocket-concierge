@@ -32,7 +32,8 @@ from urllib.parse import unquote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response,
+                               StreamingResponse)
 from starlette.requests import cookie_parser
 
 import cards as cardlib
@@ -216,9 +217,10 @@ WEB_FILES = {
     "/login": "login.html", "/auth/login.js": "login.js",
     "/auth/style.css": "style.css", "/auth/home.js": "home.js",
 }
-WEB_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/login", "/auth/check"}
+WEB_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/login", "/auth/check", "/auth/weiter"}
 # Öffentlich ohne GitHub-Zugangsdaten: nur die Anmeldeseite („nicht eingerichtet“) und ihre Teile, sonst 404
-PUBLIC_CLOSED_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/methods", "/auth/check"}
+PUBLIC_CLOSED_OPEN = {"/login", "/auth/login.js", "/auth/style.css", "/auth/methods", "/auth/check",
+                      "/auth/weiter"}
 WEB_PAGES = {"/", UI, UI + "index.html", UI + "dateien/"}   # ohne Sitzung: Weiterleitung zur Anmeldung
 # Alte Pfade (Spec 007/008/010) → neue (Spec 011); /web/… nach Präfix, siehe legacy_target()
 LEGACY = {UI + "dateien": UI + "dateien/", "/index.html": UI, "/login.html": "/login", "/app.js": UI + "app.js", "/render.js": UI + "render.js",
@@ -1637,24 +1639,56 @@ def web_session(request: Request):
 
 # ---------- Web-UI: Anmeldung über GitHub (Spec 015) ----------
 
+NEXT_MAX = 2048   # Spec 060: Rückruf-Adressen tragen code und state im Query-String
+
+
 def safe_next(value: str | None) -> str:
     """Rücksprungziel nur auf eigene Pfade (kein offener Redirect), sonst „/“."""
     v = value or ""
-    if (len(v) > 512 or not v.startswith("/") or v.startswith("//") or "\\" in v
+    if (len(v) > NEXT_MAX or not v.startswith("/") or v.startswith("//") or "\\" in v
             or any(ch.isspace() or not ch.isprintable() for ch in v)
             or v.startswith(("/login", "/auth/"))):
         return "/"
     return v
 
 
-def continue_page(target: str) -> str:
+def continue_page(target: str, title: str = "Angemeldet") -> str:
     """Weiter nach der Anmeldung. Eine eigene Seite statt 302: Nach der Kette von github.com aus gilt die
     Navigation als seitenfremd, und das Sitzungs-Cookie (SameSite=Strict) käme bei einem direkten
     Redirect noch nicht mit. Die Weiterleitung von dieser Seite aus ist gleiche Herkunft."""
     t = html.escape(target, quote=True)
     return ('<!doctype html>\n<html lang="de">\n<head>\n  <meta charset="utf-8">\n'
-            f'  <meta http-equiv="refresh" content="0;url={t}">\n  <title>Angemeldet</title>\n'
-            f'</head>\n<body>\n  <p>Angemeldet. <a href="{t}">Weiter</a></p>\n</body>\n</html>\n')
+            f'  <meta http-equiv="refresh" content="0;url={t}">\n  <title>{title}</title>\n'
+            f'</head>\n<body>\n  <p>{title}. <a href="{t}">Weiter</a></p>\n</body>\n</html>\n')
+
+
+# Spec 060: Rückrufe fremder Anmeldedienste (OAuth) an Seiten hinter der Frontdoor. Sie kommen als seitenfremde
+# Navigation, das Strict-Cookie fehlt. Nur für diese Pfade gibt es den Zwischenschritt über die eigene Herkunft;
+# andere seitenfremde Aufrufe gehen wie bisher zur Anmeldung (Strict bleibt dort wirksam).
+RELAY_PATHS = ("/broker/oauth/rueckruf",)
+
+
+def is_navigation(request: Request) -> bool:
+    """Navigation (Seite im Browser): GET/HEAD mit text/html im Accept, sonst gilt 401 statt Weiterleitung."""
+    return request.method in ("GET", "HEAD") and "text/html" in (request.headers.get("accept") or "")
+
+
+@app.api_route("/auth/weiter", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+def auth_continue(request: Request):
+    """Ziel von @pdc_login der Frontdoor (Spec 060), wenn /auth/check 401 meldet (keine Sitzung im Cookie).
+
+    Seitenfremde Navigation auf einen Rückrufpfad (RELAY_PATHS): Seite, die auf derselben Herkunft zur selben
+    Adresse samt Query weiterleitet, dann kommt das Strict-Cookie mit. Sonst Navigation → /login?next=<Adresse mit
+    Query, kodiert>, alles andere 401. Die Adresse setzt nginx (X-Original-URI), safe_next prüft sie."""
+    nocache = {"Cache-Control": "no-store"}
+    if not is_navigation(request):
+        return PlainTextResponse("Anmeldung noetig\n", status_code=401, headers=nocache)
+    target = safe_next(request.headers.get("x-original-uri"))
+    cross = (request.headers.get("sec-fetch-site") or "").lower() == "cross-site"
+    if cross and target.split("?", 1)[0] in RELAY_PATHS:
+        return HTMLResponse(continue_page(target, "Weiter"), headers=nocache)
+    nxt = "" if target == "/" else "?" + urlencode({"next": target})
+    return RedirectResponse(f"/login{nxt}", status_code=302, headers=nocache)
 
 
 def login_redirect(reason: str) -> RedirectResponse:
