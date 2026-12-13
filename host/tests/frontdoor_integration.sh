@@ -132,7 +132,18 @@ PY
 
 # --- ohne Sitzung ----------------------------------------------------------------------
 loc="$(pub /testseite/ -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html,*/*')"
-has "öffentlich ohne Sitzung: Navigation → Anmeldung" "$loc" "302 http://127.0.0.1:$FPP/login?next=/testseite/"
+has "öffentlich ohne Sitzung: Navigation → Anmeldung" "$loc" "302 http://127.0.0.1:$FPP/login?next=%2Ftestseite%2F"
+# Spec 060: Rückruf eines fremden Anmeldedienstes (seitenfremd, Strict-Cookie fehlt) → Zwischenseite gleicher Herkunft
+rr='/broker/oauth/rueckruf?code=abc&state=xyz'
+relay="$(pub "$rr" -H 'Accept: text/html' -H 'Sec-Fetch-Site: cross-site' -H 'Sec-Fetch-Mode: navigate' -w '\n%{http_code}')"
+has "öffentlich: seitenfremder Rückruf → Zwischenseite" "$relay" 'content="0;url=/broker/oauth/rueckruf?code=abc&amp;state=xyz"'
+has "öffentlich: seitenfremder Rückruf → 200" "$relay" $'\n200'
+loc="$(pub "$rr" -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html' -H 'Sec-Fetch-Site: same-origin')"
+has "öffentlich: Rückruf gleicher Herkunft ohne Sitzung → Anmeldung mit Query" "$loc" \
+  "302 http://127.0.0.1:$FPP/login?next=%2Fbroker%2Foauth%2Frueckruf%3Fcode%3Dabc%26state%3Dxyz"
+loc="$(pub /testseite/ -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Accept: text/html' -H 'Sec-Fetch-Site: cross-site')"
+has "öffentlich: seitenfremd auf andere Seite → Anmeldung" "$loc" "302 http://127.0.0.1:$FPP/login?next=%2Ftestseite%2F"
+expect "öffentlich ohne Sitzung: POST → 401" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}' -X POST -H 'Accept: text/html' --data x)" 401
 expect "öffentlich ohne Sitzung: Abruf → 401" "$(pub /testseite/ -o /dev/null -w '%{http_code}')" 401
 expect "öffentlich ohne Sitzung: /concierge/api → 401" "$(pub /concierge/api/inbox -o /dev/null -w '%{http_code}')" 401
 expect "/login offen" "$(pub /login -o /dev/null -w '%{http_code}')" 200

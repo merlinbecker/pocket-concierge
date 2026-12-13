@@ -180,7 +180,7 @@ def test_login_tailnet_separate_cookie(gh_server, github):
 
 
 @pytest.mark.parametrize("nxt", ["//evil.example/x", "https://evil.example/", "/\\evil.example", "/login?x=1",
-                                 "/auth/github/start", "/ leer", "/a\tb", "x", "/" + "a" * 600])
+                                 "/auth/github/start", "/ leer", "/a\tb", "x", "/" + "a" * 2100])
 def test_next_only_own_paths(gh_server, github, nxt):
     main, _ = gh_server()
     c = public_client(main)
@@ -511,3 +511,80 @@ def test_github_endpoints_not_on_local_entrance(gh_server, github):
     main, _ = gh_server(PDC_ALLOW_LOCAL="1")
     c = local_client(main)
     assert c.get("/auth/github/start", follow_redirects=False).status_code == 404
+
+
+# ---------- Spec 060: Rückruf fremder Anmeldedienste ohne Strict-Cookie ----------
+
+RUECKRUF = "/broker/oauth/rueckruf?code=" + "c" * 900 + "&state=s0-_.~"
+NAV = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "Sec-Fetch-Mode": "navigate"}
+
+
+def weiter(c, uri, site=None, method="GET", accept=True):
+    """Wie @pdc_login der Frontdoor: /auth/check meldete 401, nginx reicht die Adresse als X-Original-URI weiter."""
+    headers = dict(NAV) if accept else {}
+    headers["X-Original-URI"] = uri
+    if site:
+        headers["Sec-Fetch-Site"] = site
+    return c.request(method, "/auth/weiter", headers=headers, follow_redirects=False)
+
+
+def test_cross_site_callback_gets_same_origin_page(gh_server, github):
+    """Rücksprung vom Dienst: Zwischenseite auf derselben Herkunft zur selben Adresse samt Query (ohne 302)."""
+    main, _ = gh_server()
+    for c in (public_client(main), tailnet_client(main)):
+        r = weiter(c, RUECKRUF, "cross-site")
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+        url = RUECKRUF.replace("&", "&amp;")
+        assert f'content="0;url={url}"' in r.text and f'href="{url}"' in r.text
+
+
+def test_same_origin_without_session_keeps_query_for_login(gh_server, github):
+    """Nach der Zwischenseite ohne Sitzung (abgelaufen): Anmeldung, next kodiert samt code und state."""
+    main, _ = gh_server()
+    c = public_client(main)
+    r = weiter(c, RUECKRUF, "same-origin")
+    assert r.status_code == 302
+    loc = r.headers["location"]
+    assert loc.startswith("/login?next=%2Fbroker%2Foauth%2Frueckruf%3Fcode%3Dccc") and "%26state%3Ds0-_.~" in loc
+    nxt = parse_qs(urlsplit(loc).query)["next"][0]
+    assert nxt == RUECKRUF
+    # … und nach dem Login über GitHub zurück zur vollständigen Adresse
+    r = full_login(c, github, nxt)
+    assert r.status_code == 200 and "url=" + RUECKRUF.replace("&", "&amp;") + '"' in r.text
+
+
+def test_cross_site_other_paths_still_go_to_login(gh_server, github):
+    """Nur Rückrufpfade bekommen die Zwischenseite; sonst bleibt Strict wirksam (Anmeldung)."""
+    main, _ = gh_server()
+    c = public_client(main)
+    for uri in ("/concierge/", "/broker/", "/broker/api/x?a=1", "/broker/oauth/rueckruf/../api"):
+        r = weiter(c, uri, "cross-site")
+        assert r.status_code == 302 and r.headers["location"].startswith("/login?next="), uri
+    r = weiter(c, "/", "cross-site")
+    assert r.status_code == 302 and r.headers["location"] == "/login"
+
+
+@pytest.mark.parametrize("uri", ["//evil.example/broker/oauth/rueckruf", "https://evil.example/",
+                                 "/broker/oauth/rueckruf?x=\"><script>", "/\\evil", ""])
+def test_relay_only_own_paths(gh_server, github, uri):
+    main, _ = gh_server()
+    r = weiter(public_client(main), uri, "cross-site")
+    if r.status_code == 200:
+        assert "<script>" not in r.text and "evil" not in r.text
+    else:
+        assert r.status_code == 302 and r.headers["location"] == "/login", uri
+
+
+def test_no_navigation_is_401(gh_server, github):
+    main, _ = gh_server()
+    c = public_client(main)
+    assert weiter(c, RUECKRUF, "cross-site", accept=False).status_code == 401
+    r = weiter(c, RUECKRUF, "cross-site", method="POST")
+    assert r.status_code == 401 and r.text == "Anmeldung noetig\n"
+
+
+def test_relay_open_when_public_closed(gh_server, github):
+    """Ohne GitHub-Zugangsdaten ist /auth/weiter wie /login offen (sonst 404 statt Anmeldeseite)."""
+    main, _ = gh_server(PDC_GITHUB_CREDENTIAL_FILE="/nicht/da")
+    r = weiter(public_client(main), "/concierge/", "same-origin")
+    assert r.status_code == 302 and r.headers["location"].startswith("/login?next=")
