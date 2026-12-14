@@ -50,6 +50,7 @@ class Config:
     git_port: int = 7380               # Spec 022: Git-Gateway auf 127.0.0.1
     git_timeout: float = 30 * 60       # Spec 022: Zeitgrenze je Git-Verbindung
     quarantine_max: int = 2 * 1024 ** 3   # Spec 022: Platz der Quarantäne je Push
+    claude_bin: str = ""               # Spec 061: claude für „Claude neu anmelden“ (Datei oder Ordner versions/)
     github_upstream: dict = field(default_factory=dict)   # nur Tests (mit allow_http_local): Host → http://127.0.0.1:…
 
     @property
@@ -132,5 +133,6 @@ class Config:
             concierge=env.get("PKB_CONCIERGE_ROLE", "concierge") or "concierge",
             allow_http_local=flag("PKB_ALLOW_HTTP_LOCAL", "0"),
             credentials_dir=env.get("CREDENTIALS_DIRECTORY", ""),
+            claude_bin=(env.get("PKB_CLAUDE_BIN", "") or "").strip(),
             sites_file=env.get("PKB_SITES_FILE", "/etc/pocket-concierge/frontdoor/sites.json"),
         )

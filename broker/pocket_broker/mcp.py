@@ -39,7 +39,8 @@ PROTOCOL_VERSION = "2025-06-18"
 CLIENT_NAME = "Pocket Concierge Broker"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 FORBIDDEN_TOOLS = frozenset({"login", "logout"})      # nie über Rollen (logout widerruft die Freigabe beim Dienst)
-RESERVED_NAMES = frozenset({"einrichten", "liste", "status", "hilfe", "help"})   # Unterbefehle von pocket-mcp
+RESERVED_NAMES = frozenset({"einrichten", "liste", "status", "hilfe", "help",
+                            "claude-anmeldung"})   # Unterbefehle von pocket-mcp; Spec 061: Tresor-Name der Claude-Anmeldung
 PASS_METHODS = frozenset({"initialize", "ping", "tools/list", "tools/call"})
 STRIP_CAPABILITIES = ("resources", "prompts", "completions")
 PENDING_TTL = 15 * 60

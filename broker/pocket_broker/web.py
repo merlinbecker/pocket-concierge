@@ -188,6 +188,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
         files = {"app.js": "text/javascript; charset=utf-8",
                  "github.js": "text/javascript; charset=utf-8",
                  "mcp.js": "text/javascript; charset=utf-8",
+                 "claude.js": "text/javascript; charset=utf-8",
                  "style.css": "text/css; charset=utf-8"}
         if name not in files:
             return error("not_found", "unbekannt", 404)
@@ -211,7 +212,8 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
                           "legacy": broker.web_accounts.legacy_present()},
             github={"status": broker.github.status(), "repos": broker.github.entries(),
                     "requests": broker.github.requests(limit=50), "rules": broker.github.rule_table()},
-            mcp={"services": broker.mcp.services(), "templates": broker.mcp.templates()})
+            mcp={"services": broker.mcp.services(), "templates": broker.mcp.templates()},
+            claude={"status": broker.claude.status(), "flow": broker.claude.view()})
 
     @app.get(PREFIX + "/api/audit")
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
@@ -286,6 +288,48 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
     def delete_secret(name: str, request: Request):
         broker.delete_secret(who(request), name)
         return ok()
+
+    # ---------- Claude-Anmeldung (Spec 061) ----------
+    # Rechte wie alle Änderungen über das Tor oben. Der Wert geht nur hinein, nie hinaus.
+
+    @app.post(PREFIX + "/api/claude/token")
+    async def claude_token(request: Request):
+        data = await body(request)
+        try:
+            return ok(claude=broker.claude.set_token(who(request), data.get("token"), data.get("expires")))
+        finally:
+            data.clear()
+
+    @app.post(PREFIX + "/api/claude/expires")
+    async def claude_expires(request: Request):
+        data = await body(request)
+        return ok(claude=broker.claude.set_expires(who(request), data.get("expires")))
+
+    @app.post(PREFIX + "/api/claude/delete")
+    def claude_delete(request: Request):
+        broker.claude.delete(who(request))
+        return ok(claude=broker.claude.status())
+
+    @app.get(PREFIX + "/api/claude/anmeldung")
+    def claude_flow():
+        return ok(flow=broker.claude.view(), claude=broker.claude.status())
+
+    @app.post(PREFIX + "/api/claude/anmeldung/start")
+    def claude_flow_start(request: Request):
+        return ok(flow=broker.claude.start(who(request)))
+
+    @app.post(PREFIX + "/api/claude/anmeldung/code")
+    async def claude_flow_code(request: Request):
+        data = await body(request)
+        try:
+            broker.claude.submit_code(who(request), data.get("code"))
+        finally:
+            data.clear()
+        return ok(flow=broker.claude.wait(30.0), claude=broker.claude.status())
+
+    @app.post(PREFIX + "/api/claude/anmeldung/abbrechen")
+    def claude_flow_cancel(request: Request):
+        return ok(flow=broker.claude.cancel(who(request)))
 
     # ---------- Anfragen und Freigaben ----------
 

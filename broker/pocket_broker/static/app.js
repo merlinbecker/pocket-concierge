@@ -121,6 +121,7 @@ function render() {
   renderWebAccounts();
   if (window.renderGitHub) window.renderGitHub();
   if (window.renderMcp) window.renderMcp();
+  if (window.renderClaude) window.renderClaude();
 }
 
 // ---------- GitHub-Konten der Webseite (Spec 017) ----------

@@ -63,6 +63,38 @@
     </details>
   </section>
 
+  <section id="claude">
+    <h2>Claude-Anmeldung</h2>
+    <p id="claude-status" class="hint">…</p>
+    <p class="hint">Die Rollen starten mit diesem Token, wenn ihre eigene Anmeldung bei Claude abläuft; das Token gilt ein Jahr.
+      Es liegt im Tresor und als geschützte Kopie bei root, damit die Rollen auch nach einem Neustart des Servers starten.
+      Nach dem Eintragen starten die Rollen von selbst neu, sobald sie frei sind. Mit diesem Token gibt es kein Remote Control
+      (Grenze von Claude Code); das bleibt, solange die eigene Anmeldung der Rollen gilt.</p>
+    <div id="claude-flow">
+      <button id="claude-start" type="button">Claude neu anmelden</button>
+      <div id="claude-step" hidden>
+        <p>1. <a id="claude-link" href="#" target="_blank" rel="noopener noreferrer">Bei claude.ai anmelden (neues Fenster)</a>
+          und den Zugriff erlauben.</p>
+        <form id="form-claude-code" autocomplete="off">
+          <label>2. Code von claude.ai hier einfügen <input id="claude-code" autocomplete="off" spellcheck="false" required></label>
+          <button type="submit">Anmeldung abschließen</button>
+          <button id="claude-cancel" type="button" class="secondary">Abbrechen</button>
+        </form>
+      </div>
+    </div>
+    <details id="claude-manual">
+      <summary>Token von Hand eintragen oder Datum ändern</summary>
+      <p class="hint">Token aus <code>claude setup-token</code> auf einem eigenen Rechner. Ohne Datum gilt heute plus 365 Tage.</p>
+      <form id="form-claude-token" autocomplete="off">
+        <label>Token <input id="claude-token" type="password" autocomplete="new-password" spellcheck="false"></label>
+        <label>Gültig bis <input id="claude-expires" type="date"></label>
+        <button type="submit">Speichern</button>
+        <button id="claude-expires-only" type="button" class="secondary">Nur Datum ändern</button>
+        <button id="claude-delete" type="button" class="danger">Löschen</button>
+      </form>
+    </details>
+  </section>
+
   <section id="github">
     <h2>GitHub</h2>
     <p class="hint">Das PAT liegt nur hier im Broker. Rollen arbeiten mit <code>gh</code> und <code>git</code> wie gewohnt;
@@ -235,5 +267,6 @@
   <script src="/broker/static/app.js"></script>
   <script src="/broker/static/github.js"></script>
   <script src="/broker/static/mcp.js"></script>
+  <script src="/broker/static/claude.js"></script>
 </body>
 </html>
