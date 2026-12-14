@@ -160,6 +160,33 @@ pm restart-idle bauen; check "restart-idle: gestoppte Rolle bleibt aus" "! grep 
 reset
 pm restart-idle fremd; check "restart-idle: unbekannte Rolle abgelehnt" "! grep -q restart '$calls' && grep -q 'Rolle unbekannt' '$WORK/out'"
 
+echo "## Claude-Anmeldung aus dem Broker (Spec 061)"
+export POCKET_CLAUDE_TOKEN_FILE="$WORK/claude-anmeldung.env"
+soon=$(( $(date +%s) + 2 * 86400 )); later=$(( $(date +%s) + 30 * 86400 ))
+reset
+printf 'token\n' > "$state/auth-bauen"; printf 'login %s\n' "$later" > "$state/auth-concierge"
+pm restart-idle --anmeldung bauen concierge
+check "restart-idle --anmeldung: Rolle mit Token neu, gültige eigene Anmeldung bleibt" \
+  "grep -q 'restart pocket-role@bauen' '$calls' && ! grep -q 'restart pocket-role@concierge' '$calls' && grep -q 'Claude-Anmeldung' '$WORK/out'"
+reset
+printf 'login %s\n' "$soon" > "$state/auth-bauen"; printf 'login %s\n' "$later" > "$state/auth-concierge"
+pm restart-idle --anmeldung bauen concierge
+check "restart-idle --anmeldung: ohne Kopie kein Wechsel" "! grep -q restart '$calls'"
+echo "CLAUDE_CODE_OAUTH_TOKEN=x" > "$POCKET_CLAUDE_TOKEN_FILE"
+pm restart-idle --anmeldung bauen concierge
+check "restart-idle --anmeldung: eigene Anmeldung endet bald, Kopie da → Neustart" \
+  "grep -q 'restart pocket-role@bauen' '$calls' && ! grep -q 'restart pocket-role@concierge' '$calls'"
+reset
+echo 1.0.1 > "$WORK/installed"; echo 1.0.1 > "$state/version-concierge"; echo 1.0.1 > "$state/version-bauen"
+pm run
+check "Nachtwartung: gleiche Version, aber Anmeldung endet bald → Neustart nur dort" \
+  "grep -q 'restart pocket-role@bauen' '$calls' && ! grep -q 'restart pocket-role@concierge' '$calls' && grep -q 'endet bald' '$WORK/out'"
+reset
+printf 'token\n' > "$state/auth-bauen"
+pm run; check "Nachtwartung: Rolle mit Token nicht jede Nacht neu" "! grep -q restart '$calls'"
+rm -f "$POCKET_CLAUDE_TOKEN_FILE" "$state"/auth-*
+unset POCKET_CLAUDE_TOKEN_FILE
+
 echo "## Status"
 reset
 mkdir -p "$home/.local/share/claude/versions"
@@ -167,7 +194,10 @@ cp "$home/.local/bin/claude" "$home/.local/share/claude/versions/1.0.1"
 ln -sfn "$home/.local/share/claude/versions/1.0.1" "$home/.local/bin/claude"
 echo 1.0.0 > "$state/version-bauen"; echo 1.0.1 > "$state/version-concierge"
 touch "$WORK/reboot-required"; pm --postpone "+3 days"
+printf 'token\n' > "$state/auth-bauen"; printf 'login 1830000000\n' > "$state/auth-concierge"
 "$BIN/pocket-status" > "$WORK/out" 2>&1
+check "Status: Anmeldung je Rolle (Spec 061)" \
+  "grep -q '^Anmeldung: concierge: eigene Anmeldung bis 2027-12-.., bauen: Token aus dem Broker' '$WORK/out'"
 check "Status: veraltete Version sichtbar" "grep -Eq '^bauen .*1\.0\.0 \(installiert: 1\.0\.1\)' '$WORK/out'"
 check "Status: aktuelle Version ohne Hinweis" "grep -Eq '^concierge .* 1\.0\.1$' '$WORK/out'"
 check "Status: Verschiebung, Reboot, nächste Wartung" "grep -q 'Wartung verschoben bis' '$WORK/out' && grep -q 'Reboot ausstehend: ja' '$WORK/out' && grep -q 'Nächste Wartung: 2026-11-29' '$WORK/out'"

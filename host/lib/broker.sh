@@ -41,6 +41,8 @@ broker_settings() {
   BROKER_CREDSTORE="${POCKET_BROKER_CREDSTORE:-/etc/credstore.encrypted}"
   BROKER_CREDSTORE_PLAIN="${POCKET_BROKER_CREDSTORE_PLAIN:-/etc/credstore}"
   BROKER_CRED_ROOT="${POCKET_BROKER_CRED_ROOT:-$CONF_DIR/credentials}"
+  # Spec 061: geschützte Kopie der Claude-Anmeldung für den Start der Rollen (EnvironmentFile=- der Units)
+  BROKER_CLAUDE_ENV="${POCKET_BROKER_CLAUDE_ENV:-$BROKER_CRED_ROOT/claude-anmeldung.env}"
   BROKER_UNITS=(openbao.service pocket-broker.service pocket-broker-spool.path)
   OPENBAO_VERSION="${POCKET_OPENBAO_VERSION:-$OPENBAO_DEFAULT_VERSION}"
   OPENBAO_SHA256="${POCKET_OPENBAO_SHA256:-}"
@@ -183,6 +185,10 @@ EOF
       warn "Broker: POCKET_CONCIERGE_MCP_VORSCHLAG enthält ungültige Zeichen, nicht übernommen"
     fi
   fi
+  # Spec 061: claude für „Claude neu anmelden“ (Ordner der Versionen; die Broker-Unit bindet ihn nur lesend ein)
+  if [[ -n ${USER_HOME:-} ]]; then
+    printf 'PKB_CLAUDE_BIN=%s/.local/share/claude/versions\n' "$USER_HOME"
+  fi
   # Härtung H1 (Spec 016): privilegierte Aktionen, Web-Socket nur aus der Frontdoor.
   # Ohne H1 keine Zeile, damit broker.env unverändert bleibt.
   if [[ ${HARDENING_ACTIVE:-0} == 1 ]]; then
@@ -293,5 +299,14 @@ broker_status_line() {
     "MCP:     \(.connected) von \(.total) Dienst(en) verbunden" +
     (if .reconnect > 0 then ", NEU VERBINDEN nötig: \(.reconnect) (auf /broker/, Bereich MCP-Dienste)" else "" end) +
     (if (.proposals // 0) > 0 then ", offene Anfrage zum Verbinden: \(.proposals) (auf /broker/)" else "" end)' \
+    "$file" 2>/dev/null || true
+  # Spec 061: Claude-Anmeldung der Rollen (nur Zustand und Datum)
+  jq -r 'select(.claude) | .claude |
+    def d: (.expires | strftime("%Y-%m-%d"));
+    "Claude:  " + (if .state == "fehlt" then "Anmeldung im Broker nicht eingetragen (Rollen nur mit eigener Anmeldung; auf /broker/ „Claude neu anmelden“)"
+      elif .state == "gueltig" then "Anmeldung gültig bis \(d)"
+      elif .state == "bald" then "Anmeldung läuft bald ab: gültig bis \(d), noch \(.days) Tage (auf /broker/ „Claude neu anmelden“)"
+      elif .state == "abgelaufen" then "Anmeldung ABGELAUFEN seit \(d) (auf /broker/ „Claude neu anmelden“)"
+      else .state end)' \
     "$file" 2>/dev/null || true
 }

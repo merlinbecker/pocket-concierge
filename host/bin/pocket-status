@@ -34,6 +34,19 @@ for role in $roles; do
   [[ $running != "$installed" ]] && version="$running (installiert: $installed)"
   printf '%-14s %-10s %8s %8s  %s\n' "$role" "$service" "$open" "$parked" "$version"
 done
+# Spec 061: womit die Rollen bei Claude angemeldet sind (pocket-run schreibt auth-<rolle>)
+auth_line=""
+for role in $roles; do
+  a="$(as_agent cat "$state_dir/auth-$role" 2>/dev/null | head -1)"
+  case $a in
+    token) a="Token aus dem Broker (ohne Remote Control)" ;;
+    "login "*) [[ ${a#login } =~ ^[0-9]+$ ]] && a="eigene Anmeldung bis $(date -d "@${a#login }" '+%F')" || a="eigene Anmeldung" ;;
+    login) a="eigene Anmeldung" ;;
+    *) a="?" ;;
+  esac
+  auth_line+="${auth_line:+, }$role: $a"
+done
+printf 'Anmeldung: %s\n' "$auth_line"
 printf '\nWatcher: %s\n' "$(systemctl is-active pocket-watch.service 2>/dev/null)"
 
 # POC-Server: Dienst und Zugang (/health liefert "access": "closed" bei leerer Allowlist)

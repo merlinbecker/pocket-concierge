@@ -29,8 +29,38 @@ mkdir -p "$state" && printf '%s\n' "$version" > "$state/version-$role" || true
 # Weicht die Kodierung ab, startet einfach eine neue Sitzung; das ist unkritisch.
 history_dir="$HOME/.claude/projects/$(printf '%s' "$dir" | sed 's#[^A-Za-z0-9]#-#g')"
 
-if compgen -G "$history_dir/*.jsonl" >/dev/null; then
-  exec "$claude" --continue --remote-control "$role"
+# Spec 061: Anmeldung wählen. Die Unit setzt CLAUDE_CODE_OAUTH_TOKEN aus der Kopie des Brokers (EnvironmentFile=-).
+# Das Token gewinnt laut Doku gegen die eigene Anmeldung in ~/.claude/.credentials.json, kann aber kein Remote Control.
+# Solange die eigene Anmeldung noch länger als die Frist gilt, bleibt sie (mit Remote Control) und das Token geht aus
+# der Umgebung; sonst gilt das Token, ohne Remote Control. Ergebnis für Status und Nachtwartung in auth-<rolle>.
+margin="${POCKET_CLAUDE_LOGIN_MARGIN_DAYS:-4}"
+[[ $margin =~ ^[0-9]{1,3}$ ]] || margin=4
+auth="login"
+if [[ -n ${CLAUDE_CODE_OAUTH_TOKEN:-} ]]; then
+  auth="token"
+  status="$(env -u CLAUDE_CODE_OAUTH_TOKEN timeout 30 "$claude" auth status --json 2>/dev/null)" || status=""
+  method="$(printf '%s' "$status" | jq -r '.authMethod // empty' 2>/dev/null)" || method=""
+  ends="$(printf '%s' "$status" | jq -r '.loginExpiresAt // empty' 2>/dev/null)" || ends=""
+  ends_ts=""
+  [[ -n $ends ]] && ends_ts="$(date -d "$ends" +%s 2>/dev/null)" || true
+  if [[ $method == claude.ai ]]; then
+    if [[ -z $ends_ts ]] || (( ends_ts - $(date +%s) > margin * 86400 )); then
+      auth="login${ends_ts:+ $ends_ts}"
+      unset CLAUDE_CODE_OAUTH_TOKEN
+    fi
+  fi
 else
-  exec "$claude" --remote-control "$role"
+  ends="$(timeout 30 "$claude" auth status --json 2>/dev/null | jq -r '.loginExpiresAt // empty' 2>/dev/null)" || ends=""
+  ends_ts=""
+  [[ -n $ends ]] && ends_ts="$(date -d "$ends" +%s 2>/dev/null)" || true
+  auth="login${ends_ts:+ $ends_ts}"
 fi
+printf '%s\n' "$auth" > "$state/auth-$role" 2>/dev/null || true
+
+args=()
+compgen -G "$history_dir/*.jsonl" >/dev/null && args+=(--continue)
+if [[ $auth == token ]]; then
+  echo "Claude-Anmeldung: Token aus dem Broker, ohne Remote Control (eigene Anmeldung fehlt oder endet bald)" >&2
+  exec "$claude" "${args[@]}"
+fi
+exec "$claude" "${args[@]}" --remote-control "$role"

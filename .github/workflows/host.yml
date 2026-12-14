@@ -32,6 +32,8 @@ jobs:
         run: bash host/tests/test-remind.sh
       - name: Test Quota (Watcher, pocket-quota)
         run: bash host/tests/test-quota.sh
+      - name: Test pocket-run (Spec 061, Claude-Anmeldung)
+        run: bash host/tests/test-pocket-run.sh
       - name: Test pocket-card
         run: bash host/tests/test-pocket-card.sh
       - name: Test Funnel

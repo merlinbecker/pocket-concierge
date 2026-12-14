@@ -15,6 +15,9 @@ WorkingDirectory=~
 Environment=TERM=xterm-256color
 # Ablage für Dateien (Spec 058), gemeinsam mit der Web-UI; leer, wenn abgeschaltet
 Environment=POCKET_FILES_DIR=@FILES_DIR@
+# Claude-Anmeldung aus dem Rechte-Broker (Spec 061): CLAUDE_CODE_OAUTH_TOKEN, root 0600, liest systemd selbst.
+# „-“: ohne Datei startet die Rolle wie bisher mit ~/.claude/.credentials.json. pocket-run wählt, welche gilt.
+EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env
 # MCP-Dienste aus dem Broker in .mcp.json der Rolle eintragen (Spec 059); „-“: Fehler verhindern den Start nie
 ExecStartPre=-/usr/local/bin/pocket-mcp einrichten --warte 5
 ExecStart=/usr/bin/tmux -L pocket-%i new-session -d -s %i -x 200 -y 50 /usr/local/bin/pocket-run %i

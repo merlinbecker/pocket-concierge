@@ -141,7 +141,7 @@ check "Spool: path-Unit beobachtet outbox und notify" \
 if command -v systemd-analyze >/dev/null 2>&1; then
   mkdir -p "$W/units"
   for f in openbao.service pocket-broker.service pocket-broker-spool.service pocket-broker-spool.path; do
-    sed "s|@REPO_DIR@|$REPO|g" "$u/$f" > "$W/units/$f"
+    sed -e "s|@REPO_DIR@|$REPO|g" -e "s|@USER_HOME@|/home/agent|g" "$u/$f" > "$W/units/$f"
   done
   out="$(SYSTEMD_LOG_LEVEL=err systemd-analyze verify --man=no "$W/units/"*.service "$W/units/"*.path 2>&1 | grep -v 'is not executable' || true)"
   if [[ -z $out ]]; then ok "systemd-analyze verify (ohne fehlende Programme)"; else fail "systemd-analyze verify: $out"; fi
@@ -222,6 +222,43 @@ check "Spool: Neustart der Rolle als eigene Unit, sobald frei" \
   'grep -q -- "--unit=pocket-role-neustart-bauen /usr/local/bin/pocket-maintenance restart-idle bauen" "$D/systemd-run.log"'
 check "Spool: Neustart unbekannter Rolle verworfen" '! grep -q fremd "$D/systemd-run.log" && grep -q "unbekannte Rolle" "$W/spool.out"'
 check "Spool: Marken entfernt" '[[ -z $(ls -A "$D/data/outbox") ]]'
+# ---------- Spool: Claude-Anmeldung (Spec 061) ----------
+cat > "$W/bin/systemctl" <<EOF
+#!/usr/bin/env bash
+[[ \$1 == show ]] && { echo "$ME"; exit 0; }
+echo "\$*" >> "$D/systemctl.log"
+exit 0
+EOF
+chmod 755 "$W/bin/systemctl"
+CT="sk-ant-oat01-SpoolTestToken_0123456789-abcdefABCDEF"
+: > "$D/systemd-run.log"
+printf '%s' "$CT" > "$D/data/outbox/claude-anmeldung"
+run_spool >"$W/spool.out" 2>&1
+check "Spool: Claude-Anmeldung als Datei 0600 mit genau einer Variable" \
+  '[[ $(stat -c %a "$D/cred/claude-anmeldung.env") == 600 ]] && [[ $(grep -v "^#" "$D/cred/claude-anmeldung.env") == "CLAUDE_CODE_OAUTH_TOKEN=$CT" ]]'
+check "Spool: Claude-Anmeldung → Rollen im Leerlauf neu, nur wo nötig" \
+  'grep -q -- "--unit=pocket-role-neustart-claude /usr/local/bin/pocket-maintenance restart-idle --anmeldung concierge bauen" "$D/systemd-run.log"'
+check "Spool: Eingangs-Queue liest die Anmeldung neu" 'grep -q "try-restart pocket-eingang.service" "$D/systemctl.log"'
+check "Spool: Token nicht in der Ausgabe, Marke weg" '! grep -q "$CT" "$W/spool.out" && [[ -z $(ls -A "$D/data/outbox") ]]'
+printf 'abc\nANTHROPIC_API_KEY=sk-ant-api03-boese-boese-boese' > "$D/data/outbox/claude-anmeldung"
+: > "$D/systemd-run.log"
+run_spool >"$W/spool.out" 2>&1
+check "Spool: Claude-Anmeldung mit fremden Zeichen verworfen, alte Datei bleibt" \
+  'grep -q "unerwartete Zeichen" "$W/spool.out" && grep -q "=$CT" "$D/cred/claude-anmeldung.env" && ! grep -q ANTHROPIC "$D/cred/claude-anmeldung.env" && [[ ! -s $D/systemd-run.log ]]'
+: > "$D/data/outbox/claude-anmeldung.delete"
+run_spool >"$W/spool.out" 2>&1
+check "Spool: Löschen entfernt die Datei und startet Rollen mit Token neu" \
+  '[[ ! -e $D/cred/claude-anmeldung.env ]] && grep -q -- "restart-idle --anmeldung" "$D/systemd-run.log"'
+check "Units: Rollen und Eingangs-Queue lesen die Kopie optional" \
+  'grep -qx "EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env" "$REPO/host/systemd/pocket-role@.service" &&
+   grep -qx "EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env" "$REPO/host/systemd/pocket-eingang.service"'
+check "Units und Skripte: nirgends ANTHROPIC_API_KEY gesetzt" '! grep -rqE "^(Environment=)?ANTHROPIC_API_KEY=|export ANTHROPIC_API_KEY" "$REPO/host/systemd" "$REPO/host/bin"'
+check "pocket-broker.service: /home leer, nur Versionen von Claude Code lesend (Spec 061)" \
+  'grep -qx "ProtectHome=tmpfs" "$u/pocket-broker.service" && grep -qx "BindReadOnlyPaths=-@USER_HOME@/.local/share/claude/versions" "$u/pocket-broker.service"'
+envclaude="$(USER_HOME=/home/agent broker_env)"
+check "broker.env: PKB_CLAUDE_BIN aus dem Home der Rollen-Kennung" \
+  '[[ $envclaude == *"PKB_CLAUDE_BIN=/home/agent/.local/share/claude/versions"* ]]'
+
 envmcp="$(POCKET_CONCIERGE_MCP_VORSCHLAG="plaud:rolle-a,rolle-b:lesen" broker_env)"
 check "broker.env: Vorschlag für MCP-Dienste übernommen" '[[ $envmcp == *"PKB_MCP_VORSCHLAG=plaud:rolle-a,rolle-b:lesen"* ]]'
 envbad="$(POCKET_CONCIERGE_MCP_VORSCHLAG='plaud:a$(id)' broker_env)"
@@ -239,6 +276,15 @@ check "Status: Zeile MCP mit verbunden und neu verbinden" '[[ $st == *"MCP:     
 printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":1,"hardening":false,"audit_ok":true,"mcp":{"total":0,"connected":0,"reconnect":0}}' > "$W/run/status.json"
 st="$(PATH="$W/bin2:$PATH" broker_status_line)"
 check "Status: ohne MCP-Dienste keine Zeile" '[[ $st != *MCP* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude":{"state":"gueltig","expires":1830000000,"days":100}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: Claude-Anmeldung gültig bis" '[[ $st == *"Claude:  Anmeldung gültig bis 2027-12-"* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude":{"state":"bald","expires":1830000000,"days":3}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: Claude-Anmeldung läuft bald ab" '[[ $st == *"läuft bald ab"*"noch 3 Tage"* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude":{"state":"fehlt"}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: Claude-Anmeldung nicht eingetragen" '[[ $st == *"nicht eingetragen"* ]]'
 check "Rollen-Unit: pocket-mcp einrichten vor dem Start, Fehler erlaubt" \
   'grep -qx "ExecStartPre=-/usr/local/bin/pocket-mcp einrichten --warte 5" "$REPO/host/systemd/pocket-role@.service"'
 

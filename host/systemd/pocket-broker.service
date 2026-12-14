@@ -4,6 +4,7 @@
 # (Frontdoor, /broker/: Tailnet, von außen nur Eigentümer, Spec 018/034). Daten ohne Geheimniswerte in /var/lib/pocket-broker (0700).
 # Zugang zu OpenBao per AppRole als verschlüsseltes systemd-Credential (ImportCredential, fehlt es: kein Fehler).
 # Konfiguration: /etc/pocket-concierge/broker.env (von setup-host.sh, ohne Geheimnisse).
+# Spec 061: verwaltet auch die Claude-Anmeldung der Rollen; die Kopie für den Start schreibt root über den Spool.
 # Grenze bis Härtung H1 (Spec 016): Rollen mit sudo können diesen Dienst und seine Daten lesen.
 
 [Unit]
@@ -35,7 +36,10 @@ NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
-ProtectHome=true
+# Spec 061: „Claude neu anmelden“ startet claude setup-token. /home bleibt leer (tmpfs), nur der Ordner mit den
+# Versionen von Claude Code ist lesend eingebunden (PKB_CLAUDE_BIN); „-“: fehlt er, startet der Broker trotzdem.
+ProtectHome=tmpfs
+BindReadOnlyPaths=-@USER_HOME@/.local/share/claude/versions
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
