@@ -62,6 +62,12 @@ spool_outbox() {
       [[ -n $(find "$f" -mmin +1 2>/dev/null) ]] && remove_file "$f"
       continue
     fi
+    if [[ $name == claude-anmeldung || $name == claude-anmeldung.delete ]]; then
+      # Spec 061: geschützte Kopie der Claude-Anmeldung für den Start der Rollen, danach Neustart im Leerlauf
+      claude_login "$f" "$name"
+      remove_file "$f"
+      continue
+    fi
     if [[ $name =~ ^rolle-neustart--([a-z][a-z0-9-]{0,30})$ && -f $f && ! -L $f ]]; then
       # Spec 059: neue MCP-Freigabe → Rolle neu starten, sobald sie frei ist (eigene Unit, blockiert den Spool nicht)
       role_restart "${BASH_REMATCH[1]}"
@@ -116,6 +122,49 @@ spool_outbox() {
     fi
     remove_file "$f"
   done
+}
+
+# Spec 061: Die Datei schreibt nur root, und nur mit genau einer Zeile CLAUDE_CODE_OAUTH_TOKEN=<token>; der Broker
+# liefert das rohe Token, root prüft die Zeichen. So lässt sich über den Spool keine andere Variable einschleusen
+# (etwa ANTHROPIC_API_KEY, die das Abo verdrängen würde). systemd liest die Datei als root: 0600 root genügt.
+claude_login() {
+  local f="$1" name="$2" token target="$BROKER_CLAUDE_ENV" changed=0
+  if [[ $name == *.delete ]]; then
+    if [[ -e $target ]]; then remove_file "$target"; changed=1; fi
+    log "Spool: Claude-Anmeldung für den Start der Rollen entfernt"
+  elif [[ ! -f $f || -L $f || $(stat -c %s "$f") -gt 1000 ]]; then
+    warn "Spool: Claude-Anmeldung verworfen (keine Datei oder zu groß)"
+    return 0
+  else
+    token="$(cat "$f")"
+    if [[ ! $token =~ ^[A-Za-z0-9._-]{20,1000}$ ]]; then
+      token=""
+      warn "Spool: Claude-Anmeldung verworfen (unerwartete Zeichen)"
+      return 0
+    fi
+    [[ -d $(dirname "$target") ]] || install -d -m 0755 "$(dirname "$target")"
+    rm -f "$target.tmp"
+    (umask 077; printf '# Vom Rechte-Broker (Spec 061). Nicht von Hand ändern, Änderung auf /broker/.\nCLAUDE_CODE_OAUTH_TOKEN=%s\n' \
+      "$token" > "$target.tmp")
+    token=""
+    chmod 0600 "$target.tmp" && mv -f "$target.tmp" "$target"
+    changed=1
+    log "Spool: Claude-Anmeldung für den Start der Rollen abgelegt ($target, 0600)"
+  fi
+  ((changed)) || return 0
+  local roles
+  roles="$(env_value PKB_ROLES | tr ',' ' ')"
+  if [[ -n ${roles// /} ]]; then
+    # shellcheck disable=SC2086  # Rollen einzeln übergeben
+    if systemd-run --quiet --collect --unit=pocket-role-neustart-claude "$MAINT_CMD" restart-idle --anmeldung $roles \
+        >/dev/null 2>&1; then
+      log "Spool: Rollen werden neu gestartet, sobald sie frei sind, soweit sie die Anmeldung brauchen"
+    else
+      log "Spool: Neustart der Rollen läuft schon oder ließ sich nicht planen"
+    fi
+  fi
+  # Eingangs-Queue (claude -p für die Triage) liest die Datei ebenfalls beim Start
+  systemctl try-restart pocket-eingang.service >/dev/null 2>&1 || true
 }
 
 role_restart() {

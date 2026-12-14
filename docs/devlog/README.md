@@ -33,3 +33,4 @@ summary: "Ein Satz, worum es heute ging."
 | [2026-12-04](2026-12-04.md) | Die Webseite öffnet nur mit der Tageskarte, Okay heißt Okay, ein Kern für die Playdate und Dateien für eine weitere App, in Stücken |
 | [2026-12-05](2026-12-05.md) | Einen Zugang ändern, ohne den Schlüssel noch einmal einzutippen, große PDFs aus Google Drive, die wir wieder abbauen, und eine Ablage für Dateien |
 | [2026-12-13](2026-12-13.md) | Der Server verbindet seine Dienste selbst |
+| [2026-12-14](2026-12-14.md) | Die Anmeldung bei Claude, ohne Terminal und ohne Tresor beim Start |

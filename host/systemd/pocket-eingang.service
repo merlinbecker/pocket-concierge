@@ -20,6 +20,8 @@ RuntimeDirectoryMode=0755
 EnvironmentFile=-/etc/pocket-concierge/pocket-concierge.env
 EnvironmentFile=-/etc/pocket-concierge/remind.env
 EnvironmentFile=-/etc/pocket-concierge/eingang.env
+# Claude-Anmeldung aus dem Rechte-Broker für die Triage mit claude -p (Spec 061); ohne Datei wie bisher
+EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env
 Environment=PQE_DATA=@USER_HOME@/.local/share/pocket-concierge/eingang
 Environment=PQE_AUDIO_ROOT=@USER_HOME@/.local/share/pocket-concierge/server/rec
 # claude (Triage) liegt im Home der Pocket-Kennung

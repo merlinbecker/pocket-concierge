@@ -1,6 +1,6 @@
 # 5. Bausteinsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-14.
 
 Pocket Concierge besteht aus einer Handvoll kleiner Dienste auf einem Server. Jeder hält genau einen Zustand und hat eine Verantwortung. Sie sprechen über lokale Sockets miteinander, an denen der Empfänger nachprüft, welcher Prozess anfragt. Der Kontext mit Nutzer, Geräten und fremden Diensten steht in [Kapitel 3](03-kontextabgrenzung.md).
 
@@ -147,6 +147,10 @@ Der Agent läuft als mehrere Rollen, jede eine eigene Claude-Code-Sitzung mit ei
 Der Broker ist die einzige Stelle, die Geheimnisse benutzen darf. Er läuft unter eigener Kennung vor dem Tresor OpenBao, der nur über einen lokalen Socket erreichbar ist und nach jedem Neustart versiegelt. Rollen und Dienste stellen Anfragen über einen Socket; der Broker erkennt sie am Prozess, prüft die Freigabe, setzt den Schlüssel ein und führt die Anfrage stellvertretend aus. Jede Entscheidung landet in einem Protokoll mit Hash-Kette.
 
 Für GitHub hat der Broker zwei eigene Eingänge, einen für das GitHub-Werkzeug und einen für Git. Beide ordnen jeden Aufruf einer Regel zu – lesen, arbeiten oder nur mit Freigabe – und setzen das Token erst nach der Prüfung ein. Ein Push landet zunächst in einer Quarantäne neben einem Spiegel und geht erst weiter, wenn er die Regeln erfüllt.
+
+### Claude-Anmeldung (im Broker)
+
+Auch die Anmeldung der Rollen bei Claude verwaltet der Broker (Spec 061). Er hält das langlebige Token im Tresor, kennt den Ablauf, erinnert rechtzeitig und kann es über „Claude neu anmelden“ selbst holen, indem er das offizielle `claude setup-token` steuert. Gestartet wird aber aus einer Kopie, die root über den Spool ablegt, weil der Tresor nach einem Neustart versiegelt ist. Welche Anmeldung eine Rolle nutzt, entscheidet `pocket-run` beim Start: die eigene mit Remote Control, solange sie gilt, sonst das Token.
 
 ### MCP-Gateway (im Broker)
 

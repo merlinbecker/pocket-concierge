@@ -114,6 +114,8 @@ class Broker:
         self.github = GitHub(self)          # Spec 022: GitHub über den Broker
         from .mcp import Gateway
         self.mcp = Gateway(self)            # Spec 059: MCP-Dienste Dritter
+        from .claudelogin import ClaudeLogin
+        self.claude = ClaudeLogin(self)     # Spec 061: Claude-Anmeldung der Rollen
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================
@@ -353,6 +355,9 @@ class Broker:
         name = str(data.get("name", "")).strip()
         if not SECRET_NAME.fullmatch(name):
             raise BrokerError("bad_request", "Name: a–z, 0–9 und '-', höchstens 63 Zeichen")
+        from .claudelogin import NAME as CLAUDE_NAME
+        if name == CLAUDE_NAME:
+            raise BrokerError("bad_request", "Name ist reserviert (Claude-Anmeldung, eigener Bereich auf der Seite)")
         kind = data.get("kind", "http")
         old = self.secret(name)
         if old and not data.get("replace"):
@@ -762,6 +767,7 @@ class Broker:
             "audit_ok": ok, "audit": msg,
             "github": self.github.status(),
             "mcp": self.mcp.summary(),
+            "claude": self.claude.status(),     # Spec 061: ohne Wert
             "updated": int(self.now()),
         }
 
@@ -782,6 +788,7 @@ class Broker:
         if self.cfg.hardening:
             self.priv.expire()
         self.check_seal_notice()
+        self.claude.remind()
         if self.now() - float(self.store.get_state("last_prune", "0") or 0) > 86400:
             self.store.prune_audit(self.cfg.audit_days)
             self.store.set_state("last_prune", str(int(self.now())))

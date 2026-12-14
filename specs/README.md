@@ -1,6 +1,6 @@
 # Specs: Übersicht und Stand
 
-Stand 2026-12-13. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
+Stand 2026-12-14. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
 
 ## Was heute gilt
 
@@ -61,6 +61,7 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 | [045](045-geraete-nur-tageskarte/spec.md) | Geräte zeigen nur die Tageskarte und die Quittung | umgesetzt | – | Fenster an Geräten nur noch für Quittungen; weggeklickt oder beantwortet kommt ein Fenster nie wieder. |
 | [046](046-r1-sprachbruecke/spec.md) | Diktat am R1 über die Sprachbrücke von rabbitOS | umgesetzt (Gerätetest offen) | – | Langes Drücken startet die Spracherkennung des R1, die Creation schickt den Text als Eingabe; getUserMedia nur noch als Rückfall. |
 | [047](047-playdate-aufnahme/spec.md) | Playdate: schneller Upload, Aufnahme mit B und Pegel | umgesetzt (Gerätetest offen) | – | Eine gehaltene Verbindung und größere Stücke statt Handshake je Anfrage; B halten startet die Aufnahme, ein Fenster zeigt den Pegel. |
+| [061](061-claude-anmeldung-broker/spec.md) | Claude-Anmeldung über den Rechte-Broker | gebaut | 005 (FR-004) | Langlebiges Token aus `claude setup-token` im Tresor mit Ablauf und Erinnerung; „Claude neu anmelden“ auf `/broker/` ohne Terminal; root legt eine Kopie für den Start der Rollen ab (`EnvironmentFile=-`), `pocket-run` behält Remote Control, solange die eigene Anmeldung gilt. |
 | [060](060-rueckruf-seitenfremd/spec.md) | Rückruf fremder Anmeldedienste trotz Strict-Cookie | gebaut | – | Seitenfremder Rückruf auf `/broker/oauth/rueckruf` ohne Cookie bekommt eine Zwischenseite gleicher Herkunft; ohne Sitzung geht es zur Anmeldung mit kodiertem `next` samt Query; `@pdc_login` entscheidet in pocket-server (`/auth/weiter`). |
 | [059](059-mcp-gateway/spec.md) | MCP-Gateway im Rechte-Broker | gebaut | – | MCP-Dienste Dritter (Vorlage Plaud) verbindet der Broker per OAuth selbst, Tokens nur im Tresor; Rollen nutzen freigegebene Werkzeuge über `pocket-mcp`, `.mcp.json` richtet sich beim Start ein; offene Anfrage „verbinden“ aus der Konfiguration, Rollen starten im Leerlauf neu. |
 | [058](058-dateien/spec.md) | Dateien in der Web-UI: hochladen, Ablage, herunterladen | gebaut | – | Seite `/concierge/dateien/` nur für den Eigentümer, Upload bis 200 MB gestreamt, nie überschreiben, Ablage `/srv/pocket-concierge/dateien` für alle Rollen, Hinweis an den Concierge. |
