@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-14.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -78,3 +78,6 @@ Daneben gibt es **Altlasten**: Reste von Passwort-Anmeldung und Passkeys werden 
 | Pixel-Editor als Quelle der Tilemap | Ein verschobenes Tile ändert die Nummern im Raster | Tiles bleiben an ihrem Platz, Neues nur in freie Felder; Importwerkzeug prüft |
 | Playdate mit älterer Tilemap als der Server | Neue Zeichen erscheinen als leere Zellen | neue Tiles nur in freie Felder, ein verschobenes Tile erhöht die Formatversion |
 | Rückfall auf das alte Format | Fehlt einem Gerät das neue Format, zeichnet es mit dem alten Renderer und sieht anders aus | Spalte „Format“ auf der Kartenseite zeigt es; Altformat entfällt erst, wenn kein Gerät es mehr abruft |
+| Ausgabe von `claude setup-token` ändert sich (Spec 061) | Link oder Token werden nicht erkannt, „Claude neu anmelden“ scheitert | Muster eng gefasst, Fehlermeldung auf der Seite, Rückfall „Token von Hand eintragen“; Token wird nie geraten |
+| Rollen laufen mit dem Token (Spec 061) | Kein Remote Control, solange die eigene Anmeldung der Rollen-Kennung abgelaufen ist | `pocket-status` zeigt je Rolle die Anmeldung; eigene Anmeldung mit `/login` erneuern, dann im Leerlauf neu starten |
+| Statuszeile ohne Prozentwerte mit dem Token (Spec 061, Annahme) | Warnstufen 80/95 % der Quota fallen aus | Limit-Meldung und Terminal bleiben als Quellen; nach dem Einspielen prüfen |

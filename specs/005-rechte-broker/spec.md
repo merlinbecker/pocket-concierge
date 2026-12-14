@@ -1,7 +1,7 @@
 # Feature Specification: Rechte-Broker (Geheimnisse, Freigaben, stellvertretende Nutzung)
 
 > **Status:** umgesetzt, teils ersetzt durch Spec 034 · Stand 2026-12-01  
-> OpenBao, eigener Dienst und stellvertretende Nutzung gelten. Passkeys (ADR 49) und Step-up entfallen: Der GitHub-Eigentümer darf von außen alles wie im Tailnet ([Spec 034](../034-broker-ohne-stepup/spec.md)).
+> OpenBao, eigener Dienst und stellvertretende Nutzung gelten. Passkeys (ADR 49) und Step-up entfallen: Der GitHub-Eigentümer darf von außen alles wie im Tailnet ([Spec 034](../034-broker-ohne-stepup/spec.md)). FR-004 ist überholt durch [Spec 061](../061-claude-anmeldung-broker/spec.md) (Claude-Anmeldung im Broker, 2026-12-14).
 
 **Feature Branch**: `005-broker-design`
 
@@ -353,6 +353,7 @@ Wie in der Fassung vom 2026-11-28 (User Story 3): Schreibende Aufrufe mit Regel 
 - **FR-002**: Kein Geheimniswert DARF in Chats, Verläufen, Inboxen, Protokollen, Journal, Fehlermeldungen, Repos oder Antworten an Rollen erscheinen, außer bei der Nutzungsart „übergeben“ an genau einen Befehl.
 - **FR-003**: Der Broker MUSS als eigener Dienst `pocket-broker` unter eigener Systemkennung laufen, deren Daten die Rollen-Kennung nicht lesen kann; OpenBao unter der Kennung `openbao` (Entscheidung E1).
 - **FR-004**: Der Broker DARF die Claude-Anmeldung (Abo, Anmeldedaten von Claude Code, API-Schlüssel von Anthropic) weder speichern noch verwalten noch weiterreichen.
+  *Überholt am 2026-12-14 durch [Spec 061](../061-claude-anmeldung-broker/spec.md) (ADR 86): Der Broker verwaltet das langlebige Token aus `claude setup-token` (Tresor, Ablauf, Erinnerung) und lässt root eine geschützte Kopie für den Start der Rollen ablegen; er ist nicht die Laufzeitquelle. API-Schlüssel von Anthropic bleiben ausgeschlossen.*
 - **FR-005**: Ist OpenBao versiegelt oder nicht erreichbar oder scheitert die Anmeldung per AppRole, MUSS jede Nutzung scheitern (fail-closed), mit Fehler `sealed` bzw. `unavailable`.
 
 **Webseite `/broker/`**

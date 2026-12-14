@@ -3,7 +3,7 @@
 **Feature Branch**: `061-claude-anmeldung-broker`
 **Created**: 2026-12-14
 **Status**: gebaut (Einspielen mit `pocket-update` und erste Anmeldung auf `/broker/` stehen aus). Überholt [Spec 005, FR-004](../005-rechte-broker/spec.md).
-**Input**: Auftrag des Nutzers vom 14.12. („jetzt bauen“, einsatzbereit vor dem 21.12.). Heute teilen sich alle Rollen die Anmeldung in `~/.claude/.credentials.json` der Rollen-Kennung; sie endet am 28.12. Künftig soll ein langlebiges Token aus `claude setup-token` (ein Jahr) gelten, gesetzt über `CLAUDE_CODE_OAUTH_TOKEN`. Ergänzung desselben Tages: Der Nutzer will kein Terminal öffnen. Auf `/broker/` gibt es deshalb „Claude neu anmelden“; der Broker startet dafür selbst das offizielle `claude setup-token`.
+**Input**: Auftrag des Nutzers vom 14.12. („jetzt bauen“, einsatzbereit vor dem 21.12.). Heute teilen sich alle Rollen die Anmeldung in `~/.claude/.credentials.json` der Rollen-Kennung; sie endet Ende Dezember. Künftig soll ein langlebiges Token aus `claude setup-token` (ein Jahr) gelten, gesetzt über `CLAUDE_CODE_OAUTH_TOKEN`. Ergänzung desselben Tages: Der Nutzer will kein Terminal öffnen. Auf `/broker/` gibt es deshalb „Claude neu anmelden“; der Broker startet dafür selbst das offizielle `claude setup-token`.
 
 ## Befund
 

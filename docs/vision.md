@@ -149,7 +149,7 @@ Regeln:
 - Kein Polling durch das Modell. Zeitgesteuerte Arbeit (Nachtwartung, Wiedervorlagen) startet ein Scheduler außerhalb des Agenten.
 - Die Nachtwartung hat ein festes Budget, weil sie auf dasselbe Wochenlimit zählt.
 - Ein API-Key wird nie als Umgebungsvariable im Agent-Container gesetzt, solange das Abo genutzt werden soll; Claude Code würde ihn sonst bevorzugen.
-- Der Broker verwaltet nur Tokens externer Dienste, nie die Claude-Anmeldung.
+- Der Broker verwaltet auch die Claude-Anmeldung der Rollen (seit 14.12., Spec 061): das langlebige Token aus `claude setup-token` liegt im Tresor, der Broker kennt den Ablauf und erinnert rechtzeitig. Laufzeitquelle ist er nicht: Die Rollen starten aus einer geschützten Kopie, die root ablegt, damit sie auch bei versiegeltem Tresor starten. Ein API-Schlüssel von Anthropic wird nie gesetzt. (Früher: „nie die Claude-Anmeldung“; der Grund dafür, nichts weiterzureichen, gilt weiter, weil die Rollen nur bekommen, was sie über `~/.claude/.credentials.json` ohnehin hatten.)
 
 ## 6. Scope
 
