@@ -22,10 +22,36 @@ as_agent() {
 installed="$(basename "$(readlink -f "$home/.local/bin/claude" 2>/dev/null)")"
 [[ $installed =~ ^[0-9]+\.[0-9]+ ]] || installed="?"
 
+# Spec 063: Neustart-Schleife erkennen. systemd zählt automatische Neustarts (NRestarts); viele davon und eine kurze
+# Laufzeit seit dem letzten Start heißt: Die Rolle beendet sich immer wieder (etwa ein Dialog, auf den niemand antwortet).
+# Schwelle: mindestens 3 Neustarts und letzter Start vor weniger als 5 Minuten (ein Umlauf dauert etwa 1,5 Minuten).
+loop_min=3
+loop_window=300
+restart_loop() { # <unit> → gibt "<neustarts> <sekunden seit start>" aus, wenn es eine Schleife ist
+  local props n="" since="" t now
+  props="$(systemctl show "$1" -p NRestarts -p ActiveEnterTimestamp 2>/dev/null)" || return 1
+  while IFS='=' read -r key val; do
+    case $key in
+      NRestarts) n="$val" ;;
+      ActiveEnterTimestamp) since="$val" ;;
+    esac
+  done <<< "$props"
+  [[ $n =~ ^[0-9]+$ ]] && (( n >= loop_min )) || return 1
+  [[ -n $since ]] && t="$(date -d "$since" +%s 2>/dev/null)" || return 1
+  now="$(date +%s)"
+  (( now - t < loop_window )) || return 1
+  printf '%s %s\n' "$n" "$(( now - t ))"
+}
+
+loops=()
 printf '%-14s %-10s %8s %8s  %s\n' ROLLE DIENST OFFEN GEPARKT VERSION
 for role in $roles; do
   inbox="$home/roles/$role/inbox"
   service="$(systemctl is-active "pocket-role@$role.service" 2>/dev/null)"
+  if [[ $service == active || $service == activating ]] && loop="$(restart_loop "pocket-role@$role.service")"; then
+    service="neustart-schleife (${loop%% *}×)"
+    loops+=("$role ${loop}")
+  fi
   open="$(find "$inbox" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
   parked="$(find "$inbox/parked" -maxdepth 1 -name '*.md' 2>/dev/null | wc -l)"
   running="$(as_agent cat "$state_dir/version-$role" 2>/dev/null || echo '?')"
@@ -33,6 +59,11 @@ for role in $roles; do
   version="$running"
   [[ $running != "$installed" ]] && version="$running (installiert: $installed)"
   printf '%-14s %-10s %8s %8s  %s\n' "$role" "$service" "$open" "$parked" "$version"
+done
+for l in "${loops[@]}"; do
+  read -r r n secs <<< "$l"
+  printf 'WARNUNG: %s startet immer wieder neu (%s Neustarts, letzter Start vor %s s). Woran es hängt: tmux -L pocket-%s attach\n' \
+    "$r" "$n" "$secs" "$r"
 done
 # Spec 061: womit die Rollen bei Claude angemeldet sind (pocket-run schreibt auth-<rolle>)
 auth_line=""

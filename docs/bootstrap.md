@@ -54,7 +54,7 @@ Die ausführliche Anleitung mit allen Secrets und Variablen steht in [`infra/REA
 2. **GitHub-Umgebung `infra`:** Secrets und Variablen eintragen: die drei Tokens, optional die Rollen. Nichts davon landet im Repo.
 3. **Server anlegen:** Workflow *Infrastruktur* mit `preview`, dann `up`. Cloud-Init installiert Claude Code, legt die Rollen an und startet die Sitzungen als systemd-Dienste.
 4. **Anmelden:** Über Tailscale per `ssh pocket@pocket-concierge` auf den Server, mit `tmux -L pocket-<rolle> attach` in jede Sitzung, dort `/login` und die Rückfrage für Remote Control bestätigen. Kein `ANTHROPIC_API_KEY` setzen, sonst wird über die API abgerechnet.
-5. **Rollen einrichten:** Die `CLAUDE.md` jeder Rolle liegt unter `~/roles/<rolle>/` und kommt aus einer Vorlage. Rollen mit eigenem Repo werden aus `POCKET_CONCIERGE_ROLE_REPOS` geklont.
+5. **Rollen einrichten:** Die `CLAUDE.md` jeder Rolle liegt unter `~/roles/<rolle>/` und kommt aus einer Vorlage. Rollen mit eigenem Repo werden geklont: Pulumi schreibt dafür `POCKET_CONCIERGE_ROLE_REPOS` nach `/etc/pocket-concierge/role-repos` (Zeilen `rolle=git-url`); auf einem laufenden Server trägt man die Zeile dort von Hand ein und führt `sudo pocket-update` aus ([Rolle mit eigenem Repo](rollen.md#rolle-mit-eigenem-repo)). Den Vertrauensdialog von Claude Code für den Ordner einer Rolle bestätigt `pocket-run` vor dem Start selbst (Spec 063).
 6. **Rest dem Concierge überlassen:** Bau-Rolle, GitHub-Zugang und Gedächtnis richtet er nach [`runbooks/einrichtung-fortsetzen.md`](runbooks/einrichtung-fortsetzen.md) selbst ein; er hält nur an, wenn du etwas in GitHub tun musst.
 7. **Vom Handy verbinden:**
    - In der Claude-App die Sitzung **concierge** öffnen; im Alltag nur mit ihr sprechen.
