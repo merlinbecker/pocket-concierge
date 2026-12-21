@@ -18,6 +18,14 @@ claude="$HOME/.local/bin/claude"
 
 cd "$dir"
 
+# Spec 063: Vertrauensdialog („Trust this folder?“, Vorgabe „No, exit“) vorab bestätigen. Ohne Antwort beendet sich
+# Claude Code beim ersten Start einer neuen Rolle, systemd startet neu, und das wiederholt sich. Setzt in ~/.claude.json
+# nur projects["<ordner>"].hasTrustDialogAccepted, wenn es fehlt; Fehler halten den Start nie auf.
+lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib"
+if command -v python3 >/dev/null 2>&1 && [[ -r $lib/claude_trust.py ]]; then
+  python3 -I "$lib/claude_trust.py" accept "$dir" || true
+fi
+
 # Laufende Version merken: pocket-maintenance startet nur Rollen neu, deren
 # Version von der installierten abweicht.
 state="$HOME/.local/state/pocket-concierge"

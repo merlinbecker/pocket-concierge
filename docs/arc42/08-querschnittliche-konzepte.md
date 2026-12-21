@@ -118,6 +118,8 @@ Rel_U(b, c, "Ergebnis")
 
 Das Bild zeigt, warum Rollen über Inboxen reden: Der Concierge bleibt die eine Stelle, die verteilt und zusammenführt, und jede Rolle behält ihren eigenen Kontext.
 
+Jede Rolle läuft als eigener systemd-Dienst, der sich nach einem Ende selbst neu startet. Das hält sie am Leben, kann aber eine Schleife verbergen: Bleibt Claude Code beim Start an einer Rückfrage hängen, die niemand beantwortet, beendet es sich und startet wieder, und von außen sieht die Rolle „aktiv“ aus. Deshalb gilt (Spec 063): Rückfragen, deren Antwort feststeht, beantwortet der Start vorab (`pocket-run` bestätigt den Vertrauensdialog für den Ordner der Rolle in `~/.claude.json`, nur diesen einen Schlüssel und nur, wenn er fehlt), und `pocket-status` zeigt eine Rolle mit vielen Neustarts und kurzer Laufzeit als `neustart-schleife`.
+
 ## Zugang und Rechte
 
 Drei Fragen werden an genau je einer Stelle entschieden. **Woher kommt die Anfrage?** Das bezeugt allein der Tailscale-Dienst: Tailnet mit Identität oder öffentlich. **Wer ist es?** Im Tailnet die Tailscale-Identität von einer Erlaubnisliste, von außen die numerische GitHub-Konto-ID nach einer Anmeldung mit Zwei-Faktor. **Was darf er?** Über Seiten entscheidet pocket-server für die Frontdoor, über Geheimnisse der Broker, über root (mit H1) der Broker zusammen mit dem root-Helfer.

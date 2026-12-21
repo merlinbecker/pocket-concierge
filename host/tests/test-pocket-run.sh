@@ -75,6 +75,31 @@ printf '{"loggedIn":true,"authMethod":"claude.ai","loginExpiresAt":null}' > "$WO
 run CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-test
 check "Remote Control bleibt" "grep -q 'start=--continue --remote-control bauen token=$' '$WORK/calls' && [[ \$(cat '$state/auth-bauen') == login ]]"
 
+echo "## Spec 063: Vertrauensdialog vorab bestätigt"
+cfg="$home/.claude.json"
+rdir="$(cd "$home/roles/bauen" && pwd -P)"
+printf '{\n  "numStartups": 3,\n  "big": 12345678901234567890,\n  "projects": {\n    "/anderswo": {\n      "hasTrustDialogAccepted": false,\n      "x": "ä"\n    }\n  }\n}' > "$cfg"
+chmod 600 "$cfg"
+run
+check "Schlüssel gesetzt" "[[ \$(jq -r --arg d '$rdir' '.projects[\$d].hasTrustDialogAccepted' '$cfg') == true ]]"
+check "Rest unverändert (fremder Eintrag, große Zahl, Umlaut)" \
+  "[[ \$(jq -c '.projects[\"/anderswo\"]' '$cfg') == '{\"hasTrustDialogAccepted\":false,\"x\":\"ä\"}' ]] && grep -q '\"big\": 12345678901234567890,' '$cfg' && grep -q '\"numStartups\": 3' '$cfg'"
+check "Rechte 600 bleiben" "[[ \$(stat -c %a '$cfg') == 600 ]]"
+check "keine temporären Dateien" "! compgen -G '$home/.claude.json.pocket-*' >/dev/null"
+check "Rolle startet trotzdem" "grep -q 'start=' '$WORK/calls'"
+fp() { stat -c %i:%Y "$cfg"; md5sum < "$cfg"; }
+before="$(fp)"; export before  # im eval von check gelesen
+sleep 1
+run
+check "schon gesetzt → Datei unberührt" "[[ \"\$(fp)\" == \"\$before\" ]]"
+printf '{"projects": {' > "$cfg"
+run
+check "kaputtes JSON → unverändert, Warnung, Start" \
+  "[[ \$(cat '$cfg') == '{\"projects\": {' ]] && grep -q 'kein gültiges JSON' '$WORK/err' && grep -q 'start=' '$WORK/calls'"
+rm -f "$cfg"
+run
+check "ohne ~/.claude.json → nichts angelegt, Start" "[[ ! -e '$cfg' ]] && grep -q 'start=' '$WORK/calls'"
+
 echo
 if ((fails)); then echo "$fails Test(s) fehlgeschlagen"; exit 1; fi
 echo "Alle Tests grün"

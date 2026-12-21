@@ -39,8 +39,9 @@ EOF
 cat > "$fake/systemctl" <<EOF
 #!/usr/bin/env bash
 case \$1 in
-  is-active) unit="\${@: -1}"; [[ -f "$WORK/inactive-\$unit" ]] && exit 3; exit 0 ;;
-  show) echo "Sun 2026-11-29 04:37:12 CET" ;;
+  is-active) unit="\${@: -1}"; [[ -f "$WORK/inactive-\$unit" ]] && { echo inactive; exit 3; }; echo active; exit 0 ;;
+  show)
+        if [[ \$2 == pocket-role@* ]]; then cat "$WORK/show-\$2" 2>/dev/null; else echo "Sun 2026-11-29 04:37:12 CET"; fi ;;
   *) echo "systemctl \$*" >> "$calls" ;;
 esac
 EOF
@@ -222,6 +223,22 @@ printf 'login 1830000000\n' > "$state/auth-concierge"
 check "Status: veraltete Version sichtbar" "grep -Eq '^bauen .*1\.0\.0 \(installiert: 1\.0\.1\)' '$WORK/out'"
 check "Status: aktuelle Version ohne Hinweis" "grep -Eq '^concierge .* 1\.0\.1$' '$WORK/out'"
 check "Status: Verschiebung, Reboot, nächste Wartung" "grep -q 'Wartung verschoben bis' '$WORK/out' && grep -q 'Reboot ausstehend: ja' '$WORK/out' && grep -q 'Nächste Wartung: 2026-11-29' '$WORK/out'"
+
+echo "## Status: Neustart-Schleife (Spec 063)"
+printf 'NRestarts=7\nActiveEnterTimestamp=%s\n' "$(date -d '-40 seconds' '+%a %F %T %Z')" > "$WORK/show-pocket-role@bauen.service"
+printf 'NRestarts=7\nActiveEnterTimestamp=%s\n' "$(date -d '-2 hours' '+%a %F %T %Z')" > "$WORK/show-pocket-role@concierge.service"
+"$BIN/pocket-status" > "$WORK/out" 2>&1
+check "Schleife in der Tabelle" "grep -Eq '^bauen +neustart-schleife \(7×\)' '$WORK/out'"
+check "Warnzeile mit Hinweis auf tmux" "grep -q '^WARNUNG: bauen startet immer wieder neu (7 Neustarts, letzter Start vor [0-9]* s).*tmux -L pocket-bauen attach' '$WORK/out'"
+check "lange Laufzeit trotz alter Neustarts → keine Schleife" "grep -Eq '^concierge +active ' '$WORK/out' && ! grep -q 'WARNUNG: concierge' '$WORK/out'"
+printf 'NRestarts=2\nActiveEnterTimestamp=%s\n' "$(date -d '-40 seconds' '+%a %F %T %Z')" > "$WORK/show-pocket-role@bauen.service"
+"$BIN/pocket-status" > "$WORK/out" 2>&1
+check "wenige Neustarts → keine Schleife" "grep -Eq '^bauen +active ' '$WORK/out' && ! grep -q '^WARNUNG' '$WORK/out'"
+printf 'NRestarts=9\nActiveEnterTimestamp=%s\n' "$(date -d '-10 seconds' '+%a %F %T %Z')" > "$WORK/show-pocket-role@bauen.service"
+touch "$WORK/inactive-pocket-role@bauen.service"
+"$BIN/pocket-status" > "$WORK/out" 2>&1
+check "gestoppte Rolle → keine Schleife" "! grep -q 'neustart-schleife' '$WORK/out'"
+rm -f "$WORK"/show-* "$WORK/inactive-pocket-role@bauen.service"
 
 echo
 if ((fails)); then echo "$fails Test(s) fehlgeschlagen"; exit 1; fi

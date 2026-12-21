@@ -49,7 +49,7 @@ Rollen haben einen **Typ**, der festlegt, welche Vorlage für ihre `CLAUDE.md` v
 | --- | --- | --- | --- | --- |
 | **Concierge** (fest, Name `concierge`) | Einziger Pflicht-Gesprächspartner. Nimmt Sprache und Text an, bereinigt und ordnet, beantwortet Kleinigkeiten selbst, verteilt alles andere, sammelt Ergebnisse und Rückfragen, pflegt das Lagebild, erzeugt Cheat-Sheet-Ausgaben für Geräte. | `~/roles/concierge` | keine externen | [`templates/concierge`](../host/templates/concierge/CLAUDE.md) |
 | **Bauen** | Baut und pflegt Software-Projekte in Git-Repos: Funktionen, Fehler, Doku, Pull Requests. Mehrere Repos gleichzeitig, eins pro Unterordner, mit einer Projektliste `projekte.md`. Baut auch Pocket Concierge selbst weiter. | `~/roles/<name>/<repo>` je Projekt | `git` und `gh`; nach der Umstellung über den Rechte-Broker ohne Token (Spec 022), vorher mit fine-grained PAT, nur für freigegebene Repos | [`templates/bauen`](../host/templates/bauen/CLAUDE.md) |
-| **Wissen** | Verwaltet Notizen und Wissen: aufnehmen, einordnen, verknüpfen, verdichten, wiederfinden. Typischerweise ein eigenes Notiz-Repo mit eigenen Skills. | `~/roles/<name>`, oft selbst ein Repo (über `POCKET_CONCIERGE_ROLE_REPOS`) | Git-Zugang zum Notiz-Repo | [`templates/wissen`](../host/templates/wissen/CLAUDE.md) |
+| **Wissen** | Verwaltet Notizen und Wissen: aufnehmen, einordnen, verknüpfen, verdichten, wiederfinden. Typischerweise ein eigenes Notiz-Repo mit eigenen Skills. | `~/roles/<name>`, oft selbst ein Repo (siehe [Rolle mit eigenem Repo](#rolle-mit-eigenem-repo)) | Git-Zugang zum Notiz-Repo | [`templates/wissen`](../host/templates/wissen/CLAUDE.md) |
 | Allgemein | Jede andere Rolle; Zuständigkeit beschreibt man selbst. | `~/roles/<name>` | je nach Bedarf | [`templates/role`](../host/templates/role/CLAUDE.md) |
 
 **Eine oder mehrere Bau-Rollen?** Eine Bau-Rolle reicht für viele Repos; sie arbeitet ein Gespräch nach dem anderen ab und kann für Teilaufgaben selbst Subagenten starten. Eine zweite Bau-Rolle lohnt sich erst, wenn zwei große Projekte wirklich gleichzeitig laufen sollen und ihre Kontexte getrennt bleiben müssen. Alle Rollen teilen sich dieselbe Quota.
@@ -60,6 +60,22 @@ Rollen haben einen **Typ**, der festlegt, welche Vorlage für ihre `CLAUDE.md` v
 - **Über den Concierge**, wenn man unterwegs etwas ablegt oder den Überblick will. Er verteilt per Inbox; die Rolle arbeitet es ab, wenn sie dran ist.
 
 Der Concierge entspricht dem Intake-Agenten aus der Architektur, ergänzt um Verteilung und Rückmeldung.
+
+### Rolle mit eigenem Repo
+
+Eine Rolle kann aus einem eigenen, schon gefüllten Repo kommen, etwa ein Notiz-Repo mit eigener `CLAUDE.md` und eigenen Skills. Die Einrichtung (`host/setup-host.sh`) klont es nach `~/roles/<rolle>`, wenn der Ordner noch fehlt. Die Liste dafür liest sie nur aus der Datei `/etc/pocket-concierge/role-repos` (Pfad änderbar mit `POCKET_CONCIERGE_REPOS_FILE`), eine Zeile `rolle=git-url` je Rolle, `#` für Kommentare.
+
+- **Über Pulumi** (neuer Server): `POCKET_CONCIERGE_ROLE_REPOS` in der GitHub-Umgebung `infra` ([`infra/README.md`](../infra/README.md)). Cloud-Init schreibt daraus `/etc/pocket-concierge/role-repos`. Auf einem laufenden Server wirkt die Variable nicht, er wird nie über Pulumi neu gebaut.
+- **Von Hand** (laufender Server): die Zeile selbst in `/etc/pocket-concierge/role-repos` eintragen (root, `0600`), dann `sudo pocket-update`.
+
+**Neue Rolle aus einem eigenen Repo, Schritt für Schritt** (Beispielname `neue-rolle`):
+
+1. Repo klonen, als Agenten-Kennung: `git clone <url> ~/roles/neue-rolle`. Bringt das Repo eine `CLAUDE.md` mit, bleibt sie; die Vorlage greift nur, wenn keine da ist. (Alternativ die Zeile `neue-rolle=<url>` in `role-repos`, dann klont `pocket-update`.)
+2. In `/etc/pocket-concierge/pocket-concierge.env` die Rolle an `POCKET_CONCIERGE_ROLES` anhängen und den Typ in `POCKET_CONCIERGE_ROLE_TYPES` eintragen, z. B. `neue-rolle=wissen`.
+3. `sudo pocket-update`. Das legt `inbox/` an, trägt `inbox/` und `lokal/` in `.git/info/exclude` ein und startet `pocket-role@neue-rolle.service`.
+4. Mit `pocket-status` prüfen. Den Vertrauensdialog von Claude Code („Trust this folder?“) bestätigt `pocket-run` seit [Spec 063](../specs/063-rollenstart-pflege/spec.md) vorab; früher hing eine neue Rolle dort, beendete sich und startete in einer Schleife neu. Steht in der Tabelle `neustart-schleife (N×)`, zeigt `tmux -L pocket-neue-rolle attach`, woran es hängt.
+
+Für private Repos braucht der Server Lesezugang, etwa einen Deploy-Key ([`infra/README.md`](../infra/README.md)) oder das PAT der Bau-Rolle.
 
 ### Zugang der Bau-Rolle zu GitHub
 
@@ -74,7 +90,7 @@ Der Concierge entspricht dem Intake-Agenten aus der Architektur, ergänzt um Ver
 
 Der Concierge merkt sich alles in Dateien: `ich.md` (über den Nutzer), `todos.md`, `lagebild.md`, `tagebuch/`. Sein Arbeitsverzeichnis ist ein **eigenes privates Git-Repo**, das er selbst committet und pusht. Die Bau-Rolle ist dafür nicht zuständig; jede Notiz über sie zu leiten, kostete doppelt Quota und Zeit.
 
-- Neue Instanz: Repo-URL in `POCKET_CONCIERGE_ROLE_REPOS` als `concierge=<url>` angeben, dann klont die Einrichtung es.
+- Neue Instanz: Repo-URL als `concierge=<url>` in `POCKET_CONCIERGE_ROLE_REPOS` (Pulumi) oder von Hand in `/etc/pocket-concierge/role-repos` angeben, dann klont die Einrichtung es ([Rolle mit eigenem Repo](#rolle-mit-eigenem-repo)).
 - Bestehende Instanz: leeres privates Repo anlegen, im PAT freigeben, den Concierge sein Verzeichnis selbst zum Repo machen lassen.
 - Was nur auf dem Server bleiben soll, legt er in `lokal/`; das wird nie committet.
 
