@@ -42,11 +42,24 @@ for role in $roles; do
     token) a="Token aus dem Broker (ohne Remote Control)" ;;
     "login "*) [[ ${a#login } =~ ^[0-9]+$ ]] && a="eigene Anmeldung bis $(date -d "@${a#login }" '+%F')" || a="eigene Anmeldung" ;;
     login) a="eigene Anmeldung" ;;
-    *) a="?" ;;
+    *) a="noch nicht erfasst (seit Update nicht neu gestartet)" ;;
   esac
   auth_line+="${auth_line:+, }$role: $a"
 done
 printf 'Anmeldung: %s\n' "$auth_line"
+# Spec 062: Ende der vollen Anmeldung aus ~/.claude/.credentials.json (nur das Datum, nie ein Wert). Quelle der
+# Wahrheit ist die Datei: Claude Code erneuert dort das Zugangs-Token, das Ende der Anmeldung bleibt fest.
+creds_end="$(as_agent jq -r '.claudeAiOauth.refreshTokenExpiresAt // empty' "$home/.claude/.credentials.json" 2>/dev/null)"
+if [[ $creds_end =~ ^[0-9]{10,14}$ ]]; then
+  creds_end=$(( creds_end / 1000 ))
+  creds_days=$(( (creds_end - $(date +%s)) / 86400 ))
+  if (( creds_end <= $(date +%s) )); then
+    printf 'Claude-Anmeldung (voll): ABGELAUFEN seit %s (auf /broker/ „Claude neu anmelden (volle Anmeldung …)“)\n' "$(date -d "@$creds_end" '+%F %H:%M')"
+  else
+    printf 'Claude-Anmeldung (voll): gültig bis %s (noch %s Tage)%s\n' "$(date -d "@$creds_end" '+%F %H:%M')" "$creds_days" \
+      "$( ((creds_days <= 14)) && printf ', auf /broker/ „Claude neu anmelden (volle Anmeldung …)“')"
+  fi
+fi
 printf '\nWatcher: %s\n' "$(systemctl is-active pocket-watch.service 2>/dev/null)"
 
 # POC-Server: Dienst und Zugang (/health liefert "access": "closed" bei leerer Allowlist)

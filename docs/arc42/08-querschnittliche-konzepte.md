@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-14.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-21.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -149,6 +149,8 @@ Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimm
 **MCP-Dienste Dritter sind ebenfalls eine Fähigkeit** (Spec 059): Der Broker verbindet sie per OAuth selbst, Registrierung und Tokens liegen nur im Tresor, und er pflegt die Tokens (Erneuerung vor Ablauf und nach Ablehnung, rotierte Refresh-Token sofort gesichert). Rollen bekommen je Freigabe eine Positivliste von Werkzeugen; was neu beim Dienst auftaucht, bleibt gesperrt, bis der Nutzer es freigibt. Welche Rollen was bekommen sollen, kann der Nutzer in der Konfiguration des Servers vorgeben; daraus entsteht eine offene Anfrage, die er mit dem Verbinden in einem Schritt bestätigt. Das Protokoll hält jeden Aufruf fest, aber nie Inhalte oder Tokens, und wird wie alle Einträge nach 90 Tagen gekürzt.
 
 **Die Claude-Anmeldung der Rollen verwaltet der Broker, aber er liefert sie nicht zur Laufzeit** (Spec 061, ADR 86). Das langlebige Token aus `claude setup-token` liegt im Tresor; der Broker kennt den Ablauf und erinnert den Concierge 14 und 3 Tage vorher. Auf der Seite meldet der Eigentümer Claude ohne Terminal neu an: Der Broker startet dafür das unveränderte `claude setup-token` in einem eigenen Pseudo-Terminal, zeigt den Link und reicht den Code durch. Gestartet wird nie aus dem Tresor, denn der ist nach einem Neustart versiegelt. root legt deshalb eine Kopie ab, die systemd beim Start der Rollen liest. Weil Claude Code mit diesem Token kein Remote Control kann, bleibt die eigene Anmeldung der Rollen vorn, solange sie gilt; das Token ist der Rückfall, kurz bevor sie endet.
+
+**Die volle Anmeldung erneuert der Eigentümer ebenfalls auf der Seite, aber der Broker behält sie nicht** (Spec 062, ADR 87). Der Knopf startet `claude auth login` im selben Rahmen wie `setup-token`. Die neue `.credentials.json` geht über den Spool an root, das sie unabhängig prüft und als Rollen-Kennung atomar einspielt; danach starten alle Rollen im Leerlauf neu. Im Broker bleiben nur das feste Ende der Anmeldung und die Abo-Art für Status und Erinnerung, denn Claude Code erneuert die Werte in der Datei selbst.
 
 **Rückrufe fremder Dienste** passen nicht zum Strict-Cookie der Frontdoor (Spec 060). Der Rücksprung von der Seite des Dienstes ist seitenfremd, das Cookie fehlt. Nur für den Rückrufpfad des Brokers antwortet die Frontdoor deshalb mit einer Zwischenseite, die auf derselben Herkunft zur selben Adresse weiterleitet. Dann kommt das Cookie mit. Für alle anderen Seiten bleibt Strict voll wirksam, und den Rückruf selbst schützen `state` und PKCE.
 

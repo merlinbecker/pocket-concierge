@@ -1,6 +1,6 @@
 # 9. Architekturentscheidungen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-14.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-21.
 
 Hier stehen die siebzehn Entscheidungen, die das System am stärksten prägen, dazu die am 05.12. zurückgenommene ADR 83, jeweils mit Kontext, Entscheidung und Begründung. Alle Entscheidungen seit dem Start, auch ersetzte, stehen mit Datum, einem Satz und ihrem Status im [Anhang B](15-anhang.md#b-alle-architekturentscheidungen). Die Nummern sind dieselben wie in den Specs; eine neue Entscheidung bekommt die nächste freie Nummer.
 
@@ -168,6 +168,12 @@ Rel_D(k, r, "systemd liest beim Start")
 ```
 
 Das Bild zeigt den Grund für den Umweg: Der Tresor ist die Quelle der Wahrheit, die Kopie der Weg zum Start. Ist der Tresor versiegelt, fehlt nur das Erneuern, nicht der Start.
+
+### ADR 87 – Volle Claude-Anmeldung über die Seite, root schreibt nur `.credentials.json`
+
+*2026-12-21 · gebaut (Spec 062), ergänzt ADR 86*
+
+**Kontext:** Das Token aus ADR 86 kann kein Remote Control. Die volle Anmeldung (`/login`, `claude auth login`) kann es, hat aber ein hartes Ende: Das Refresh-Token gilt etwa 30 Tage (`refreshTokenExpiresAt`), danach braucht es eine neue Anmeldung im Browser, bisher nur im Terminal. Die Anmeldung liegt in `~/.claude/.credentials.json`; das Zugangs-Token darin erneuert Claude Code alle paar Stunden selbst. **Entscheidung:** Der Knopf startet `claude auth login` im Rahmen von ADR 86. Der Broker liest danach die neue Datei aus seinem temporären Home, prüft sie und legt sie als Spool-Marke ab. root prüft unabhängig (nur bekannte Schlüssel und Felder, Typen, Ende in der Zukunft, Größe), legt die Rechte auf die Rollen-Kennung ab und ersetzt genau diese Datei atomar, mit einer Sicherung daneben; dann starten alle Rollen im Leerlauf neu. Der Broker behält nur Ende und Abo-Art. **Begründung:** Eine Kopie im Tresor wäre nach der ersten Erneuerung veraltet; zurückgespielt würde sie eine gültige Anmeldung durch eine ältere ersetzen. Die Datei im Home bleibt deshalb die einzige Quelle. Der Broker darf das Home nicht beschreiben (`ProtectHome=tmpfs`), und root soll dort so wenig wie möglich tun: eine Datei, aus einer geprüften und neu aufgebauten Struktur, ohne Rechte von root beim Schreiben, damit kein Symlink im Home root auf eine fremde Datei lenkt. `~/.claude.json` bleibt, weil laufende Sitzungen sie ständig schreiben und sie nur Anzeigedaten desselben Kontos enthält. Alle Rollen starten neu, weil eine laufende Sitzung das alte Refresh-Token im Speicher hält. **Verworfen:** Anmeldung im Tresor speichern und beim Start ausliefern; Broker schreibt selbst ins Home; `~/.claude.json` mit übernehmen; nur Rollen mit Token neu starten. **Preis:** Bis zum Neustart kann eine Sitzung die alte Anmeldung zurückschreiben; `pocket-status` zeigt deshalb das Ende aus der Datei selbst. Ändert Claude Code den Aufbau der Datei, scheitert die Anmeldung sichtbar, bis die Liste erweitert ist.
 
 ## Betrieb
 

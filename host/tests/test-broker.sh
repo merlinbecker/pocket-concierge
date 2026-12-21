@@ -249,6 +249,53 @@ check "Spool: Claude-Anmeldung mit fremden Zeichen verworfen, alte Datei bleibt"
 run_spool >"$W/spool.out" 2>&1
 check "Spool: Löschen entfernt die Datei und startet Rollen mit Token neu" \
   '[[ ! -e $D/cred/claude-anmeldung.env ]] && grep -q -- "restart-idle --anmeldung" "$D/systemd-run.log"'
+# ---------- Spool: volle Claude-Anmeldung (Spec 062) ----------
+CH="$D/rollenhome"
+mkdir -p "$CH/.claude"
+ms_now=$(( $(date +%s) * 1000 ))
+full_json() {  # $1 = Refresh-Token (erfunden), $2 = Ende in ms, $3 = Zusatz auf oberster Ebene
+  printf '{"claudeAiOauth":{"accessToken":"sk-ant-oat01-FAKEaccess0123456789","refreshToken":"%s","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":["user:inference"],"subscriptionType":"max"}%s}' \
+    "$1" "$ms_now" "$2" "${3:-}"
+}
+FR="sk-ant-ort01-SpoolFullFAKE0123456789"
+printf '{"claudeAiOauth":{"refreshToken":"sk-ant-ort01-ALTalt0123456789"}}' > "$CH/.claude/.credentials.json"
+: > "$D/systemd-run.log"
+full_json "$FR" $(( ms_now + 30 * 86400000 )) > "$D/data/outbox/claude-anmeldung-voll"
+run_full() { POCKET_BROKER_CLAUDE_HOME="$CH" run_spool; }
+run_full >"$W/spool.out" 2>&1
+check "Spool voll: .credentials.json ersetzt (0600), Sicherung der vorigen" \
+  '[[ $(stat -c %a "$CH/.claude/.credentials.json") == 600 ]] && [[ $(jq -r .claudeAiOauth.refreshToken "$CH/.claude/.credentials.json") == "$FR" ]] &&
+   grep -q ALTalt "$CH/.claude/.credentials.json.vorher"'
+check "Spool voll: alle Rollen im Leerlauf neu (--voll)" \
+  'grep -q -- "--unit=pocket-role-neustart-claude-voll /usr/local/bin/pocket-maintenance restart-idle --voll concierge bauen" "$D/systemd-run.log"'
+check "Spool voll: Meldung ohne Wert, Marke weg" \
+  'grep -q "eingespielt" "$W/spool.out" && ! grep -q "$FR" "$W/spool.out" && [[ -z $(ls -A "$D/data/outbox") ]]'
+before="$(sha256sum < "$CH/.claude/.credentials.json")"
+for bad in extra json abgelaufen gross; do
+  case $bad in
+    extra) full_json "sk-ant-ort01-BOESEboese0123456789" $(( ms_now + 86400000 )) ',"ANTHROPIC_API_KEY":"x"' ;;
+    json) printf '{kaputt' ;;
+    abgelaufen) full_json "sk-ant-ort01-BOESEboese0123456789" $(( ms_now - 1000 )) ;;
+    gross) head -c 20000 /dev/zero | tr '\0' ' ' ;;
+  esac > "$D/data/outbox/claude-anmeldung-voll"
+  : > "$D/systemd-run.log"
+  run_full >"$W/spool.out" 2>&1
+  check "Spool voll: verworfen ($bad), Datei unverändert, kein Neustart" \
+    '[[ $(sha256sum < "$CH/.claude/.credentials.json") == "$before" ]] && [[ ! -s $D/systemd-run.log ]] && grep -q "verworfen" "$W/spool.out" && [[ -z $(ls -A "$D/data/outbox") ]]'
+done
+mv "$CH/.claude/.credentials.json" "$D/echte.json"
+ln -s "$D/echte.json" "$CH/.claude/.credentials.json"
+full_json "sk-ant-ort01-NEUneu0123456789" $(( ms_now + 86400000 )) > "$D/data/outbox/claude-anmeldung-voll"
+: > "$D/systemd-run.log"
+run_full >"$W/spool.out" 2>&1
+check "Spool voll: Symlink am Ziel → nichts geändert, kein Neustart" \
+  '[[ -L $CH/.claude/.credentials.json ]] && [[ $(sha256sum < "$D/echte.json") == "$before" ]] && grep -q Symlink "$W/spool.out" && [[ ! -s $D/systemd-run.log ]]'
+ln -s "$D/echte.json" "$D/data/outbox/claude-anmeldung-voll"
+run_full >"$W/spool.out" 2>&1
+check "Spool voll: Symlink als Marke verworfen, Ziel des Links unberührt (kein shred)" \
+  '[[ -z $(ls -A "$D/data/outbox") ]] && [[ ! -s $D/systemd-run.log ]] && [[ $(sha256sum < "$D/echte.json") == "$before" ]]'
+rm -f "$CH/.claude/.credentials.json"
+
 check "Units: Rollen und Eingangs-Queue lesen die Kopie optional" \
   'grep -qx "EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env" "$REPO/host/systemd/pocket-role@.service" &&
    grep -qx "EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env" "$REPO/host/systemd/pocket-eingang.service"'
@@ -285,6 +332,13 @@ check "Status: Claude-Anmeldung läuft bald ab" '[[ $st == *"läuft bald ab"*"no
 printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude":{"state":"fehlt"}}' > "$W/run/status.json"
 st="$(PATH="$W/bin2:$PATH" broker_status_line)"
 check "Status: Claude-Anmeldung nicht eingetragen" '[[ $st == *"nicht eingetragen"* ]]'
+check "Status: volle Anmeldung fehlt → keine Zeile" '[[ $st != *"(voll)"* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude":{"state":"fehlt"},"claude_full":{"state":"gueltig","expires":1830000000,"days":20,"subscription":"max"}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: volle Anmeldung gültig bis, Abo (Spec 062)" '[[ $st == *"Claude:  Anmeldung (voll) gültig bis 2027-12-"*", Abo max"* ]]'
+printf '%s' '{"vault":"ready","locked":false,"open_requests":0,"active_grants":0,"hardening":false,"audit_ok":true,"claude_full":{"state":"bald","expires":1830000000,"days":3,"subscription":""}}' > "$W/run/status.json"
+st="$(PATH="$W/bin2:$PATH" broker_status_line)"
+check "Status: volle Anmeldung läuft bald ab" '[[ $st == *"Anmeldung (voll) läuft bald ab"*"noch 3 Tage"*"volle Anmeldung"* ]]'
 check "Rollen-Unit: pocket-mcp einrichten vor dem Start, Fehler erlaubt" \
   'grep -qx "ExecStartPre=-/usr/local/bin/pocket-mcp einrichten --warte 5" "$REPO/host/systemd/pocket-role@.service"'
 

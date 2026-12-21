@@ -10,8 +10,15 @@ die Rollen auch, wenn der Tresor nach einem Reboot versiegelt ist.
 der Kennung des Brokers mit eigenem, temporärem ``HOME``. Der Broker zeigt nur den Link, reicht den Code des Nutzers
 durch und liest das Token aus der Ausgabe; den OAuth-Ablauf von Claude Code baut er nicht nach.
 
+Spec 062 ergänzt die volle Anmeldung: „Claude neu anmelden (volle Anmeldung …)“ startet ``claude auth login`` im selben
+Rahmen. Nach dem Code liest der Broker die neue ``.credentials.json`` aus dem temporären ``HOME``, prüft sie und legt
+sie als Spool-Marke ``claude-anmeldung-voll`` ab; root prüft noch einmal und ersetzt ``~/.claude/.credentials.json``
+der Rollen-Kennung (``host/lib/claude_credentials.py``). Im Broker bleiben nur Ende der Anmeldung und Abo-Art für
+Status und Erinnerungen, kein Wert: Nach der ersten Erneuerung durch Claude Code wäre eine Kopie ohnehin veraltet.
+
 Der Wert erscheint nie im Protokoll, in Hinweisen, Antworten oder der Statusdatei.
 """
+import json
 import datetime
 import fcntl
 import logging
@@ -32,6 +39,7 @@ from pathlib import Path
 log = logging.getLogger("pkb.claude")
 
 NAME = "claude-anmeldung"          # reservierter Name im Tresor und Spool-Marke
+FULL = "claude-anmeldung-voll"     # Spec 062: Spool-Marke der vollen Anmeldung (.credentials.json)
 YEAR = 365 * 86400
 STAGES = (("14", 14), ("3", 3))    # Erinnerungen: Tage vor Ablauf
 TOKEN_VALUE = re.compile(r"[A-Za-z0-9._-]{20,1000}")
@@ -45,6 +53,55 @@ ERROR_LINE = re.compile(r"(OAuth error[^\n]*|[Ee]rror:[^\n]*)")
 MAX_BUF = 256 * 1024
 FLOW_TIMEOUT = 600.0               # Sekunden für den ganzen Vorgang
 VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
+VARIANTS = {"token": ["setup-token"], "login": ["auth", "login"]}
+CREDS_FILE = ".credentials.json"
+CREDS_MAX = 16 * 1024
+CREDS_AHEAD = 400 * 86400
+CREDS_TOP = {"claudeAiOauth", "trustedDeviceToken"}
+CREDS_SECRET = re.compile(r"[A-Za-z0-9._~+/=:-]{10,8192}")
+CREDS_WORD = re.compile(r"[A-Za-z0-9._:-]{0,200}")
+CREDS_SCOPE = re.compile(r"[A-Za-z0-9._:-]{1,100}")
+CREDS_FIELDS = {"accessToken": "secret", "refreshToken": "secret", "expiresAt": "ms", "refreshTokenExpiresAt": "ms",
+                "scopes": "scopes", "subscriptionType": "word", "subscriptionTypeSource": "word",
+                "rateLimitTier": "word", "accountUuid": "word", "organizationUuid": "word"}
+CREDS_REQUIRED = ("accessToken", "refreshToken", "expiresAt", "refreshTokenExpiresAt", "scopes")
+
+
+def check_credentials(raw: bytes, now: float) -> dict:
+    """Spec 062: .credentials.json aus ``claude auth login`` prüfen (dieselben Regeln wie root in
+    host/lib/claude_credentials.py) und nur die erlaubten Schlüssel neu aufbauen. Fehlertexte ohne Werte."""
+    if len(raw) > CREDS_MAX:
+        raise ValueError("Anmeldedatei zu groß")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise ValueError("Anmeldedatei ist kein JSON") from None
+    if not isinstance(data, dict) or set(data) - CREDS_TOP:
+        raise ValueError("Anmeldedatei hat unerwartete Schlüssel")
+    o = data.get("claudeAiOauth")
+    if not isinstance(o, dict) or set(o) - set(CREDS_FIELDS) or any(k not in o for k in CREDS_REQUIRED):
+        raise ValueError("Anmeldedatei: claudeAiOauth fehlt oder hat unerwartete Felder")
+    for k, kind in CREDS_FIELDS.items():
+        if k not in o:
+            continue
+        v = o[k]
+        good = (kind == "secret" and isinstance(v, str) and CREDS_SECRET.fullmatch(v)) \
+            or (kind == "ms" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10 ** 14) \
+            or (kind == "scopes" and isinstance(v, list) and 0 < len(v) <= 50
+                and all(isinstance(x, str) and CREDS_SCOPE.fullmatch(x) for x in v)) \
+            or (kind == "word" and (v is None or (isinstance(v, str) and CREDS_WORD.fullmatch(v))))
+        if not good:
+            raise ValueError(f"Anmeldedatei: Feld {k} ungültig")
+    end = o["refreshTokenExpiresAt"] / 1000
+    if not now < end <= now + CREDS_AHEAD:
+        raise ValueError("Anmeldedatei: Ende der Anmeldung (refreshTokenExpiresAt) unplausibel")
+    out = {"claudeAiOauth": {k: o[k] for k in CREDS_FIELDS if k in o}}
+    if "trustedDeviceToken" in data:
+        t = data["trustedDeviceToken"]
+        if t is not None and not (isinstance(t, str) and CREDS_SECRET.fullmatch(t)):
+            raise ValueError("Anmeldedatei: trustedDeviceToken ungültig")
+        out["trustedDeviceToken"] = t
+    return out
 
 
 def clean_output(raw: bytes) -> str:
@@ -88,8 +145,9 @@ def resolve_bin(setting: str) -> str:
 class Flow:
     """Ein laufendes ``claude setup-token`` (nur im Speicher)."""
 
-    def __init__(self, actor: str):
+    def __init__(self, actor: str, variant: str = "token"):
         self.actor = actor
+        self.variant = variant       # token: claude setup-token (Spec 061) | login: claude auth login (Spec 062)
         self.state = "startet"       # startet | wartet-auf-code | prueft | fertig | fehler | abgebrochen
         self.url = ""
         self.error = ""
@@ -202,26 +260,72 @@ class ClaudeLogin:
                            detail="Kopie wird entfernt, Rollen mit Token starten im Leerlauf neu")
 
     def remind(self) -> None:
-        """Aus dem tick: Hinweis an den Concierge bei 14 und 3 Tagen und nach Ablauf, je Stufe einmal."""
-        s = self.status()
+        """Aus dem tick: Hinweis an den Concierge bei 14 und 3 Tagen und nach Ablauf, je Stufe einmal.
+        Für das Token (Spec 061) und für die volle Anmeldung (Spec 062) getrennt."""
+        self._remind(self.status(), "claude_reminded", "Die Claude-Anmeldung der Rollen (Token)",
+                     "„Claude neu anmelden“", NAME)
+        self._remind(self.full_status(), "claude_full_reminded",
+                     "Die volle Claude-Anmeldung der Rollen (mit Remote Control)",
+                     "„Claude neu anmelden (volle Anmeldung, mit Remote Control)“", FULL)
+
+    def _remind(self, s: dict, key: str, what: str, button: str, secret: str) -> None:
         if s["state"] == "fehlt":
             return
         days = (s["expires"] - self.b.now()) / 86400
         stage = "0" if days <= 0 else next((n for n, d in reversed(STAGES) if days <= d), "")
-        done = self.b.store.get_state("claude_reminded")
+        done = self.b.store.get_state(key)
         order = {"": 99, "14": 14, "3": 3, "0": 0}
         if not stage or order[stage] >= order.get(done, 99):
             return
-        self.b.store.set_state("claude_reminded", stage)
+        self.b.store.set_state(key, stage)
         day = self._day(s["expires"])
         if stage == "0":
-            text = (f"Rechte-Broker: Die Claude-Anmeldung der Rollen ist am {day} abgelaufen. Bitte den Nutzer, "
-                    "auf /broker/ „Claude neu anmelden“ zu klicken (ohne Terminal).")
+            text = (f"Rechte-Broker: {what} ist am {day} abgelaufen. Bitte den Nutzer, "
+                    f"auf /broker/ {button} zu klicken (ohne Terminal).")
         else:
-            text = (f"Rechte-Broker: Die Claude-Anmeldung der Rollen läuft am {day} ab (in {int(days) + 1} Tagen). "
-                    "Bitte den Nutzer, auf /broker/ „Claude neu anmelden“ zu klicken (ohne Terminal).")
+            text = (f"Rechte-Broker: {what} läuft am {day} ab (in {int(days) + 1} Tagen). "
+                    f"Bitte den Nutzer, auf /broker/ {button} zu klicken (ohne Terminal).")
         self.b.notify(text)
-        self.b.store.audit("broker", "claude-anmeldung-erinnerung", secret=NAME, result=f"stufe {stage}")
+        self.b.store.audit("broker", "claude-anmeldung-erinnerung", secret=secret, result=f"stufe {stage}")
+
+    # ================= Volle Anmeldung (Spec 062) =================
+
+    def full_status(self) -> dict:
+        """Ende der vollen Anmeldung (refreshTokenExpiresAt) aus der letzten Anmeldung über die Seite, ohne Wert."""
+        st = self.b.store
+        exp = st.get_state("claude_full_expires")
+        if not exp:
+            return {"state": "fehlt", "expires": None, "days": None, "subscription": "", "updated": None}
+        expires = int(float(exp))
+        days = (expires - self.b.now()) / 86400
+        state = "abgelaufen" if days <= 0 else "bald" if days <= STAGES[0][1] else "gueltig"
+        upd = st.get_state("claude_full_updated")
+        return {"state": state, "expires": expires, "days": int(days) if days > 0 else 0,
+                "subscription": st.get_state("claude_full_subscription") or "",
+                "updated": int(float(upd)) if upd else None}
+
+    def set_full_login(self, actor: str, creds: dict) -> dict:
+        """Geprüfte Anmeldung als Spool-Marke für root; im Broker bleiben nur Ende und Abo-Art."""
+        o = creds["claudeAiOauth"]
+        exp = int(o["refreshTokenExpiresAt"] // 1000)
+        sub = str(o.get("subscriptionType") or "")[:40]
+        with self.b.lock:
+            data = json.dumps(creds).encode()
+            try:
+                self.b._atomic(self.b.cfg.outbox / FULL, data)
+            finally:
+                data = b""
+            st = self.b.store
+            old = bool(st.get_state("claude_full_expires"))
+            st.set_state("claude_full_expires", str(exp))
+            st.set_state("claude_full_updated", str(int(self.b.now())))
+            st.set_state("claude_full_subscription", sub)
+            st.set_state("claude_full_reminded", "")
+            st.audit(actor, "claude-anmeldung-voll-ersetzt" if old else "claude-anmeldung-voll-eingetragen",
+                     secret=FULL, target="rollen",
+                     detail=f"gültig bis {self._day(exp)}" + (f", Abo {sub}" if sub else "")
+                            + "; root ersetzt ~/.claude/.credentials.json, Rollen starten im Leerlauf neu")
+        return self.full_status()
 
     @staticmethod
     def _day(ts: float) -> str:
@@ -236,21 +340,26 @@ class ClaudeLogin:
                 return {"state": "keiner"}
             left = max(0, int(self.timeout - (time.monotonic() - f.started))) if f.active else 0
             return {"state": f.state, "url": f.url if f.state == "wartet-auf-code" else "",
-                    "error": f.error, "seconds_left": left}
+                    "error": f.error, "seconds_left": left, "variant": f.variant}
 
-    def start(self, actor: str, wait: float = 15.0) -> dict:
+    def start(self, actor: str, wait: float = 15.0, variant: str = "token") -> dict:
         from .core import BrokerError
+        if variant not in VARIANTS:
+            raise BrokerError("bad_request", "Art der Anmeldung: token oder login")
         with self.lock:
             if self.flow and self.flow.active:
+                if self.flow.variant != variant:
+                    raise BrokerError("conflict", "Es läuft schon eine andere Anmeldung; erst abschließen oder abbrechen")
                 return self.view()
             if self.b.locked():
                 raise BrokerError("locked", "„Alles sperren“ ist aktiv")
-            self.b._need_vault()           # versiegelt: gar nicht erst anmelden lassen
+            if variant == "token":
+                self._need_vault_for_token()
             binary = resolve_bin(self.b.cfg.claude_bin)
             if not binary:
                 raise BrokerError("unavailable", "Claude Code für den Broker nicht gefunden (PKB_CLAUDE_BIN). "
                                                  "Rückfall: Token von Hand eintragen.")
-            f = Flow(actor)
+            f = Flow(actor, variant)
             f.home = tempfile.mkdtemp(prefix="claude-anmeldung-", dir=str(self.b.cfg.data_dir))
             os.chmod(f.home, 0o700)
             env = {"HOME": f.home, "CLAUDE_CONFIG_DIR": os.path.join(f.home, ".claude"), "PATH": "/usr/bin:/bin",
@@ -260,7 +369,7 @@ class ClaudeLogin:
             master, slave = os.openpty()
             try:
                 fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))   # nichts bricht um
-                f.proc = subprocess.Popen([binary, "setup-token"], stdin=slave, stdout=slave, stderr=slave, env=env,
+                f.proc = subprocess.Popen([binary, *VARIANTS[variant]], stdin=slave, stdout=slave, stderr=slave, env=env,
                                           cwd=f.home, start_new_session=True, close_fds=True)
             except OSError as e:
                 os.close(master)
@@ -270,7 +379,8 @@ class ClaudeLogin:
                 os.close(slave)
             f.pid, f.fd = f.proc.pid, master
             self.flow = f
-            self.b.store.audit(actor, "claude-anmeldung-start", secret=NAME, detail="claude setup-token")
+            self.b.store.audit(actor, "claude-anmeldung-start", secret=NAME if variant == "token" else FULL,
+                               detail="claude " + " ".join(VARIANTS[variant]))
             f.thread = threading.Thread(target=self._run, args=(f,), daemon=True, name="claude-anmeldung")
             f.thread.start()
         end = time.monotonic() + wait
@@ -322,6 +432,9 @@ class ClaudeLogin:
 
     # ---------- intern ----------
 
+    def _need_vault_for_token(self) -> None:
+        self.b._need_vault()           # versiegelt: Token gar nicht erst erzeugen lassen (es ginge in den Tresor)
+
     def _run(self, f: Flow) -> None:
         try:
             while True:
@@ -369,6 +482,13 @@ class ClaudeLogin:
             url = find_url(bytes(f.buf))
             if url:
                 f.url, f.state = url, "wartet-auf-code"
+        elif f.state == "prueft" and f.variant == "login":
+            if self._take_credentials(f):
+                return
+            text = clean_output(bytes(f.buf[f.code_at:]))
+            m2 = ERROR_LINE.search(text)
+            if m2:
+                self._fail(f, "Claude Code meldet: " + m2.group(1).strip()[:300])
         elif f.state == "prueft":
             tail = bytes(f.buf[f.code_at:])
             m = TOKEN_OUT.search(tail)
@@ -389,11 +509,59 @@ class ClaudeLogin:
             if m2 and ("retry" in text.lower() or "again" in text.lower()):
                 self._fail(f, "Claude Code meldet: " + m2.group(1).strip()[:300])
 
+    def _creds_path(self, f: Flow) -> str:
+        return os.path.join(f.home, ".claude", CREDS_FILE) if f.home else ""
+
+    def _take_credentials(self, f: Flow) -> bool:
+        """Spec 062: neue .credentials.json aus dem temporären HOME lesen, prüfen, als Spool-Marke ablegen.
+        False, solange die Datei fehlt. Bei Erfolg oder Fehler endet der Vorgang (True)."""
+        path = self._creds_path(f)
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            return False
+        try:
+            raw = os.read(fd, CREDS_MAX + 1)
+        finally:
+            os.close(fd)
+        try:
+            creds = check_credentials(raw, self.b.now())
+        except ValueError as e:
+            if not raw.strip():
+                return False               # wird gerade geschrieben
+            try:
+                json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                return False               # noch unvollständig: beim nächsten Durchlauf wieder
+            raw = b""
+            self._fail(f, f"{e}. Nichts geändert.")
+            return True
+        raw = b""
+        try:
+            self.set_full_login(f.actor, creds)
+            f.state = "fertig"
+        except Exception as e:             # noqa: BLE001
+            f.state, f.error = "fehler", getattr(e, "message", "Speichern gescheitert")
+        finally:
+            creds = {}
+            self._stop(f)
+        return True
+
     def _ended(self, f: Flow) -> None:
         with self.lock:
             if f.active:
                 if f.state == "prueft":
                     self._scan(f)
+                if f.active and f.variant == "login" and f.state == "prueft":
+                    # Datei kann einen Augenblick nach dem Ende vollständig sein
+                    end = time.monotonic() + 3
+                    while f.active and time.monotonic() < end and not self._take_credentials(f):
+                        time.sleep(0.1)
+                if f.active and f.variant == "login":
+                    tail = clean_output(bytes(f.buf[-2000:])).strip().splitlines()
+                    last = " ".join(x.strip() for x in tail[-3:] if x.strip())[:300]
+                    self._fail(f, "Claude Code hat sich beendet, ohne die Anmeldung abzuschließen"
+                               + (f" ({last})" if last else "") + ".")
                 if f.active:
                     tail = clean_output(bytes(f.buf[-2000:])).strip().splitlines()
                     last = " ".join(x.strip() for x in tail[-3:] if x.strip())[:300]
@@ -430,6 +598,15 @@ class ClaudeLogin:
             f.fd = -1
         f.buf[:] = b"\0" * len(f.buf)
         f.buf.clear()
+        path = self._creds_path(f)
+        if path and os.path.isfile(path) and not os.path.islink(path):
+            try:                           # Spec 062: Anmeldedatei vor dem Löschen überschreiben
+                with open(path, "r+b") as fh:
+                    fh.write(b"\0" * os.fstat(fh.fileno()).st_size)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+            except OSError:
+                pass
         if f.home:
             shutil.rmtree(f.home, ignore_errors=True)
             f.home = ""

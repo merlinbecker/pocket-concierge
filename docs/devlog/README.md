@@ -34,3 +34,4 @@ summary: "Ein Satz, worum es heute ging."
 | [2026-12-05](2026-12-05.md) | Einen Zugang ändern, ohne den Schlüssel noch einmal einzutippen, große PDFs aus Google Drive, die wir wieder abbauen, und eine Ablage für Dateien |
 | [2026-12-13](2026-12-13.md) | Der Server verbindet seine Dienste selbst |
 | [2026-12-14](2026-12-14.md) | Die Anmeldung bei Claude, ohne Terminal und ohne Tresor beim Start |
+| [2026-12-21](2026-12-21.md) | Die volle Anmeldung bei Claude, mit einem Knopf |

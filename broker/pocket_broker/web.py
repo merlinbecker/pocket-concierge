@@ -36,6 +36,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 
 from .core import Broker, BrokerError
 
@@ -213,7 +214,8 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             github={"status": broker.github.status(), "repos": broker.github.entries(),
                     "requests": broker.github.requests(limit=50), "rules": broker.github.rule_table()},
             mcp={"services": broker.mcp.services(), "templates": broker.mcp.templates()},
-            claude={"status": broker.claude.status(), "flow": broker.claude.view()})
+            claude={"status": broker.claude.status(), "full": broker.claude.full_status(),
+                    "flow": broker.claude.view()})
 
     @app.get(PREFIX + "/api/audit")
     def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
@@ -312,11 +314,14 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     @app.get(PREFIX + "/api/claude/anmeldung")
     def claude_flow():
-        return ok(flow=broker.claude.view(), claude=broker.claude.status())
+        return ok(flow=broker.claude.view(), claude=broker.claude.status(), full=broker.claude.full_status())
 
     @app.post(PREFIX + "/api/claude/anmeldung/start")
-    def claude_flow_start(request: Request):
-        return ok(flow=broker.claude.start(who(request)))
+    async def claude_flow_start(request: Request):
+        # Spec 062: {"art": "login"} startet claude auth login (volle Anmeldung), sonst setup-token (Spec 061)
+        data = await body(request)
+        art = "login" if data.get("art") == "login" else "token"
+        return ok(flow=await run_in_threadpool(broker.claude.start, who(request), 15.0, art))
 
     @app.post(PREFIX + "/api/claude/anmeldung/code")
     async def claude_flow_code(request: Request):
@@ -325,7 +330,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             broker.claude.submit_code(who(request), data.get("code"))
         finally:
             data.clear()
-        return ok(flow=broker.claude.wait(30.0), claude=broker.claude.status())
+        return ok(flow=broker.claude.wait(30.0), claude=broker.claude.status(), full=broker.claude.full_status())
 
     @app.post(PREFIX + "/api/claude/anmeldung/abbrechen")
     def claude_flow_cancel(request: Request):

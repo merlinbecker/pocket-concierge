@@ -65,13 +65,18 @@
 
   <section id="claude">
     <h2>Claude-Anmeldung</h2>
+    <p id="claude-full-status" class="hint">…</p>
     <p id="claude-status" class="hint">…</p>
     <p class="hint">Die Rollen starten mit diesem Token, wenn ihre eigene Anmeldung bei Claude abläuft; das Token gilt ein Jahr.
       Es liegt im Tresor und als geschützte Kopie bei root, damit die Rollen auch nach einem Neustart des Servers starten.
       Nach dem Eintragen starten die Rollen von selbst neu, sobald sie frei sind. Mit diesem Token gibt es kein Remote Control
       (Grenze von Claude Code); das bleibt, solange die eigene Anmeldung der Rollen gilt.</p>
     <div id="claude-flow">
-      <button id="claude-start" type="button">Claude neu anmelden</button>
+      <button id="claude-start-voll" type="button">Claude neu anmelden (volle Anmeldung, mit Remote Control)</button>
+      <button id="claude-start" type="button" class="secondary">Claude neu anmelden (nur Token, ohne Remote Control)</button>
+      <p id="claude-full-hint" class="hint">Volle Anmeldung: wie <code>/login</code> im Terminal. Sie gilt etwa 30 Tage; danach
+        erinnert der Broker. root ersetzt damit die Anmeldung der Rollen-Kennung, die Rollen starten im Leerlauf neu und
+        behalten Remote Control. Der Broker selbst behält nur das Ablaufdatum.</p>
       <div id="claude-step" hidden>
         <p>1. <a id="claude-link" href="#" target="_blank" rel="noopener noreferrer">Bei claude.ai anmelden (neues Fenster)</a>
           und den Zugriff erlauben.</p>

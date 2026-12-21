@@ -309,4 +309,13 @@ broker_status_line() {
       elif .state == "abgelaufen" then "Anmeldung ABGELAUFEN seit \(d) (auf /broker/ „Claude neu anmelden“)"
       else .state end)' \
     "$file" 2>/dev/null || true
+  # Spec 062: volle Anmeldung (claude auth login über die Seite), nur Ende und Abo-Art
+  jq -r 'select(.claude_full and .claude_full.state != "fehlt") | .claude_full |
+    def d: (.expires | strftime("%Y-%m-%d"));
+    def sub: (if (.subscription // "") != "" then ", Abo \(.subscription)" else "" end);
+    "Claude:  Anmeldung (voll) " + (if .state == "gueltig" then "gültig bis \(d)\(sub)"
+      elif .state == "bald" then "läuft bald ab: gültig bis \(d), noch \(.days) Tage (auf /broker/ „Claude neu anmelden (volle Anmeldung …)“)"
+      elif .state == "abgelaufen" then "ABGELAUFEN seit \(d) (auf /broker/ „Claude neu anmelden (volle Anmeldung …)“)"
+      else .state end)' \
+    "$file" 2>/dev/null || true
 }

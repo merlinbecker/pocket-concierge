@@ -25,6 +25,7 @@ ROLE_SOCKET="${PKB_ROLE_SOCKET:-$BROKER_RUN/role.sock}"
 INBOX_CMD="${POCKET_BROKER_INBOX_CMD:-/usr/local/bin/pocket-inbox}"
 MAINT_CMD="${POCKET_BROKER_MAINT_CMD:-/usr/local/bin/pocket-maintenance}"
 MAX_FILE=65536
+CREDS_LIB="${POCKET_BROKER_CREDS_LIB:-$here/../lib/claude_credentials.py}"
 
 # POCKET_BROKER_ALLOW_USER=1 nur für Tests (Attrappen statt root; gewinnt keine Rechte)
 need_root() { [[ $EUID -eq 0 || ${POCKET_BROKER_ALLOW_USER:-0} == 1 ]] || exec sudo "$0" "$@"; }
@@ -48,6 +49,8 @@ deliver_target_ok() {
 }
 
 remove_file() {
+  # Spec 062: Symlinks nie überschreiben (shred folgt ihnen), nur den Link entfernen
+  if [[ -L $1 ]]; then rm -f "$1"; return; fi
   if command -v shred >/dev/null 2>&1; then shred -u -z "$1" 2>/dev/null || rm -f "$1"; else rm -f "$1"; fi
 }
 
@@ -60,6 +63,12 @@ spool_outbox() {
     if [[ $name == .* ]]; then
       # angefangene Datei des Brokers; nach einer Minute gilt sie als liegengeblieben
       [[ -n $(find "$f" -mmin +1 2>/dev/null) ]] && remove_file "$f"
+      continue
+    fi
+    if [[ $name == claude-anmeldung-voll ]]; then
+      # Spec 062: volle Anmeldung → root prüft und ersetzt ~/.claude/.credentials.json der Rollen-Kennung
+      claude_full_login "$f"
+      remove_file "$f"
       continue
     fi
     if [[ $name == claude-anmeldung || $name == claude-anmeldung.delete ]]; then
@@ -165,6 +174,36 @@ claude_login() {
   fi
   # Eingangs-Queue (claude -p für die Triage) liest die Datei ebenfalls beim Start
   systemctl try-restart pocket-eingang.service >/dev/null 2>&1 || true
+}
+
+# Spec 062: Die Prüfung und das Schreiben übernimmt host/lib/claude_credentials.py: root liest die Spool-Datei
+# (kein Symlink, höchstens 16 KiB), prüft Schlüssel, Felder, Typen und Ablauf, legt dann die Rechte ab und ersetzt
+# als Rollen-Kennung ~/.claude/.credentials.json atomar (0600, eine Sicherung .credentials.json.vorher). Ausgaben
+# ohne Werte. Danach alle Rollen im Leerlauf neu, damit sie die neue Anmeldung mit Remote Control nutzen.
+claude_full_login() {
+  local f="$1" user="${POCKET_CONCIERGE_USER:-}" out rc roles line
+  if [[ -z $user ]]; then
+    warn "Spool: POCKET_CONCIERGE_USER fehlt, volle Claude-Anmeldung verworfen"
+    return 0
+  fi
+  local args=(install --src "$f" --user "$user")
+  [[ -n ${POCKET_BROKER_CLAUDE_HOME:-} ]] && args+=(--home "$POCKET_BROKER_CLAUDE_HOME")   # nur Tests
+  out="$(python3 -I "$CREDS_LIB" "${args[@]}" 2>&1)"
+  rc=$?
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    if ((rc)) || [[ $line == WARNUNG:* ]]; then warn "Spool: ${line#WARNUNG: }"; else log "Spool: $line"; fi
+  done <<< "$out"
+  ((rc == 0)) || return 0
+  roles="$(env_value PKB_ROLES | tr ',' ' ')"
+  [[ -n ${roles// /} ]] || return 0
+  # shellcheck disable=SC2086  # Rollen einzeln übergeben
+  if systemd-run --quiet --collect --unit=pocket-role-neustart-claude-voll "$MAINT_CMD" restart-idle --voll $roles \
+      >/dev/null 2>&1; then
+    log "Spool: alle Rollen starten neu, sobald sie frei sind (volle Claude-Anmeldung, mit Remote Control)"
+  else
+    log "Spool: Neustart der Rollen läuft schon oder ließ sich nicht planen"
+  fi
 }
 
 role_restart() {
