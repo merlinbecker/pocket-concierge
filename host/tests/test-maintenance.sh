@@ -187,6 +187,14 @@ pm run; check "Nachtwartung: Rolle mit Token nicht jede Nacht neu" "! grep -q re
 rm -f "$POCKET_CLAUDE_TOKEN_FILE" "$state"/auth-*
 unset POCKET_CLAUDE_TOKEN_FILE
 
+echo "## Volle Claude-Anmeldung (Spec 062)"
+reset
+printf 'login %s\n' "$later" > "$state/auth-bauen"; printf 'token\n' > "$state/auth-concierge"
+pm restart-idle --voll bauen concierge
+check "restart-idle --voll: alle Rollen neu, auch mit gültiger alter Anmeldung" \
+  "grep -q 'restart pocket-role@bauen' '$calls' && grep -q 'restart pocket-role@concierge' '$calls' && grep -q 'neue volle Claude-Anmeldung' '$WORK/out'"
+rm -f "$state"/auth-*
+
 echo "## Status"
 reset
 mkdir -p "$home/.local/share/claude/versions"
@@ -198,6 +206,19 @@ printf 'token\n' > "$state/auth-bauen"; printf 'login 1830000000\n' > "$state/au
 "$BIN/pocket-status" > "$WORK/out" 2>&1
 check "Status: Anmeldung je Rolle (Spec 061)" \
   "grep -q '^Anmeldung: concierge: eigene Anmeldung bis 2027-12-.., bauen: Token aus dem Broker' '$WORK/out'"
+rm -f "$state/auth-concierge"
+mkdir -p "$home/.claude"
+printf '{"claudeAiOauth":{"refreshTokenExpiresAt":%s000,"refreshToken":"sk-ant-ort01-FAKEstatus0123456789"}}' "$later" > "$home/.claude/.credentials.json"
+"$BIN/pocket-status" > "$WORK/out" 2>&1
+check "Status: Rolle ohne Zustand → noch nicht erfasst (Spec 062)" \
+  "grep -q 'concierge: noch nicht erfasst (seit Update nicht neu gestartet)' '$WORK/out' && ! grep -q ': ?' '$WORK/out'"
+check "Status: Ende der vollen Anmeldung aus der Datei, ohne Wert" \
+  "grep -q '^Claude-Anmeldung (voll): gültig bis .* (noch 29 Tage)$' '$WORK/out' && ! grep -q FAKEstatus '$WORK/out'"
+printf '{"claudeAiOauth":{"refreshTokenExpiresAt":%s000}}' "$soon" > "$home/.claude/.credentials.json"
+"$BIN/pocket-status" > "$WORK/out" 2>&1
+check "Status: volle Anmeldung endet bald → Hinweis auf /broker/" "grep -q 'Claude-Anmeldung (voll): gültig bis .*Claude neu anmelden (volle Anmeldung' '$WORK/out'"
+rm -f "$home/.claude/.credentials.json"
+printf 'login 1830000000\n' > "$state/auth-concierge"
 check "Status: veraltete Version sichtbar" "grep -Eq '^bauen .*1\.0\.0 \(installiert: 1\.0\.1\)' '$WORK/out'"
 check "Status: aktuelle Version ohne Hinweis" "grep -Eq '^concierge .* 1\.0\.1$' '$WORK/out'"
 check "Status: Verschiebung, Reboot, nächste Wartung" "grep -q 'Wartung verschoben bis' '$WORK/out' && grep -q 'Reboot ausstehend: ja' '$WORK/out' && grep -q 'Nächste Wartung: 2026-11-29' '$WORK/out'"

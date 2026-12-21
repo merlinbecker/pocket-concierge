@@ -768,6 +768,7 @@ class Broker:
             "github": self.github.status(),
             "mcp": self.mcp.summary(),
             "claude": self.claude.status(),     # Spec 061: ohne Wert
+            "claude_full": self.claude.full_status(),   # Spec 062: nur Ende und Abo-Art
             "updated": int(self.now()),
         }
 

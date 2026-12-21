@@ -10,6 +10,7 @@
 #   pocket-maintenance nightly            Nachtwartung an den Concierge (Timer)
 #   pocket-maintenance restart-idle <rolle>…   Rollen neu starten, sobald sie frei sind (Spec 059, als root)
 #   pocket-maintenance restart-idle --anmeldung <rolle>…   nur Rollen, die die Claude-Anmeldung brauchen (Spec 061)
+#   pocket-maintenance restart-idle --voll <rolle>…   alle Rollen nach neuer voller Claude-Anmeldung (Spec 062)
 #
 # <bis>: alles, was `date -d` versteht, z. B. 2026-12-03, "2026-12-03 18:00",
 # "+3 days", "tomorrow 20:00". Eine reine Uhrzeit (08:00) meint ihr nächstes Vorkommen.
@@ -40,7 +41,7 @@ log() { printf '[pocket-maintenance] %s\n' "$*"; }
 die() { printf '[pocket-maintenance] %s\n' "$*" >&2; exit "${2:-1}"; }
 now() { date +%s; }
 fmt() { date -d "@$1" '+%F %H:%M'; }
-usage() { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 # Befehl als Pocket-Benutzer (direkt, wenn wir es schon sind).
 as_user() {
@@ -256,6 +257,9 @@ run_reboot() {
 restart_idle() {
   local pending=() left role attempt=0 auth=0 why="neue MCP-Dienste"
   if [[ ${1:-} == --anmeldung ]]; then auth=1; why="Claude-Anmeldung"; shift; fi
+  # Spec 062: neue volle Anmeldung in ~/.claude/.credentials.json → alle Rollen, auch solche mit gültiger alter
+  # Anmeldung: Eine laufende Sitzung hält das alte Refresh-Token im Speicher, das zum alten Termin endet.
+  if [[ ${1:-} == --voll ]]; then why="neue volle Claude-Anmeldung"; shift; fi
   for role in "$@"; do
     [[ $role =~ ^[a-z][a-z0-9-]{0,30}$ && " $ROLES " == *" $role "* ]] || die "Rolle unbekannt: ${role:0:30}" 2
     if ((auth)) && ! auth_restart_due "$role"; then
