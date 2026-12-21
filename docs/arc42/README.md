@@ -14,6 +14,8 @@
 
 **Was der Nutzer noch entscheiden muss:** [Kapitel 13](13-offene-fragen.md).
 
+**Ein Blick von außen:** das [Architektur-Review vom Dezember 2026](../architektur-review-2026-12.md) mit Gesamtbild, schief Gewachsenem, Sicherheit und Empfehlungen.
+
 **Markierungen:** „gebaut“ heißt im Repo und nach einem Update auf dem Server; „standardmäßig aus“ heißt, es wirkt erst nach einem Schalter des Nutzers; „im Bau“ beschreibt ein entschiedenes Zielbild, an dem gearbeitet wird.
 
 ## Kapitel
