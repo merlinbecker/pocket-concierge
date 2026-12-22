@@ -38,7 +38,7 @@ Als Rolle (z. B. in der Sitzung der Bau-Rolle, damit der Broker sie an der cgrou
 pocket-github probe --repo <owner>/<repo> --push
 ```
 
-Die Probe nutzt eine eigene, isolierte Konfiguration in einem Temp-Ordner und prüft `gh api user`, `gh api repos/…`, `gh pr list`, `git ls-remote`, einen Klon über das Gateway, einen Push auf einen Wegwerf-Branch `pocket-probe/<zeit>` (frei) und dass dessen Löschen eine Freigabe braucht. Sie sucht in allen Ausgaben nach Token-Mustern und meldet das Ergebnis an den Broker. Den Wegwerf-Branch kannst du danach freigeben und löschen lassen oder auf GitHub löschen. Ohne `--push` bleibt GitHub unverändert.
+Die Probe nutzt eine eigene, isolierte Konfiguration in einem Temp-Ordner und prüft `gh api user`, `gh api repos/…`, `gh pr list`, `git ls-remote`, einen Klon über das Gateway, einen Push auf einen Wegwerf-Branch `pocket-probe/<zeit>` (frei) und dass dessen Löschen eine Freigabe braucht. Sie sucht in allen Ausgaben und in ihrer Konfiguration nach Token-Mustern (nicht im Code des geklonten Repos, dort stehen oft erfundene Token in Tests) und meldet das Ergebnis an den Broker. Eine rote Probe sperrt das Umschalten sofort; es zählt immer die jüngste. Den Wegwerf-Branch kannst du danach freigeben und löschen lassen oder auf GitHub löschen. Ohne `--push` bleibt GitHub unverändert.
 
 `pocket-status` zeigt danach „Probe grün“.
 

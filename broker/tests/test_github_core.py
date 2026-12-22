@@ -339,3 +339,30 @@ def test_page_public_without_stepup(broker, github, clock):
     token = c.get("/broker/api/state").json()["csrf"]
     r = c.post("/broker/api/github/repos", json={"identity": BAU, "repo": REPO}, headers={"X-PKB-CSRF": token})
     assert r.status_code == 200 and r.json()["entry"]["actor"] == "github:eigentuemer"
+
+
+# ---------- Probe (Spec 072) ----------
+
+def test_probe_updates_status_file_at_once(broker, cfg):
+    """pocket-github-mode liest die Statusdatei: Eine rote Probe muss dort sofort stehen, ohne auf den Takt zu warten."""
+    put_token(broker)
+    broker.github.record_probe("rolle:wissen", True, "owner/projekt: alles grün")
+    assert json.loads(cfg.status_file.read_text())["github"]["probe"]["ok"] is True
+    broker.github.record_probe(BAU, False, "owner/projekt: fehlgeschlagen: git clone")
+    probe = json.loads(cfg.status_file.read_text())["github"]["probe"]
+    assert probe["ok"] is False and probe["identity"] == BAU
+
+
+def test_leaks_ignore_checkout_but_not_its_git_config(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pocket_github", ROOT / "host" / "lib" / "pocket_github.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    fake = "ghp_" + "B" * 36
+    clone = tmp_path / "klon"
+    (clone / ".git").mkdir(parents=True)
+    (clone / "test_x.py").write_text(fake)
+    assert cli.leaks("sauber", root=tmp_path, checkout=clone) == []
+    (clone / ".git" / "config").write_text(f"url = https://x:{fake}@github.com/owner/projekt")
+    (tmp_path / "gitconfig").write_text(fake)
+    assert sorted(cli.leaks(fake, root=tmp_path, checkout=clone)) == ["Ausgabe 1", "gitconfig", "klon/.git/config"]

@@ -190,11 +190,14 @@ def cmd_warte(a) -> int:
 
 # ---------- Probe (isolierte Konfiguration, research.md Abschnitt 8) ----------
 
-def leaks(*texts: str, root: Path | None = None) -> list[str]:
-    """Wo steht ein Token-Muster? Nur Fundorte, nie Werte."""
+def leaks(*texts: str, root: Path | None = None, checkout: Path | None = None) -> list[str]:
+    """Wo steht ein Token-Muster? Nur Fundorte, nie Werte. Der Inhalt des geklonten Repos (``checkout``) zählt nicht,
+    dort stehen oft erfundene Token in Tests (Spec 072); sein ``.git`` (Konfiguration, Logs) schon."""
     found = [f"Ausgabe {i + 1}" for i, t in enumerate(texts) if TOKEN.search(t or "")]
     if root:
         for p in root.rglob("*"):
+            if checkout and p.is_relative_to(checkout) and not p.is_relative_to(checkout / ".git"):
+                continue
             if p.is_file() and not p.is_symlink() and ".git/objects" not in str(p):
                 try:
                     if TOKEN.search(p.read_text(errors="replace")):
@@ -271,8 +274,8 @@ def cmd_probe(a) -> int:
                 step("Branch löschen braucht Freigabe", r.returncode != 0 and bool(m),
                      f"Anfrage #{m.group(1)}: nach Freigabe 'git push origin :{branch}' oder auf GitHub löschen"
                      if m else short(r))
-        step("kein Token in Ausgaben und Konfiguration", not leaks(*outputs, root=tmp),
-             ", ".join(leaks(*outputs, root=tmp))[:160])
+        found = leaks(*outputs, root=tmp, checkout=tmp / "klon")
+        step("kein Token in Ausgaben und Konfiguration", not found, ", ".join(found)[:160])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return report_probe(results, repo)

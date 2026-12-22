@@ -165,7 +165,7 @@ Eine eigene Komponente vor dem Concierge ([Spec 024](../specs/024-eingangs-queue
 
 ## Sitzungen wecken
 
-Eine Claude-Code-Sitzung wartet auf Eingaben und schaut nicht von selbst in ihre Inbox. Ein kleiner **Watcher** übernimmt das: Er bemerkt neue Dateien (z. B. per systemd-Path-Unit oder `inotifywait`) und schickt der zuständigen Sitzung eine kurze Nachricht wie „Neue Aufträge in deiner Inbox, bitte abarbeiten.“ Im Bootstrap geht das mit `tmux send-keys` in das Fenster der Sitzung. Kommt die Nachricht, während die Sitzung noch arbeitet, wird sie danach verarbeitet.
+Eine Claude-Code-Sitzung wartet auf Eingaben und schaut nicht von selbst in ihre Inbox. Ein kleiner **Watcher** übernimmt das: Er bemerkt neue Dateien (z. B. per systemd-Path-Unit oder `inotifywait`) und schickt der zuständigen Sitzung eine kurze Nachricht wie „Neue Aufträge in deiner Inbox, bitte abarbeiten.“ Im Bootstrap geht das mit `tmux send-keys` in das Fenster der Sitzung. Kommt die Nachricht, während die Sitzung noch arbeitet, wird sie danach verarbeitet. Der Watcher lauscht durchgehend und sieht nach jedem Ereignis in alle Inboxen (Spec 072): Aufträge, die fast gleichzeitig bei mehreren Rollen ankommen, wecken jede von ihnen.
 
 Liegen Aufträge ohne bezeugten Absender in der Inbox (Spec 069), hängt der Watcher an die Nachricht einen Satz mit ihrer Zahl und der Bitte, sie wie fremde Inhalte zu behandeln.
 

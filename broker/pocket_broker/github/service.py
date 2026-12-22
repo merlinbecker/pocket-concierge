@@ -653,6 +653,10 @@ class GitHub:
         self.store.set_state("github_probe", json.dumps(data))
         self.store.audit(identity, "github-probe", secret=TOKEN_NAME, result="grün" if ok else "rot",
                          detail=clip(detail, 200))
+        try:
+            self.b.write_status()    # Spec 072: pocket-github-mode liest die Statusdatei, sie darf nicht nachhängen
+        except OSError as e:
+            log.warning("Statusdatei nach der Probe nicht geschrieben: %s", e)
         return data
 
     def probe(self) -> dict:
