@@ -565,7 +565,8 @@ class GitHub:
 
     # ================= Freigabe-Anfragen =================
 
-    def requests(self, identity: str | None = None, open_only: bool = False, limit: int = 100) -> list[dict]:
+    def requests(self, identity: str | None = None, open_only: bool = False, limit: int = 100,
+                 before: int | None = None, closed_only: bool = False) -> list[dict]:
         self.expire()
         sql, args = "SELECT * FROM github_requests WHERE 1=1", []
         if identity:
@@ -573,6 +574,11 @@ class GitHub:
             args.append(identity)
         if open_only:
             sql += " AND state='offen'"
+        if closed_only:
+            sql += " AND state!='offen'"
+        if before is not None:
+            sql += " AND id<?"
+            args.append(int(before))
         rows = self.store.q(sql + " ORDER BY id DESC LIMIT ?", (*args, limit))
         for r in rows:
             r["display"] = json.loads(r["display"] or "{}")

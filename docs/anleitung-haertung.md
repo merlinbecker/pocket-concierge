@@ -86,7 +86,7 @@ sudo pocket-status                  # geht
 pocket-priv request ufw-status --zweck "Test H1" --wait 5m
 ```
 
-Die Anfrage erscheint auf `/broker/` unter „Privilegierte Aktionen“; der Concierge bekommt einen Hinweis. Nach deiner Freigabe auf `/broker/` gibt `pocket-priv` die Ausgabe aus.
+Die Anfrage erscheint auf `/broker/` unter **Anfragen** → „Privilegierte Aktionen“ (erledigte unter **Protokoll → Privilegierte Aktionen**); der Concierge bekommt einen Hinweis. Nach deiner Freigabe auf `/broker/` gibt `pocket-priv` die Ausgabe aus.
 
 ## Im Alltag
 

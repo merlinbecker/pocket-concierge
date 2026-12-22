@@ -39,9 +39,9 @@ function mcpProposalCard(s) {
     l.appendChild(c); l.appendChild(document.createTextNode(" " + g.identity + ": " + g.tools.join(", ")));
     card.appendChild(l); boxes.push([c, g]);
   });
-  const row = el("div", undefined, "row");
+  const row = el("div", undefined, "row actions");
   const dur = durationSelect(el("select"), "unbefristet"); row.appendChild(el("span", "Dauer")); row.appendChild(dur);
-  row.appendChild(button("Verbinden", "", async () => {
+  row.appendChild(button("Verbinden", "primary", async () => {
     try {
       const grants = boxes.filter(([c]) => c.checked).map(([, g]) => g);
       const r = await call("mcp/" + encodeURIComponent(s.name) + "/connect", { grants, duration: dur.value });
@@ -58,15 +58,10 @@ function mcpProposalCard(s) {
 window.renderMcp = function () {
   const list = mcpServices();
   const pbox = $("mcp-proposals"); pbox.textContent = "";
-  const rq = $("requests").tBodies[0];
-  list.filter((s) => s.proposal).forEach((s) => {
-    pbox.appendChild(mcpProposalCard(s));
-    // wie andere offene Anfragen oben in der Liste, Bestätigen im Bereich MCP-Dienste
-    const tr = el("tr");
-    ["–", "Konfiguration", s.name, s.label + " verbinden, Freigaben für " + s.proposal.grants.map((g) => g.identity).join(", "), ""].forEach((t) => tr.appendChild(el("td", t)));
-    const td = el("td"); td.appendChild(button("Öffnen", "small", () => { $("mcp-proposal-" + s.name).scrollIntoView({ block: "start" }); }));
-    tr.appendChild(td); rq.appendChild(tr);
-  });
+  // Spec 071: Vorschlagskarten stehen in „Anfragen“; hier nur ein Hinweis dorthin
+  list.filter((s) => s.proposal).forEach((s) => pbox.appendChild(mcpProposalCard(s)));
+  $("req-mcp").hidden = !pbox.children.length;
+  $("mcp-proposal-hint").hidden = !pbox.children.length;
   const tb = $("mcp-services").tBodies[0]; tb.textContent = "";
   if (!list.length) { const tr = el("tr"); const td = el("td", "Noch kein MCP-Dienst verbunden.", "hint"); td.colSpan = 4; tr.appendChild(td); tb.appendChild(tr); }
   list.forEach((s) => {
@@ -159,5 +154,5 @@ durationSelect($("mcp-grant-duration"), "30d");
   const q = new URLSearchParams(window.location.search);
   if (q.has("mcp")) say("MCP-Dienst verbunden.");
   if (q.has("mcp_fehler")) say("MCP-Dienst: " + q.get("mcp_fehler"), true);
-  if (q.has("mcp") || q.has("mcp_fehler")) history.replaceState(null, "", window.location.pathname + "#mcp");
+  if (q.has("mcp") || q.has("mcp_fehler")) history.replaceState(null, "", window.location.pathname + "#/mcp");
 })();

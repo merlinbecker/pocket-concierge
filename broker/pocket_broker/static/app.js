@@ -16,6 +16,44 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString("de-DE") : "–";
 
+// Spec 071: Auf schmalen Bildschirmen werden Tabellen zu Karten; jede Zelle trägt dafür die Spaltenüberschrift.
+function labelTables(root) {
+  (root && root.tagName === "TABLE" ? [root] : (root || document).querySelectorAll("table.table")).forEach((t) => {
+    const heads = Array.from(t.tHead ? t.tHead.rows[0].cells : []).map((c) => c.textContent.trim());
+    Array.from(t.tBodies[0].rows).forEach((tr) => Array.from(tr.cells).forEach((td, i) => {
+      if (td.colSpan > 1) td.classList.add("full");
+      else if (heads[i]) td.dataset.label = heads[i]; else td.classList.add("cell-actions");
+    }));
+  });
+}
+
+// Spec 071: bekannte Identitäten für Auswahlfelder. Rollen aus PKB_ROLES, Dienste aus PKB_DELIVER_TARGETS (beides im
+// Zustand), dazu alle Identitäten, die schon irgendwo vorkommen (Repos, Freigaben, Anfragen, MCP-Vorschläge).
+function knownIdentities() {
+  const ids = new Set();
+  const add = (x) => { if (x && /^(rolle|dienst):[a-z0-9@._-]+$/.test(x)) ids.add(x); };
+  (state.roles || []).forEach((r) => add("rolle:" + r));
+  (state.services || []).forEach((x) => add("dienst:" + x));
+  (state.grants || []).forEach((g) => add(g.identity));
+  (state.requests || []).forEach((r) => add(r.identity));
+  const gh = state.github || {};
+  (gh.repos || []).forEach((e) => add(e.identity));
+  (gh.requests || []).forEach((r) => add(r.identity));
+  ((state.priv && state.priv.requests) || []).forEach((r) => add(r.identity));
+  ((state.mcp && state.mcp.services) || []).forEach((m) => ((m.proposal && m.proposal.grants) || []).forEach((g) => add(g.identity)));
+  const rank = (x) => (x.startsWith("rolle:") ? 0 : 1);
+  return Array.from(ids).sort((x, y) => rank(x) - rank(y) || x.localeCompare(y));
+}
+
+function identityLabel(id) {
+  const [kind, name] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  return (kind === "rolle" ? "Rolle " : "Dienst ") + name;
+}
+
+function emptyRow(tb, cols, text) {
+  const tr = el("tr", undefined, "empty-row"); const td = el("td", text, "hint"); td.colSpan = cols; tr.appendChild(td); tb.appendChild(tr);
+}
+
 // Meldungen stehen in der mitlaufenden Leiste oben und zusätzlich am Formular: nichts schlägt still fehl.
 function say(text, err) { const m = $("msg"); m.textContent = text || ""; m.className = err ? "err" : ""; }
 
@@ -83,12 +121,13 @@ function render() {
     const tr = el("tr"); [r.id, r.identity, r.secret, r.purpose, ""].forEach((t) => tr.appendChild(el("td", String(t))));
     const sel = durationSelect(el("select"), r.duration); tr.cells[4].appendChild(sel);
     const td = el("td");
-    td.appendChild(button("Freigeben", "small", action(() => call("requests/" + r.id + "/approve", { duration: sel.value }), "Freigegeben.")));
+    td.appendChild(button("Freigeben", "primary", action(() => call("requests/" + r.id + "/approve", { duration: sel.value }), "Freigegeben.")));
     td.appendChild(button("Ablehnen", "secondary", action(() => call("requests/" + r.id + "/deny", { reason: prompt("Begründung (optional)") || "" }), "Abgelehnt.")));
     tr.appendChild(td); rq.appendChild(tr);
   });
 
   const gr = $("grants").tBodies[0]; gr.textContent = "";
+  if (!state.grants.length) emptyRow(gr, 6, "Keine aktiven Freigaben.");
   state.grants.forEach((g) => {
     const art = g.mode === "use" ? "benutzen" : g.mode === "mcp" ? "MCP: " + JSON.parse(g.tools || "[]").join(", ") : "ausliefern";
     const tr = el("tr"); [g.id, g.identity, g.secret, art, g.expires ? fmt(g.expires) : "bis Widerruf"].forEach((t) => tr.appendChild(el("td", String(t))));
@@ -100,6 +139,7 @@ function render() {
   });
 
   const se = $("secrets").tBodies[0]; se.textContent = "";
+  if (!state.secrets.length) emptyRow(se, 5, "Noch keine Geheimnisse.");
   const gs = $("grant-secret"); gs.textContent = "";
   state.secrets.forEach((s) => {
     const target = s.kind === "http" ? s.methods.join(",") + " " + s.base_url + " " + s.paths.join(" ")
@@ -113,8 +153,7 @@ function render() {
   });
 
   const dl = $("identities"); dl.textContent = "";
-  state.roles.forEach((r) => { const o = el("option"); o.value = "rolle:" + r; dl.appendChild(o); });
-  state.services.forEach((s) => { const o = el("option"); o.value = "dienst:" + s; dl.appendChild(o); });
+  knownIdentities().forEach((x) => { const o = el("option", identityLabel(x)); o.value = x; dl.appendChild(o); });
   const sv = $("svc-service"); if (!sv.options.length) state.services.forEach((s) => { const o = el("option", s); o.value = s; sv.appendChild(o); });
 
   renderPriv();
@@ -122,6 +161,8 @@ function render() {
   if (window.renderGitHub) window.renderGitHub();
   if (window.renderMcp) window.renderMcp();
   if (window.renderClaude) window.renderClaude();
+  if (window.renderOverview) window.renderOverview();
+  labelTables();
 }
 
 // ---------- GitHub-Konten der Webseite (Spec 017) ----------
@@ -141,6 +182,7 @@ function renderWebAccounts() {
   const wa = state.web_accounts || { accounts: [], sites: [], legacy: false };
   $("wa-legacy").hidden = !(wa.legacy && wa.accounts.length);
   const tb = $("wa-table").tBodies[0]; tb.textContent = "";
+  if (!wa.accounts.length) emptyRow(tb, 4, "Noch keine Konten eingetragen.");
   wa.accounts.forEach((a) => {
     const tr = el("tr");
     tr.appendChild(el("td", (a.login || "–") + (a.owner ? " (Eigentümer)" : "")));
@@ -189,10 +231,13 @@ function infoBlock(info) {
 function renderPriv() {
   const p = state.priv || { enabled: false, requests: [], grants: [] };
   $("priv").hidden = !p.enabled;
+  $("priv-grants-card").hidden = !p.enabled;
+  $("priv-tab").hidden = !p.enabled;
   if (!p.enabled) return;
   const box = $("priv-open"); box.textContent = "";
   const open = p.requests.filter((r) => r.state === "offen");
   if (!open.length) box.appendChild(el("p", "Keine offenen Anfragen.", "hint"));
+  $("priv").hidden = !open.length;      // Spec 071: in „Anfragen“ nur, wenn etwas offen ist
   open.forEach((r) => {
     const d = r.display || {};
     const card = el("div", undefined, "priv-card" + (d.raw ? " raw" : ""));
@@ -208,8 +253,8 @@ function renderPriv() {
     card.appendChild(el("p", "Zweck (Angabe der Rolle): " + (r.purpose || ""), "hint"));
     card.appendChild(el("p", "Hash " + r.hash, "mono"));
     card.appendChild(infoBlock(d.info));
-    const row = el("div", undefined, "row");
-    row.appendChild(button("Einmal freigeben", "", action(() => approvePriv(r.id, "once"), "Freigegeben, wird ausgeführt.")));
+    const row = el("div", undefined, "row actions");
+    row.appendChild(button("Einmal freigeben", "primary", action(() => approvePriv(r.id, "once"), "Freigegeben, wird ausgeführt.")));
     if (!d.once_only) {
       const sel = el("select"); PRIV_DURATIONS.forEach(([v, t]) => { const o = el("option", t); o.value = v; sel.appendChild(o); });
       row.appendChild(sel);
@@ -220,12 +265,14 @@ function renderPriv() {
     box.appendChild(card);
   });
   const gb = $("priv-grants").tBodies[0]; gb.textContent = "";
+  if (!p.grants.length) emptyRow(gb, 6, "Keine Freigaben für eine Zeitspanne.");
   p.grants.forEach((g) => {
     const tr = el("tr"); [g.id, g.identity, g.action, g.hash.slice(0, 16) + "…", fmt(g.expires)].forEach((t) => tr.appendChild(el("td", String(t))));
     const td = el("td"); td.appendChild(button("Entziehen", "danger", action(() => call("priv/grants/" + g.id + "/revoke", {}), "Entzogen.")));
     tr.appendChild(td); gb.appendChild(tr);
   });
   const db = $("priv-done").tBodies[0]; db.textContent = "";
+  if (!p.requests.some((r) => r.state !== "offen")) emptyRow(db, 5, "Noch keine erledigten Aktionen.");
   p.requests.filter((r) => r.state !== "offen").forEach((r) => {
     const tr = el("tr"); [r.id, r.identity, (r.display || {}).command || r.action, r.state].forEach((t) => tr.appendChild(el("td", String(t))));
     const td = el("td");
@@ -236,17 +283,40 @@ function renderPriv() {
   });
 }
 
-async function loadAudit() {
-  const q = new URLSearchParams({ actor: $("audit-actor").value, secret: $("audit-secret").value, event: $("audit-event").value });
-  const a = await call("audit?" + q.toString());
-  $("chain").textContent = "Verkettung: " + (a.chain_ok ? "unverändert" : "GESTÖRT – " + a.chain);
-  $("chain").className = a.chain_ok ? "" : "warn";
-  const tb = $("audit").tBodies[0]; tb.textContent = "";
-  a.entries.forEach((e) => { const tr = el("tr"); [fmt(e.ts), e.actor, e.event, e.secret, e.target, [e.result, e.detail].filter(Boolean).join(" · ")].forEach((t) => tr.appendChild(el("td", t || ""))); tb.appendChild(tr); });
+// ---------- Protokoll (Spec 071: neueste zuerst, seitenweise, Bereich und Identität) ----------
+const auditPage = { before: null, loaded: false };
+
+function showChain(ok, msg) {
+  state.chain = { ok, msg };
+  $("chain").textContent = "Verkettung: " + (ok ? "unverändert" : "GESTÖRT – " + msg);
+  $("chain").className = ok ? "hint" : "warn";
 }
 
+async function loadAudit(more) {
+  const q = new URLSearchParams({ limit: "50" });
+  [["actor", "audit-actor"], ["secret", "audit-secret"], ["event", "audit-event"], ["area", "audit-area"], ["identity", "audit-identity"]]
+    .forEach(([k, id]) => { const v = $(id).value.trim(); if (v) q.set(k, v); });
+  if (more && auditPage.before) q.set("before", auditPage.before);
+  const a = await call("audit?" + q.toString());
+  showChain(a.chain_ok, a.chain);
+  const tb = $("audit").tBodies[0];
+  if (!more) tb.textContent = "";
+  a.entries.forEach((e) => { const tr = el("tr"); [fmt(e.ts), e.actor, e.event, e.secret, e.target, [e.result, e.detail].filter(Boolean).join(" · ")].forEach((t) => tr.appendChild(el("td", t || ""))); tb.appendChild(tr); });
+  if (!more && !a.entries.length) emptyRow(tb, 6, "Keine Einträge.");
+  auditPage.before = a.next_before; auditPage.loaded = true;
+  $("audit-more").hidden = !a.next_before;
+  labelTables($("audit"));
+}
+window.loadAudit = loadAudit;
+window.auditPage = auditPage;
+
 async function load() {
-  try { state = await call("state"); csrf = state.csrf; render(); await loadAudit(); } catch (e) { say(e.message, true); }
+  try {
+    state = await call("state"); csrf = state.csrf;
+    // Prüfstand der Verkettung für die Übersicht; das Protokoll selbst lädt nur beim Öffnen und Filtern
+    try { const a = await call("audit?limit=1"); showChain(a.chain_ok, a.chain); } catch (e) { state.chain = null; }
+    render();
+  } catch (e) { say(e.message, true); }
 }
 
 // ---------- Formulare ----------
@@ -394,7 +464,9 @@ $("form-wa").onsubmit = async (ev) => {
   catch (e) { failed(form, e); }
 };
 
-$("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) => say(e.message, true)); };
+$("form-audit").onsubmit = (ev) => { ev.preventDefault(); loadAudit().catch((e) => formSay(ev.target, e.message, true)); };
+$("audit-more").onclick = () => loadAudit(true).catch((e) => say(e.message, true));
+$("audit-reset").onclick = () => { $("form-audit").reset(); loadAudit().catch((e) => say(e.message, true)); };
 
 durationSelect($("grant-duration"));
 svcPreset();

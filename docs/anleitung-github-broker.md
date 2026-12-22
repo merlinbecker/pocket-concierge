@@ -8,7 +8,7 @@ Nach `sudo pocket-update` sind `gh.sock` und das Git-Gateway da, aber **nichts i
 
 ## 1. PAT im Broker eintragen
 
-1. `/broker/` im Tailnet öffnen, Bereich **GitHub** → „Token eintragen oder ersetzen“.
+1. `/broker/` im Tailnet öffnen, im Menü **GitHub → Token** (`#/github/token`) → „Token eintragen oder ersetzen“.
 2. **Dasselbe PAT** eintragen, das die Agenten heute haben. Ein neues PAT kommt erst nach der Umstellung (Schritt 6); so bleibt der Rückweg bis dahin ohne neues Token möglich.
 3. Die Seite prüft das Token bei GitHub (`GET /user`) und zeigt Art, letzte vier Zeichen, Konto und Ablauf. Der Wert wird nie wieder angezeigt.
 
@@ -20,15 +20,15 @@ Nach `sudo pocket-update` sind `gh.sock` und das Git-Gateway da, aber **nichts i
    pocket-github inventur
    ```
 
-2. Auf `/broker/` je Rolle die Repos eintragen („Vorschläge aus dem PAT“ hilft). Je Repo:
+2. Auf `/broker/` im Menü **GitHub → Repos je Rolle** (`#/github/repos`) je Rolle die Repos eintragen (Karte „Ein Repo eintragen“ aufklappen, „Vorschläge aus dem PAT“ hilft). Auf dem Telefon steht jedes eingetragene Repo als eine Zeile; Profil, Regeln und „Entfernen“ erscheinen nach Tippen auf die Zeile, angefragte Repos stehen oben mit „Bestätigen“/„Ablehnen“. Je Repo:
    - **Profil** `arbeiten` (Standard) oder `nur lesen`.
    - **Default-Branch**: `Freigabe` (Standard), `frei` (nur Fast-Forward) oder `frei nach CI`. Für das Repo von Pocket Concierge gilt nach Entscheidung des Nutzers vorerst `frei` (nur Fast-Forward); alle anderen bleiben bei `Freigabe`.
    - **Workflow-Dateien** (`.github/workflows/`, `.github/actions/`): `Freigabe` (Standard, auch auf Feature-Branches) oder `frei`.
-   **Mehrere Repos auf einmal** ([Spec 070](../specs/070-sammel-freigabe/spec.md)): unter „Mehrere Repos auf einmal eintragen“ die Identität wählen, „Repos aus dem PAT laden“ (auch über 100 Repos), mit „alle“/„keine“ und Häkchen auswählen, einmal Profil, Default-Branch und Workflow-Dateien setzen, „Alle eintragen“. Jedes Repo wird einzeln eingetragen und protokolliert, die Seite zeigt je Repo „eingetragen“, „vorhanden“ oder einen Fehler. Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt. Später angelegte Repos kommen nicht von selbst dazu. Repos, die nicht vorausgewählt sein sollen, stehen in `pocket-concierge.env` als `POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE="<owner>/<privat>,<owner>/<anderes>"` (wirkt nach `sudo pocket-update`, wird zu `PKB_GITHUB_BULK_EXCLUDE` in `broker.env`); sie lassen sich in der Liste trotzdem anhaken.
+   **Mehrere Repos auf einmal** ([Spec 070](../specs/070-sammel-freigabe/spec.md)): in derselben Ansicht oben in der Karte „Mehrere Repos auf einmal eintragen“ bei **Für** die Rolle oder den Dienst aus der Liste wählen (alle Rollen des Servers stehen dort, auch ohne Einträge; sonst „Andere …“ und `rolle:<name>` bzw. `dienst:<unit>` eintippen), „Repos aus dem PAT laden“ (auch über 100 Repos), mit „alle“/„keine“ und Häkchen auswählen, einmal Profil, Default-Branch und Workflow-Dateien setzen, „Alle eintragen“. Jedes Repo wird einzeln eingetragen und protokolliert, die Seite zeigt je Repo „eingetragen“, „vorhanden“ oder einen Fehler. Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt. Später angelegte Repos kommen nicht von selbst dazu. Repos, die nicht vorausgewählt sein sollen, stehen in `pocket-concierge.env` als `POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE="<owner>/<privat>,<owner>/<anderes>"` (wirkt nach `sudo pocket-update`, wird zu `PKB_GITHUB_BULK_EXCLUDE` in `broker.env`); sie lassen sich in der Liste trotzdem anhaken.
 3. Auch der Concierge braucht seine Liste (sein privates Gedächtnis-Repo), weil alle Rollen ein Home teilen und gemeinsam umgestellt werden.
 4. Rollen können selbst anfragen: `pocket-github repo anfragen <owner>/<repo> --zweck "…"`; gültig erst nach deiner Bestätigung.
 
-Unter „Regeln je Operation“ lässt sich ohne Code ändern, welche Operation frei ist und welche eine Freigabe braucht (z. B. Workflow-Neustart). Force-Push und Löschen bleiben immer Freigabe.
+Unter **GitHub → Regeln** (`#/github/regeln`, [Spec 071](../specs/071-broker-seite-ordnen/spec.md)) lässt sich ohne Code ändern, welche Operation frei ist und welche eine Freigabe braucht: je Operation ein Schalter, aus = „jedes Mal fragen“, an = „dauerhaft erlaubt, bis du es zurückstellst“. Die Regel gilt für alle Rollen in allen ihren Repos. Merge, Auto-Merge, Releases und Tags stehen oben; „geändert“ markiert Abweichungen vom Standard. Force-Push, Löschen, nicht prüfbare Pushes und unbekannte schreibende Aufrufe bleiben immer Freigabe (ohne Schalter). Offene Freigaben der Rollen stehen unter **Anfragen** (Zahl oben rechts), erledigte unter **Protokoll → GitHub-Anfragen**.
 
 ## 3. Probe (ändert nichts am Alltag)
 
@@ -74,9 +74,9 @@ Entfernt Socket und `insteadOf` und stellt die gesicherte Anmeldung wieder her (
 Nötig, weil das alte PAT lange lesbar bei den Agenten lag und in Verläufen, Sicherungen oder Kopien stecken kann.
 
 1. Auf GitHub ein **neues** fine-grained PAT erzeugen (gleiche Repos und Rechte wie das alte).
-2. Auf `/broker/` → GitHub → „Token eintragen oder ersetzen“ das neue PAT eintragen. Die Seite meldet „Neues PAT eingetragen“.
+2. Auf `/broker/` → **GitHub → Token** → „Token eintragen oder ersetzen“ das neue PAT eintragen. Die Seite meldet „Neues PAT eingetragen“.
 3. Auf GitHub das **alte** PAT widerrufen.
-4. Auf `/broker/` „Altes PAT widerrufen“ bestätigen.
+4. Auf `/broker/` unter **GitHub → Token** „Altes PAT widerrufen“ bestätigen.
 5. `sudo pocket-github-mode bestaetige-rotation` löscht die Sicherung (sie enthielt das alte PAT).
 
 ## Alltag der Rollen

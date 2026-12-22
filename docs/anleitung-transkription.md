@@ -22,7 +22,7 @@ Audio geht nur an Mistral, wenn du `PDC_STT=voxtral` setzt. Ohne diesen Schritt 
 
 ## 2. Auf /broker/ eintragen und freigeben
 
-1. `/broker/` öffnen → **Geheimnisse** → **HTTP-Zugang anlegen oder ersetzen** aufklappen.
+1. `/broker/` öffnen → Menü **Geheimnisse und Freigaben** → **HTTP-Zugang anlegen oder ersetzen** aufklappen.
 2. **Vorlage**: „Mistral (Voxtral-Transkription für pocket-server)“. Die Felder füllen sich:
 
 | Feld | Eintrag |
