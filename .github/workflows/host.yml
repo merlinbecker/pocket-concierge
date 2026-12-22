@@ -34,6 +34,12 @@ jobs:
         run: bash host/tests/test-quota.sh
       - name: Test Schleifenbremse (Spec 068, Watcher, pocket-status)
         run: bash host/tests/test-schleifenbremse.sh
+      - name: inotify-tools für den Watcher
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq inotify-tools
+      - name: Test Wecken (Spec 072, Watcher mit echtem inotifywait)
+        run: bash host/tests/test-wecken.sh
       - name: Test pocket-run (Spec 061, Claude-Anmeldung)
         run: bash host/tests/test-pocket-run.sh
       - name: Test pocket-card

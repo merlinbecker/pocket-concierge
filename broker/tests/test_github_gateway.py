@@ -305,6 +305,12 @@ def test_probe_end_to_end(world, broker):
     from pocket_broker import roleapi
     from pocket_broker.github import api
     add(broker)
+    # Spec 072: ein erfundenes Token in einer Testdatei des Repos darf die Probe nicht rot machen
+    seed = world["tmp"] / "seed"
+    (seed / "test_beispiel.py").write_text("TOKEN = 'ghp_" + "A" * 36 + "'\n")
+    git(seed, "add", ".", env=world["env"])
+    git(seed, "commit", "-qm", "Test-Token", env=world["env"])
+    git(seed, "push", "-q", str(world["up"] / f"{REPO}.git"), "main", env=world["env"])
     d = Path(tempfile.mkdtemp(prefix="pkb-", dir="/tmp"))
 
     def fixed(base):
