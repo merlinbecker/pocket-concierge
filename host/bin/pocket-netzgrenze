@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# Netzgrenze (Spec 064): von außen nur noch das Tailnet. UFW: eingehend nur tailscale0 und der direkte UDP-Port von
+# Tailscale; SSH aus dem öffentlichen Netz zu. sshd: kein Root-Login, keine Passwörter. Rückweg aus einer Sicherung.
+#
+#   pocket-netzgrenze status                   Zustand (ohne root, soweit lesbar; mit sudo ausführlich)
+#   pocket-netzgrenze plan                     Vorbedingungen und geplante Änderungen zeigen (ändert nichts)
+#   sudo pocket-netzgrenze an --probe <s>      einschalten, nach <s> Sekunden automatisch zurück (Totmannschalter)
+#   sudo pocket-netzgrenze bestaetigen         Totmannschalter abschalten: Netzgrenze bleibt an
+#   sudo pocket-netzgrenze an                  einschalten ohne Totmannschalter
+#   sudo pocket-netzgrenze aus                 Rückweg: alles wie vor dem ersten Einschalten
+#
+# Anleitung: docs/anleitung-netzgrenze.md
+
+set -uo pipefail
+
+usage() { sed -n '5,10s/^#   //p' "${BASH_SOURCE[0]}" >&2; exit 2; }
+log() { printf '[pocket-netzgrenze] %s\n' "$*"; }
+warn() { printf '[pocket-netzgrenze] WARNUNG: %s\n' "$*" >&2; }
+die() { printf 'pocket-netzgrenze: %s\n' "$*" >&2; exit 1; }
+
+ENV_FILE="${POCKET_CONCIERGE_ENV_FILE:-/etc/pocket-concierge/pocket-concierge.env}"
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+here="$(dirname "$SELF")"
+# shellcheck source=/dev/null
+[[ -r $ENV_FILE ]] && source "$ENV_FILE"
+# shellcheck source=/dev/null  # host/lib/netzgrenze.sh
+source "$here/../lib/netzgrenze.sh"
+netzgrenze_settings
+
+is_root() { [[ $EUID -eq 0 || ${POCKET_NETZGRENZE_ALLOW_USER:-0} == 1 ]]; }
+need_root() { is_root || die "bitte als root (sudo pocket-netzgrenze $1)"; }
+
+cmd_status() {
+  local d
+  netzgrenze_status_line
+  if [[ -r $NETZ_UFW_ETC/ufw.conf ]]; then
+    printf 'UFW beim Start: %s\n' "$(grep -qx 'ENABLED=yes' "$NETZ_UFW_ETC/ufw.conf" && echo aktiv || echo aus)"
+  fi
+  printf 'sshd-Drop-in %s: %s\n' "$NETZ_DROPIN" "$([[ -e $NETZ_DROPIN ]] && echo vorhanden || echo fehlt)"
+  if d="$(netzgrenze_probe_deadline)"; then
+    printf 'Totmannschalter: läuft, Rückweg um %s (sudo pocket-netzgrenze bestaetigen)\n' "$(date -d "@$d" '+%F %T')"
+  fi
+  [[ -d $NETZ_BACKUP ]] && printf 'Sicherung: %s\n' "$NETZ_BACKUP"
+  [[ -r $NETZ_LAST ]] && printf 'Letzter Rückweg: %s (%s)\n' "$(sed -n 's/^ts=//p' "$NETZ_LAST")" "$(sed -n 's/^grund=//p' "$NETZ_LAST")"
+  if is_root; then
+    echo
+    echo "UFW (laufend):"
+    "$NETZ_UFW" status verbose 2>/dev/null | sed 's/^/  /' || echo "  ufw nicht lesbar"
+    echo "sshd wirksam (sshd -T):"
+    "$NETZ_SSHD" -T 2>/dev/null | grep -E '^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication) ' | sed 's/^/  /' || echo "  sshd -T nicht lesbar"
+  else
+    echo "(Laufende UFW-Regeln und wirksame sshd-Werte nur mit: sudo pocket-netzgrenze status)"
+  fi
+  return 0
+}
+
+cmd_plan() {
+  local line problems=0
+  echo "Vorbedingungen:"
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    echo "  FEHLT $line"; problems=1
+  done < <(netzgrenze_problems)
+  ((problems)) || echo "  ok    $NETZ_TS_IF ist UP, Tailscale verbunden"
+  while IFS= read -r line; do [[ -n $line ]] && echo "  HINWEIS $line"; done < <(netzgrenze_hints)
+  while IFS= read -r line; do
+    [[ -n $line ]] && echo "  ACHTUNG SSH-Sitzung über das öffentliche Netz: $line (neue Anmeldungen dieses Wegs sind danach zu)"
+  done < <(netzgrenze_public_ssh)
+  cat <<EOF
+
+Geplante Änderungen bei 'an':
+  Sicherung nach $NETZ_BACKUP (UFW-Zustand und -Dateien, vorhandenes Drop-in)
+  $NETZ_DROPIN schreiben, sshd -t und sshd -T prüfen:
+$(netzgrenze_dropin_content | sed 's/^/    /')
+  ufw default deny incoming
+  ufw default allow outgoing
+  ufw allow in on $NETZ_TS_IF
+  ufw allow $NETZ_TS_PORT/udp
+  ufw delete allow 22/tcp | 22 | OpenSSH   (falls vorhanden)
+  ufw --force enable
+  systemctl try-reload-or-restart $NETZ_SSH_UNIT   (bestehende Sitzungen bleiben)
+Mit --probe <s>: systemd-run-Timer $NETZ_PROBE_UNIT, der nach <s> Sekunden 'pocket-netzgrenze aus --totmann' ausführt.
+EOF
+  ((problems)) && return 1
+  return 0
+}
+
+cmd_on() {
+  local probe="" force=0 line problems=0 public=""
+  while (($#)); do
+    case $1 in
+      --probe) probe="${2:-}"; shift 2 ;;
+      --trotzdem) force=1; shift ;;
+      *) usage ;;
+    esac
+  done
+  need_root an
+  if [[ -n $probe ]]; then
+    if ! [[ $probe =~ ^[0-9]+$ ]] || ((probe < 60 || probe > 3600)); then
+      die "--probe erwartet Sekunden zwischen 60 und 3600"
+    fi
+  fi
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    echo "FEHLT $line" >&2; problems=1
+  done < <(netzgrenze_problems)
+  ((problems)) && die "Vorbedingungen fehlen, nichts geändert (Aussperren vermeiden)"
+  while IFS= read -r line; do [[ -n $line ]] && warn "$line"; done < <(netzgrenze_hints)
+  public="$(netzgrenze_public_ssh)"
+  if [[ -n $public && -z $probe && $force == 0 ]]; then
+    printf '%s\n' "$public" | sed 's/^/  /' >&2
+    die "es gibt SSH-Sitzungen über das öffentliche Netz; nur mit --probe <s> (empfohlen) oder --trotzdem"
+  fi
+  netzgrenze_apply || die "nicht eingeschaltet, Zustand wie vorher"
+  if [[ -n $probe ]]; then
+    if ! netzgrenze_probe_start "$probe" "$SELF"; then
+      warn "Totmannschalter ließ sich nicht starten, nehme sofort zurück"
+      netzgrenze_revert manuell
+      die "nicht eingeschaltet (systemd-run fehlgeschlagen)"
+    fi
+    cat <<EOF
+
+Netzgrenze an, PROBEZEIT $probe s. Jetzt in einer ZWEITEN Sitzung über das Tailnet anmelden (dieses Terminal offen
+lassen) und prüfen:  pocket-netzgrenze status
+Klappt das, dort oder hier:  sudo pocket-netzgrenze bestaetigen
+Sonst nimmt der Totmannschalter alles nach $probe s selbst zurück.
+EOF
+  else
+    log "Netzgrenze an (ohne Totmannschalter). Rückweg: sudo pocket-netzgrenze aus"
+  fi
+}
+
+cmd_confirm() {
+  need_root bestaetigen
+  [[ -e $NETZ_ACTIVE ]] || die "Netzgrenze ist nicht an (vielleicht schon vom Totmannschalter zurückgenommen: pocket-netzgrenze status)"
+  netzgrenze_probe_stop
+  log "Totmannschalter aus, Netzgrenze bleibt an. Rückweg jederzeit: sudo pocket-netzgrenze aus"
+}
+
+cmd_off() {
+  local grund=manuell
+  case ${1:-} in
+    --totmann) grund=totmann ;;
+    "") ;;
+    *) usage ;;
+  esac
+  need_root aus
+  netzgrenze_revert "$grund"
+}
+
+cmd="${1:-}"
+[[ -n $cmd ]] || usage
+shift
+case $cmd in
+  status) cmd_status ;;
+  plan) cmd_plan ;;
+  an) cmd_on "$@" ;;
+  bestaetigen) cmd_confirm ;;
+  aus) cmd_off "$@" ;;
+  *) usage ;;
+esac

@@ -17,6 +17,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Rechte-Broker und Tresor | an | aus: kein Broker, kein Tresor |
 | GitHub über den Broker | direkt (eigenes Token der Bau-Rolle) | Broker: Rollen arbeiten ohne Token; nur nach grüner Probe, mit Rückweg |
 | Härtung H1 | aus | an: Rollen ohne allgemeines root-Recht; derzeit nicht einschaltbar (ADR 48) |
+| Netzgrenze (Spec 064) | aus | an: Firewall lässt eingehend nur das Tailnet und den UDP-Port von Tailscale zu, sshd ohne Root-Login und Passwort; `sudo pocket-netzgrenze an --probe 300` (mit Totmannschalter) oder `POCKET_CONCIERGE_NETZGRENZE=1` für neue Server; aus nur mit `sudo pocket-netzgrenze aus`, nie durch ein Update |
 | Kartenverteiler | an | aus: kein Kartenverteiler |
 | Kartenweg der Geräte | parallel (alter Weg und Kartenverteiler) | nur Kartenverteiler: alle Geräte mit eigenem Schlüssel, das alte Token nur noch als Bestandsgerät |
 | Geräte von außen | aus | an (zwei Schalter, Frontdoor und pocket-server): Geräte-API, R1-Creation, Kopplung und Bild-Abruf von außen, nur mit Geräteschlüssel, gebremst |
