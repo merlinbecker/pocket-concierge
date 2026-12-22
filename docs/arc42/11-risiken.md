@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-21.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -21,7 +21,7 @@ Rel_D(fd, br, "")
 @enduml
 ```
 
-Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine verführte Rolle mit root-Recht, eine gestohlene Anmeldung des Eigentümers und das GitHub-Token, das noch im Home liegt.
+Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine verführte Rolle mit root-Recht, eine gestohlene Anmeldung des Eigentümers und das GitHub-Token, das noch im Home liegt. Die Sicherheitsprüfung vom Dezember (Spec 066) bestätigt diese Reihenfolge; ihre Ergänzungen stehen im Abschnitt „Aus der Sicherheitsprüfung“.
 
 ## Die wichtigsten Risiken
 
@@ -44,6 +44,25 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 **9. Die Tilemap ist auf dem Playdate noch nicht in der Hand erprobt.** Server, Rahmenbild und Playdate-App sind auf die Tilemap umgestellt, aber ob der Playdate die große Bildtabelle flüssig setzt und die Antwortköpfe des Servers zuverlässig liest, zeigt erst ein Test am echten Gerät. Bis dahin hält der Playdate seinen alten Zeichenweg als Rückfall, und die Formatweiche je Anfrage lässt alte Builds unverändert weiterlaufen. Das Layout des Rahmens hat sich mit dem Raster sichtbar verändert; ob es am echten Rahmen gut lesbar ist, prüft der Nutzer.
 
 **10. MCP-Dienste Dritter ändern sich oder sperren eigene Clients.** Der erste Dienst bietet die Registrierung offen an, seine Bedingungen für eigene Clients sind aber nicht gefunden; Werkzeuge und Schema können sich ändern. Folge wären Ausfälle, keine Rechteausweitung: Unbekannte Werkzeuge sind gesperrt, und die Seite zeigt „neu verbinden“, wenn die Tokens nicht mehr gelten. Die Daten laufen beim Dienst ohnehin über dessen Server, egal welcher Client fragt.
+
+## Aus der Sicherheitsprüfung (Spec 066)
+
+Die [Sicherheitsprüfung vom Dezember 2026](../sicherheitspruefung-2026-12.md) hat die Liste gegen OWASP Top 10:2025 und die OWASP-Liste für LLM-Anwendungen gehalten. Von außen fand sie keine ausnutzbare Lücke. Sie bestätigt die Risiken 1 bis 4 und 8 und fügt diese hinzu bzw. bewertet sie neu:
+
+| Risiko | Bewertung | Warum | Maßnahme |
+| --- | --- | --- | --- |
+| Eingeschleuste Anweisungen treffen auf volle Rechte (LLM01, LLM06) | hoch | Rollen lesen Mails, Notizen, Webseiten, Issues und Dateien; heute haben sie zugleich root und ein GitHub-Token | Spec 065, dann H1; GitHub über den Broker; Grundsatz „Inhalte sind Daten“ in den Vorlagen |
+| Absender von Aufträgen zwischen Rollen ist nicht bezeugt | mittel | Der Absender steht im Auftrag selbst; unter einer gemeinsamen Kennung kann jeder Prozess jeden Absender angeben | Aufträge über einen Dienst mit Identität am Socket zustellen; bis dahin gilt „Inhalte sind Daten“ auch für Aufträge |
+| Das Claude-Konto ist ein Weg hinein | mittel | Über Remote Control steuert es die Rollen und damit heute eine Shell mit root | Hardware-Schlüssel für das Konto; H1 begrenzt den Schaden |
+| Was auf `main` landet, läuft beim nächsten Update als root | mittel | Schreiben dürfen der Eigentümer und jede Rolle mit dem Token; mit H1 kommen Änderungen an der Web-Oberfläche ohne Freigabe auf den Server und laufen im Browser des Eigentümers | Regelsatz für `main`; Schreiben auf `main` nur mit Freigabe im Broker; Web-Oberfläche vor H1 aus der Positivliste oder zuerst CSP |
+| Volle Claude-Anmeldung und Gesprächsverläufe aller Rollen unter einer Kennung (LLM02) | mittel | Jede Rolle kann Anmeldung und Verläufe jeder anderen lesen, also alles, was eine andere Rolle je gelesen hat | eigene Kennungen je Rolle (später) |
+| Gedächtnis hält eine eingeschleuste Anweisung fest (LLM04) | mittel | Regeln und Notizen einer Rolle sind Dateien, die die Rolle selbst schreibt | Änderungen an Regeln und Gedächtnis in der Nachtwartung zusammenfassen |
+| Schleife zwischen zwei Rollen verbraucht die Quota (LLM10) | mittel (Vermutung) | Antworten wecken die andere Rolle; gebremst wird nur durch die Quota | Bremse je Rollenpaar im Watcher, Warnung in `pocket-status` |
+| Lieferkette ohne Prüfung (A03, LLM03) | mittel | offene Versionen, kein Lock, keine Meldung über bekannte Lücken, Actions nur über Tags | ruff `S`/`BLE`, pip-audit, gitleaks, Dependabot, feste Versionen |
+| SSH nur durch die Firewall abgeschirmt (A02) | mittel | Der Dienst lauscht auf allen Schnittstellen; ohne Firewall wäre er im Internet | Spec 064 |
+| Keine strenge Content-Security-Policy (A02, LLM05) | mittel | Seiten der Rollen teilen die Herkunft mit Web-UI und Broker | CSP je Bereich, später eigene Subdomains |
+
+**Technische Schuld aus der Prüfung:** Der Grundsatz „Inhalte sind Daten“ steht nicht in den Vorlagen der Rollen, sondern nur bei Triage und Broker-Hinweisen; die vier kleinen CI-Werkzeuge aus dem Review fehlen noch.
 
 ## Technische Schulden
 

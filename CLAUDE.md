@@ -69,4 +69,4 @@ An jedem Arbeitstag einen Eintrag in `docs/devlog/JJJJ-MM-TT.md` anlegen oder er
 - Rechenintensives (Downsampling, ADPCM) später in C auslagern.
 
 ## Bekannte Risiken
-Siehe `docs/arc42/11-risiken.md`.
+Siehe `docs/arc42/11-risiken.md`. Sicherheitsprüfung nach OWASP Top 10:2025 und OWASP Top 10 für LLM-Anwendungen 2025 (Spec 066): `docs/sicherheitspruefung-2026-12.md`; Grundsätze (Vertrauenszonen, bezeugte Identität, Geheimnisse beim Broker, „Inhalte sind Daten“) in `docs/arc42/08-querschnittliche-konzepte.md`, Abschnitt Sicherheit. Öffentlich nur Was, Warum und Maßnahme, keine Wege zu offenen Lücken.
