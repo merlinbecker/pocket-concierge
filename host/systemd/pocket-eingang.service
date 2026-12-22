@@ -20,6 +20,8 @@ RuntimeDirectoryMode=0755
 EnvironmentFile=-/etc/pocket-concierge/pocket-concierge.env
 EnvironmentFile=-/etc/pocket-concierge/remind.env
 EnvironmentFile=-/etc/pocket-concierge/eingang.env
+# Tailnet-Tür (Spec 065): PDC_FRONTDOOR_SOCKET bzw. *_WEB_PEER, nur mit POCKET_CONCIERGE_TAILNET_SOCKET=1 gefüllt
+EnvironmentFile=-/etc/pocket-concierge/tailnet-tuer.env
 # Claude-Anmeldung aus dem Rechte-Broker für die Triage mit claude -p (Spec 061); ohne Datei wie bisher
 EnvironmentFile=-/etc/pocket-concierge/credentials/claude-anmeldung.env
 Environment=PQE_DATA=@USER_HOME@/.local/share/pocket-concierge/eingang

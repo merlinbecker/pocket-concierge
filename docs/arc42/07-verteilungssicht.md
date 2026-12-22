@@ -1,6 +1,6 @@
 # 7. Verteilungssicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 ## Ein Server, getrennt durch Kennungen
 
@@ -37,11 +37,11 @@ Das Bild zeigt, wo die Schutzgrenzen liegen. Alles, was die Rollen erreichen kö
 
 Die **Ablage für Dateien** (Spec 058) ist ein Verzeichnis außerhalb der Homes. Es gehört der Agenten-Kennung, weil Rollen und pocket-server heute (H0 und H1) unter ihr laufen, und trägt die Gruppe `pocket-dateien` mit setgid: Neue Dateien erben die Gruppe, und eine spätere eigene Kennung für pocket-server oder ein weiterer Dienst bekommt nur diese Gruppe, nicht mehr.
 
-Daraus folgt eine bekannte Schwäche: Solange die Rollen allgemeines root-Recht haben (Stufe H0, heute), schützt keine Kennung wirklich vor einer verführten Rolle. Die Härtung H1 behebt das, setzt aber voraus, dass die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann ([Kapitel 11](11-risiken.md)).
+Daraus folgt eine bekannte Schwäche: Solange die Rollen allgemeines root-Recht haben (Stufe H0, heute), schützt keine Kennung wirklich vor einer verführten Rolle. Die Härtung H1 behebt das, setzt aber voraus, dass die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann ([Kapitel 11](11-risiken.md)); dafür gibt es seit Spec 065 die Tailnet-Tür (Schalter, Standard aus).
 
 ## Zwei Wege hinein
 
-Von außen kommt nur der Tailscale-Dienst herein. Er nimmt Anfragen aus dem Tailnet und, wenn der Nutzer das erlaubt, über Funnel aus dem Internet an und reicht sie an die Frontdoor weiter. Für das Tailnet setzt er die Identität des Absenders in die Anfrage; für Funnel markiert er sie als öffentlich. Diese Angaben kann eine Anfrage von außen nicht fälschen, weil der Tailscale-Dienst sie vorher löscht und selbst setzt.
+Von außen kommt nur der Tailscale-Dienst herein. Er nimmt Anfragen aus dem Tailnet und, wenn der Nutzer das erlaubt, über Funnel aus dem Internet an und reicht sie an die Frontdoor weiter. Für das Tailnet setzt er die Identität des Absenders in die Anfrage; für Funnel markiert er sie als öffentlich. Diese Angaben kann eine Anfrage von außen nicht fälschen, weil der Tailscale-Dienst sie vorher löscht und selbst setzt. Von innen konnte das bisher jeder Prozess, weil der Tailscale-Dienst die Frontdoor über einen lokalen TCP-Port erreicht. Mit der Tailnet-Tür (Spec 065) liefert er an einen Unix-Socket, den nur Frontdoor und Tailscale-Dienst öffnen, und die Frontdoor erreicht pocket-server und die übrigen Dienste ebenfalls über Sockets, an denen der Empfänger die Frontdoor erkennt. Der öffentliche Eingang bleibt ein lokaler Port: Dort gilt nie eine Tailnet-Identität.
 
 ```plantuml
 @startuml

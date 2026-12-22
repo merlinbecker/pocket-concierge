@@ -108,7 +108,17 @@ export HARDENING_SERVE_JSON="$W/serve.json"
 echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}}}' > "$HARDENING_SERVE_JSON"
 check "Tailnet über TCP 127.0.0.1 → Problem (fälschbar)" 'hardening_broker_problems | grep -q "fälschbar"'
 echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailnet.sock"}}},"h:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8081"}}}},"AllowFunnel":{"h:8443":true}}' > "$HARDENING_SERVE_JSON"
+check "Tailnet über Unix-Socket ohne Schalter → Problem (Spec 065)" 'hardening_broker_problems | grep -q "Tailnet-Tür aus"'
+export POCKET_CONCIERGE_TAILNET_SOCKET=1
 check "Tailnet über Unix-Socket, Funnel über TCP → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailscale.sock"}}}},"AllowFunnel":{"h:443":true}}' > "$HARDENING_SERVE_JSON"
+check "gemeinsamer Eingang am Unix-Socket mit Funnel → in Ordnung" '[[ -z $(hardening_broker_problems) ]]'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"AllowFunnel":{"h:443":true}}' > "$HARDENING_SERVE_JSON"
+check "gemeinsamer Eingang über TCP mit Funnel → Problem" 'hardening_broker_problems | grep -q "fälschbar"'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailscale.sock"}}},"h:8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8080"}}}},"AllowFunnel":{"h:8443":true}}' > "$HARDENING_SERVE_JSON"
+check "Funnel auf den alten Tailnet-Port → Problem" 'hardening_broker_problems | grep -q "fälschbar"'
+echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailscale.sock"}}},"h:10000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8000"}}}}}' > "$HARDENING_SERVE_JSON"
+check "zweiter Tailnet-Handler auf TCP → Problem" 'hardening_broker_problems | grep -q "fälschbar"'
 : > "$HARDENING_SERVE_JSON"
 check "serve nicht lesbar → Problem" 'hardening_broker_problems | grep -q "unbekannt"'
 echo '{"Web":{"h:443":{"Handlers":{"/":{"Proxy":"unix:/run/pocket-frontdoor/tailnet.sock"}}}}}' > "$HARDENING_SERVE_JSON"
@@ -159,9 +169,9 @@ check "Helfer-Socket nur für die Broker-Kennung" 'grep -qx "SocketMode=0600" "$
 check "Helfer ohne Shell, mit python3 -I" 'grep -q "^ExecStart=/usr/bin/python3 -I @REPO_DIR@/host/lib/pocket_privd.py serve pocket-broker$" "$REPO/host/systemd/pocket-privd@.service"'
 
 echo "## Positivliste für pocket-update"
-check "Doku, Specs, Web-Oberfläche frei" 'printf "docs/a.md\nspecs/016/x.md\nserver/web/app.js\nREADME.md\n" | hardening_update_outside'
+check "Doku und Specs frei" 'printf "docs/a.md\nspecs/016/x.md\nREADME.md\n" | hardening_update_outside'
 check "host/ braucht Freigabe" '[[ $(printf "docs/a.md\nhost/setup-host.sh\n" | hardening_update_outside) == host/setup-host.sh ]]'
-for p in broker/pocket_broker/static/app.js server/main.py server/requirements.txt CLAUDE.md docs .github/workflows/host.yml x/docs/a.md; do
+for p in server/web/app.js broker/pocket_broker/static/app.js server/main.py server/requirements.txt CLAUDE.md docs .github/workflows/host.yml x/docs/a.md; do
   check "braucht Freigabe: $p" '! hardening_update_free_path "$p"'
 done
 

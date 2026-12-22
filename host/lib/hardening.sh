@@ -162,13 +162,18 @@ hardening_broker_problems() {
   hardening_zone_problems
 }
 
-# Zonenbindung (Korrektur 2026-11-30): Im Tailnet reicht die Tailscale-Identität, auch für Ändern im Broker.
-# Zeigt tailscale serve auf einen TCP-Port an 127.0.0.1, kann jeder lokale Prozess (also jede Rolle) die
-# Kopfzeilen von Tailscale nachahmen und hätte dieselben Rechte; dann schützt H1 nicht. Vorbedingung: Alle
-# Tailnet-Handler (ohne Funnel) zeigen auf einen Unix-Socket (unix:/…), den Rollen nicht öffnen können.
+# Zonenbindung (Korrektur 2026-11-30, gebaut mit Spec 065): Im Tailnet reicht die Tailscale-Identität, auch für
+# Ändern im Broker. Zeigt tailscale serve auf einen TCP-Port an 127.0.0.1, kann jeder lokale Prozess (also jede
+# Rolle) die Kopfzeilen von Tailscale nachahmen und hätte dieselben Rechte; dann schützt H1 nicht.
+# Vorbedingung: Schalter POCKET_CONCIERGE_TAILNET_SOCKET=1 (pocket-server und Web-Sockets nur für die Frontdoor)
+# und jeder Handler von tailscale serve zeigt auf einen Unix-Socket (unix:/…); einzige Ausnahme sind
+# Funnel-Handler auf den öffentlichen Eingang der Frontdoor (dort gilt nie Tailnet).
 # Quelle: HARDENING_SERVE_JSON (Tests) oder tailscale serve status --json.
 hardening_zone_problems() {
-  local json
+  local json pub="${FRONTDOOR_PUBLIC_PORT:-$((${POCKET_CONCIERGE_FRONTDOOR_PORT:-8080} + 1))}"
+  if [[ ${POCKET_CONCIERGE_TAILNET_SOCKET:-0} != 1 ]]; then
+    echo "Tailnet-Tür aus: POCKET_CONCIERGE_TAILNET_SOCKET=1 setzen und sudo pocket-update (docs/anleitung-tailnet-tuer.md, Spec 065)"
+  fi
   if [[ -n ${HARDENING_SERVE_JSON:-} ]]; then
     json="$(cat "$HARDENING_SERVE_JSON" 2>/dev/null)"
   elif command -v tailscale >/dev/null 2>&1; then
@@ -178,12 +183,15 @@ hardening_zone_problems() {
     echo "tailscale serve nicht lesbar: Zonenbindung des Tailnets unbekannt"
     return
   fi
-  if ! printf '%s' "$json" | jq -e '
+  if ! printf '%s' "$json" | jq -e --arg pub ":$pub" '
       [(.AllowFunnel // {}) | to_entries[] | select(.value) | .key] as $open
-      | [(.Web // {}) | to_entries[] | select(.key as $k | ($open | index($k)) | not)
-         | (.value.Handlers // {})[] | (.Proxy // "")] as $p
-      | ($p | length) > 0 and ($p | all(startswith("unix:")))' >/dev/null 2>&1; then
-    echo "Tailnet-Zone über 127.0.0.1 fälschbar: tailscale serve zeigt auf einen TCP-Port statt auf einen Unix-Socket der Frontdoor (Folgeschritt, noch nicht gebaut; arc42 Kapitel 11 und 13)"
+      | [(.Web // {}) | to_entries[] | .key as $k | (.value.Handlers // {})[]
+         | {p: (.Proxy // ""), funnel: (($open | index($k)) != null)}] as $h
+      | ([$h[] | select(.p | startswith("unix:"))] | length) > 0
+        and all($h[]; (.p | startswith("unix:"))
+                      or (.funnel and (.p | (endswith($pub) or endswith($pub + "/")))))' \
+      >/dev/null 2>&1; then
+    echo "Tailnet-Zone über 127.0.0.1 fälschbar: tailscale serve zeigt nicht (nur) auf den Unix-Socket der Frontdoor (Spec 065: POCKET_CONCIERGE_TAILNET_SOCKET=1, sudo pocket-update)"
   fi
 }
 
@@ -305,10 +313,11 @@ hardening_revert() {
 
 # ---------- pocket-update ----------
 
-# Positivliste: Pfade, die root weder ausführt noch installiert (Spec 016, FR-016).
+# Positivliste: Pfade, die root weder ausführt noch installiert (Spec 016, FR-016). Seit Spec 065 ohne server/web/:
+# Die Web-Oberfläche läuft auf derselben Herkunft wie /broker/ und braucht deshalb eine Freigabe.
 hardening_update_free_path() {
   case $1 in
-    docs/?*|specs/?*|server/web/?*|README.md) return 0 ;;
+    docs/?*|specs/?*|README.md) return 0 ;;
     *) return 1 ;;
   esac
 }

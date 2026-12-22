@@ -23,6 +23,8 @@ EnvironmentFile=-/etc/pocket-concierge/remind.env
 # PDC_TOKEN (Bestandsgerät, nur als Hash übernommen) und Karten-Token (Antworten an pocket-server)
 EnvironmentFile=-/etc/pocket-concierge/server.env
 EnvironmentFile=-/etc/pocket-concierge/card.env
+# Tailnet-Tür (Spec 065): PDC_FRONTDOOR_SOCKET bzw. *_WEB_PEER, nur mit POCKET_CONCIERGE_TAILNET_SOCKET=1 gefüllt
+EnvironmentFile=-/etc/pocket-concierge/tailnet-tuer.env
 Environment=PDC_DATA=@USER_HOME@/.local/share/pocket-concierge/server
 Environment=PKK_DATA=@USER_HOME@/.local/share/pocket-concierge/karten
 Environment=PDC_PORT=@SERVER_PORT@

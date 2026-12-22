@@ -1,6 +1,6 @@
 # 11. Risiken und technische Schulden
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-21.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 Die Risiken sind nach Auswirkung und Wahrscheinlichkeit für den heutigen Betrieb geordnet, also ohne Härtung und mit den Schaltern auf ihren Standardwerten.
 
@@ -25,9 +25,9 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 
 ## Die wichtigsten Risiken
 
-**1. Rollen haben heute allgemeines root-Recht.** Eine durch eingeschleuste Anweisungen verführte Rolle könnte alles lesen, auch den Speicher des Brokers und den entsperrten Tresor. Die Härtung H1 ist gebaut, lässt sich aber erst einschalten, wenn die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann. Nächster Schritt: Tailscale auf einen lokalen Socket der Frontdoor zeigen lassen, dann H1 einschalten.
+**1. Rollen haben heute allgemeines root-Recht.** Eine durch eingeschleuste Anweisungen verführte Rolle könnte alles lesen, auch den Speicher des Brokers und den entsperrten Tresor. Die Härtung H1 ist gebaut, lässt sich aber erst einschalten, wenn die Tailnet-Zone lokal nicht mehr nachgeahmt werden kann. Der Weg dahin ist gebaut (Spec 065, Schalter aus). Nächster Schritt: Tailnet-Tür umschalten, dann H1 einschalten.
 
-**2. Die Tailnet-Zone ist lokal nachahmbar.** Weil Tailscale die Frontdoor heute über eine lokale TCP-Verbindung erreicht, könnte jeder lokale Prozess eine Anfrage mit Tailnet-Identität vortäuschen und hätte damit alle Rechte, auch im Broker. Dieses Risiko blockiert H1 und wird mit demselben Schritt behoben.
+**2. Die Tailnet-Zone ist lokal nachahmbar, bis der Nutzer umschaltet.** Solange Tailscale die Frontdoor über eine lokale TCP-Verbindung erreicht, könnte jeder lokale Prozess eine Anfrage mit Tailnet-Identität vortäuschen und hätte damit alle Rechte, auch im Broker. Die Abhilfe ist gebaut (Spec 065): Tailscale zeigt auf einen Unix-Socket der Frontdoor, pocket-server und die Web-Sockets der Dienste glauben die Identität nur noch, wenn die Anfrage nachweislich von der Frontdoor kommt. Ohne H1 ist das nur Teilschutz (Rollen haben sudo und dieselbe Kennung wie die Frontdoor); auch mit H1 bleiben Dienste unter der Agenten-Kennung angreifbar (Risiko 8), der Broker nicht.
 
 **3. Das GitHub-Token liegt im Home aller Rollen, bis der Nutzer umstellt.** Jede Rolle und jede eingeschleuste Anweisung könnte es lesen und alles tun, was es darf. Der Weg über den Broker ist gebaut; es fehlen die Umstellung durch den Nutzer und danach die Erneuerung des Tokens.
 
@@ -39,7 +39,7 @@ Das Bild zeigt die drei Wege, auf denen heute am meisten schiefgehen kann: eine 
 
 **7. Undokumentierte Quellen ändern sich.** Die Limit-Meldung im Gesprächsverlauf, die Angaben von Tailscale bei Funnel und das Zwei-Faktor-Feld bei GitHub sind nicht oder nur halb dokumentiert. Ändert sich eines davon, brechen Pause, Bremse oder Anmeldung. Es gibt Rückfälle, und die Probe-Anmeldung prüft das GitHub-Feld.
 
-**8. Dienste mit sensiblen Daten laufen unter der Agenten-Kennung.** pocket-server, Kartenverteiler und Eingangs-Queue teilen sich die Kennung der Rollen. Rollen könnten deshalb Sitzungen fälschen und vertrauliche Karten lesen. Eigene Kennungen für diese Dienste sind offen ([Kapitel 13](13-offene-fragen.md)).
+**8. Dienste mit sensiblen Daten laufen unter der Agenten-Kennung.** pocket-server, Kartenverteiler und Eingangs-Queue teilen sich die Kennung der Rollen. Rollen könnten deshalb Sitzungen fälschen, vertrauliche Karten lesen und die Laufzeitordner dieser Dienste verändern, auch mit H1 und Tailnet-Tür. Eigene Kennungen für diese Dienste sind offen ([Kapitel 13](13-offene-fragen.md)).
 
 **9. Die Tilemap ist auf dem Playdate noch nicht in der Hand erprobt.** Server, Rahmenbild und Playdate-App sind auf die Tilemap umgestellt, aber ob der Playdate die große Bildtabelle flüssig setzt und die Antwortköpfe des Servers zuverlässig liest, zeigt erst ein Test am echten Gerät. Bis dahin hält der Playdate seinen alten Zeichenweg als Rückfall, und die Formatweiche je Anfrage lässt alte Builds unverändert weiterlaufen. Das Layout des Rahmens hat sich mit dem Raster sichtbar verändert; ob es am echten Rahmen gut lesbar ist, prüft der Nutzer.
 

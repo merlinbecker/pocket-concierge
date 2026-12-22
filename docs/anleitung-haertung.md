@@ -11,13 +11,13 @@ Heute darf jede Rolle `sudo` ohne Passwort und ist damit root. Eine verführte o
 - Die Rollen behalten ihre Kennung `<agent>`, verlieren aber das allgemeine sudo. Es bleibt eine kurze Liste fester Befehle (Allowlist, unten).
 - Du bekommst eine **eigene Admin-Kennung** `<admin>` mit sudo. Du meldest dich für Admin-Arbeit damit an.
 - Alles andere, was root braucht (Pakete, Firewall, Dienste, Logs), fragt eine Rolle mit `pocket-priv` beim Broker an. Du siehst den Befehl wörtlich auf `/broker/` (im Tailnet, von außen nach Bestätigung über GitHub) und gibst ihn dort frei.
-- `sudo pocket-update` spielt Änderungen an Doku, Specs und Web-Oberfläche weiter ohne Rückfrage ein. Ändert sich etwas anderes (vor allem `host/`), braucht es deine Freigabe, gebunden an den Commit.
+- `sudo pocket-update` spielt Änderungen an Doku und Specs weiter ohne Rückfrage ein (die Web-Oberfläche braucht seit Spec 065 eine Freigabe, weil sie auf derselben Herkunft wie `/broker/` läuft). Ändert sich etwas anderes (vor allem `host/`), braucht es deine Freigabe, gebunden an den Commit.
 
 Mit `0` ändert sich nichts. Einschalten ist ein bewusster Schritt, den nur du machst.
 
 ## Vorbereitung
 
-1. **Nicht fälschbare Tailnet-Zone (noch nicht gebaut).** Im Tailnet reicht die Tailscale-Identität für alles im Broker, auch für Freigaben. Zeigt `tailscale serve` auf einen TCP-Port an `127.0.0.1` (heute so), kann jede Rolle die Kopfzeilen von Tailscale nachahmen und hätte deine Rechte; dann schützt H1 nicht. Vorbedingung ist deshalb, dass `tailscale serve` auf einen Unix-Socket der Frontdoor zeigt, den Rollen nicht öffnen können. Das ist ein Folgeschritt ([arc42, Kapitel 13](arc42/13-offene-fragen.md)); bis dahin meldet `sudo pocket-hardening check` „Tailnet-Zone über 127.0.0.1 fälschbar“, und H1 lässt sich nicht einschalten.
+1. **Nicht fälschbare Tailnet-Zone (Spec 065, gebaut, Schalter aus).** Im Tailnet reicht die Tailscale-Identität für alles im Broker, auch für Freigaben. Zeigt `tailscale serve` auf einen TCP-Port an `127.0.0.1`, kann jede Rolle die Identität nachahmen und hätte deine Rechte; dann schützt H1 nicht. Vorbedingung ist deshalb die Tailnet-Tür: `POCKET_CONCIERGE_TAILNET_SOCKET=1` und `tailscale serve` auf den Unix-Socket der Frontdoor ([anleitung-tailnet-tuer.md](anleitung-tailnet-tuer.md)). Bis dahin meldet `sudo pocket-hardening check` „Tailnet-Tür aus“ bzw. „Tailnet-Zone über 127.0.0.1 fälschbar“, und H1 lässt sich nicht einschalten.
 
 2. **Admin-Kennung anlegen** (noch mit dem bisherigen Zugang):
 
@@ -94,7 +94,7 @@ Die Anfrage erscheint auf `/broker/` unter „Privilegierte Aktionen“; der Con
 
 | Befehl | Wozu |
 | --- | --- |
-| `pocket-update` | Update; mit Freigabe, sobald sich mehr als Doku, Specs oder Web-Oberfläche ändert |
+| `pocket-update` | Update; mit Freigabe, sobald sich mehr als Doku oder Specs ändert |
 | `pocket-status` | Überblick |
 | `pocket-restart role <rolle>`, `pocket-restart server`, `pocket-restart watch`, `pocket-restart frontdoor` | eigene Dienste neu starten (Frontdoor nur neu laden) |
 | `pocket-web-login status`, `pocket-web-login check` | Anmeldung prüfen (`pocket-web-password --status` ist abgekündigt und leitet weiter) |

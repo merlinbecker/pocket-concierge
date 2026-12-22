@@ -5,8 +5,8 @@
 #   sudo pocket-update
 #
 # Mit Härtung H1 (POCKET_CONCIERGE_HARDENING=1, aktiv; Spec 016):
-#   - Ändern sich seit dem eingespielten Commit nur Doku, Specs oder Web-Oberfläche (docs/, specs/,
-#     server/web/, README.md), spielt root ohne Rückfrage ein.
+#   - Ändern sich seit dem eingespielten Commit nur Doku oder Specs (docs/, specs/, README.md), spielt root ohne
+#     Rückfrage ein. Die Web-Oberfläche (server/web/) braucht seit Spec 065 eine Freigabe (gleiche Herkunft wie /broker/).
 #   - Sonst (vor allem host/) braucht es eine Freigabe im Broker (/broker/ im Tailnet), gebunden an den Commit-Hash.
 #     Ruft die Agenten-Kennung auf, stellt pocket-update die Anfrage (pocket-priv) und wartet
 #     (POCKET_CONCIERGE_UPDATE_WAIT, Standard 15m). Nach der Freigabe spielt der root-Helfer genau diesen

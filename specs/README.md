@@ -1,6 +1,6 @@
 # Specs: Übersicht und Stand
 
-Stand 2026-12-21. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
+Stand 2026-12-22. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
 
 ## Was heute gilt
 
@@ -14,6 +14,7 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 
 | Nr. | Titel | Status | Ersetzt durch | Inhalt |
 |---|---|---|---|---|
+| [065](065-tailnet-tuer/spec.md) | Tailnet-Tür nicht fälschbar | gebaut, Schalter aus | – | `tailscale serve` (und Funnel im gemeinsamen Eingang) auf einen Unix-Socket der Frontdoor; pocket-server, Broker, Kartenverteiler und Queue glauben die Tailnet-Identität nur, wenn die Frontdoor am Socket nachweislich verbindet; Schalter `POCKET_CONCIERGE_TAILNET_SOCKET`, Rückweg per Update; Vorbedingung für H1, ohne H1 nur Teilschutz; `server/web/` braucht mit H1 eine Freigabe. |
 | [001](001-wartungsfenster/spec.md) | Nächtliches Wartungsfenster | umgesetzt | – | Nächtliches Wartungsfenster für Updates und Neustarts, verschiebbar. |
 | [002](002-eingangs-queue/spec.md) | Eingangs-Queue | ersetzt | 024 | Erste Fassung der Eingangs-Queue für alle Eingänge. |
 | [003](003-quota-management/spec.md) | Quota-Management | umgesetzt | – | Gemeinsame Quota: Limit erkennen, Reset-Zeit, Vorrang, Statistik. |

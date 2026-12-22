@@ -21,6 +21,8 @@ WorkingDirectory=@REPO_DIR@/broker
 Environment=PATH=/usr/bin:/bin
 Environment=PYTHONDONTWRITEBYTECODE=1
 EnvironmentFile=-/etc/pocket-concierge/broker.env
+# Tailnet-Tür (Spec 065): PDC_FRONTDOOR_SOCKET bzw. *_WEB_PEER, nur mit POCKET_CONCIERGE_TAILNET_SOCKET=1 gefüllt
+EnvironmentFile=-/etc/pocket-concierge/tailnet-tuer.env
 ImportCredential=pocket-broker.openbao-approle
 ExecStart=@REPO_DIR@/broker/.venv/bin/python -m pocket_broker.serve
 Restart=always

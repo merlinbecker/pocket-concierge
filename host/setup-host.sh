@@ -319,6 +319,12 @@ esac
 UNIT_PUBLIC_PORT=""
 [[ $SERVER_FUNNEL == 1 ]] && UNIT_PUBLIC_PORT="$SERVER_PUBLIC_PORT"
 frontdoor_settings   # Ports und Pfade der Frontdoor (host/lib/frontdoor.sh)
+# Tailnet-Tür (Spec 065): nur hier wird der Schalter übernommen (pocket-site behält den aktiven Stand). Die Datei
+# lesen pocket-server, Broker, Kartenverteiler und Queue (EnvironmentFile=-); vor den Neustarts schreiben.
+# shellcheck disable=SC2034  # liest host/lib/frontdoor.sh (frontdoor_py)
+FRONTDOOR_TAILNET="$FRONTDOOR_TAILNET_WANTED"
+TAILNET_ENV_CHANGED=0
+tailnet_door_write_env || warn "Tailnet-Tür: $CONF_DIR/tailnet-tuer.env nicht geschrieben"
 
 for unit in "$HOST_DIR"/systemd/*; do
   sed -e "s/@USER@/$POCKET_CONCIERGE_USER/g" \
@@ -444,7 +450,9 @@ setup_frontdoor() {
   fi
   if systemctl is-active --quiet "$FRONTDOOR_UNIT"; then
     FRONTDOOR_ACTIVE=1
-    if frontdoor_conf_shared; then
+    if frontdoor_conf_socket; then
+      log "Frontdoor: läuft (Tailnet nur am Unix-Socket $FRONTDOOR_TAILNET_SOCKET, Spec 065)"
+    elif frontdoor_conf_shared; then
       log "Frontdoor: läuft (ein Eingang 127.0.0.1:$FRONTDOOR_PORT, Zone aus Kopfzeilen)"
     else
       log "Frontdoor: läuft (Tailnet 127.0.0.1:$FRONTDOOR_PORT, öffentlich 127.0.0.1:$FRONTDOOR_PUBLIC_PORT)"
@@ -601,8 +609,16 @@ else
     warn "Frontdoor: gemeinsamer Eingang nicht aktiv, öffentlicher Eingang bleibt auf 8443."
     ENTRANCE=separate FUNNEL_PORT=8443
   fi
+  if ((FRONTDOOR_TAILNET_WANTED)) && ! { ((FRONTDOOR_ACTIVE)) && frontdoor_conf_socket; }; then
+    warn "Tailnet-Tür: Frontdoor nicht am Unix-Socket aktiv; pocket-server lässt die Tailnet-Identität dann nirgends zu (403)."
+    warn "Rückweg: POCKET_CONCIERGE_TAILNET_SOCKET=0 in $ENV_FILE und sudo pocket-update (docs/anleitung-tailnet-tuer.md)"
+  fi
+  # Ziel für tailscale serve (Tailnet): Socket oder Port der Frontdoor (Spec 065)
+  ((FRONTDOOR_ACTIVE)) && SERVE_TAILNET_TARGET="$(frontdoor_tailnet_target)" && export SERVE_TAILNET_TARGET
   # Ziel für Funnel (liest setup_funnel aus host/lib/funnel.sh)
-  if [[ $ENTRANCE == shared ]]; then
+  if [[ $ENTRANCE == shared ]] && frontdoor_conf_socket; then
+    export FUNNEL_TARGET_PORT="unix:$FRONTDOOR_TAILNET_SOCKET"
+  elif [[ $ENTRANCE == shared ]]; then
     export FUNNEL_TARGET_PORT="$FRONTDOOR_PORT"
   elif ((FRONTDOOR_ACTIVE)) && ! frontdoor_conf_shared; then
     export FUNNEL_TARGET_PORT="$FRONTDOOR_PUBLIC_PORT"
@@ -626,6 +642,13 @@ eingang_apply || true
 # --- 7. Rechte-Broker (Spec 005) -----------------------------------------------------------
 broker_settings
 setup_broker || warn "Broker: Einrichtung unvollständig (sudo pocket-broker status)"
+
+# --- 7.1 Tailnet-Tür (Spec 065): Web-Sockets nur für die Frontdoor, wenn sich tailnet-tuer.env geändert hat ----------
+if ((TAILNET_ENV_CHANGED)); then
+  log "Tailnet-Tür: $( ((FRONTDOOR_TAILNET_WANTED)) && echo an || echo aus); Broker, Kartenverteiler und Queue neu starten"
+  systemctl try-restart pocket-broker.service pocket-karten.service pocket-eingang.service >/dev/null 2>&1 ||
+    warn "Tailnet-Tür: Neustart von Broker, Kartenverteiler oder Queue fehlgeschlagen"
+fi
 
 # --- 7a. MCP-Dienste (Spec 059): .mcp.json jeder Rolle mit den Freigaben im Broker abgleichen ----------
 # Nur eigene Einträge (command pocket-mcp); fremde bleiben. Wirkt ab dem nächsten Start der Rolle, der

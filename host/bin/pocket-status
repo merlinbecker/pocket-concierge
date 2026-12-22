@@ -118,15 +118,17 @@ if [[ -n $server_state && -r $here/../lib/funnel.sh ]] && command -v tailscale >
   server_port="${POCKET_CONCIERGE_SERVER_PORT:-8000}"
   public_port="${POCKET_CONCIERGE_SERVER_PUBLIC_PORT:-$((server_port + 1))}"
   fd_port="${POCKET_CONCIERGE_FRONTDOOR_PORT:-8080}"
+  fd_sock="${POCKET_FRONTDOOR_TAILNET_SOCKET:-/run/pocket-frontdoor/tailscale.sock}"   # Spec 065
   serve_status="$(timeout 10 tailscale serve status --json 2>/dev/null)" || serve_status=""
   if [[ -z $serve_status ]]; then
     funnel="unbekannt (tailscale serve status nicht lesbar; als root: sudo pocket-status)"
   elif printf '%s' "$serve_status" | SERVER_PORT="$server_port" FRONTDOOR_PORT="$fd_port" \
-      FRONTDOOR_DIR="$(dirname "$env_file")/frontdoor" funnel_risky; then
+      FRONTDOOR_TAILNET_SOCKET="$fd_sock" FRONTDOOR_DIR="$(dirname "$env_file")/frontdoor" funnel_risky; then
     funnel="WARNUNG: zeigt auf einen privaten Port ($server_port bzw. $fd_port ohne Zonentrennung), die Geräte-API wäre öffentlich (sudo pocket-update)"
   else
     # Die öffentliche Adresse erscheint nur hier im Terminal; nicht in Dateien oder Inboxen ablegen.
     urls="$(printf '%s' "$serve_status" | funnel_urls "$fd_port" | paste -sd ' ' -)"
+    [[ -n $urls ]] || urls="$(printf '%s' "$serve_status" | funnel_urls "unix:$fd_sock" | paste -sd ' ' -)"
     if [[ -n $urls ]]; then
       funnel="an, gemeinsamer Eingang für Tailnet und Internet (Zone aus Kopfzeilen, nur mit Login): $urls"
     elif urls="$(printf '%s' "$serve_status" | funnel_urls "$((fd_port + 1))" | paste -sd ' ' -)" && [[ -n $urls ]]; then
@@ -140,6 +142,14 @@ if [[ -n $server_state && -r $here/../lib/funnel.sh ]] && command -v tailscale >
     fi
   fi
   printf 'Funnel:  %s\n' "$funnel"
+  # Spec 065: Wohin zeigt tailscale serve (Tailnet)? Nur der Unix-Socket der Frontdoor ist lokal nicht nachahmbar.
+  if [[ -n $serve_status ]]; then
+    if printf '%s' "$serve_status" | serve_handler_is 443 "unix:$fd_sock"; then
+      printf 'Tailnet: tailscale serve → Unix-Socket der Frontdoor (nicht nachahmbar)\n'
+    elif printf '%s' "$serve_status" | serve_handler_is 443 "$fd_port"; then
+      printf 'Tailnet: tailscale serve → 127.0.0.1:%s (lokal nachahmbar, Spec 065: POCKET_CONCIERGE_TAILNET_SOCKET)\n' "$fd_port"
+    fi
+  fi
 fi
 
 # Frontdoor (Spec 011): Dienst und angemeldete Seiten mit Zone (ohne Ziele)

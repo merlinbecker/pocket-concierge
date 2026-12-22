@@ -19,11 +19,11 @@ Nur der Eigentümer kommt durch, und die eigene Liste ist nicht fälschbar.
 Mit Härtung H1 bleibt es von außen beim Ansehen: Die GitHub-Sitzung stellt pocket-server aus, dessen Kennung die
 Rollen teilen; ohne Step-up wäre sie mit H1 der einzige, fälschbare Faktor (ADR 48, 70).
 
-Grenze: Ein lokaler Prozess kann die Kopfzeilen 1 und 2 über die Frontdoor (127.0.0.1) fälschen und hat dann
-dieselben Rechte. Ohne H1 ändert das nichts (Rollen haben sudo). Für H1 ist deshalb eine nicht fälschbare
-Zonenbindung Vorbedingung (``tailscale serve`` auf einen Unix-Socket der Frontdoor, ``hardening.sh``). Mit H1
-nimmt der Web-Socket nur Verbindungen aus der cgroup der Frontdoor an (``serve.py``), privilegierte Aktionen
-bleiben an Anfrage, Hash, Art und Dauer gebunden.
+Grenze: Solange ``tailscale serve`` auf einen TCP-Port der Frontdoor zeigt, kann ein lokaler Prozess die
+Kopfzeilen 1 und 2 dort fälschen und hat dann dieselben Rechte. Die Tailnet-Tür (Spec 065,
+``POCKET_CONCIERGE_TAILNET_SOCKET=1``) lässt ``tailscale serve`` auf einen Unix-Socket der Frontdoor zeigen und
+setzt ``PKB_WEB_PEER``: Der Web-Socket nimmt dann nur Verbindungen aus der cgroup der Frontdoor an (``serve.py``),
+mit H1 immer. Privilegierte Aktionen bleiben an Anfrage, Hash, Art und Dauer gebunden.
 """
 import hashlib
 import hmac
