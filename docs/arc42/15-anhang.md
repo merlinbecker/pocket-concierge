@@ -1,6 +1,6 @@
 # Anhang
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-05.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 Dieser Anhang sammelt Betriebsdetails und die vollständige Liste der Entscheidungen. Wie man einen Schalter tatsächlich umlegt, steht in den Anleitungen (zum Beispiel [Broker](../anleitung-broker.md), [Karten](../anleitung-karten.md), [Eingang](../anleitung-eingang.md), [Härtung](../anleitung-haertung.md)).
 
@@ -29,6 +29,7 @@ Was gebaut, aber standardmäßig aus ist, schaltet nur der Nutzer um. Ein Update
 | Seite der Eingangs-Queue von außen | schreibbar | nur lesbar |
 | Architektur-Seite | an | aus |
 | Offene Anfrage „MCP-Dienst verbinden“ (Spec 059) | keine | `POCKET_CONCIERGE_MCP_VORSCHLAG="<dienst>:<rolle>[,…][:lesen]"`: nach dem Update liegt auf `/broker/` eine Anfrage mit vorbereiteten Freigaben; verbunden wird erst, wenn der Nutzer sie bestätigt |
+| Ausnahmen im Sammel-Eintrag für Repos je Rolle (Spec 070) | keine | `POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE="<owner>/<repo>[,…]"`: diese Repos sind auf `/broker/` beim Sammel-Eintrag nicht vorausgewählt (nur Vorauswahl, keine Sperre) |
 | Ablage für Dateien | an | aus (`POCKET_CONCIERGE_FILES=0`): keine Seite „Dateien“, keine Upload-Location; das Verzeichnis bleibt |
 | Transkription | keine | lokal oder Voxtral; Voxtral mit Schlüssel nur im Broker |
 | Farbe des Bilderrahmens | Rot | Gelb |
