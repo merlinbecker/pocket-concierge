@@ -237,6 +237,14 @@ if [[ -r $here/../lib/hardening.sh ]]; then
   hardening_status_line
 fi
 
+# Netzgrenze (Spec 064): an/aus, ohne root lesbar
+if [[ -r $here/../lib/netzgrenze.sh ]]; then
+  # shellcheck source=/dev/null  # host/lib/netzgrenze.sh
+  source "$here/../lib/netzgrenze.sh"
+  netzgrenze_settings
+  netzgrenze_status_line
+fi
+
 # Quota (Spec 003): Pause, Stufe, Wochen-Stand aus der Statuszeile, unterbrochene Rollen, Anteile (Schätzung)
 quota_lines=""
 if command -v pocket-quota >/dev/null 2>&1; then
