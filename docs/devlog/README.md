@@ -35,4 +35,4 @@ summary: "Ein Satz, worum es heute ging."
 | [2026-12-13](2026-12-13.md) | Der Server verbindet seine Dienste selbst |
 | [2026-12-14](2026-12-14.md) | Die Anmeldung bei Claude, ohne Terminal und ohne Tresor beim Start |
 | [2026-12-21](2026-12-21.md) | Die volle Anmeldung bei Claude, mit einem Knopf |
-| [2026-12-22](2026-12-22.md) | Eine Tür, die nur Tailscale öffnen kann |
+| [2026-12-22](2026-12-22.md) | Eine Sicherheitsprüfung nach zwei Listen, eine Tür statt zwei; Nachtrag: eine Tür, die nur Tailscale öffnen kann |

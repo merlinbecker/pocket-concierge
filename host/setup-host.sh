@@ -35,6 +35,10 @@
 #   8. Härtung H1 (Spec 016, POCKET_CONCIERGE_HARDENING=1, Standard 0): nur wenn die Admin-Kennung bestätigt ist
 #      (Vorbedingungen in Abschnitt 4b): Agenten-Kennung ohne allgemeines sudo, sudoers-Allowlist, root-Helfer
 #      pocket-privd, Frontdoor unter eigener Kennung. Schalter 0 nach früherer Aktivierung: Rückweg.
+#   9. Netzgrenze (Spec 064, POCKET_CONCIERGE_NETZGRENZE=1, Standard 0, empfohlen 1 für neue Server): UFW lässt
+#      eingehend nur tailscale0 und den UDP-Port von Tailscale zu, sshd ohne Root-Login und Passwort. Nur wenn
+#      Tailscale verbunden ist. Schalter 0 nimmt nichts zurück; Rückweg nur bewusst: sudo pocket-netzgrenze aus.
+#      Auf bestehenden Servern lieber von Hand mit Totmannschalter: sudo pocket-netzgrenze an --probe 300
 
 set -euo pipefail
 
@@ -62,6 +66,8 @@ source "$HOST_DIR/lib/eingang.sh"
 source "$HOST_DIR/lib/architektur.sh"
 # shellcheck source=/dev/null  # host/lib/dateien.sh (Ablage für Dateien, Spec 058)
 source "$HOST_DIR/lib/dateien.sh"
+# shellcheck source=/dev/null  # host/lib/netzgrenze.sh (Netzgrenze, Spec 064)
+source "$HOST_DIR/lib/netzgrenze.sh"
 # shellcheck source=/dev/null  # host/lib/rueckbau.sh (Reste zurückgenommener Teile, z. B. Spec 057)
 source "$HOST_DIR/lib/rueckbau.sh"
 
@@ -672,6 +678,22 @@ elif [[ $HARDENING == 0 && ( -e $HARDENING_DIR/active || -d $HARDENING_DIR/backu
   hardening_revert
 fi
 
+# --- 9. Netzgrenze (Spec 064) --------------------------------------------------------------
+# Nur mit Schalter 1 und nur einschalten; nie automatisch zurücknehmen (Rückweg: sudo pocket-netzgrenze aus).
+netzgrenze_settings
+if [[ $NETZGRENZE == 1 && ! -e $NETZ_ACTIVE ]]; then
+  dpkg -s ufw >/dev/null 2>&1 || apt-get install -y -qq ufw || warn "Netzgrenze: ufw nicht installiert"
+  netz_problems="$(netzgrenze_problems)"
+  if [[ -n $netz_problems ]]; then
+    warn "Netzgrenze NICHT eingeschaltet (Aussperren vermeiden), es fehlt:"
+    while IFS= read -r line; do warn "  - $line"; done <<<"$netz_problems"
+  elif [[ -n $(netzgrenze_public_ssh) ]]; then
+    warn "Netzgrenze NICHT eingeschaltet: SSH-Sitzung über das öffentliche Netz offen. Von Hand: sudo pocket-netzgrenze an --probe 300"
+  else
+    netzgrenze_apply || warn "Netzgrenze: nicht eingeschaltet (sudo pocket-netzgrenze plan)"
+  fi
+fi
+
 log "Fertig. Rollen: $POCKET_CONCIERGE_ROLES"
 log "Wartungsfenster: Nachtwartung $NIGHTLY_TIME, Update $MAINTENANCE_TIME, Reboot-Prüfung $REBOOT_TIME"
 log "Erinnerungen: Takt ${REMIND_TICK}s, Zeitzone $REMIND_TZ"
@@ -691,5 +713,7 @@ Nächste Schritte (einmalig):
      (docs/rollen.md, Abschnitt „Webseiten von Rollen“)
   5. Rechte-Broker: im Tailnet /broker/ öffnen, einfach bestätigen (Ersteinrichtung), OpenBao initialisieren,
      Unseal-Schlüssel sichern, GitHub-Werte eintragen (docs/anleitung-broker.md). Status: pocket-broker status
+  6. Empfohlen: von außen nur noch das Tailnet (docs/anleitung-netzgrenze.md):
+       sudo pocket-netzgrenze an --probe 300, in zweiter Sitzung prüfen, dann sudo pocket-netzgrenze bestaetigen
   Status:  pocket-status
 EOF

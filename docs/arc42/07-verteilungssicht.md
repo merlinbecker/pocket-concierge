@@ -4,7 +4,7 @@
 
 ## Ein Server, getrennt durch Kennungen
 
-Alles läuft auf einem einzigen Linux-Server ohne offenen Port. Getrennt wird nicht über Container oder virtuelle Netze, sondern über Unix-Kennungen, lokale Sockets mit Prüfung der Prozess-Identität und die Schutzfunktionen von systemd. Das ist für einen Server, den eine Person betreibt, einfacher zu verstehen und zu warten als ein Container-Verbund, und jede Grenze, auf die es wirklich ankommt, ist eine eigene Kennung.
+Alles läuft auf einem einzigen Linux-Server, der nach außen nur Tailscale braucht (Abschnitt „Netzgrenze“). Getrennt wird nicht über Container oder virtuelle Netze, sondern über Unix-Kennungen, lokale Sockets mit Prüfung der Prozess-Identität und die Schutzfunktionen von systemd. Das ist für einen Server, den eine Person betreibt, einfacher zu verstehen und zu warten als ein Container-Verbund, und jede Grenze, auf die es wirklich ankommt, ist eine eigene Kennung.
 
 ```plantuml
 @startuml
@@ -62,6 +62,12 @@ Rel_D(fd, ps, "")
 ```
 
 Das Bild zeigt, warum es zwei Eingänge gibt, obwohl der Eigentümer auf beiden dasselbe darf: Die Frontdoor muss wissen, ob sie eine Identität aus dem Tailnet erwarten kann oder eine GitHub-Sitzung verlangen muss. Gäste und Geräte kommen nur über den öffentlichen Eingang. Ein gemeinsamer Eingang auf dem Standardport ist gebaut, aber erst nach einer erfolgreichen Probe-Anmeldung einschaltbar.
+
+## Netzgrenze
+
+Von außen braucht der Server nur Tailscale: Tailnet und Funnel kommen über Verbindungen an, die der Tailscale-Dienst selbst aufbaut, nicht über offene Ports der öffentlichen Schnittstelle. Trotzdem lauscht auf einer frischen VM sshd öffentlich. Die Netzgrenze (Spec 064) schließt das: Die Host-Firewall lässt eingehend nur die Tailnet-Schnittstelle und den direkten UDP-Port von Tailscale zu, sshd verbietet Root-Login und Passwörter. So hängt der Zugang an einer einzigen, gut geprüften Tür statt an zwei, und eine versehentlich hinterlegte Schlüsseldatei öffnet nichts nach außen.
+
+Der Preis ist ein Aussperr-Risiko: Fällt Tailscale aus, bleibt nur die Rettungskonsole des Hosters. Deshalb ist die Netzgrenze standardmäßig aus, wird mit einem Totmannschalter eingeschaltet (ohne Bestätigung aus einer zweiten Sitzung nimmt ein Timer sie zurück) und hat einen Rückweg aus einer Sicherung. Für neue Server ist sie über einen Schalter empfohlen. Schritte: [Anleitung](../anleitung-netzgrenze.md).
 
 ## Geräte und ihre Software
 
