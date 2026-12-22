@@ -75,7 +75,7 @@ Oder im Browser `https://api.github.com/users/<dein-login>` öffnen und den Wert
 Client-ID, Client-Secret und Konto-ID gibst du auf der Webseite des Brokers ein, nicht per SSH und nicht in eine Datei. Der Broker liefert sie nur an pocket-server aus; kein Agent sieht sie. Voraussetzung: OpenBao ist initialisiert und entsperrt ([anleitung-broker.md](anleitung-broker.md) Schritte 1 bis 3). 
 
 1. Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen.
-2. **Geheimnisse** → **Dienst-Zugang anlegen** aufklappen.
+2. Menü **Geheimnisse und Freigaben** → **Dienst-Zugang anlegen** aufklappen.
 3. Vorlage **GitHub-Anmeldung (pocket-server, github-oauth)** ist vorausgewählt: Name `github-oauth`, Dienst `pocket-server`, Credential `github-oauth`, drei Felder.
 4. Werte eintragen:
 
@@ -147,7 +147,7 @@ Zurück auf `:8443`: die Zeile wieder entfernen (oder auf 8443 setzen) und `sudo
 
 Weitere GitHub-Konten dürfen sich aus dem Internet an der Webseite anmelden, auf Wunsch nur an einzelnen Seiten ([Spec 017](../specs/017-web-konten/spec.md)). Verwaltet wird das im Rechte-Broker (im Tailnet oder von außen mit deinem Eigentümerkonto):
 
-1. `https://<maschine>.<tailnet>.ts.net/broker/` öffnen, Abschnitt **Webseite: GitHub-Konten**. Beim ersten Öffnen übernimmt der Broker dein Konto aus `PDC_GITHUB_ALLOWED_ID` als **Eigentümer** (Tresor muss entsperrt sein).
+1. `https://<maschine>.<tailnet>.ts.net/broker/` öffnen, Menü **Tresor und Zugang**, Karte **Webseite: GitHub-Konten**. Beim ersten Öffnen übernimmt der Broker dein Konto aus `PDC_GITHUB_ALLOWED_ID` als **Eigentümer** (Tresor muss entsperrt sein).
 2. Bei **GitHub-Login oder ID** den Login der Person eintragen und **Auflösen** klicken. Die Seite zeigt „<login> → ID <zahl>“; entscheidend ist die Zahl.
 3. **alle Seiten** lassen oder abwählen und einzelne Seiten ankreuzen (z. B. nur `palast`).
 4. **Hinzufügen**. Der Broker liefert die Liste als Datei `github-accounts` an pocket-server; sie gilt sofort, ohne Neustart. Das Protokoll und der Concierge vermerken die Änderung.

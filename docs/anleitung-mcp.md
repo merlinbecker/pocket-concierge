@@ -22,7 +22,7 @@ So musst du auf der Seite nur noch „Verbinden“ klicken.
 
    Format je Eintrag: `<dienst>:<rolle>[,<rolle>…][:lesen]`, mehrere Einträge durch `;`. `lesen` heißt: die Lese-Werkzeuge der Vorlage (Vorgabe). Statt `lesen` geht auch eine Liste wie `list_files+get_transcript`. `login` und `logout` lassen sich nie freigeben.
 2. `sudo pocket-update`. Der Broker startet neu, legt den Dienst aus der Vorlage an und eine **offene Anfrage „Plaud verbinden“**. Der Concierge bekommt einen Hinweis und schickt dir eine Karte.
-3. `/broker/` öffnen. Oben bei den offenen Anfragen bzw. im Bereich **MCP-Dienste** steht die Anfrage mit den vorbereiteten Freigaben. Wer nichts bekommen soll: Haken weg. Dauer wählen (Vorgabe „bis Widerruf“).
+3. `/broker/` öffnen. Unter **Anfragen** (Zahl oben rechts in der Kopfleiste) steht die Anfrage mit den vorbereiteten Freigaben. Wer nichts bekommen soll: Haken weg. Dauer wählen (Vorgabe „bis Widerruf“).
 4. **Verbinden** klicken, beim Dienst anmelden und zustimmen. Der Browser kommt zur Broker-Seite zurück: „MCP-Dienst verbunden“, darunter „verbunden als …“, der Ablauf des Tokens und die Werkzeuge.
 5. Fertig. Die Rollen mit Freigabe werden neu gestartet, sobald sie gerade nichts tun (wie bei der Nachtwartung); beim Start trägt `pocket-mcp einrichten` den Dienst in ihre `.mcp.json` ein und schaltet ihn für Claude Code frei.
 
@@ -40,7 +40,7 @@ Der Broker meldet sich beim Dienst mit der Rückruf-Adresse `https://<Adresse di
 
 ## Im Alltag
 
-- **Zustand:** `/broker/`, Bereich MCP-Dienste, und `pocket-status` (Zeile `MCP:`).
+- **Zustand:** `/broker/`, Menü **MCP-Dienste**, Warnungen auch in der **Übersicht**, und `pocket-status` (Zeile `MCP:`).
 - **Token-Pflege:** Der Broker erneuert das Token selbst vor Ablauf und wenn der Dienst es ablehnt. Scheitert das (Freigabe beim Dienst widerrufen, Passwort geändert), steht dort **„neu verbinden nötig“**, `pocket-status` meldet es, und der Concierge bekommt einen Hinweis. Dann auf „Neu verbinden“ klicken und anmelden; Freigaben bleiben.
 - **Trennen:** widerruft beim Dienst und löscht die Tokens; die Freigaben bleiben, liefern aber Fehler, bis du neu verbindest. **Löschen** (bei den Geheimnissen) entfernt Dienst und Freigaben.
 - **Protokoll:** je Werkzeugaufruf Rolle, Dienst, Werkzeug, gekürzte Argumente, Größe der Antwort, Dauer und Ergebnis; nie Inhalte, nie Tokens. Aufbewahrung 90 Tage (`PKB_AUDIT_DAYS`).

@@ -53,7 +53,24 @@ Erwartet: „Broker: läuft, OpenBao active, Tresor nicht eingerichtet …“. S
 
 ## 2. Seite öffnen
 
-Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen. Eine Anmeldung braucht es nicht; oben steht „Angemeldet über Tailscale: <dein-login>“.
+Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen. Eine Anmeldung braucht es nicht; die **Übersicht** zeigt „Angemeldet über Tailscale: <dein-login>“.
+
+Aufbau der Seite ([Spec 071](../specs/071-broker-seite-ordnen/spec.md)): Links ein Menü (auf dem Telefon hinter dem Knopf ☰ oben links), oben rechts immer die Zahl der offenen Anfragen; ein Tipp darauf öffnet **Anfragen**. Jede Ansicht hat eine eigene Adresse, die sich als Lesezeichen eignet:
+
+| Menü | Adresse | Inhalt |
+|------|---------|--------|
+| Übersicht | `#/uebersicht` | Tresor, offene Anfragen nach Art, Warnungen und Abläufe (Claude-Anmeldung, GitHub-Token, MCP-Dienste, bald endende Freigaben, Verkettung des Protokolls) |
+| Anfragen | `#/anfragen` | alles, was auf dich wartet: MCP-Dienste verbinden, privilegierte Aktionen, GitHub-Freigaben, Repo-Anfragen, Geheimnisse |
+| GitHub → Repos je Rolle | `#/github/repos` | mehrere Repos auf einmal eintragen, ein Repo eintragen, Liste mit Regeln je Repo |
+| GitHub → Regeln | `#/github/regeln` | Schalter je Operation (gilt für alle Rollen in allen ihren Repos) |
+| GitHub → Token | `#/github/token` | Zustand, Token eintragen und prüfen, Rotation |
+| MCP-Dienste | `#/mcp` | Dienste, verbinden, Freigaben für Werkzeuge |
+| Claude-Anmeldung | `#/claude` | Zustand, neu anmelden, Token von Hand |
+| Geheimnisse und Freigaben | `#/freigaben` | aktive Freigaben, Freigaben privilegierter Aktionen, Geheimnisse, HTTP- und Dienst-Zugänge |
+| Protokoll | `#/protokoll`, `#/protokoll/github`, `#/protokoll/priv` | Ereignisse (neueste zuerst, „Weitere laden“, Filter nach Bereich und Rolle), erledigte GitHub-Anfragen, erledigte privilegierte Aktionen |
+| Tresor und Zugang | `#/tresor` | Zustand, Alles sperren, Webseite: GitHub-Konten |
+
+Einrichten und Entsperren stehen über jeder Ansicht, solange sie nötig sind. Alte Links mit Ankern (`/broker/#github`, `#mcp`, `#claude` …) führen in die passende Ansicht.
 
 ## 3. OpenBao initialisieren und den Unseal-Schlüssel sichern
 
@@ -64,7 +81,7 @@ Im Tailnet `https://<maschine>.<tailnet>.ts.net/broker/` öffnen. Eine Anmeldung
    - auf **Papier** (sorgfältig abschreiben, Groß- und Kleinschreibung beachten) und an einem sicheren Ort aufbewahren.
 4. Den Schlüssel zur Kontrolle in das Feld darunter einfügen und **Gesichert** klicken. Die Seite vergleicht nur im Browser und löscht ihn dann aus der Anzeige.
 
-Danach steht oben „Tresor: entsperrt“. Ohne diesen Schlüssel lässt sich der Tresor nach einem Neustart nicht mehr öffnen, und die Geheimnisse sind verloren. Es gibt bewusst keinen Ersatzschlüssel auf dem Server.
+Danach steht oben „Tresor entsperrt“. Ohne diesen Schlüssel lässt sich der Tresor nach einem Neustart nicht mehr öffnen, und die Geheimnisse sind verloren. Es gibt bewusst keinen Ersatzschlüssel auf dem Server.
 
 Als Nächstes, wenn du die Webseite auch aus dem Internet nutzen willst: die GitHub-Werte eintragen (Dienst-Zugang, Schritt 4 und [anleitung-github-login.md](anleitung-github-login.md)).
 
@@ -72,7 +89,7 @@ Als Nächstes, wenn du die Webseite auch aus dem Internet nutzen willst: die Git
 
 ### HTTP-Zugang (z. B. Bilderrahmen-Dienst)
 
-1. **Geheimnisse** → **HTTP-Zugang anlegen oder ersetzen** aufklappen.
+1. Menü **Geheimnisse und Freigaben** → **HTTP-Zugang anlegen oder ersetzen** aufklappen.
 2. Ausfüllen:
 
 | Feld | Eintrag |
@@ -100,7 +117,7 @@ Für Dienste des Servers, die Zugangsdaten selbst brauchen. Das ist der einzige 
 
 ### GitHub-Konten der Webseite
 
-Wer sich aus dem Internet über GitHub anmelden darf und welche Seiten er sieht, stellst du im Abschnitt **Webseite: GitHub-Konten** ein: Login auflösen, Seiten wählen, hinzufügen; entfernen beendet die Sitzungen des Kontos sofort. Schritt für Schritt: [anleitung-github-login.md](anleitung-github-login.md), Abschnitt „Weitere Konten“.
+Wer sich aus dem Internet über GitHub anmelden darf und welche Seiten er sieht, stellst du unter **Tresor und Zugang** in der Karte **Webseite: GitHub-Konten** ein: Login auflösen, Seiten wählen, hinzufügen; entfernen beendet die Sitzungen des Kontos sofort. Schritt für Schritt: [anleitung-github-login.md](anleitung-github-login.md), Abschnitt „Weitere Konten“.
 
 ## 5. Freigeben
 
@@ -158,7 +175,7 @@ POCKET_CONCIERGE_FRAME_PUSH=rahmen-beispiel                 # mehrere: "rahmen-a
 sudo pocket-update
 ```
 
-3. Beim ersten Upload fehlt die Freigabe: Der Dienst stellt selbst **eine** Anfrage (`dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`), und der Concierge bekommt einen Hinweis. Auf `/broker/` unter **Offene Anfragen** freigeben, Dauer am besten **bis Widerruf**. Alternativ ohne Anfrage: **Aktive Freigaben** → „Freigabe direkt anlegen“ mit Identität `dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`, benutzen. Solange die Freigabe fehlt, fragt der Dienst jede Minute beim Broker nach (`pocket-secret list`, nur Namen, nie Geheimnisse) und lädt innerhalb einer Minute nach der Freigabe von selbst hoch. Ein Neustart (`sudo systemctl restart pocket-frame-push`) versucht sofort.
+3. Beim ersten Upload fehlt die Freigabe: Der Dienst stellt selbst **eine** Anfrage (`dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`), und der Concierge bekommt einen Hinweis. Auf `/broker/` unter **Anfragen** freigeben, Dauer am besten **bis Widerruf**. Alternativ ohne Anfrage: **Aktive Freigaben** → „Freigabe direkt anlegen“ mit Identität `dienst:pocket-frame-push`, Geheimnis `rahmen-beispiel`, benutzen. Solange die Freigabe fehlt, fragt der Dienst jede Minute beim Broker nach (`pocket-secret list`, nur Namen, nie Geheimnisse) und lädt innerhalb einer Minute nach der Freigabe von selbst hoch. Ein Neustart (`sudo systemctl restart pocket-frame-push`) versucht sofort.
 4. Prüfen: `pocket-status` (Zeile „Bilderrahmen“: letzter Upload, Ergebnis, nächster geplanter Zeitpunkt) und `journalctl -u pocket-frame-push`.
 
 **Welche Karte gilt:** Ab 05:30 die neueste Karte des Tages, also die Tageskarte (`heute-<Datum>`); zum Abschluss um 19:00 zeigt der Rahmen sie in Phase abend, mit Erledigtem und Verschobenem, sobald der Concierge sie geliefert hat (Spec 041, keine Abendkarte mehr). Über Nacht bis 05:30 bleibt die Karte des Vortags stehen, auch wenn schon eine Tageskarte für den neuen Tag da ist. Gibt es um 05:30 noch keine Karte des neuen Tages, bleibt das alte Bild.
@@ -175,7 +192,7 @@ Dienste mit eigenem MCP-Server (Vorlage: Plaud) verbindet der Broker per OAuth s
 
 ## 7c. Claude-Anmeldung der Rollen
 
-Das langlebige Token der Rollen für dein Claude-Abo verwaltet der Broker (Bereich „Claude-Anmeldung“): **Claude neu anmelden** startet `claude setup-token` auf dem Server, du folgst dem Link und fügst den Code ein, fertig. Rückfall: Token von Hand eintragen. Der Broker erinnert vor dem Ablauf. Schritt für Schritt: [Anleitung Claude-Anmeldung](anleitung-claude-anmeldung.md) (Spec 061).
+Das langlebige Token der Rollen für dein Claude-Abo verwaltet der Broker (Menü „Claude-Anmeldung“): **Claude neu anmelden** startet `claude setup-token` auf dem Server, du folgst dem Link und fügst den Code ein, fertig. Rückfall: Token von Hand eintragen. Der Broker erinnert vor dem Ablauf. Schritt für Schritt: [Anleitung Claude-Anmeldung](anleitung-claude-anmeldung.md) (Spec 061).
 
 ## 7d. Bezeugte Absender in den Inboxen
 
@@ -189,7 +206,7 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 
 | Lage | Was tun |
 | --- | --- |
-| Verdacht, dass etwas missbraucht wird | `/broker/` → **Alles sperren**, oder am Terminal `sudo pocket-broker lock`. Zusätzlich den Tresor versiegeln: `sudo pocket-broker seal`. Danach Protokoll ansehen, betroffene Tokens beim Dienst neu erzeugen und im Broker ersetzen. |
+| Verdacht, dass etwas missbraucht wird | `/broker/` → **Tresor und Zugang** → **Alles sperren**, oder am Terminal `sudo pocket-broker lock`. Zusätzlich den Tresor versiegeln: `sudo pocket-broker seal`. Danach Protokoll ansehen, betroffene Tokens beim Dienst neu erzeugen und im Broker ersetzen. |
 | Token irgendwo im Klartext gesehen (Chat, Datei) | Gilt als kompromittiert: beim Dienst ein neues erzeugen, im Broker ersetzen, das alte beim Dienst widerrufen. |
 | Kein Zugang zum Tailnet | Von außen anmelden und dort sperren. Sonst Tailscale wieder in Ordnung bringen (der Login läuft über GitHub). Am Terminal gehen `sudo pocket-broker lock` und `seal`. |
 | GitHub-Konto des Eigentümers kompromittiert | Sofort `sudo pocket-broker lock` und `seal` am Terminal oder im Tailnet sperren; `POCKET_FRONTDOOR_BROKER_PUBLIC=0` und `sudo pocket-update`; bei GitHub Passwort und zweiten Faktor erneuern und die Autorisierung der OAuth-App widerrufen. |

@@ -75,7 +75,7 @@ Unter 900 Pixel Breite klappt das Menü ein (Menüknopf), unter 640 Pixel werden
 | 20 | MCP: Vorschlagskarten (Verbinden mit Freigaben, Dauer, Ablehnen) | „Anfragen“ | ✔ |
 | 21 | MCP: Dienste (Verbinden, Neu anmelden, Neu verbinden, Prüfen, Trennen), Verbinden mit Vorlage, Rückleitung von Hand, Freigaben mit Werkzeugen | „MCP-Dienste“ | ✔ |
 | 22 | MCP: Meldung nach Rückkehr vom Dienst | unverändert, landet in „MCP-Dienste“ | ✔ |
-| 23 | Offene Anfragen für Geheimnisse (Dauer, Freigeben, Ablehnen); Zeile MCP-Vorschlag mit „Öffnen“ | „Anfragen“ | ✔ |
+| 23 | Offene Anfragen für Geheimnisse (Dauer, Freigeben, Ablehnen); Zeile MCP-Vorschlag mit „Öffnen“ | „Anfragen“; die Zeile „Öffnen“ entfällt, weil die Vorschlagskarte jetzt in derselben Ansicht steht; „MCP-Dienste“ verweist mit einem Hinweis dorthin | ✔ |
 | 24 | Aktive Freigaben (Entziehen, Verlängern), Freigabe direkt anlegen | „Geheimnisse und Freigaben“ | ✔ |
 | 25 | Geheimnisse (Bearbeiten, Löschen), HTTP-Zugang (Vorlage Mistral, gleich freigeben, Bearbeiten, Abbrechen), Dienst-Zugang (Vorlage, Felder, ersetzen) | „Geheimnisse und Freigaben“ | ✔ |
 | 26 | Webseite: GitHub-Konten (Tabelle, Seiten speichern, Eigentümer, Entfernen, Auflösen, Hinzufügen, Altlast-Hinweis) | „Tresor und Zugang“ | ✔ |
