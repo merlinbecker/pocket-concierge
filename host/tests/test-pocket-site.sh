@@ -111,5 +111,48 @@ expect "remove unbekannt" "$(run remove gibtsnicht)" 2
 expect "remove mit Pfad" "$(run remove ../etc)" 2
 expect "ohne Befehl" "$(run)" 2
 
+# --- Tailnet-Tür (Spec 065): pocket-site stellt nie um, nur setup-host.sh übernimmt den Schalter ------------------
+echo "POCKET_CONCIERGE_TAILNET_SOCKET=1" >> "$W/etc/pocket-concierge.env"
+expect "Schalter 1: add" "$(run add zwei --static "$W/home/rolle/app/dist")" 0
+nginx_conf="$(cat "$W/etc/frontdoor/nginx.conf")"
+if [[ $nginx_conf != *"pdc-tailnet: socket"* && $nginx_conf == *"listen 127.0.0.1:8080;"* ]]; then
+  ok "Schalter 1: pocket-site behält den Port (setup-host.sh stellt um)"; else fail "Schalter 1: pocket-site hat umgestellt"; fi
+# shellcheck disable=SC2034,SC2329  # Variablen und log/warn liest host/lib/frontdoor.sh
+(
+  log() { :; }; warn() { :; }
+  CONF_DIR="$W/etc" USER_HOME="$W/home" SERVER_PORT=8000 SERVER_PUBLIC_PORT=8001
+  POCKET_CONCIERGE_TAILNET_SOCKET=1
+  # shellcheck source=/dev/null
+  source "$HERE/../lib/frontdoor.sh"
+  frontdoor_settings
+  [[ $FRONTDOOR_TAILNET == 0 && $FRONTDOOR_TAILNET_WANTED == 1 ]] || exit 11
+  [[ $(tailnet_door_status_line) == *"noch nicht eingerichtet"* ]] || exit 12
+  tailnet_door_write_env || exit 13
+  ((TAILNET_ENV_CHANGED)) || exit 14
+  grep -qx 'PDC_FRONTDOOR_SOCKET=/run/pocket-server/frontdoor.sock' "$W/etc/tailnet-tuer.env" || exit 15
+  for v in PDC_FRONTDOOR_PEER PKB_WEB_PEER PKK_WEB_PEER PQE_WEB_PEER; do
+    grep -qx "$v=dienst:pocket-frontdoor" "$W/etc/tailnet-tuer.env" || exit 16
+  done
+  [[ $(stat -c %a "$W/etc/tailnet-tuer.env") == 644 ]] || exit 17
+  tailnet_door_write_env && ((TAILNET_ENV_CHANGED == 0)) || exit 18     # unverändert: keine Neustarts
+  FRONTDOOR_TAILNET=1
+  frontdoor_py render --out-dir "$W/etc/frontdoor" --runtime-dir /run/pocket-frontdoor --mime-types /dev/null --access-log off || exit 19
+  frontdoor_conf_socket || exit 20
+  [[ $(frontdoor_tailnet_target) == "unix:/run/pocket-frontdoor/tailscale.sock" ]] || exit 21
+  frontdoor_settings
+  [[ $FRONTDOOR_TAILNET == 1 ]] || exit 22
+  [[ $(tailnet_door_status_line) == *"Unix-Socket, Tailnet-Identität lokal nicht nachahmbar, ohne H1 nur Teilschutz"* ]] || exit 23
+  # Rückweg: Schalter 0 → Datei ohne Werte, pocket-site behält den Socket bis setup-host.sh
+  POCKET_CONCIERGE_TAILNET_SOCKET=0
+  frontdoor_settings
+  tailnet_door_write_env && ((TAILNET_ENV_CHANGED)) || exit 24
+  ! grep -q '=' "$W/etc/tailnet-tuer.env" || exit 25
+  [[ $(tailnet_door_status_line) == *"Schalter aber 0"* ]] || exit 26
+)
+expect "Schalter, tailnet-tuer.env, Status und Rückweg" "$?" 0
+sed -i '/POCKET_CONCIERGE_TAILNET_SOCKET/d' "$W/etc/pocket-concierge.env"
+expect "Socket aktiv: pocket-site add" "$(run add drei --static "$W/home/rolle/app/dist")" 0
+has "Socket aktiv: pocket-site behält den Socket" "$(cat "$W/etc/frontdoor/nginx.conf")" "pdc-tailnet: socket"
+
 if ((fails)); then printf '\n%d Fehler\n' "$fails"; exit 1; fi
 printf '\nAlle Prüfungen bestanden.\n'

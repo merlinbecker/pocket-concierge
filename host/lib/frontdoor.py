@@ -18,6 +18,14 @@ Eingänge: `separate` (Standard, Spec 011): Tailnet an --port, öffentlich an --
 Teil B): ein Verteiler an --port bestimmt die Zone aus den Kopfzeilen von tailscaled und reicht an die beiden
 unveränderten Zonen-Blöcke weiter, die dann nur an Unix-Sockets im Laufzeitordner lauschen. Kennzeichen in
 der erzeugten Datei: Zeile `# pdc-entry: shared` (prüft host/lib/funnel.sh, bevor Funnel auf --port zeigt).
+
+Tailnet-Tür (Spec 065, Schalter POCKET_CONCIERGE_TAILNET_SOCKET): Mit --tailnet-socket lauscht der Tailnet-Eingang
+(getrennt: Tailnet-Block, gemeinsam: Verteiler) nicht mehr an 127.0.0.1:--port, sondern nur an diesem Unix-Socket im
+Laufzeitordner der Frontdoor (0700, nur Frontdoor und root/tailscaled). `tailscale serve` zeigt dann auf
+`unix:<pfad>`. Weil tailscaled bei Unix-Zielen `Host: localhost` schickt, gilt dort der Host aus
+`X-Forwarded-Host` (setzt tailscaled). Mit --server-socket spricht der Tailnet-Block pocket-server über dessen
+Unix-Socket für die Frontdoor an; pocket-server glaubt Tailnet-Identität nur noch dort. Kennzeichen: Zeile
+`# pdc-tailnet: socket`.
 """
 import argparse
 import json
@@ -54,8 +62,11 @@ PAKET_PREFIX = "/geraet/v1/paket/"
 # (--files-max-mb, aus POCKET_CONCIERGE_FILES_MAX_MB), Pause zwischen zwei Paketen höchstens 300 s.
 FILES_UPLOAD = "/concierge/dateien/api/hochladen"
 FILES_BODY_TIMEOUT_S = 300
-TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info")
+TS_HEADERS = ("Tailscale-User-Login", "Tailscale-User-Name", "Tailscale-User-Profile-Pic", "Tailscale-Headers-Info",
+              "Tailscale-App-Capabilities")
 SHARED_MARK = "# pdc-entry: shared"
+SOCKET_MARK = "# pdc-tailnet: socket"     # Spec 065: Tailnet-Eingang nur am Unix-Socket
+SERVER_UPSTREAM = "pdc_server_tailnet"     # Spec 065: pocket-server über seinen Unix-Socket für die Frontdoor
 # Zonen einer Seite (Spec 018): public = öffentlich hinter dem GitHub-Login (Seitenrechte aus Spec 017),
 # owner-only = öffentlich, aber nur für den Eigentümer, tailnet-only = öffentlich 404 (Startseite grau)
 ZONES = ("public", "owner-only", "tailnet-only")
@@ -213,7 +224,8 @@ def security(zone: str, site: bool) -> list[str]:
 
 
 def forward(zone: str) -> list[str]:
-    lines = ["proxy_set_header Host $http_host;",
+    # $pdc_host: Host der Anfrage; am Tailnet-Socket (Spec 065) aus X-Forwarded-Host von tailscaled
+    lines = ["proxy_set_header Host $pdc_host;",
              f"proxy_set_header X-PDC-Zone {zone};",
              "proxy_set_header X-Forwarded-For $http_x_forwarded_for;",
              "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;"]
@@ -329,15 +341,22 @@ def eingang_locations(socket_path: str, zone: str) -> list[str]:
 
 def server_block(zone: str, port: int, backend: int, sites: list[Site], broker_socket: str = "",
                  listen: str = "", broker_public: bool = True, karten_socket: str = "",
-                 eingang_socket: str = "", devices_public: bool = False, files_max_mb: int = 0) -> list[str]:
-    server = f"http://127.0.0.1:{backend}"
+                 eingang_socket: str = "", devices_public: bool = False, files_max_mb: int = 0,
+                 server_upstream: str = "", tailscale_socket: bool = False) -> list[str]:
+    """Ein Zonen-Block. server_upstream: Name eines upstream-Blocks für pocket-server (Spec 065), sonst TCP.
+    tailscale_socket: Der Block lauscht direkt am Tailnet-Socket (getrennte Eingänge, Spec 065)."""
+    server = f"http://{server_upstream}" if server_upstream else f"http://127.0.0.1:{backend}"
     to_server = [f"proxy_pass {server};", "proxy_http_version 1.1;", 'proxy_set_header Connection "";'] \
         + forward(zone) + ["proxy_buffering off;", "proxy_read_timeout 3600s;"] + HIDE + security(zone, False)
     listen = listen or f"127.0.0.1:{port}"
     out = ["", f"  # Zone {zone}: Eingang {listen}, pocket-server {server}", "  server {",
            f"    listen {listen};", "    server_name _;", f"    set $pdc_zone {zone};", '    set $pdc_site "";',
-           '    set $pdc_site_zone "";',
-           "    absolute_redirect off;", ""]
+           '    set $pdc_site_zone "";']
+    out += tailscale_host() if tailscale_socket else ["    set $pdc_host $http_host;"]
+    if tailscale_socket:
+        out += ["    # Spec 065: Funnel zeigt nie auf den Tailnet-Block; falls doch, gilt die Anfrage nicht als Tailnet",
+                "    if ($http_tailscale_funnel_request) { return 404; }"]
+    out += ["    absolute_redirect off;", ""]
     # Spec 058: nginx prüft client_max_body_size auch in der Prüf-Anfrage (Content-Length der Hauptanfrage);
     # der Körper geht nie mit, die echte Grenze setzt die Location der Hauptanfrage vorher.
     auth_body = [f"client_max_body_size {max(files_max_mb, 10)}m;"] if files_max_mb > 0 else []
@@ -479,30 +498,46 @@ def render(sites: list[Site], a) -> str:
         lines += ["  limit_req_zone $binary_remote_addr zone=pdc_geraete:1m rate=20r/s;",
                   "  limit_req_zone $binary_remote_addr zone=pdc_kopplung:1m rate=6r/m;",   # Spec 037
                   "  limit_req_zone $binary_remote_addr zone=pdc_picpak:1m rate=6r/m;"]     # Spec 039
+    tsock, ssock = tailnet_socket(a), server_socket(a)
+    upstream = SERVER_UPSTREAM if ssock else ""
+    if ssock:
+        lines += ["  # Spec 065: pocket-server für den Tailnet-Block nur über seinen Unix-Socket für die Frontdoor",
+                  f"  upstream {SERVER_UPSTREAM} {{ server unix:{ssock}; keepalive 8; }}"]
     if a.entrance == "shared":
-        lines += entry_block(a.port, rt, files_max_mb(a))
+        lines += entry_block(a.port, rt, files_max_mb(a), tsock)
         lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, f"unix:{rt}/tailnet.sock",
                               karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
-                              files_max_mb=files_max_mb(a))
+                              files_max_mb=files_max_mb(a), server_upstream=upstream)
         lines += server_block("public", a.port, a.server_public_port, sites, a.broker_socket, f"unix:{rt}/public.sock",
                               broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
                               devices_public=devices_public(a), files_max_mb=files_max_mb(a))
         lines.insert(0, SHARED_MARK)
     else:
-        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket, karten_socket=karten_socket(a),
-                              eingang_socket=eingang_socket(a), files_max_mb=files_max_mb(a))
+        lines += server_block("tailnet", a.port, a.server_port, sites, a.broker_socket,
+                              f"unix:{tsock}" if tsock else "", karten_socket=karten_socket(a),
+                              eingang_socket=eingang_socket(a), files_max_mb=files_max_mb(a),
+                              server_upstream=upstream, tailscale_socket=bool(tsock))
         lines += server_block("public", a.public_port, a.server_public_port, sites, a.broker_socket,
                               broker_public=broker_public(a), karten_socket=karten_socket(a), eingang_socket=eingang_socket(a),
                               devices_public=devices_public(a), files_max_mb=files_max_mb(a))
+    if tsock:
+        lines.insert(0, SOCKET_MARK)
     lines += ["}", ""]
     return "\n".join(lines)
+
+
+def tailscale_host(indent: str = "    ") -> list[str]:
+    """Spec 065: tailscaled schickt an Unix-Ziele `Host: localhost` und den echten Host in X-Forwarded-Host.
+    Nur tailscaled erreicht den Tailnet-Socket, die Kopfzeile ist dort also nicht fälschbar."""
+    return [f"{indent}set $pdc_host $http_host;",
+            f"{indent}if ($http_x_forwarded_host) {{ set $pdc_host $http_x_forwarded_host; }}"]
 
 
 ENTRY_IDENTITY = {"Tailscale-User-Login": "login", "Tailscale-User-Name": "name",
                   "Tailscale-User-Profile-Pic": "pic", "Tailscale-Headers-Info": "info"}
 
 
-def entry_block(port: int, rt: str, files_max_mb: int = 0) -> list[str]:
+def entry_block(port: int, rt: str, files_max_mb: int = 0, tailnet_socket: str = "") -> list[str]:
     """Gemeinsamer Eingang (Spec 015, Teil B): Zone allein aus den Kopfzeilen, die tailscaled setzt.
 
     Funnel-Kennung gesetzt → öffentlich; sonst Tailscale-Identität nicht leer → Tailnet; sonst öffentlich.
@@ -517,12 +552,14 @@ def entry_block(port: int, rt: str, files_max_mb: int = 0) -> list[str]:
     for header, short in ENTRY_IDENTITY.items():
         var = "$http_" + header.lower().replace("-", "_")
         out.append(f'  map $pdc_entry_zone $pdc_entry_{short} {{ tailnet {var}; default ""; }}')
+    listen = f"unix:{tailnet_socket}" if tailnet_socket else f"127.0.0.1:{port}"
     out += [f"  upstream pdc_zone_tailnet {{ server unix:{rt}/tailnet.sock; }}",
             f"  upstream pdc_zone_public {{ server unix:{rt}/public.sock; }}",
-            "  server {", f"    listen 127.0.0.1:{port};", "    server_name _;", "    access_log off;"]
+            "  server {", f"    listen {listen};", "    server_name _;", "    access_log off;"]
+    out += tailscale_host() if tailnet_socket else ["    set $pdc_host $http_host;"]
     out += block("location /", [
         "proxy_pass http://$pdc_entry_upstream;", "proxy_http_version 1.1;", "proxy_redirect off;",
-        "proxy_set_header Host $http_host;", "proxy_set_header Upgrade $http_upgrade;",
+        "proxy_set_header Host $pdc_host;", "proxy_set_header Upgrade $http_upgrade;",
         "proxy_set_header Connection $pdc_connection;",
         "proxy_set_header X-Forwarded-For $http_x_forwarded_for;",
         "proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;",
@@ -535,6 +572,14 @@ def entry_block(port: int, rt: str, files_max_mb: int = 0) -> list[str]:
            if files_max_mb > 0 else []))
     out += ["  }"]
     return out
+
+
+def tailnet_socket(a) -> str:
+    return getattr(a, "tailnet_socket", "") or ""
+
+
+def server_socket(a) -> str:
+    return getattr(a, "server_socket", "") or ""
 
 
 def karten_socket(a) -> str:
@@ -621,6 +666,10 @@ def main(argv=None) -> int:
                    help="R1-Seite und Geräte-API öffentlich, nur mit Geräteschlüssel (Spec 028 B); 0 = nur Tailnet")
     p.add_argument("--files-max-mb", type=int, default=0,
                    help="Ablage für Dateien (Spec 058): Grenze je Upload in MB, 0 = keine Upload-Location")
+    p.add_argument("--tailnet-socket", default="",
+                   help="Spec 065: Tailnet-Eingang nur an diesem Unix-Socket (Ziel von tailscale serve), leer = 127.0.0.1:--port")
+    p.add_argument("--server-socket", default="",
+                   help="Spec 065: pocket-server für den Tailnet-Block über diesen Unix-Socket, leer = TCP --server-port")
     p.add_argument("--entrance", choices=["separate", "shared"], default="separate",
                    help="separate: Tailnet und öffentlich an eigenen Ports; shared: ein Eingang an --port (Spec 015)")
     p.add_argument("--name", default="")
@@ -641,6 +690,10 @@ def main(argv=None) -> int:
     if a.karten_socket and not SAFE_PATH.fullmatch(a.karten_socket):
         print("--karten-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
         return 1
+    for opt, val in (("--tailnet-socket", a.tailnet_socket), ("--server-socket", a.server_socket)):
+        if val and not SAFE_PATH.fullmatch(val):
+            print(f"{opt}: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
+            return 1
     if a.broker_socket and not SAFE_PATH.fullmatch(a.broker_socket):
         print("--broker-socket: absoluter Pfad aus A–Z, a–z, 0–9 und ._/@+-", file=sys.stderr)
         return 1

@@ -72,7 +72,7 @@ echo "\$*" >> "$W/calls"
 kind="\$1"; shift
 port=""; target=""; off=0
 for a in "\$@"; do
-  case \$a in --https=*) port="\${a#--https=}" ;; --http=*) port="http:\${a#--http=}" ;; off) off=1 ;; http://*) target="\$a" ;; esac
+  case \$a in --https=*) port="\${a#--https=}" ;; --http=*) port="http:\${a#--http=}" ;; off) off=1 ;; http://* | unix:*) target="\$a" ;; esac
 done
 [[ \$port == http:* ]] && exit 0
 [[ -s \$S ]] || echo '{}' > "\$S"
@@ -218,6 +218,63 @@ SERVER_FUNNEL=0 FUNNEL_PORT=443 FUNNEL_TARGET_PORT=8080
 reset "$shared_on" "$caps" ja
 setup_funnel >/dev/null 2>&1
 if [[ $(calls) == "funnel --yes --https=443 off" ]]; then ok "aus: gemeinsamer Eingang entfernt"; else fail "aus: 443 ($(calls))"; fi
+
+# --- Tailnet-Tür am Unix-Socket (Spec 065) ----------------------------------------------------------------
+SOCK=/run/pocket-frontdoor/tailscale.sock
+FRONTDOOR_TAILNET_SOCKET="$SOCK"
+sock_shared='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"unix:'$SOCK'"}}}},"AllowFunnel":{"'$H':443":true}}'
+sock_sep='{"Web":{"'$H':443":{"Handlers":{"/":{"Proxy":"unix:'$SOCK'"}}},"'$H':8443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8081"}}}},"AllowFunnel":{"'$H':8443":true}}'
+if [[ $(proxy_suffix "unix:$SOCK") == "unix:$SOCK" && $(proxy_suffix 8080) == ":8080" && $(proxy_suffix http://127.0.0.1:8080) == ":8080" ]]; then
+  ok "Socket: Endung für Ports, URLs und unix:"; else fail "Socket: proxy_suffix"; fi
+if [[ $(proxy_target "unix:$SOCK") == "unix:$SOCK" && $(proxy_target 8081) == "http://127.0.0.1:8081" ]]; then
+  ok "Socket: Ziel für tailscale"; else fail "Socket: proxy_target"; fi
+yes_ "Socket: serve 443 → unix" "$sock_sep" serve_handler_is 443 "unix:$SOCK"
+no_  "Socket: serve 443 nicht auf 8080" "$sock_sep" serve_handler_is 443 8080
+yes_ "Socket: Funnel 443 → unix eingerichtet" "$sock_shared" funnel_configured 443 "unix:$SOCK"
+no_  "Socket: anderer Socket ist nicht eingerichtet" "$sock_shared" funnel_configured 443 "unix:/run/x.sock"
+mark aus
+yes_ "Socket: Funnel auf den Tailnet-Socket ohne gemeinsamen Eingang → Stopp" "$sock_shared" funnel_risky
+no_  "Socket: getrennt, Funnel auf 8081 → in Ordnung" "$sock_sep" funnel_risky
+mark an
+no_  "Socket: gemeinsamer Eingang am Socket → in Ordnung" "$sock_shared" funnel_risky
+url="$(printf '%s' "$sock_shared" | funnel_urls "unix:$SOCK")"
+if [[ $url == "https://$H/" ]]; then ok "Socket: Adresse"; else fail "Socket: Adresse $url"; fi
+
+# Umschalten im gemeinsamen Eingang: 8080 → Socket (serve schaltet Funnel ab, setup_funnel setzt ihn wieder)
+SERVER_FUNNEL=1 FRONTDOOR_ACTIVE=1 FUNNEL_PORT=443
+reset "$shared_on" "$caps" nein
+SERVE_TAILNET_TARGET="unix:$SOCK" FUNNEL_TARGET_PORT="unix:$SOCK"
+serve_tailnet >/dev/null 2>&1
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == $'serve --yes --http=80 off\nserve --bg --yes --https=443 unix:'$SOCK$'\nfunnel --bg --yes --https=443 unix:'$SOCK ]]; then
+  ok "Socket: gemeinsamer Eingang umgestellt"; else fail "Socket: Umstellung ($(calls))"; fi
+yes_ "Socket: danach Funnel 443 → unix" "$(state)" funnel_configured 443 "unix:$SOCK"
+no_  "Socket: danach keine Gefahr" "$(state)" funnel_risky
+: > "$W/calls"
+serve_tailnet >/dev/null 2>&1
+setup_funnel >/dev/null 2>&1
+if [[ -z $(calls) ]]; then ok "Socket: zweiter Lauf ändert nichts"; else fail "Socket: zweiter Lauf ($(calls))"; fi
+# Rückweg (Schalter 0): wieder auf 8080
+SERVE_TAILNET_TARGET="http://127.0.0.1:8080" FUNNEL_TARGET_PORT=8080
+serve_tailnet >/dev/null 2>&1
+setup_funnel >/dev/null 2>&1
+yes_ "Socket Rückweg: Funnel 443 → 8080" "$(state)" funnel_configured 443 8080
+# Ohne gemeinsamen Eingang nie Funnel auf den Tailnet-Socket
+mark aus
+reset "$sock_sep" "$caps" nein
+SERVE_TAILNET_TARGET="unix:$SOCK" FUNNEL_TARGET_PORT="unix:$SOCK"
+out="$(setup_funnel 2>&1)"
+no_ "Socket getrennt: kein Funnel auf den Tailnet-Socket" "$(state)" funnel_configured 443 "unix:$SOCK"
+has_msg "Socket getrennt: Meldung" "$out" "pdc-entry"
+# Funnel aus: auch der Eintrag auf den Socket gilt als unserer
+mark an
+SERVER_FUNNEL=0
+reset "$sock_shared" "$caps" ja
+setup_funnel >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=443 off" ]]; then ok "Socket aus: Funnel auf den Socket entfernt"; else fail "Socket aus ($(calls))"; fi
+reset "$sock_shared" "$caps" ja
+funnel_release_frontdoor >/dev/null 2>&1
+if [[ $(calls) == "funnel --yes --https=443 off" ]]; then ok "Socket: Abbau des gemeinsamen Eingangs"; else fail "Socket: Abbau ($(calls))"; fi
 
 if ((fails)); then printf '\n%d Fehler\n' "$fails"; exit 1; fi
 printf '\nAlle Tests bestanden.\n'

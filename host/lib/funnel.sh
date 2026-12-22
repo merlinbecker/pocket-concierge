@@ -9,11 +9,29 @@
 # (FUNNEL_TARGET_PORT), im Rückfall der öffentliche Port von pocket-server. Mit dem gemeinsamen Eingang
 # (Spec 015, Teil B) ist FUNNEL_PORT 443 und das Ziel der Verteiler der Frontdoor (FRONTDOOR_PORT); das ist
 # nur erlaubt, solange die aktive Frontdoor-Konfiguration das Kennzeichen „# pdc-entry: shared“ trägt.
+# Tailnet-Tür (Spec 065): Ziele dürfen statt eines Ports auch `unix:/pfad` sein (tailscale serve/funnel ab 1.x,
+# laut `tailscale serve --help` in 1.104); FRONTDOOR_TAILNET_SOCKET ist der Tailnet-Eingang der Frontdoor.
+
+# Endung, an der ein Proxy-Ziel in tailscale serve status --json erkannt wird: Port, URL oder unix:/pfad.
+proxy_suffix() {
+  case $1 in
+    unix:*) printf '%s' "$1" ;;
+    *) printf ':%s' "${1##*:}" ;;
+  esac
+}
+
+# Adresse für tailscale serve/funnel aus Port, URL oder unix:/pfad.
+proxy_target() {
+  case $1 in
+    unix:* | http://*) printf '%s' "$1" ;;
+    *) printf 'http://127.0.0.1:%s' "$1" ;;
+  esac
+}
 
 # stdin: tailscale serve status --json. Exit 0, wenn ein Eintrag mit Funnel auf den privaten
 # Port <port> zeigt (HTTP-Proxy oder TCP-Weiterleitung). Dann wäre die Geräte-API öffentlich.
 funnel_unsafe() {
-  jq -e --arg port ":$1" '
+  jq -e --arg port "$(proxy_suffix "$1")" '
     [(.AllowFunnel // {}) | to_entries[] | select(.value) | .key] as $open
     | ([(.Web // {}) | to_entries[] | select(.key as $k | $open | index($k))
         | (.value.Handlers // {})[] | (.Proxy // "")
@@ -25,7 +43,7 @@ funnel_unsafe() {
 # stdin: tailscale serve status --json. Exit 0, wenn Funnel auf <funnel-port> genau auf den
 # öffentlichen Port <public-port> des Servers zeigt (der Eingang ist eingerichtet).
 funnel_configured() {
-  jq -e --arg fp ":$1" --arg pp ":$2" '
+  jq -e --arg fp ":$1" --arg pp "$(proxy_suffix "$2")" '
     . as $c
     | [(.AllowFunnel // {}) | to_entries[] | select(.value and (.key | endswith($fp))) | .key] as $keys
     | [$keys[] as $k | ((($c.Web // {})[$k].Handlers // {})["/"].Proxy // "") | endswith($pp)] | any' >/dev/null 2>&1
@@ -33,7 +51,7 @@ funnel_configured() {
 
 # stdin: tailscale serve status --json. Gibt die öffentlichen Adressen aus, die auf <public-port> zeigen.
 funnel_urls() {
-  jq -r --arg pp ":$1" '
+  jq -r --arg pp "$(proxy_suffix "$1")" '
     . as $c
     | (.AllowFunnel // {}) | to_entries[] | select(.value) | .key
     | select([(($c.Web // {})[.].Handlers // {})[] | (.Proxy // "") | endswith($pp)] | any)
@@ -69,17 +87,24 @@ funnel_risky() {
   [[ -n $status ]] || return 1
   printf '%s' "$status" | funnel_unsafe "$SERVER_PORT" && return 0
   [[ -n ${FRONTDOOR_PORT:-} ]] || return 1
+  if [[ -n ${FRONTDOOR_TAILNET_SOCKET:-} ]] && printf '%s' "$status" | funnel_unsafe "unix:$FRONTDOOR_TAILNET_SOCKET"; then
+    funnel_frontdoor_shared || return 0   # Spec 065: Funnel auf den Tailnet-Block am Socket
+  fi
   printf '%s' "$status" | funnel_unsafe "$FRONTDOOR_PORT" || return 1
   ! funnel_frontdoor_shared
 }
 
 # Unsere lokalen Ziele als regulärer Ausdruck (pocket-server öffentlich, Frontdoor).
 our_targets_re() {
-  local p re=""
+  local p re="" sock="${FRONTDOOR_TAILNET_SOCKET:-}"
   for p in "$SERVER_PUBLIC_PORT" "${FUNNEL_TARGET_PORT:-}" "${FRONTDOOR_PORT:-}" "${FRONTDOOR_PUBLIC_PORT:-}"; do
     [[ $p =~ ^[0-9]+$ ]] && re="${re:+$re|}$p"
   done
-  printf ':(%s)/?$' "$re"
+  re=":($re)/?$"
+  # Spec 065: auch der Tailnet-Socket der Frontdoor (Punkte maskiert; Pfade nur aus A–Z, a–z, 0–9, ._/@+-)
+  sock="${sock//./\\.}"
+  [[ -n $sock ]] && re="$re|^unix:${sock//+/\\+}$"
+  printf '%s' "$re"
 }
 
 # stdin: tailscale serve status --json. Gibt die Ports aus, auf denen Funnel an ist und auf eines unserer
@@ -94,7 +119,7 @@ funnel_ports_ours() {
 
 # stdin: tailscale serve status --json. Exit 0, wenn der Handler „/“ auf Port <port> auf 127.0.0.1:<ziel> zeigt.
 serve_handler_is() {
-  jq -e --arg p ":$1" --arg t ":$2" '
+  jq -e --arg p ":$1" --arg t "$(proxy_suffix "$2")" '
     [(.Web // {}) | to_entries[] | select(.key | endswith($p))
      | ((.value.Handlers // {})["/"].Proxy // "") | (endswith($t) or endswith($t + "/"))] | any' >/dev/null 2>&1
 }
@@ -134,7 +159,8 @@ funnel_release_frontdoor() {
 # Braucht SERVER_SERVE, SERVER_URL, FRONTDOOR_ACTIVE, FRONTDOOR_PORT.
 serve_tailnet() {
   local target="$SERVER_URL" status certs
-  ((${FRONTDOOR_ACTIVE:-0})) && target="http://127.0.0.1:$FRONTDOOR_PORT"
+  # Spec 065: mit Tailnet-Tür unix:<socket der Frontdoor>, sonst ihr Port
+  ((${FRONTDOOR_ACTIVE:-0})) && target="${SERVE_TAILNET_TARGET:-http://127.0.0.1:$FRONTDOOR_PORT}"
   if [[ $SERVER_SERVE != tailscale ]]; then
     log "pocket-server: kein tailscale serve (POCKET_CONCIERGE_SERVER_SERVE=$SERVER_SERVE)"
     return 0
@@ -146,7 +172,7 @@ serve_tailnet() {
   certs="$(timeout 10 tailscale status --json 2>/dev/null | jq -r '(.CertDomains // []) | length' 2>/dev/null || true)"
   if [[ ${certs:-0} =~ ^[1-9] ]]; then
     status="$(serve_json)"
-    if printf '%s' "$status" | serve_handler_is 443 "${target##*:}"; then
+    if printf '%s' "$status" | serve_handler_is 443 "$target"; then
       log "pocket-server: im Tailnet per HTTPS erreichbar über $target, unverändert"
       return 0
     fi
@@ -185,7 +211,8 @@ setup_funnel() {
     lacking="POCKET_CONCIERGE_SERVER_SERVE=tailscale"
   elif ! tailscale status >/dev/null 2>&1; then
     lacking="eine Verbindung zu Tailscale"
-  elif [[ $target == "${FRONTDOOR_PORT:-}" ]] && ! funnel_frontdoor_shared; then
+  elif [[ $target == "${FRONTDOOR_PORT:-}" || ( -n ${FRONTDOOR_TAILNET_SOCKET:-} && $target == "unix:$FRONTDOOR_TAILNET_SOCKET" ) ]] &&
+    ! funnel_frontdoor_shared; then
     lacking="eine Frontdoor mit gemeinsamem Eingang (Konfiguration ohne Kennzeichen pdc-entry: shared)"
   else
     ts_status="$(timeout 10 tailscale status --json 2>/dev/null || true)"
@@ -203,10 +230,10 @@ setup_funnel() {
   fi
   if printf '%s' "$serve_status" | funnel_configured "$FUNNEL_PORT" "$target"; then
     log "pocket-server: öffentlicher Eingang (Funnel auf Port $FUNNEL_PORT → $target) ist eingerichtet, unverändert"
-  elif timeout 30 tailscale funnel --bg --yes --https="$FUNNEL_PORT" "http://127.0.0.1:$target" >/dev/null 2>&1; then
+  elif timeout 30 tailscale funnel --bg --yes --https="$FUNNEL_PORT" "$(proxy_target "$target")" >/dev/null 2>&1; then
     log "pocket-server: öffentlich erreichbar per Funnel auf Port $FUNNEL_PORT → $target, nur öffentliche Seiten mit Login (Adresse: pocket-status)"
   else
-    warn "pocket-server: tailscale funnel fehlgeschlagen. Von Hand: tailscale funnel --bg --https=$FUNNEL_PORT http://127.0.0.1:$target"
+    warn "pocket-server: tailscale funnel fehlgeschlagen. Von Hand: tailscale funnel --bg --https=$FUNNEL_PORT $(proxy_target "$target")"
     return 0
   fi
   remove_our_funnels "$FUNNEL_PORT"

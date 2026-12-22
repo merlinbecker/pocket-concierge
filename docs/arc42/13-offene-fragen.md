@@ -1,6 +1,6 @@
 # 13. Offene Fragen
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-13. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22. Geschlossene Fragen stehen am Ende mit Datum und Antwort.
 
 ## Entscheidungen, die nur der Nutzer treffen kann
 
@@ -13,7 +13,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 
 ## Zugang und Rechte
 
-- **Nicht fälschbare Tailnet-Zone:** Entschieden ist, dass Tailscale auf einen lokalen Socket der Frontdoor zeigen soll. Offen ist, ob Tailscale dann dieselben Identitätsangaben setzt, wem der Socket gehört und was das für den öffentlichen und den gemeinsamen Eingang bedeutet. Davon hängt H1 ab.
+- **Tailnet-Tür umschalten:** gebaut (Spec 065), der Schalter `POCKET_CONCIERGE_TAILNET_SOCKET` wartet auf den Nutzer. Ob Funnel auf einen Unix-Socket in der installierten Version trägt, zeigt die Prüfliste beim Umschalten. Davon hängt H1 ab.
 - **Eigene Kennungen für pocket-server, Kartenverteiler und Eingangs-Queue?** Damit wären Sitzungen, Kontenliste und vertrauliche Karten nicht mehr für Rollen lesbar.
 - **Härtung H1 im Detail:** weitere Aktionen im Katalog; ein Passwort für die Admin-Kennung als Standard?
 - **Seitenrechte für mehrere Menschen im Tailnet?** Heute darf jede Tailnet-Identität auf der Erlaubnisliste alles.
@@ -58,6 +58,7 @@ Das meiste davon ist gebaut und wartet nur auf einen Schalter. Jeder Schalter ha
 | Eine oder zwei Übersichtskarten am Tag? | 2026-12-01 | nur die Tageskarte, Abschluss als Phase „abend“ (ADR 77) |
 | Wie bekommen Geräte ihre Darstellung? | 2026-12-01 | als Raster aus Tile-Nummern, ein Renderer im Server (ADR 78, gebaut für Server, Rahmen und Playdate) |
 | Aktionsmenü auf Playdate und R1? | 2026-12-01 | entfällt mit der Tilemap, A hakt direkt ab (ADR 78) |
+| Wie wird die Tailnet-Zone nicht fälschbar? | 2026-12-22 | `tailscale serve` auf einen Unix-Socket der Frontdoor (Tailscale setzt dort dieselben Angaben, den Host in `X-Forwarded-Host`); interne Dienste nehmen nur die Frontdoor an, geprüft am Socket statt mit einem gemeinsamen Geheimnis (Spec 065) |
 | Bilderrahmen: Upload nach Zeitplan oder Abruf beim Aufwachen? | 2026-12-01 | Abruf beim Aufwachen über den PikPakFeeder (ADR 73) |
 | Darf der Concierge zeitgesteuert geweckt werden? | 2026-12-01 | nein, Auslöser ist immer ein Gerät oder der Nutzer (ADR 73, Spec 038 verworfen) |
 | Zweite Bestätigung für Änderungen von außen? | 2026-12-01 | nein, der Eigentümer darf von außen alles; mit H1 nur ansehen bzw. mindern (ADR 70, 75) |

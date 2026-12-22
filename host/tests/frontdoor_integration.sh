@@ -388,6 +388,56 @@ expect "Notzugang: nur einmal" "$(curl -s -o /dev/null -w '%{http_code}' "http:/
 hasnt "Notzugang: Einmalwert nicht im Protokoll" "$(cat "$W/access2.log" "$W/error2.log" "$W/server.log" 2>/dev/null)" "$ET"
 rm -rf "$RT2"
 
+# --- Tailnet-Tür am Unix-Socket (Spec 065) ---------------------------------------------------------------
+# Zweiter pocket-server mit Socket für die Frontdoor; erlaubt ist die eigene Identität dieses Tests (nginx läuft in
+# derselben cgroup wie diese Shell, auf dem Server ist es dienst:pocket-frontdoor). tailscaled wird mit curl
+# --unix-socket nachgestellt: Host localhost, echter Host in X-Forwarded-Host.
+SP3=18010 SPP3=18011 FP3=18100
+RT3="$(mktemp -d)"
+ME="$(cd "$REPO/server" && "$PYTHON" -c 'import os, peer; print(peer.identify(os.getpid(), os.getuid()))')"
+(cd "$REPO/server" && exec env PDC_INBOX_CMD=true PDC_DATA="$W/data3" PDC_TOKEN=geraet PDC_CARD_TOKEN=karte PDC_AGENT=echo \
+  PDC_STT=none PDC_ALLOWED_LOGINS="$LOGIN" PDC_GITHUB_CREDENTIAL_FILE="$W/cred/github-oauth" \
+  PDC_WEB_ORIGIN=https://knoten.example.invalid PDC_SITES_FILE="$W/out3/sites.json" \
+  PDC_FRONTDOOR_SOCKET="$RT3/srv.sock" PDC_FRONTDOOR_PEER="$ME" \
+  PDC_PORT=$SP3 PDC_PUBLIC_PORT=$SPP3 "$PYTHON" serve.py >"$W/server3.log" 2>&1) & pids+=($!)
+render3() {   # render3 <entrance>
+  rm -rf "$W/out3" "$RT3/rt"; mkdir -p "$RT3/rt"
+  python3 -I "$REPO/host/lib/frontdoor.py" render --sites-dir "$W/sites" --root "$W/home" --out-dir "$W/out3" \
+    --port $FP3 --public-port $((FP3 + 1)) --server-port $SP3 --server-public-port $SPP3 --runtime-dir "$RT3/rt" \
+    --mime-types "$MIME" --access-log off --entrance "$1" --tailnet-socket "$RT3/ts.sock" --server-socket "$RT3/srv.sock"
+}
+render3 separate
+if "$NGX" -e stderr -t -q -c "$W/out3/nginx.conf"; then ok "Socket: nginx -t"; else fail "Socket: nginx -t"; fi
+"$NGX" -e "$W/error3.log" -c "$W/out3/nginx.conf" -g 'daemon off;' & ngx3=$!; pids+=("$ngx3")
+for _ in $(seq 50); do [[ -S $RT3/ts.sock && -S $RT3/srv.sock ]] && curl -s -o /dev/null "http://127.0.0.1:$SP3/health" && break; sleep 0.2; done
+ts3() { local p="$1"; shift; curl -s --unix-socket "$RT3/ts.sock" -H "X-Forwarded-Host: knoten.example.invalid" "$@" "http://localhost$p"; }
+expect "Socket: Tailnet über den Socket" "$(ts3 /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}")" 200
+expect "Socket: Geräte-API über den Socket" "$(ts3 /inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H 'X-Token: geraet')" 200
+echo_s="$(ts3 /dienst/x "${TS[@]}")"
+has "Socket: Host aus X-Forwarded-Host beim Dienst" "$echo_s" '"host": "knoten.example.invalid"'
+has "Socket: Identität beim Dienst" "$echo_s" "\"tailscale-user-login\": \"$LOGIN\""
+expect "Socket: Funnel-Kennung am Tailnet-Socket → 404" "$(ts3 /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}" -H 'Tailscale-Funnel-Request: ?1')" 404
+expect "Socket: kein Tailnet-Port 127.0.0.1:$FP3 mehr" "$(curl -s -o /dev/null -w '%{http_code}' "${TS[@]}" "http://127.0.0.1:$FP3/concierge/api/inbox")" 000
+# gefälschte Kopfzeilen direkt an pocket-server über TCP (jede Rolle könnte das): kein Tailnet mehr
+expect "Socket: TCP mit Tailscale-Login → 403" "$(curl -s -o /dev/null -w '%{http_code}' "${TS[@]}" "http://127.0.0.1:$SP3/concierge/api/inbox")" 403
+expect "Socket: TCP mit Login und X-PDC-Zone tailnet → 403" "$(curl -s -o /dev/null -w '%{http_code}' "${TS[@]}" -H 'X-PDC-Zone: tailnet' -H 'X-Token: geraet' "http://127.0.0.1:$SP3/inbox")" 403
+expect "Socket: TCP lokal ohne Kopfzeilen (/health) bleibt" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SP3/health")" 200
+expect "Socket: öffentlicher Eingang bleibt an TCP" "$(curl -s -o /dev/null -w '%{http_code}' "${PUB[@]}" "http://127.0.0.1:$((FP3 + 1))/login")" 200
+echo_p3="$(curl -s "${PUB[@]}" -H "Tailscale-User-Login: $LOGIN" -H "Cookie: $(gh_session)" "http://127.0.0.1:$((FP3 + 1))/offen/x")"
+hasnt "Socket: öffentlich keine Tailscale-Identität beim Dienst" "$echo_p3" "tailscale-user-login"
+kill "$ngx3" 2>/dev/null; wait "$ngx3" 2>/dev/null
+# gemeinsamer Eingang am Socket: Funnel-Kennung → öffentlich, sonst Tailnet
+render3 shared
+if "$NGX" -e stderr -t -q -c "$W/out3/nginx.conf"; then ok "Socket gemeinsam: nginx -t"; else fail "Socket gemeinsam: nginx -t"; fi
+"$NGX" -e "$W/error3.log" -c "$W/out3/nginx.conf" -g 'daemon off;' & ngx3=$!; pids+=("$ngx3")
+for _ in $(seq 50); do [[ -S $RT3/ts.sock ]] && ts3 /login -o /dev/null && break; sleep 0.2; done
+expect "Socket gemeinsam: Tailnet" "$(ts3 /concierge/api/inbox -o /dev/null -w '%{http_code}' "${TS[@]}")" 200
+expect "Socket gemeinsam: Funnel mit Login bleibt öffentlich" "$(ts3 /inbox -o /dev/null -w '%{http_code}' "${FUN[@]}" -H "Tailscale-User-Login: $LOGIN" -H 'X-Token: geraet')" 404
+expect "Socket gemeinsam: Funnel Anmeldeseite" "$(ts3 /login -o /dev/null -w '%{http_code}' "${FUN[@]}")" 200
+expect "Socket gemeinsam: kein Port 127.0.0.1:$FP3" "$(curl -s -o /dev/null -w '%{http_code}' "${TS[@]}" "http://127.0.0.1:$FP3/login")" 000
+kill "$ngx3" 2>/dev/null; wait "$ngx3" 2>/dev/null
+rm -rf "$RT3"
+
 # --- Protokoll ohne Geheimnisse ----------------------------------------------------------------
 log="$(cat "$W/access.log" "$W/error.log" 2>/dev/null)"
 has "Zugriffsprotokoll geschrieben" "$log" "/testseite/"

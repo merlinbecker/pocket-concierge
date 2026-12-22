@@ -367,3 +367,8 @@ def test_config_from_env():
     assert c.hardening and c.web_peer == "dienst:pocket-frontdoor"
     c = Config.from_env({})
     assert not c.hardening and c.web_peer == ""
+    # Spec 065: Tailnet-Tür ohne H1 (tailnet-tuer.env); mit H1 nie leer
+    c = Config.from_env({"PKB_WEB_PEER": "dienst:pocket-frontdoor"})
+    assert not c.hardening and c.web_peer == "dienst:pocket-frontdoor"
+    c = Config.from_env({"PKB_HARDENING": "1", "PKB_WEB_PEER": ""})
+    assert c.web_peer == "dienst:pocket-frontdoor"

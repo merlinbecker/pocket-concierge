@@ -44,7 +44,7 @@ class Config:
     mcp_proposals: str = ""            # Spec 059: offene Anfragen „MCP-Dienst verbinden“ (PKB_MCP_VORSCHLAG)
     hardening: bool = False            # Härtung H1 (Spec 016): privilegierte Aktionen, Einrichtung nur mit Code
     priv_socket: str = "/run/pocket-privd/privd.sock"
-    web_peer: str = ""                 # mit H1: nur Verbindungen aus dieser Identität am Web-Socket
+    web_peer: str = ""                 # mit H1 oder Spec 065: nur Verbindungen aus dieser Identität am Web-Socket
     sites_file: str = "/etc/pocket-concierge/frontdoor/sites.json"   # Seiten der Frontdoor (Spec 017, Auswahl)
     github: bool = True                # Spec 022: GitHub über den Broker (gh.sock, Git-Gateway)
     git_port: int = 7380               # Spec 022: Git-Gateway auf 127.0.0.1
@@ -121,7 +121,9 @@ class Config:
             github_upstream=upstream,
             hardening=hardening,
             priv_socket=env.get("PKB_PRIV_SOCKET", "/run/pocket-privd/privd.sock"),
-            web_peer=(env.get("PKB_WEB_PEER", "dienst:pocket-frontdoor") if hardening else ""),
+            # H1: immer nur die Frontdoor; ohne H1 nur, wenn gesetzt (Spec 065, tailnet-tuer.env)
+            web_peer=((env.get("PKB_WEB_PEER", "") or "dienst:pocket-frontdoor") if hardening
+                      else env.get("PKB_WEB_PEER", "").strip()),
             data_dir=Path(env.get("PKB_DATA", "/var/lib/pocket-broker")),
             run_dir=Path(env.get("PKB_RUN", "/run/pocket-broker")),
             vault_socket=env.get("PKB_VAULT_SOCKET", "/run/openbao/openbao.sock"),
