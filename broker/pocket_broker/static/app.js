@@ -27,6 +27,29 @@ function labelTables(root) {
   });
 }
 
+// Spec 071: bekannte Identitäten für Auswahlfelder. Rollen aus PKB_ROLES, Dienste aus PKB_DELIVER_TARGETS (beides im
+// Zustand), dazu alle Identitäten, die schon irgendwo vorkommen (Repos, Freigaben, Anfragen, MCP-Vorschläge).
+function knownIdentities() {
+  const ids = new Set();
+  const add = (x) => { if (x && /^(rolle|dienst):[a-z0-9@._-]+$/.test(x)) ids.add(x); };
+  (state.roles || []).forEach((r) => add("rolle:" + r));
+  (state.services || []).forEach((x) => add("dienst:" + x));
+  (state.grants || []).forEach((g) => add(g.identity));
+  (state.requests || []).forEach((r) => add(r.identity));
+  const gh = state.github || {};
+  (gh.repos || []).forEach((e) => add(e.identity));
+  (gh.requests || []).forEach((r) => add(r.identity));
+  ((state.priv && state.priv.requests) || []).forEach((r) => add(r.identity));
+  ((state.mcp && state.mcp.services) || []).forEach((m) => ((m.proposal && m.proposal.grants) || []).forEach((g) => add(g.identity)));
+  const rank = (x) => (x.startsWith("rolle:") ? 0 : 1);
+  return Array.from(ids).sort((x, y) => rank(x) - rank(y) || x.localeCompare(y));
+}
+
+function identityLabel(id) {
+  const [kind, name] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  return (kind === "rolle" ? "Rolle " : "Dienst ") + name;
+}
+
 function emptyRow(tb, cols, text) {
   const tr = el("tr", undefined, "empty-row"); const td = el("td", text, "hint"); td.colSpan = cols; tr.appendChild(td); tb.appendChild(tr);
 }
@@ -130,8 +153,7 @@ function render() {
   });
 
   const dl = $("identities"); dl.textContent = "";
-  state.roles.forEach((r) => { const o = el("option"); o.value = "rolle:" + r; dl.appendChild(o); });
-  state.services.forEach((s) => { const o = el("option"); o.value = "dienst:" + s; dl.appendChild(o); });
+  knownIdentities().forEach((x) => { const o = el("option", identityLabel(x)); o.value = x; dl.appendChild(o); });
   const sv = $("svc-service"); if (!sv.options.length) state.services.forEach((s) => { const o = el("option", s); o.value = s; sv.appendChild(o); });
 
   renderPriv();

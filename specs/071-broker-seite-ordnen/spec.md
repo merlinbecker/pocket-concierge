@@ -31,6 +31,10 @@ Die Ansicht „GitHub → Regeln“ zeigt je Operation einen Schalter: aus = „
 
 Unter 900 Pixel Breite klappt das Menü ein (Menüknopf), unter 640 Pixel werden Tabellen zu Karten (je Zeile eine Karte mit Beschriftung je Feld). Tippflächen sind mindestens 40 Pixel hoch. Bei 360 Pixel Breite läuft nichts seitlich aus der Seite.
 
+### User Story 6 – Repos je Rolle auf dem Telefon (P2, Nachtrag 2026-12-22)
+
+Das Feld „Für“ (Sammel- und Einzel-Eintrag) ist eine Auswahl mit lesbaren Namen („Rolle bau-beispiel“, „Dienst pocket-server“); frei tippen nur über die letzte Option „Andere …“, die ein Textfeld zeigt. Die Liste kommt aus dem schon geladenen Zustand: alle Rollen aus `PKB_ROLES` (`state.roles`, auch ohne Einträge), Dienste aus `PKB_DELIVER_TARGETS` (`state.services`) und jede Identität, die in Repos, Freigaben, Anfragen (Geheimnisse, GitHub, privilegiert) oder MCP-Vorschlägen vorkommt. Ein Dienst, der weder Auslieferungsziel ist noch irgendwo vorkommt, fehlt und geht über „Andere …“. Der Server prüft die Identität wie bisher. Auf dem Telefon (unter 640 px) stehen eingetragene Repos als kompakte Liste, eine Zeile je Repo mit Name, Rolle, Zustand und Default-Branch-Regel; Profil, Regeln und „Entfernen“ erst nach Tippen auf die Zeile (`details`/`summary`, per Tastatur bedienbar, aufgeklappte Zeilen bleiben beim Neuladen offen). Angefragte Repos stehen oben, immer offen, farbig, mit „Bestätigen“ und „Ablehnen“. Am PC bleibt die Tabelle. „Ein Repo eintragen“ ist eingeklappt.
+
 ### Edge Cases
 
 - **Alte Links** mit Ankern (`#github`, `#mcp`, `#claude`, `#priv`, `#webaccounts`, `#setup`, `#unseal`, `#statusbar`, `#requests`, `#grants`, `#secrets`, `#audit`, `#gh-rules`, `#gh-done`, `#gh-bulk-box` …) führen in die passende neue Ansicht; die Rückkehr vom MCP-Dienst (`/broker/?mcp=verbunden#mcp`) landet in „MCP-Dienste“.
@@ -66,8 +70,8 @@ Unter 900 Pixel Breite klappt das Menü ein (Menüknopf), unter 640 Pixel werden
 | 11 | GitHub: Zustand (Token, Konto, Ablauf, Repos, Probe) | „GitHub → Token“ und Kopf von „GitHub → Repos je Rolle“; Ablauf/Probe als Warnung in der Übersicht | ✔ |
 | 12 | GitHub: Rotationshinweis, „Altes PAT widerrufen“ | „GitHub → Token“; Hinweis auch in der Übersicht | ✔ |
 | 13 | GitHub: offene Freigaben (Freigeben, Ablehnen) | „Anfragen“ | ✔ |
-| 14 | GitHub: Repos je Rolle (Tabelle, Profil/Default/Workflow ändern, Bestätigen, Ablehnen, Entfernen) | „GitHub → Repos je Rolle“; angefragte Repos zusätzlich in „Anfragen“ | ✔ |
-| 15 | GitHub: Einzel-Eintrag mit „Vorschläge aus dem PAT“ | „GitHub → Repos je Rolle“, Karte „Ein Repo eintragen“ | ✔ |
+| 14 | GitHub: Repos je Rolle (Tabelle, Profil/Default/Workflow ändern, Bestätigen, Ablehnen, Entfernen) | „GitHub → Repos je Rolle“ (Telefon: kompakte Liste, Einstellungen nach Tippen); angefragte Repos zusätzlich in „Anfragen“ | ✔ |
+| 15 | GitHub: Einzel-Eintrag mit „Vorschläge aus dem PAT“ | „GitHub → Repos je Rolle“, Karte „Ein Repo eintragen“ (eingeklappt, „Für“ als Auswahl) | ✔ |
 | 16 | GitHub: Mehrere Repos auf einmal (laden, alle, keine, Liste, Regeln, Alle eintragen, Ergebnis) | „GitHub → Repos je Rolle“, Karte „Mehrere Repos auf einmal eintragen“ | ✔ |
 | 17 | GitHub: Token eintragen/ersetzen, Prüfen | „GitHub → Token“ | ✔ |
 | 18 | GitHub: Regeln je Operation | „GitHub → Regeln“ (Schalter) | ✔ |

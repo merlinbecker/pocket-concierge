@@ -139,7 +139,8 @@
           <form id="form-gh-bulk" class="form" autocomplete="off">
             <p class="hint">Trägt die angehakten Repos einzeln ein (keine Regel „alle Repos“: später angelegte Repos kommen
               nicht von selbst dazu). Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt.</p>
-            <label>Für <input id="gh-bulk-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+            <label>Für <select id="gh-bulk-identity-pick" class="identity-pick" data-input="gh-bulk-identity" required></select></label>
+            <label id="gh-bulk-identity-other" hidden>Andere Identität <input id="gh-bulk-identity" placeholder="rolle:name oder dienst:unit" spellcheck="false" required></label>
             <div class="bulk-actions">
               <button id="gh-bulk-load" type="button" class="secondary">Repos aus dem PAT laden</button>
               <button id="gh-bulk-all" type="button" class="secondary" disabled>alle</button>
@@ -157,11 +158,12 @@
           </form>
         </div>
 
-        <div class="card">
-          <h2 class="card-title">Ein Repo eintragen</h2>
+        <details id="gh-single" class="card card-collapse">
+          <summary class="card-title">Ein Repo eintragen</summary>
           <form id="form-gh-repo" class="form" autocomplete="off">
             <div class="form-row">
-              <label>Für <input id="gh-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+              <label>Für <select id="gh-identity-pick" class="identity-pick" data-input="gh-identity" required></select></label>
+              <label id="gh-identity-other" hidden>Andere Identität <input id="gh-identity" placeholder="rolle:name oder dienst:unit" spellcheck="false" required></label>
               <label>Repo <input id="gh-repo" list="gh-suggest" placeholder="owner/repo" required></label>
             </div>
             <datalist id="gh-suggest"></datalist>
@@ -175,13 +177,14 @@
               <button id="gh-suggest-load" type="button" class="secondary">Vorschläge aus dem PAT</button>
             </div>
           </form>
-        </div>
+        </details>
         <div class="card">
           <div class="card-head">
             <h2 class="card-title">Eingetragene Repos</h2>
             <label class="inline-select">Rolle <select id="gh-repos-filter"><option value="">alle</option></select></label>
           </div>
-          <table id="gh-repos" class="table"><thead><tr><th>Für</th><th>Repo</th><th>Zustand</th><th>Profil</th><th>Default-Branch</th><th>Workflow-Dateien</th><th></th></tr></thead><tbody></tbody></table>
+          <ul id="gh-repos-list" class="repo-list" aria-label="Eingetragene Repos"></ul>
+          <table id="gh-repos" class="table repo-table"><thead><tr><th>Für</th><th>Repo</th><th>Zustand</th><th>Profil</th><th>Default-Branch</th><th>Workflow-Dateien</th><th></th></tr></thead><tbody></tbody></table>
         </div>
 
       </section>

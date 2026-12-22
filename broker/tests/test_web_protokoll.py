@@ -142,6 +142,7 @@ def test_page_has_views_and_no_inline_code(ui):
     assert page.status_code == 200 and "default-src 'self'" in page.headers["content-security-policy"]
     html = page.text
     assert 'data-routes="uebersicht"' in html and 'href="#/anfragen"' in html
+    assert html.count('class="identity-pick"') == 2 and '<details id="gh-single"' in html   # Nachtrag: Auswahl „Für“
     assert not re.search(r"<script(?![^>]*\bsrc=)", html) and " style=" not in html and "<style" not in html
     assert "http://" not in html.replace("http://localhost", "") and "https://" not in html.replace("https://dienst.example", "")
     nav = ui.get("/broker/static/nav.js")

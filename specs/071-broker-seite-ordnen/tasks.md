@@ -7,4 +7,5 @@
 - [x] T005 Aussehen nach Ant Design (`style.css`), Tabellen als Karten auf schmalen Bildschirmen
 - [x] T006 Sichtprüfung im Browser bei 360, 412 und 1280 Pixel mit Beispieldaten, Fehler beheben
 - [x] T007 Doku: Anleitungen, arc42 (Entscheidung, Anhang), specs/README, CLAUDE.md, Devlog
+- [x] T009 Nachtrag: „Für“ als Auswahl bekannter Identitäten mit „Andere …“, Repos auf dem Telefon als kompakte Liste, „Ein Repo eintragen“ eingeklappt; Sichtprüfung mit 20 Einträgen
 - [ ] T008 Einspielen mit `sudo pocket-update`

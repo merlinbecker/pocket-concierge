@@ -59,7 +59,11 @@ function showRoute() {
   currentRoute = route;
   if (anchor) {
     const t = document.getElementById(anchor);
-    if (t) { if (t.tagName === "DETAILS") t.open = true; t.scrollIntoView({ block: "start" }); }
+    if (t) {
+      for (let d = t.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+      if (t.tagName === "DETAILS") t.open = true;
+      t.scrollIntoView({ block: "start" });
+    }
   } else if (changed) {
     window.scrollTo(0, 0);
     const h = view && view.querySelector(".page-title");

@@ -63,6 +63,84 @@ function ghRuleItem(r) {
   return li;
 }
 
+// Spec 071: Steuerelemente je Repo, für die Tabelle (PC) und die kompakte Liste (Telefon) je neu erzeugt.
+const GH_DEFAULT_LABEL = { freigabe: "Freigabe", frei: "frei (Fast-Forward)", "frei-nach-ci": "frei nach CI" };
+const ghOpenRepos = new Set();   // aufgeklappte Zeilen der Liste bleiben beim Neuladen offen
+
+function ghRepoControls(e) {
+  const upd = (key) => function () { const v = this.value; action(() => call("github/repos/" + e.id + "/update", { [key]: v }), "Geändert.")(); };
+  const selects = [
+    ghSelect([["arbeiten", "arbeiten"], ["nur-lesen", "nur lesen"]], e.profile, upd("profile")),
+    ghSelect([["freigabe", "Freigabe"], ["frei", "frei (Fast-Forward)"], ["frei-nach-ci", "frei nach CI"]], e.default_rule, upd("default_rule")),
+    ghSelect([["freigabe", "Freigabe"], ["frei", "frei"]], e.workflow_rule, upd("workflow_rule")),
+  ];
+  selects.forEach((c) => { c.disabled = e.state !== "bestätigt"; });
+  const buttons = e.state === "angefragt" ? [
+    button("Bestätigen", "primary", action(() => call("github/repos/" + e.id + "/approve", {}), "Bestätigt.")),
+    button("Ablehnen", "secondary", action(() => call("github/repos/" + e.id + "/deny", {}), "Abgelehnt.")),
+  ] : [button("Entfernen", "danger", action(async () => { if (confirm(e.repo + " für " + e.identity + " entfernen?")) await call("github/repos/" + e.id + "/remove", {}); }, "Entfernt."))];
+  return { selects, buttons };
+}
+
+function ghRepoState(e) {
+  const td = el("td");
+  td.appendChild(el("span", e.state === "angefragt" ? "angefragt" : "bestätigt", "tag " + (e.state === "angefragt" ? "tag-orange" : "tag-green")));
+  if (e.state === "angefragt" && e.purpose) td.appendChild(el("div", e.purpose, "hint"));
+  return td;
+}
+
+function ghRepoItem(e) {
+  const c = ghRepoControls(e);
+  const li = el("li", undefined, "repo-item" + (e.state === "angefragt" ? " requested" : ""));
+  const head = el("div", undefined, "repo-head");
+  const name = el("div", undefined, "repo-name");
+  name.appendChild(el("span", e.repo, "mono")); name.appendChild(el("span", e.identity, "repo-who"));
+  head.appendChild(name);
+  const meta = el("div", undefined, "repo-meta");
+  meta.appendChild(el("span", e.state === "angefragt" ? "angefragt" : "bestätigt", "tag " + (e.state === "angefragt" ? "tag-orange" : "tag-green")));
+  meta.appendChild(el("span", "Default: " + (GH_DEFAULT_LABEL[e.default_rule] || e.default_rule), "repo-rule"));
+  head.appendChild(meta);
+  const body = el("div", undefined, "repo-body");
+  ["Profil", "Default-Branch", "Workflow-Dateien"].forEach((t, i) => { const l = el("label", t); l.appendChild(c.selects[i]); body.appendChild(l); });
+  const row = el("div", undefined, "actions"); c.buttons.forEach((bt) => row.appendChild(bt)); body.appendChild(row);
+  if (e.state === "angefragt") {
+    // offene Anfrage: immer offen, Knöpfe direkt erreichbar
+    li.appendChild(head);
+    if (e.purpose) li.appendChild(el("p", "Zweck (Angabe der Rolle): " + e.purpose, "hint"));
+    li.appendChild(row);
+    return li;
+  }
+  const det = el("details"); det.open = ghOpenRepos.has(e.id);
+  det.ontoggle = () => { if (det.open) ghOpenRepos.add(e.id); else ghOpenRepos.delete(e.id); };
+  const sum = el("summary"); sum.appendChild(head); det.appendChild(sum); det.appendChild(body);
+  li.appendChild(det);
+  return li;
+}
+
+// Spec 071: Auswahl „Für“ mit lesbaren Namen; „Andere …“ zeigt ein freies Feld. Wert steht immer im Eingabefeld.
+const GH_OTHER = "__andere";
+function ghIdentityPick(sel) {
+  const input = $(sel.dataset.input); const other = $(sel.dataset.input + "-other");
+  const cur = sel.value || "";
+  const ids = knownIdentities();
+  sel.textContent = "";
+  const none = el("option", "– bitte wählen –"); none.value = ""; sel.appendChild(none);
+  ids.forEach((x) => { const o = el("option", identityLabel(x) + " (" + x + ")"); o.value = x; sel.appendChild(o); });
+  const o = el("option", "Andere …"); o.value = GH_OTHER; sel.appendChild(o);
+  sel.value = ids.includes(cur) || cur === GH_OTHER ? cur : (cur ? GH_OTHER : "");
+  if (!sel.dataset.ready) {
+    sel.dataset.ready = "1";
+    sel.addEventListener("change", () => {
+      const andere = sel.value === GH_OTHER;
+      other.hidden = !andere;
+      input.value = andere ? "" : sel.value;
+      if (andere) input.focus();
+      input.dispatchEvent(new Event("change"));
+    });
+  }
+  other.hidden = sel.value !== GH_OTHER;
+}
+
 window.renderGitHub = function () {
   const g = state.github;
   if (!g) return;
@@ -110,38 +188,27 @@ window.renderGitHub = function () {
   });
   $("req-repos").hidden = !rr.children.length;
 
+  document.querySelectorAll("select.identity-pick").forEach(ghIdentityPick);
   const filter = $("gh-repos-filter"); const want = filter.value;
   filter.textContent = ""; const all = el("option", "alle"); all.value = ""; filter.appendChild(all);
   Array.from(new Set(g.repos.map((e) => e.identity))).sort().forEach((id) => {
     const o = el("option", id); o.value = id; if (id === want) o.selected = true; filter.appendChild(o);
   });
   const tb = $("gh-repos").tBodies[0]; tb.textContent = "";
+  const list = $("gh-repos-list"); list.textContent = "";
   const shown = g.repos.filter((e) => !filter.value || e.identity === filter.value);
-  if (!shown.length) emptyRow(tb, 7, "Noch keine Repos eingetragen.");
-  shown.forEach((e) => {
+  if (!shown.length) { emptyRow(tb, 7, "Noch keine Repos eingetragen."); list.appendChild(el("li", "Noch keine Repos eingetragen.", "empty")); }
+  // angefragte zuerst, damit sie auf dem Telefon nicht in der Liste untergehen
+  shown.slice().sort((x, y) => (x.state === "angefragt" ? 0 : 1) - (y.state === "angefragt" ? 0 : 1)).forEach((e) => {
+    const c = ghRepoControls(e);
     const tr = el("tr");
     tr.appendChild(el("td", e.identity)); tr.appendChild(el("td", e.repo, "mono"));
-    const stc = el("td");
-    stc.appendChild(el("span", e.state === "angefragt" ? "angefragt" : "bestätigt", "tag " + (e.state === "angefragt" ? "tag-orange" : "tag-green")));
-    if (e.state === "angefragt" && e.purpose) stc.appendChild(el("div", e.purpose, "hint"));
-    tr.appendChild(stc);
-    const upd = (key) => function () { const v = this.value; action(() => call("github/repos/" + e.id + "/update", { [key]: v }), "Geändert.")(); };
-    const cells = [
-      ghSelect([["arbeiten", "arbeiten"], ["nur-lesen", "nur lesen"]], e.profile, upd("profile")),
-      ghSelect([["freigabe", "Freigabe"], ["frei", "frei (Fast-Forward)"], ["frei-nach-ci", "frei nach CI"]], e.default_rule, upd("default_rule")),
-      ghSelect([["freigabe", "Freigabe"], ["frei", "frei"]], e.workflow_rule, upd("workflow_rule")),
-    ];
-    cells.forEach((c) => { c.disabled = e.state !== "bestätigt"; const td = el("td"); td.appendChild(c); tr.appendChild(td); });
-    const td = el("td");
-    if (e.state === "angefragt") {
-      td.appendChild(button("Bestätigen", "small", action(() => call("github/repos/" + e.id + "/approve", {}), "Bestätigt.")));
-      td.appendChild(button("Ablehnen", "secondary", action(() => call("github/repos/" + e.id + "/deny", {}), "Abgelehnt.")));
-    } else {
-      td.appendChild(button("Entfernen", "danger", action(async () => { if (confirm(e.repo + " für " + e.identity + " entfernen?")) await call("github/repos/" + e.id + "/remove", {}); }, "Entfernt.")));
-    }
-    tr.appendChild(td); tb.appendChild(tr);
+    tr.appendChild(ghRepoState(e));
+    c.selects.forEach((sel) => { const td = el("td"); td.appendChild(sel); tr.appendChild(td); });
+    const td = el("td"); c.buttons.forEach((bt) => td.appendChild(bt)); tr.appendChild(td);
+    tb.appendChild(tr);
+    list.appendChild(ghRepoItem(e));
   });
-
   const editable = g.rules.filter((r) => !r.per_repo && !r.fixed);
   const top = $("gh-rules-top"); top.textContent = "";
   GH_RULES_TOP.forEach((op) => { const r = editable.find((x) => x.op === op); if (r) top.appendChild(ghRuleItem(r)); });
@@ -173,6 +240,10 @@ window.ghLog = ghLog;
 $("form-ghlog").addEventListener("submit", (ev) => { ev.preventDefault(); loadGhLog().catch((e) => formSay(ev.target, e.message, true)); });
 $("ghlog-more").onclick = () => loadGhLog(true).catch((e) => say(e.message, true));
 $("gh-repos-filter").onchange = () => { window.renderGitHub(); labelTables($("gh-repos")); };
+// Nach „Andere …“ zurück zur Auswahl, wenn das freie Feld leer ist
+document.querySelectorAll("select.identity-pick").forEach((sel) => {
+  $(sel.dataset.input).addEventListener("input", function () { if (sel.value !== GH_OTHER) sel.value = GH_OTHER; });
+});
 
 (function () {
   const repoForm = $("form-gh-repo");

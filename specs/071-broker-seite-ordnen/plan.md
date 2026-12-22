@@ -23,6 +23,8 @@ Serverseitig nur lesend: `Store.audit_entries` bekommt `before`, `area`, `identi
 4. **Protokoll nicht im 30-Sekunden-Takt**: Beim Neuladen holt die Seite nur den Zustand und den Prüfstand der Verkettung (`audit?limit=1`); das Protokoll lädt beim Öffnen, Filtern und über „Neu laden“, damit „Weitere laden“ nicht zurückspringt.
 5. **Tabellen werden Karten** über CSS (`data-label` je Zelle aus dem Tabellenkopf, gesetzt in `labelTables`), ohne zweite Darstellung im JavaScript.
 6. **Regeln als Schalter**: zwei Zustände je Operation, wie die API (`arbeiten`/`freigabe`, Rückkehr zum Standard als `standard`). Feste Regeln ohne Schalter.
+7. **„Für“ als Auswahl ohne Serveränderung** (Nachtrag): Der Zustand enthält schon alle Rollen (`roles` aus `PKB_ROLES`) und die Auslieferungsziele (`services`); dazu kommen Identitäten aus Repos, Freigaben, Anfragen und MCP-Vorschlägen. Ein neues Feld im Zustand war deshalb nicht nötig.
+8. **Telefon-Liste für Repos**: zweite, kompakte Darstellung (`#gh-repos-list`, `details` je Repo) neben der Tabelle, umgeschaltet per CSS; beide aus denselben Steuerelementen (`ghRepoControls`).
 
 ## Betroffene Dateien
 
