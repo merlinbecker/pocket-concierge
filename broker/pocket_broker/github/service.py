@@ -29,6 +29,8 @@ CONTEXT_TTL = 4 * 3600         # Arbeitskontext (A6)
 MAX_OPEN = 10
 DEFAULT_TTL = 600              # Default-Branch 10 Minuten zwischengespeichert (A7)
 HINT_INTERVAL = 3600
+BULK_MAX = 200                 # Spec 070: Repos je Sammel-Eintrag
+SUGGEST_PAGES = 10             # Spec 070: höchstens 10 × 100 Repos aus /user/repos
 
 
 @dataclass
@@ -355,13 +357,51 @@ class GitHub:
                      (self.b.now(), actor, rid))
         self.store.audit(actor, "github-repo-entfernt", secret=TOKEN_NAME, target=f"{r['identity']} {r['repo']}")
 
+    def add_repos(self, actor: str, identity: str, repos: list, data: dict | None = None) -> list[dict]:
+        """Sammel-Eintrag (Spec 070): je Repo wie ``add_repo``; bestätigte bleiben unangetastet (``vorhanden``).
+
+        Identität, Regeln und Größe werden vorab geprüft; ist dort etwas falsch, wird nichts geschrieben.
+        Namen prüft ``add_repo`` einzeln, Fehler landen je Repo im Ergebnis.
+        """
+        from ..core import BrokerError
+        if not IDENTITY.fullmatch(identity or ""):
+            raise self._err("bad_request", "Identität: rolle:<name> oder dienst:<unit>")
+        if not isinstance(repos, list) or not repos:
+            raise self._err("bad_request", "Keine Repos ausgewählt")
+        if len(repos) > BULK_MAX:
+            raise self._err("bad_request", f"Höchstens {BULK_MAX} Repos auf einmal")
+        rules_ = self._check_rules({k: v for k, v in (data or {}).items()
+                                    if k in ("profile", "default_rule", "workflow_rule")})
+        out = []
+        for raw in repos:
+            name = str(raw if isinstance(raw, str) else "")[:300]
+            try:
+                repo = normalize_repo(name)
+            except ValueError as e:
+                out.append({"repo": name, "result": "fehler", "message": str(e)})
+                continue
+            if self.entry(identity, repo):
+                out.append({"repo": repo, "result": "vorhanden", "message": "schon bestätigt, unverändert"})
+                continue
+            try:
+                e = self.add_repo(actor, identity, repo, rules_)
+                out.append({"repo": repo, "result": "eingetragen", "id": e["id"]})
+            except BrokerError as e:   # je Repo melden, die übrigen weiter eintragen
+                out.append({"repo": repo, "result": "fehler", "message": e.message})
+        return out
+
     def suggestions(self) -> list[str]:
-        """Repos, die das PAT erreicht (US3, Szenario 3), ohne Werte."""
-        status, data, _ = self.api("GET", "/user/repos?per_page=100&sort=pushed")
-        if status != 200 or not isinstance(data, list):
-            raise self._err("upstream", f"GitHub: HTTP {status}")
-        return sorted({str(r.get("full_name") or "").lower() for r in data
-                       if isinstance(r, dict) and rules.REPO_NAME.fullmatch(str(r.get("full_name") or ""))})
+        """Repos, die das PAT erreicht (US3, Szenario 3), ohne Werte; folgt den Seiten (Spec 070)."""
+        names: set[str] = set()
+        for page in range(1, SUGGEST_PAGES + 1):
+            status, data, _ = self.api("GET", f"/user/repos?per_page=100&sort=pushed&page={page}")
+            if status != 200 or not isinstance(data, list):
+                raise self._err("upstream", f"GitHub: HTTP {status}")
+            names.update(str(r.get("full_name") or "").lower() for r in data
+                         if isinstance(r, dict) and rules.REPO_NAME.fullmatch(str(r.get("full_name") or "")))
+            if len(data) < 100:
+                break
+        return sorted(names)
 
     # ================= Regeln je Operation (ohne Code änderbar, FR-018) =================
 

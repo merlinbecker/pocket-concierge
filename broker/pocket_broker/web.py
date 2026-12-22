@@ -415,7 +415,14 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
 
     @app.get(PREFIX + "/api/github/suggestions")
     def github_suggestions():
-        return ok(repos=broker.github.suggestions())
+        return ok(repos=broker.github.suggestions(), excluded=list(cfg.github_bulk_exclude))
+
+    @app.post(PREFIX + "/api/github/repos/bulk")
+    async def github_repo_bulk(request: Request):
+        """Spec 070: Sammel-Eintrag, je Repo eingetragen | vorhanden | fehler."""
+        data = await body(request)
+        results = broker.github.add_repos(who(request), str(data.get("identity") or ""), data.get("repos"), data)
+        return ok(results=results)
 
     @app.post(PREFIX + "/api/github/repos")
     async def github_repo_add(request: Request):

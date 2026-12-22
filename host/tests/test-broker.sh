@@ -311,6 +311,11 @@ check "broker.env: Vorschlag für MCP-Dienste übernommen" '[[ $envmcp == *"PKB_
 envbad="$(POCKET_CONCIERGE_MCP_VORSCHLAG='plaud:a$(id)' broker_env)"
 check "broker.env: Vorschlag mit fremden Zeichen nicht übernommen" '[[ $envbad != *PKB_MCP_VORSCHLAG* ]]'
 check "broker.env: ohne Vorschlag keine Zeile" '[[ $envtext != *PKB_MCP_VORSCHLAG* ]]'
+envbulk="$(POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE="owner/privat, owner/zweites" broker_env)"
+check "broker.env: Ausnahmen des Sammel-Eintrags übernommen (Spec 070)" '[[ $envbulk == *"PKB_GITHUB_BULK_EXCLUDE=owner/privat, owner/zweites"* ]]'
+envbulkbad="$(POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE='owner/a$(id)' broker_env 2>/dev/null)"
+check "broker.env: Ausnahmen mit fremden Zeichen nicht übernommen" '[[ $envbulkbad != *PKB_GITHUB_BULK_EXCLUDE* ]]'
+check "broker.env: ohne Ausnahmen keine Zeile" '[[ $envtext != *PKB_GITHUB_BULK_EXCLUDE* ]]'
 
 # ---------- Statuszeile: MCP-Dienste (Spec 059) ----------
 mkdir -p "$W/bin2" "$W/run"

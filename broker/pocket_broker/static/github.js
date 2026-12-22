@@ -103,6 +103,70 @@ window.renderGitHub = function () {
       formSay(repoForm, r.repos.length + " Repos erreichbar, im Feld „Repo“ auswählbar.");
     } catch (e) { formSay(repoForm, e.message, true); }
   };
+  // Spec 070: Sammel-Eintrag. Vorausgewählt ist alles außer den Ausnahmen (PKB_GITHUB_BULK_EXCLUDE);
+  // schon bestätigte Repos der Identität sind markiert und nicht wählbar (der Server überspringt sie ohnehin).
+  const bulkForm = $("form-gh-bulk");
+  const bulk = { repos: [], excluded: new Set() };
+  const bulkIdentity = () => $("gh-bulk-identity").value.trim();
+  const bulkBoxes = () => Array.from($("gh-bulk-list").querySelectorAll("input[type=checkbox]:not(:disabled)"));
+  const bulkCount = () => {
+    const n = bulkBoxes().filter((c) => c.checked).length;
+    $("gh-bulk-count").textContent = bulk.repos.length ? n + " von " + bulk.repos.length + " ausgewählt" : "";
+    $("gh-bulk-submit").disabled = n === 0;
+  };
+  const bulkRender = () => {
+    const list = $("gh-bulk-list"); list.textContent = "";
+    const id = bulkIdentity();
+    const have = {};
+    ((state.github && state.github.repos) || []).filter((e) => e.identity === id).forEach((e) => { have[e.repo] = e.state; });
+    bulk.repos.forEach((name) => {
+      const li = el("li"); const label = el("label"); const box = el("input");
+      box.type = "checkbox"; box.value = name;
+      const mark = [];
+      if (have[name] === "bestätigt") { box.disabled = true; mark.push("schon bestätigt"); label.className = "done"; }
+      else {
+        box.checked = !bulk.excluded.has(name);
+        if (bulk.excluded.has(name)) mark.push("ausgenommen");
+        if (have[name] === "angefragt") mark.push("angefragt");
+      }
+      box.onchange = bulkCount;
+      label.appendChild(box); label.appendChild(el("span", name));
+      mark.forEach((m) => label.appendChild(el("span", m, "badge")));
+      li.appendChild(label); list.appendChild(li);
+    });
+    list.hidden = !bulk.repos.length;
+    $("gh-bulk-all").disabled = $("gh-bulk-none").disabled = !bulk.repos.length;
+    bulkCount();
+  };
+  $("gh-bulk-identity").addEventListener("change", bulkRender);
+  $("gh-bulk-load").onclick = async () => {
+    try {
+      const r = await call("github/suggestions");
+      bulk.repos = r.repos; bulk.excluded = new Set(r.excluded || []);
+      $("gh-bulk-result").textContent = "";
+      bulkRender();
+      formSay(bulkForm, r.repos.length + " Repos erreichbar" + (bulk.excluded.size ? ", " + bulk.excluded.size + " ausgenommen" : "") + ".");
+    } catch (e) { formSay(bulkForm, e.message, true); }
+  };
+  $("gh-bulk-all").onclick = () => { bulkBoxes().forEach((c) => { c.checked = true; }); bulkCount(); };
+  $("gh-bulk-none").onclick = () => { bulkBoxes().forEach((c) => { c.checked = false; }); bulkCount(); };
+  bulkForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const repos = bulkBoxes().filter((c) => c.checked).map((c) => c.value);
+    if (!repos.length) return;
+    if (!confirm(repos.length + " Repos für " + bulkIdentity() + " eintragen?")) return;
+    const out = $("gh-bulk-result"); out.textContent = "";
+    try {
+      const r = await call("github/repos/bulk", { identity: bulkIdentity(), repos, profile: $("gh-bulk-profile").value, default_rule: $("gh-bulk-default").value, workflow_rule: $("gh-bulk-workflow").value });
+      const n = { eingetragen: 0, vorhanden: 0, fehler: 0 };
+      r.results.forEach((x) => {
+        n[x.result] = (n[x.result] || 0) + 1;
+        if (x.result !== "eingetragen") out.appendChild(el("li", x.repo + ": " + x.result + (x.message ? " (" + x.message + ")" : ""), x.result));
+      });
+      formSay(bulkForm, n.eingetragen + " eingetragen, " + n.vorhanden + " schon vorhanden, " + n.fehler + " Fehler.", n.fehler > 0);
+      await load(); bulkRender();
+    } catch (e) { failed(bulkForm, e); }
+  });
   const tokenForm = $("form-gh-token");
   tokenForm.addEventListener("submit", async (ev) => {
     ev.preventDefault();

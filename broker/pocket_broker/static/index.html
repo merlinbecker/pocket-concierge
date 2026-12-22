@@ -120,6 +120,28 @@
       <button type="submit">Eintragen</button>
       <button id="gh-suggest-load" type="button" class="secondary">Vorschläge aus dem PAT</button>
     </form>
+    <details id="gh-bulk-box">
+      <summary>Mehrere Repos auf einmal eintragen</summary>
+      <form id="form-gh-bulk" autocomplete="off">
+        <p class="hint">Trägt die angehakten Repos einzeln ein (keine Regel „alle Repos“: später angelegte Repos kommen
+          nicht von selbst dazu). Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt.</p>
+        <label>Für <input id="gh-bulk-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+        <div class="bulk-actions">
+          <button id="gh-bulk-load" type="button" class="secondary">Repos aus dem PAT laden</button>
+          <button id="gh-bulk-all" type="button" class="secondary" disabled>alle</button>
+          <button id="gh-bulk-none" type="button" class="secondary" disabled>keine</button>
+        </div>
+        <p id="gh-bulk-count" class="hint"></p>
+        <ul id="gh-bulk-list" class="bulk-list" hidden></ul>
+        <div class="bulk-rules">
+          <label>Profil <select id="gh-bulk-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
+          <label>Default-Branch <select id="gh-bulk-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
+          <label>Workflow-Dateien <select id="gh-bulk-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
+        </div>
+        <button id="gh-bulk-submit" type="submit" disabled>Alle eintragen</button>
+        <ul id="gh-bulk-result" class="bulk-result"></ul>
+      </form>
+    </details>
     <details>
       <summary>Token eintragen oder ersetzen</summary>
       <form id="form-gh-token" autocomplete="off">

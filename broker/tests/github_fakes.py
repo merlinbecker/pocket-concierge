@@ -19,6 +19,7 @@ class FakeGitHub:
         self.check_runs = []
         self.reflect_token = False
         self.status_for: dict[str, int] = {}
+        self.user_repos: list[str] | None = None   # Spec 070: mit Seiten zu je per_page
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
@@ -33,6 +34,9 @@ class FakeGitHub:
             if self.reflect_token:
                 body["echo"] = auth   # spiegelt das Token (Bereinigung prüfen)
             return httpx.Response(200, json=body, headers={"github-authentication-token-expiration": "2027-01-01"})
+        if path == "/user/repos" and self.user_repos is not None:
+            per, page = int(request.url.params.get("per_page", 30)), int(request.url.params.get("page", 1))
+            return httpx.Response(200, json=[{"full_name": n} for n in self.user_repos[(page - 1) * per:page * per]])
         if path == "/user/repos":
             return httpx.Response(200, json=[{"full_name": REPO}, {"full_name": OTHER}])
         if path.startswith("/repos/") and path.count("/") == 3 and request.method == "GET":
