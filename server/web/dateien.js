@@ -5,7 +5,7 @@
 (() => {
   const API = "api/";
   const $ = (id) => document.getElementById(id);
-  const state = { csrf: "", folder: "", max: 0, items: [] };
+  const state = { csrf: "", folder: "", max: 0, items: [], busy: 0 };
 
   function folderFromHash() {
     const h = decodeURIComponent((location.hash || "").replace(/^#\/?/, ""));
@@ -201,6 +201,7 @@
   async function uploadAll(files) {
     if (!files.length || !state.csrf) return;
     const folder = state.folder;
+    state.busy++;
     const box = $("uploads");
     box.textContent = "";
     box.hidden = false;
@@ -224,6 +225,7 @@
       const pfad = await uploadOne(files[i], folder, rows[i]);
       if (pfad) done.push(pfad);
     }
+    state.busy--;
     say(`${done.length} von ${files.length} ${files.length === 1 ? "Datei" : "Dateien"} abgelegt.`, done.length < files.length);
     if (done.length) {
       try { await post("fertig", { pfade: done }); } catch (_) { /* Hinweis ist nur Bequemlichkeit */ }
@@ -258,7 +260,11 @@
       load();
     });
     $("sort").addEventListener("change", render);
-    window.addEventListener("hashchange", () => { say(""); load(); });
+    window.addEventListener("hashchange", () => {
+      say("");
+      if (!state.busy) $("uploads").hidden = true;   // laufende Uploads bleiben sichtbar
+      load();
+    });
   }
 
   (async () => {
