@@ -187,6 +187,14 @@ EOF
       warn "Broker: POCKET_CONCIERGE_MCP_VORSCHLAG enthält ungültige Zeichen, nicht übernommen"
     fi
   fi
+  # Spec 070: Repos, die der Sammel-Eintrag auf /broker/ nicht vorauswählt (nur wenn gesetzt; owner/repo mit Komma)
+  if [[ -n ${POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE:-} ]]; then
+    if [[ $POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE =~ ^[a-zA-Z0-9,/_.\ -]{1,4000}$ ]]; then
+      printf 'PKB_GITHUB_BULK_EXCLUDE=%s\n' "$POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE"
+    else
+      warn "Broker: POCKET_CONCIERGE_GITHUB_BULK_EXCLUDE enthält ungültige Zeichen, nicht übernommen"
+    fi
+  fi
   # Spec 061: claude für „Claude neu anmelden“ (Ordner der Versionen; die Broker-Unit bindet ihn nur lesend ein)
   if [[ -n ${USER_HOME:-} ]]; then
     printf 'PKB_CLAUDE_BIN=%s/.local/share/claude/versions\n' "$USER_HOME"
