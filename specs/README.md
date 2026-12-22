@@ -1,6 +1,6 @@
 # Specs: Übersicht und Stand
 
-Stand 2026-12-21. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
+Stand 2026-12-22. Jede Spec trägt oben in `spec.md` eine Statuszeile; ältere Texte bleiben, wie sie waren. Wo eine spätere Entscheidung eine Spec überholt, verweist die Statuszeile auf die neue Spec.
 
 ## Was heute gilt
 
@@ -61,6 +61,7 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 | [045](045-geraete-nur-tageskarte/spec.md) | Geräte zeigen nur die Tageskarte und die Quittung | umgesetzt | – | Fenster an Geräten nur noch für Quittungen; weggeklickt oder beantwortet kommt ein Fenster nie wieder. |
 | [046](046-r1-sprachbruecke/spec.md) | Diktat am R1 über die Sprachbrücke von rabbitOS | umgesetzt (Gerätetest offen) | – | Langes Drücken startet die Spracherkennung des R1, die Creation schickt den Text als Eingabe; getUserMedia nur noch als Rückfall. |
 | [047](047-playdate-aufnahme/spec.md) | Playdate: schneller Upload, Aufnahme mit B und Pegel | umgesetzt (Gerätetest offen) | – | Eine gehaltene Verbindung und größere Stücke statt Handshake je Anfrage; B halten startet die Aufnahme, ein Fenster zeigt den Pegel. |
+| [066](066-sicherheitspruefung/spec.md) | Sicherheitsprüfung nach OWASP Top 10 (2025) und OWASP Top 10 für LLM-Anwendungen (2025) | abgeschlossen (Prüfung) | – | Je OWASP-Punkt Stand, Befund, Risiko, Maßnahme und Sicherheitsgrad in `docs/sicherheitspruefung-2026-12.md`; keine von außen ausnutzbare Lücke, größtes Risiko eingeschleuste Anweisungen bei Rollen mit vollen Rechten; arc42 Kapitel 8 (Sicherheit) und 11 ergänzt. |
 | [063](063-rollenstart-pflege/spec.md) | Rollenstart pflegen: Vertrauensdialog, Neustart-Schleife, Rollen-Repos | gebaut | – | `pocket-run` bestätigt den Vertrauensdialog von Claude Code für den Ordner der Rolle in `~/.claude.json` (nur ein Schlüssel, atomar); `pocket-status` zeigt `neustart-schleife (N×)`; Doku zu `role-repos` und neuer Rolle aus eigenem Repo. |
 | [062](062-claude-login-broker/spec.md) | Volle Claude-Anmeldung über den Rechte-Broker | gebaut | – | „Claude neu anmelden (volle Anmeldung, mit Remote Control)“ startet `claude auth login`; root prüft die neue `.credentials.json` und ersetzt die der Rollen-Kennung atomar, alle Rollen starten im Leerlauf neu; der Broker behält nur das Ablaufdatum (etwa 30 Tage) und erinnert. |
 | [061](061-claude-anmeldung-broker/spec.md) | Claude-Anmeldung über den Rechte-Broker | gebaut | 005 (FR-004) | Langlebiges Token aus `claude setup-token` im Tresor mit Ablauf und Erinnerung; „Claude neu anmelden“ auf `/broker/` ohne Terminal; root legt eine Kopie für den Start der Rollen ab (`EnvironmentFile=-`), `pocket-run` behält Remote Control, solange die eigene Anmeldung gilt. |
