@@ -43,6 +43,8 @@ broker_settings() {
   BROKER_CRED_ROOT="${POCKET_BROKER_CRED_ROOT:-$CONF_DIR/credentials}"
   # Spec 061: geschützte Kopie der Claude-Anmeldung für den Start der Rollen (EnvironmentFile=- der Units)
   BROKER_CLAUDE_ENV="${POCKET_BROKER_CLAUDE_ENV:-$BROKER_CRED_ROOT/claude-anmeldung.env}"
+  # Spec 069: öffentlicher Schlüssel zum Prüfen bezeugter Inbox-Absender (pocket-inbox verify)
+  BROKER_ATTEST_PUB="${POCKET_INBOX_ATTEST_PUB:-$CONF_DIR/inbox-attest.pub}"
   BROKER_UNITS=(openbao.service pocket-broker.service pocket-broker-spool.path)
   OPENBAO_VERSION="${POCKET_OPENBAO_VERSION:-$OPENBAO_DEFAULT_VERSION}"
   OPENBAO_SHA256="${POCKET_OPENBAO_SHA256:-}"
@@ -220,6 +222,31 @@ broker_venv() {
   echo "$sum" > "$venv/.requirements.sha256"
 }
 
+# Spec 069: Schlüssel zum Bezeugen von Inbox-Absendern. Der private Teil liegt nur im Datenordner des Brokers
+# (0600, Kennung pocket-broker), der öffentliche lesbar in $CONF_DIR. Einmal erzeugt, danach bleibt er; abgeglichen
+# wird nur der öffentliche Teil. Neuer Schlüssel: privaten löschen, pocket-update (alte Aufträge gelten dann als
+# ungültig bezeugt, Inhalte bleiben lesbar).
+broker_attest_key() {
+  local key="$BROKER_DATA/inbox-attest.key" pub="$BROKER_ATTEST_PUB"
+  command -v openssl >/dev/null || { warn "Broker: openssl fehlt, Inbox-Absender bleiben unbezeugt"; return 0; }
+  install -d -m 0700 "$BROKER_DATA"
+  [[ $EUID -ne 0 ]] || chown "$BROKER_USER:$BROKER_USER" "$BROKER_DATA"
+  if [[ ! -s $key ]]; then
+    if ! (umask 077; openssl genpkey -algorithm ed25519 -out "$key.tmp" 2>/dev/null); then
+      rm -f "$key.tmp"
+      warn "Broker: Schlüssel zum Bezeugen nicht erzeugt, Inbox-Absender bleiben unbezeugt"
+      return 0
+    fi
+    [[ $EUID -ne 0 ]] || chown "$BROKER_USER:$BROKER_USER" "$key.tmp"
+    chmod 0600 "$key.tmp"
+    mv -f "$key.tmp" "$key"
+    log "Broker: Schlüssel zum Bezeugen von Inbox-Absendern erzeugt (Spec 069)"
+  fi
+  openssl pkey -in "$key" -pubout -out "$pub.tmp" 2>/dev/null || { rm -f "$pub.tmp"; warn "Broker: Schlüssel zum Bezeugen unlesbar"; return 0; }
+  chmod 0644 "$pub.tmp"
+  if cmp -s "$pub.tmp" "$pub"; then rm -f "$pub.tmp"; else mv -f "$pub.tmp" "$pub"; fi
+}
+
 # Einrichten und starten. Scheitert ein Teil (z. B. Download), läuft der Rest weiter: Der Broker meldet
 # dann „Tresor nicht erreichbar“, Rollen bekommen Exit-Code 75.
 setup_broker() {
@@ -262,6 +289,7 @@ setup_broker() {
     systemctl enable openbao.service >/dev/null 2>&1 || true
     systemctl start openbao.service || warn "Broker: OpenBao startet nicht (journalctl -u openbao)"
   fi
+  broker_attest_key
   if ! broker_venv; then
     warn "Broker: Python-Pakete konnten nicht installiert werden, Broker nicht gestartet"
     return 0

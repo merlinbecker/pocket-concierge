@@ -66,6 +66,8 @@ export POCKET_CONCIERGE_ENV_FILE="$WORK/env" POCKET_CONCIERGE_QUOTA_ENV="$WORK/q
 export POCKET_CONCIERGE_REMIND_ENV="$WORK/remind.env" POCKET_CONCIERGE_ROLES="concierge bauen wissen" POCKET_CONCIERGE_TZ=UTC
 export POCKET_QUOTA_CARD=0 LIMIT_CHECK_DELAY=0 POCKET_QUOTA_WAKE_GAP=0 NUDGE_MIN_GAP=0
 unset POCKET_QUOTA_NOW LIMIT_PATTERN
+# Spec 069: nie den echten Broker oder Schlüssel des Servers (pocket-inbox ist hier das echte Werkzeug)
+export POCKET_INBOX_ATTEST_SOCKET="$WORK/kein-broker.sock" POCKET_INBOX_ATTEST_PUB="$WORK/kein-schluessel.pub"
 
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%S.000Z; }
 proj() { local d; d="$home/.claude/projects/$(printf '%s' "$home/roles/$1" | sed 's#[^A-Za-z0-9]#-#g')"; mkdir -p "$d"; printf '%s\n' "$d"; }
@@ -177,6 +179,20 @@ check "Nachtwartung entfällt bei Pause" "grep -q 'entfällt heute' '$WORK/out' 
 pocket-quota resume >/dev/null
 "$BIN/pocket-maintenance" nightly > "$WORK/out" 2>&1
 check "Nachtwartung ohne Pause: Auftrag mit kind nightly, Start vermerkt" "grep -lq 'kind: nightly' '$home/roles/concierge/inbox/'*.md && jq -e '.nightly.file' '$state/quota/state.json' >/dev/null"
+
+echo "## Weck-Nachricht nennt unbezeugte Aufträge (Spec 069)"
+reset_all
+job bauen a 60 normal concierge
+watch_fn nudge bauen
+check "ohne öffentlichen Schlüssel: kein Zusatz" "grep -q '^wake bauen Neue oder offene' '$calls' && ! grep -q 'Achtung' '$calls'"
+reset_all
+openssl genpkey -algorithm ed25519 -out "$WORK/k.pem" 2>/dev/null
+openssl pkey -in "$WORK/k.pem" -pubout -out "$WORK/kein-schluessel.pub"
+job bauen a 60 normal concierge
+job bauen b 60 normal concierge
+watch_fn nudge bauen
+check "mit Schlüssel: Zahl der unbezeugten Aufträge" "grep -q '^wake bauen Neue oder offene .*Achtung: 2 Auftrag/Aufträge ohne bezeugten Absender' '$calls'"
+rm -f "$WORK/k.pem" "$WORK/kein-schluessel.pub"
 
 echo
 if ((fails)); then echo "$fails Test(s) fehlgeschlagen"; sed 's/^/  log: /' "$WORK/log"; exit 1; fi

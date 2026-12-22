@@ -20,6 +20,8 @@ Jede Verbindung beantwortet genau eine Anfrage. Endpunkte (contracts/role-api.md
     POST /v1/github/requests/<id>/purpose   {"purpose"} Zweck nachreichen
     POST /v1/github/probe           {"ok", "detail"} Ergebnis von pocket-github probe
     GET  /v1/mcp                    Spec 059: eigene MCP-Dienste mit Werkzeugen (root: ``?rolle=<name>``)
+    POST /v1/inbox/attest           Spec 069: {"to", "id", "sha256"} → {"sender", "at", "attest"}; den Absender
+                                    bestimmt der Broker am Socket, Angaben des Aufrufers zählen nicht
     POST /v1/mcp/<dienst>           Spec 059: eine JSON-RPC-Nachricht; Kopfzeile X-PKB-MCP-Session hin und zurück;
                                     200 mit JSON-RPC-Antwort (auch Fehler) oder 202 ohne Body
 
@@ -160,6 +162,8 @@ class RoleHandler(BaseHTTPRequestHandler):
             if not rid.isdigit() or len(rid) > 12:
                 raise BrokerError("bad_request", "Nummer der Anfrage erwartet")
             return self._json(200, b.priv.get(who.identity, int(rid)))
+        if self.command == "POST" and path == "/v1/inbox/attest":
+            return self._attest(who)
         if path.startswith("/v1/github/"):
             return self._github(who, path)
         if path == "/v1/mcp" or path.startswith("/v1/mcp/"):
@@ -206,6 +210,17 @@ class RoleHandler(BaseHTTPRequestHandler):
                 data = self._json_body()
                 return self._json(200, gh.set_purpose(who.identity, rid, str(data.get("purpose") or "")))
         raise BrokerError("not_found", "unbekannter Endpunkt")
+
+    def _attest(self, who: peerlib.Peer) -> None:
+        """Spec 069: Absender eines Inbox-Auftrags bezeugen (Ed25519). Geht auch bei versiegeltem Tresor."""
+        from .attest import AttestError
+        data = self._json_body()
+        try:
+            res = self.broker.attest.sign(who.identity, str(data.get("to") or ""), str(data.get("id") or ""),
+                                          str(data.get("sha256") or ""))
+        except AttestError as e:
+            raise BrokerError(e.code, e.message) from None
+        return self._json(200, res)
 
     def _mcp(self, who: peerlib.Peer, path: str) -> None:
         """Spec 059: MCP-Gateway. Die Rolle erkennt der Broker am Socket; Angaben des Aufrufers zählen nicht."""

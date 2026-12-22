@@ -14,6 +14,7 @@ Status: **umgesetzt**, **teilweise umgesetzt**, **ersetzt** (die neue Spec steht
 
 | Nr. | Titel | Status | Ersetzt durch | Inhalt |
 |---|---|---|---|---|
+| [069](069-inbox-absender/spec.md) | Inbox mit bezeugtem Absender | gebaut | – | Der Broker bezeugt den Absender jedes Auftrags (Identität am Socket, Ed25519 über `openssl`, Zeile `attest:` im Kopf); `pocket-inbox verify` prüft offline, der Watcher nennt unbezeugte Aufträge beim Wecken; ohne Broker unbezeugt zugestellt; ohne H1 nur Schutz gegen Versehen und Injektion ohne root. Schleifenbremse und Vorlagen folgen nach Spec 067/068. |
 | [065](065-tailnet-tuer/spec.md) | Tailnet-Tür nicht fälschbar | gebaut, Schalter aus | – | `tailscale serve` (und Funnel im gemeinsamen Eingang) auf einen Unix-Socket der Frontdoor; pocket-server, Broker, Kartenverteiler und Queue glauben die Tailnet-Identität nur, wenn die Frontdoor am Socket nachweislich verbindet; Schalter `POCKET_CONCIERGE_TAILNET_SOCKET`, Rückweg per Update; Vorbedingung für H1, ohne H1 nur Teilschutz; `server/web/` braucht mit H1 eine Freigabe. |
 | [001](001-wartungsfenster/spec.md) | Nächtliches Wartungsfenster | umgesetzt | – | Nächtliches Wartungsfenster für Updates und Neustarts, verschiebbar. |
 | [002](002-eingangs-queue/spec.md) | Eingangs-Queue | ersetzt | 024 | Erste Fassung der Eingangs-Queue für alle Eingänge. |

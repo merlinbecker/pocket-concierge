@@ -62,6 +62,8 @@ jobs:
         run: bash host/tests/test-rueckbau.sh
       - name: Test Härtung H1 (sudoers mit visudo -c, Wrapper, Vorbedingungen, pocket-update)
         run: bash host/tests/test-hardening.sh
+      - name: Test bezeugter Absender (Spec 069, pocket-inbox mit Broker-Modul und openssl)
+        run: bash host/tests/test-inbox-attest.sh
       - name: Test Netzgrenze (UFW, sshd-Drop-in, Totmannschalter, Rückweg; Attrappen)
         run: bash host/tests/test-netzgrenze.sh
       - name: sudoers der Härtung mit dem echten visudo

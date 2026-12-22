@@ -177,6 +177,10 @@ Dienste mit eigenem MCP-Server (Vorlage: Plaud) verbindet der Broker per OAuth s
 
 Das langlebige Token der Rollen für dein Claude-Abo verwaltet der Broker (Bereich „Claude-Anmeldung“): **Claude neu anmelden** startet `claude setup-token` auf dem Server, du folgst dem Link und fügst den Code ein, fertig. Rückfall: Token von Hand eintragen. Der Broker erinnert vor dem Ablauf. Schritt für Schritt: [Anleitung Claude-Anmeldung](anleitung-claude-anmeldung.md) (Spec 061).
 
+## 7d. Bezeugte Absender in den Inboxen
+
+Seit [Spec 069](../specs/069-inbox-absender/spec.md) bezeugt der Broker den Absender jedes Auftrags, den eine Rolle oder ein Dienst mit `pocket-inbox` ablegt. Dafür erzeugt `sudo pocket-update` einmal ein Schlüsselpaar: privat `/var/lib/pocket-broker/inbox-attest.key` (nur der Broker), öffentlich `/etc/pocket-concierge/inbox-attest.pub`. Du musst nichts einrichten; Tresor und Sperre spielen keine Rolle. Prüfen: `pocket-inbox verify ~/roles/<rolle>/inbox/*.md`. Neuer Schlüssel: privaten löschen, `sudo pocket-update`; ältere Aufträge gelten danach als nicht bezeugt.
+
 ## 8. Protokoll
 
 Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Ziel und Ergebnis, Entsperren), jeweils mit Akteur (`tailnet:<login>`, `github:<login>` von außen, `rolle:<name>`, `dienst:<unit>` wie `dienst:pocket-frame-push`, `admin`, `broker`); ältere Einträge `step-up` stammen aus der Zeit bis 2026-12-01, filterbar nach Rolle, Geheimnis und Ereignis. „Verkettung: unverändert“ heißt, dass niemand Einträge verändert oder gelöscht hat. Werte stehen nie im Protokoll. `pocket-status` zeigt eine Zusammenfassung.
@@ -200,6 +204,7 @@ Unten auf der Seite: jedes Ereignis (Anlegen, Anfragen, Freigaben, Nutzung mit Z
 - **Was der Broker schützt:** Geheimnisse liegen nicht mehr in Dateien oder Chats der Rollen, erscheinen nicht in Verläufen und gehen nur an das freigegebene Ziel. Eine Kopie der Platte oder ein Snapshot verrät ohne den Unseal-Schlüssel nichts.
 - **Tailnet als einziger Faktor:** Wer im Tailnet mit einem Login aus der Allowlist ist, darf alles. Schütze deshalb dein Tailscale- bzw. GitHub-Konto (Zwei-Faktor-Anmeldung) und die Geräte im Tailnet.
 - **Von außen: GitHub-Sitzung des Eigentümers:** Von außen ist die Web-Sitzung deines GitHub-Kontos (Anmeldung mit Zwei-Faktor, gilt bis zu 7 Tage) der einzige Schlüssel, und sie reicht seit 2026-12-01 auch zum Ändern (Entscheidung gegen den früheren zweiten Durchlauf über GitHub). Wer diese Sitzung übernimmt (Cookie aus deinem Browser), darf im Broker alles, was du im Tailnet darfst. Melde dich auf fremden Geräten ab. Wer das nicht will, schaltet den Zugang von außen ab (`POCKET_FRONTDOOR_BROKER_PUBLIC=0`). Mit Härtung H1 bleibt es von außen beim Ansehen, weil die Sitzung von pocket-server stammt, dessen Kennung die Rollen teilen.
+- **Bezeugte Absender (Spec 069):** Ohne H1 können Rollen mit `sudo` auch den Schlüssel zum Bezeugen lesen; bis dahin schützt die Bezeugung nur gegen Versehen und eingeschleuste Anweisungen ohne root.
 - **Was er (noch) nicht schützt:** Ohne Härtung H1 ([Spec 016](../specs/016-haertung-h1/spec.md)) hat die Kennung der Rollen `sudo` ohne Passwort und könnte den Speicher des entsperrten Brokers lesen. Außerdem kann ein Prozess auf dem Server die Kopfzeilen von Tailscale über `127.0.0.1` nachahmen und hätte dann dieselben Rechte wie du im Tailnet. Deshalb ist für H1 eine nicht fälschbare Zonenbindung Vorbedingung (`tailscale serve` auf einen Unix-Socket der Frontdoor; noch nicht gebaut, `sudo pocket-hardening check` meldet es).
 
 ## Für Neugierige
