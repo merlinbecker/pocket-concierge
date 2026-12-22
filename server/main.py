@@ -217,6 +217,7 @@ WEB_FILES = {
     UI: "index.html", UI + "index.html": "index.html", UI + "app.js": "app.js", UI + "render.js": "render.js",
     UI + "tiles.js": "tiles.js",
     UI + "style.css": "style.css", UI + "dateien/": "dateien.html", UI + "dateien/dateien.js": "dateien.js",
+    UI + "dateien/dateien.css": "dateien.css",
     "/login": "login.html", "/auth/login.js": "login.js",
     "/auth/style.css": "style.css", "/auth/home.js": "home.js",
 }

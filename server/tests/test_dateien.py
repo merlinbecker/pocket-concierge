@@ -202,6 +202,12 @@ def test_page_served_with_login(ablage):
     r = c.get("/concierge/dateien/")
     assert r.status_code == 200 and "dateien.js" in r.text
     assert c.get("/concierge/dateien/dateien.js").status_code == 200
+    css = c.get("/concierge/dateien/dateien.css")
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    # Spec 073: nichts von fremden Servern, keine Inline-Stile oder -Skripte (CSP unverändert)
+    assert "http" not in r.text and "style=" not in r.text and "<style" not in r.text and "<script>" not in r.text
+    assert "url(" not in css.text and "@import" not in css.text
+    assert public_client(main).get("/concierge/dateien/dateien.css").status_code == 401
     assert "content-security-policy" in r.headers
 
 

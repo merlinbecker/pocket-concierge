@@ -4,32 +4,45 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
   <title>Dateien · Pocket Concierge</title>
-  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="dateien.css">
 </head>
-<body class="files">
-  <!-- Spec 058: Ablage für Dateien, nur für den Eigentümer -->
-  <header>
-    <h1>Dateien</h1>
-    <a href="../">Concierge</a>
-    <span id="space" class="msg"></span>
+<body>
+  <!-- Spec 058: Ablage für Dateien, nur für den Eigentümer; Aussehen wie die Broker-Seite (Spec 073) -->
+  <header class="topbar">
+    <a class="back" href="../">Concierge</a>
+    <h1 class="brand">Dateien</h1>
+    <span id="space" class="tag" hidden></span>
+    <input id="pick" type="file" multiple class="sr-only">
+    <label for="pick" class="btn btn-primary">Hochladen</label>
   </header>
-  <main class="files-main">
+  <main>
     <nav id="crumbs" class="crumbs" aria-label="Ordner"></nav>
-    <section id="drop" class="drop" aria-label="Hochladen">
-      <p class="drop-text">Dateien hierher ziehen oder</p>
-      <label for="pick" class="button pick">Dateien wählen</label>
-      <input id="pick" type="file" multiple class="sr-only">
-      <p id="limit" class="msg"></p>
+    <p id="message" class="message" role="status"></p>
+    <ul id="uploads" class="card uploads" aria-live="polite" hidden></ul>
+    <section id="drop" class="card" aria-label="Inhalt des Ordners">
+      <div class="tools">
+        <label class="sort" for="sort">Sortieren
+          <select id="sort">
+            <option value="neu">Neueste zuerst</option>
+            <option value="name">Name</option>
+            <option value="groesse">Größe</option>
+          </select>
+        </label>
+        <details id="newdir" class="newdir">
+          <summary class="btn">Neuer Ordner</summary>
+          <form id="mkdir" class="mkdir">
+            <label for="dirname" class="sr-only">Name des neuen Ordners</label>
+            <input id="dirname" type="text" maxlength="120" autocomplete="off" placeholder="Name des Ordners">
+            <button type="submit" class="btn btn-primary">Anlegen</button>
+          </form>
+        </details>
+      </div>
+      <div class="listhead" aria-hidden="true"><span>Name</span><span>Größe</span><span>Geändert</span><span></span></div>
+      <ul id="list" class="filelist"></ul>
+      <p class="hint"><span class="drop-text">Dateien zum Hochladen hierher ziehen. </span><span id="limit"></span></p>
     </section>
-    <ul id="uploads" class="uploads" aria-live="polite"></ul>
-    <p id="message" class="msg" role="status"></p>
-    <form id="mkdir" class="mkdir">
-      <label for="dirname" class="sr-only">Neuer Ordner</label>
-      <input id="dirname" type="text" maxlength="120" autocomplete="off" placeholder="Neuer Ordner">
-      <button type="submit">Anlegen</button>
-    </form>
-    <ul id="list" class="filelist"></ul>
   </main>
   <script src="dateien.js"></script>
 </body>
