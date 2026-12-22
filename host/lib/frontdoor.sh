@@ -55,6 +55,49 @@ frontdoor_settings() {
   # Eingang (Spec 015): wie in der aktiven Konfiguration, damit pocket-site den Modus nie ändert.
   # Nur setup-host.sh stellt ihn um (FRONTDOOR_ENTRANCE nach frontdoor_settings setzen).
   if frontdoor_conf_shared; then FRONTDOOR_ENTRANCE=shared; else FRONTDOOR_ENTRANCE=separate; fi
+  # Tailnet-Tür (Spec 065): Schalter POCKET_CONCIERGE_TAILNET_SOCKET=1 (Standard 0, pocket-update stellt nie um).
+  # Wirksam (FRONTDOOR_TAILNET) wie in der aktiven Konfiguration, damit pocket-site nie umstellt; nur setup-host.sh
+  # übernimmt den Schalter (FRONTDOOR_TAILNET=$FRONTDOOR_TAILNET_WANTED nach frontdoor_settings).
+  FRONTDOOR_TAILNET_WANTED="${POCKET_CONCIERGE_TAILNET_SOCKET:-0}"
+  [[ $FRONTDOOR_TAILNET_WANTED == 1 ]] || FRONTDOOR_TAILNET_WANTED=0
+  [[ $FRONTDOOR_ENABLED == 1 ]] || FRONTDOOR_TAILNET_WANTED=0
+  FRONTDOOR_TAILNET_SOCKET="${POCKET_FRONTDOOR_TAILNET_SOCKET:-$FRONTDOOR_RUNTIME/tailscale.sock}"
+  FRONTDOOR_SERVER_SOCKET="${POCKET_FRONTDOOR_SERVER_SOCKET:-/run/pocket-server/frontdoor.sock}"
+  if frontdoor_conf_socket; then FRONTDOOR_TAILNET=1; else FRONTDOOR_TAILNET=0; fi
+}
+
+# Exit 0, wenn die aktive Konfiguration den Tailnet-Eingang nur am Unix-Socket hat (Spec 065).
+frontdoor_conf_socket() {
+  grep -qsx '# pdc-tailnet: socket' "${FRONTDOOR_DIR:-/etc/pocket-concierge/frontdoor}/nginx.conf"
+}
+
+# Ziel für tailscale serve (Tailnet) bei laufender Frontdoor: unix:<socket> oder http://127.0.0.1:<port>.
+frontdoor_tailnet_target() {
+  if frontdoor_conf_socket; then
+    printf 'unix:%s\n' "$FRONTDOOR_TAILNET_SOCKET"
+  else
+    printf 'http://127.0.0.1:%s\n' "$FRONTDOOR_PORT"
+  fi
+}
+
+# Inhalt von tailnet-tuer.env (Spec 065): Mit Schalter gilt die Tailnet-Identität bei pocket-server nur über
+# dessen Socket für die Frontdoor, und die Web-Sockets von Broker, Kartenverteiler und Queue nehmen nur noch
+# Verbindungen der Frontdoor an (SO_PEERCRED und cgroup). Ohne Schalter nur der Kopf: alles wie bisher.
+tailnet_door_env() {
+  printf '# Von setup-host.sh verwaltet (Tailnet-Tür, Spec 065). Schalter: POCKET_CONCIERGE_TAILNET_SOCKET in pocket-concierge.env\n'
+  [[ ${FRONTDOOR_TAILNET_WANTED:-0} == 1 ]] || return 0
+  printf 'PDC_FRONTDOOR_SOCKET=%s\n' "$FRONTDOOR_SERVER_SOCKET"
+  printf '%s=dienst:pocket-frontdoor\n' PDC_FRONTDOOR_PEER PKB_WEB_PEER PKK_WEB_PEER PQE_WEB_PEER
+}
+
+# Schreibt <conf>/tailnet-tuer.env (0644, enthält nur Pfade). TAILNET_ENV_CHANGED=1, wenn sich etwas geändert hat.
+tailnet_door_write_env() {
+  local file="${CONF_DIR:-/etc/pocket-concierge}/tailnet-tuer.env"
+  TAILNET_ENV_CHANGED=0
+  if ! tailnet_door_env | cmp -s - "$file"; then
+    tailnet_door_env > "$file.tmp" && chmod 0644 "$file.tmp" && mv -f "$file.tmp" "$file" || return 1
+    TAILNET_ENV_CHANGED=1
+  fi
 }
 
 # Exit 0, wenn die aktive Konfiguration den gemeinsamen Eingang hat (Zone aus Kopfzeilen, Spec 015).
@@ -64,12 +107,14 @@ frontdoor_conf_shared() {
 
 # Generator mit den Einstellungen aufrufen: frontdoor_py <befehl> [optionen]
 frontdoor_py() {
-  local cmd="$1"
+  local cmd="$1" tsock="" ssock=""
   shift
+  if [[ ${FRONTDOOR_TAILNET:-0} == 1 ]]; then tsock="$FRONTDOOR_TAILNET_SOCKET" ssock="$FRONTDOOR_SERVER_SOCKET"; fi
   "$FRONTDOOR_PYTHON" -I "$FRONTDOOR_LIB/frontdoor.py" "$cmd" --sites-dir "$SITES_DIR" --root "$SITES_ROOT" \
     --port "$FRONTDOOR_PORT" --public-port "$FRONTDOOR_PUBLIC_PORT" \
     --server-port "$SERVER_PORT" --server-public-port "$SERVER_PUBLIC_PORT" \
-    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --karten-socket "${FRONTDOOR_KARTEN_SOCKET:-}" --eingang-socket "${FRONTDOOR_EINGANG_SOCKET:-}" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --devices-public "${FRONTDOOR_DEVICES_PUBLIC:-0}" --files-max-mb "${FRONTDOOR_FILES_MAX_MB:-0}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" "$@"
+    --broker-socket "$FRONTDOOR_BROKER_SOCKET" --karten-socket "${FRONTDOOR_KARTEN_SOCKET:-}" --eingang-socket "${FRONTDOOR_EINGANG_SOCKET:-}" --broker-public "${FRONTDOOR_BROKER_PUBLIC:-1}" --devices-public "${FRONTDOOR_DEVICES_PUBLIC:-0}" --files-max-mb "${FRONTDOOR_FILES_MAX_MB:-0}" --entrance "${FRONTDOOR_ENTRANCE:-separate}" \
+    --tailnet-socket "$tsock" --server-socket "$ssock" "$@"
 }
 
 # nginx -t für eine Konfiguration; NGINX nie weitergeben (liest nginx als geerbte Sockets).
@@ -171,16 +216,36 @@ frontdoor_zone_label() {
 frontdoor_status() {
   local state json="${FRONTDOOR_DIR}/sites.json"
   state="$(systemctl is-active "$FRONTDOOR_UNIT" 2>/dev/null || true)"
-  if [[ $FRONTDOOR_ENTRANCE == shared ]]; then
+  if [[ $FRONTDOOR_ENTRANCE == shared && $FRONTDOOR_TAILNET == 1 ]]; then
+    printf 'Frontdoor: %s (ein Eingang am Unix-Socket, Zone aus Kopfzeilen von tailscaled)\n' "${state:-unbekannt}"
+  elif [[ $FRONTDOOR_ENTRANCE == shared ]]; then
     printf 'Frontdoor: %s (ein Eingang 127.0.0.1:%s, Zone aus Kopfzeilen)\n' "${state:-unbekannt}" "$FRONTDOOR_PORT"
+  elif [[ $FRONTDOOR_TAILNET == 1 ]]; then
+    printf 'Frontdoor: %s (Tailnet am Unix-Socket, öffentlich 127.0.0.1:%s)\n' "${state:-unbekannt}" "$FRONTDOOR_PUBLIC_PORT"
   else
     printf 'Frontdoor: %s (Tailnet 127.0.0.1:%s, öffentlich 127.0.0.1:%s)\n' "${state:-unbekannt}" \
       "$FRONTDOOR_PORT" "$FRONTDOOR_PUBLIC_PORT"
   fi
+  tailnet_door_status_line
   local name type zone
   printf '  %-18s %-9s %s\n' "/concierge/" "web-ui" "$(frontdoor_zone_label public)"
   [[ -r $json ]] || return 0
   while IFS=$'\t' read -r name type zone; do
     printf '  %-18s %-9s %s\n' "/$name/" "$type" "$(frontdoor_zone_label "$zone")"
   done < <(jq -r '.sites[]? | [.name, .type, .zone] | @tsv' "$json" 2>/dev/null || true)
+}
+
+# Eine Zeile für pocket-status (Spec 065): Schalter, aktive Konfiguration und ehrliche Grenze ohne H1.
+tailnet_door_status_line() {
+  local h1=""
+  [[ -e ${CONF_DIR:-/etc/pocket-concierge}/hardening/active ]] || h1=", ohne H1 nur Teilschutz (Rollen haben sudo)"
+  if [[ $FRONTDOOR_TAILNET == 1 && $FRONTDOOR_TAILNET_WANTED == 1 ]]; then
+    printf 'Tailnet-Tür: Unix-Socket, Tailnet-Identität lokal nicht nachahmbar%s\n' "$h1"
+  elif [[ $FRONTDOOR_TAILNET == 1 ]]; then
+    printf 'Tailnet-Tür: Unix-Socket, Schalter aber 0 (Rückweg mit sudo pocket-update)\n'
+  elif [[ $FRONTDOOR_TAILNET_WANTED == 1 ]]; then
+    printf 'Tailnet-Tür: Schalter 1, noch nicht eingerichtet (sudo pocket-update)\n'
+  else
+    printf 'Tailnet-Tür: Port 127.0.0.1:%s, lokal nachahmbar (POCKET_CONCIERGE_TAILNET_SOCKET=0)\n' "$FRONTDOOR_PORT"
+  fi
 }

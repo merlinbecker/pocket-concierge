@@ -14,6 +14,9 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 User=@USER@
+# Spec 065: Unix-Socket für die Frontdoor (/run/pocket-server/frontdoor.sock, nur mit Schalter)
+RuntimeDirectory=pocket-server
+RuntimeDirectoryMode=0755
 WorkingDirectory=@REPO_DIR@/server
 Environment=PDC_DATA=@USER_HOME@/.local/share/pocket-concierge/server
 Environment=PDC_AGENT=concierge
@@ -38,6 +41,8 @@ Environment=PDC_EINGANG_SOCKET=/run/pocket-eingang/rolle.sock
 Environment=PDC_FILES_DIR=@FILES_DIR@
 Environment=PDC_FILES_MAX_MB=@FILES_MAX_MB@
 EnvironmentFile=-/etc/pocket-concierge/eingang-mode.env
+# Tailnet-Tür (Spec 065): PDC_FRONTDOOR_SOCKET bzw. *_WEB_PEER, nur mit POCKET_CONCIERGE_TAILNET_SOCKET=1 gefüllt
+EnvironmentFile=-/etc/pocket-concierge/tailnet-tuer.env
 ExecStart=@REPO_DIR@/server/.venv/bin/python serve.py
 Restart=always
 RestartSec=10

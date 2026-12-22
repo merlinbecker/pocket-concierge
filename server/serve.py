@@ -5,12 +5,24 @@
 Privat: dahinter `tailscale serve` (Tailnet). Öffentlich: dahinter `tailscale funnel`; main.py erkennt
 diesen Eingang am lokalen Port des Sockets und lässt dort nur die Web-UI zu. Ohne PDC_PUBLIC_PORT
 gibt es keinen öffentlichen Socket. proxy_headers ist aus: main.py wertet X-Forwarded-For selbst aus.
+
+Tailnet-Tür (Spec 065): Mit PDC_FRONTDOOR_SOCKET lauscht der Server zusätzlich an einem Unix-Socket nur für die
+Frontdoor. Dort nimmt er nur Verbindungen der Identität PDC_FRONTDOOR_PEER an (SO_PEERCRED und cgroup, Standard
+``dienst:pocket-frontdoor``) und markiert die Anfrage im Scope (``pdc_frontdoor``); main.py glaubt die
+Tailscale-Identität dann nur noch dort, nie mehr über TCP.
 """
+import logging
 import os
 import socket
 import sys
 
 import uvicorn
+from uvicorn.protocols.http.h11_impl import H11Protocol
+
+import peer
+
+log = logging.getLogger("pdc")
+FRONTDOOR_PEER = "dienst:pocket-frontdoor"
 
 
 def bind(host: str, port: int) -> socket.socket:
@@ -20,6 +32,47 @@ def bind(host: str, port: int) -> socket.socket:
     sock.bind((host, port))
     sock.set_inheritable(True)
     return sock
+
+
+def bind_unix(path: str) -> socket.socket:
+    """Unix-Socket für die Frontdoor (Spec 065). Modus 0666: Wer verbinden darf, entscheidet die Identität."""
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.bind(path)
+    os.chmod(path, 0o666)
+    sock.set_inheritable(True)
+    return sock
+
+
+def frontdoor_protocol(allowed: str, identify=peer.from_socket):
+    """HTTP-Protokoll: Verbindungen am Unix-Socket nur von <allowed>, dann Scope ``pdc_frontdoor``; TCP unverändert."""
+
+    class FromFrontdoor(H11Protocol):
+        def connection_made(self, transport):
+            super().connection_made(transport)
+            sock = transport.get_extra_info("socket")
+            if sock is None or sock.family != socket.AF_UNIX:
+                return
+            try:
+                who = identify(sock).identity
+            except Exception:  # noqa: BLE001
+                who = "unbekannt"
+            if who != allowed:
+                log.warning("Socket der Frontdoor: Verbindung von %s abgewiesen (nur %s)", who, allowed)
+                transport.close()
+                return
+            inner = self.app
+
+            async def app(scope, receive, send):
+                scope["pdc_frontdoor"] = True
+                return await inner(scope, receive, send)
+
+            self.app = app
+
+    return FromFrontdoor
 
 
 def main() -> int:
@@ -32,8 +85,17 @@ def main() -> int:
     if public == port:
         print("PDC_PUBLIC_PORT darf nicht gleich PDC_PORT sein.", file=sys.stderr)
         return 1
+    fd_socket = os.environ.get("PDC_FRONTDOOR_SOCKET", "").strip()
+    if fd_socket and not fd_socket.startswith("/"):
+        print("PDC_FRONTDOOR_SOCKET muss ein absoluter Pfad sein (Spec 065).", file=sys.stderr)
+        return 1
     sockets = [bind(host, port)] + ([bind(host, public)] if public else [])
-    config = uvicorn.Config("main:app", proxy_headers=False, access_log=False, server_header=False)
+    extra = {}
+    if fd_socket:
+        os.makedirs(os.path.dirname(fd_socket), exist_ok=True)
+        sockets.append(bind_unix(fd_socket))
+        extra["http"] = frontdoor_protocol(os.environ.get("PDC_FRONTDOOR_PEER", "").strip() or FRONTDOOR_PEER)
+    config = uvicorn.Config("main:app", proxy_headers=False, access_log=False, server_header=False, **extra)
     uvicorn.Server(config).run(sockets=sockets)
     return 0
 

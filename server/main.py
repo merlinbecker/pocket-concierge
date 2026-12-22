@@ -64,6 +64,9 @@ CONCIERGE_ROLE = "concierge"
 DEVICE = os.environ.get("PDC_DEVICE_NAME", "web")
 WORKER = os.environ.get("PDC_WORKER", "1") == "1"
 PUBLIC_PORT = int(os.environ.get("PDC_PUBLIC_PORT") or 0)
+# Tailnet-Tür (Spec 065): gesetzt → Tailscale-Identität gilt nur für Anfragen über den Unix-Socket der Frontdoor
+# (serve.py prüft dort die Identität der Gegenseite und setzt scope["pdc_frontdoor"]); über TCP nie.
+FRONTDOOR_SOCKET = os.environ.get("PDC_FRONTDOOR_SOCKET", "").strip()
 WEB_DIR = Path(__file__).with_name("web")
 # Kartenverteiler (Spec 023): Weiche für Geräte. parallel (Standard) = PDC_TOKEN und ungekoppelte Browser wie bisher,
 # nur Geräteschlüssel pkd_… und gekoppelte Browser gehen an den Kartenverteiler; karten = alles dorthin.
@@ -265,7 +268,10 @@ def legacy_target(path: str) -> str | None:
 
 
 def entrance_of(scope, headers: dict[bytes, bytes]) -> str:
-    """public | tailnet | local | unknown. Öffentlich entscheidet der lokale Socket-Port, nicht der Client."""
+    """public | tailnet | local | unknown. Öffentlich entscheidet der lokale Socket-Port, nicht der Client.
+
+    Mit PDC_FRONTDOOR_SOCKET (Spec 065) ist Tailnet nur, was über den Socket der Frontdoor kommt; dieselben
+    Kopfzeilen über TCP 127.0.0.1 ergeben „unknown“ (403)."""
     port = (scope.get("server") or ("", 0))[1]
     if PUBLIC_PORT and port == PUBLIC_PORT:
         return "public"
@@ -273,8 +279,13 @@ def entrance_of(scope, headers: dict[bytes, bytes]) -> str:
         return "public"
     if headers.get(b"x-pdc-zone", b"").strip().lower() == b"public":   # Frontdoor (Spec 011): im Zweifel öffentlich
         return "public"
+    via_frontdoor = scope.get("pdc_frontdoor") is True
     if b"tailscale-user-login" in headers:
+        if FRONTDOOR_SOCKET and not via_frontdoor:   # Spec 065: lokal nachgeahmte Identität
+            return "unknown"
         return "tailnet"
+    if via_frontdoor:
+        return "unknown"
     client = (scope.get("client") or ("", 0))[0]
     proxied = any(h in headers for h in TS_HEADERS + FORWARD_HEADERS)
     if client in LOCAL_HOSTS and not proxied:

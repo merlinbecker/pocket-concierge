@@ -647,3 +647,89 @@ def test_files_shared_entry_lets_large_body_through(tmp_path, home):
     entry = conf[conf.index("# Gemeinsamer Eingang"):conf.index("# Zone tailnet")]
     assert "client_max_body_size 150m;" in entry and "proxy_request_buffering off;" in entry
     assert conf.count("location = /concierge/dateien/api/hochladen") == 2
+
+
+# ---------- Tailnet-Tür am Unix-Socket (Spec 065) ----------
+
+TSOCK = "/run/pocket-frontdoor/tailscale.sock"
+SSOCK = "/run/pocket-server/frontdoor.sock"
+
+
+def test_tailnet_socket_off_by_default(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d)) == 0
+    conf = conf_of(tmp_path)
+    assert fd.SOCKET_MARK not in conf and "listen 127.0.0.1:8080;" in conf
+    assert fd.SERVER_UPSTREAM not in conf and "proxy_pass http://127.0.0.1:8000;" in conf
+    tailnet, public = blocks(conf)
+    assert "set $pdc_host $http_host;" in tailnet and "x_forwarded_host" not in conf
+
+
+def test_tailnet_socket_separate(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--tailnet-socket", TSOCK, "--server-socket", SSOCK,
+                               "--broker-socket", "/run/b/web.sock")) == 0
+    conf = conf_of(tmp_path)
+    assert conf.splitlines()[0] == fd.SOCKET_MARK
+    tailnet, public = blocks(conf)
+    # Tailnet nur am Socket, kein TCP-Port 8080 mehr; öffentlicher Eingang bleibt an 8081
+    assert f"listen unix:{TSOCK};" in tailnet and "127.0.0.1:8080" not in conf
+    assert "listen 127.0.0.1:8081;" in public
+    # Host aus X-Forwarded-Host (tailscaled schickt an Unix-Ziele Host: localhost), Funnel nie als Tailnet
+    assert "if ($http_x_forwarded_host) { set $pdc_host $http_x_forwarded_host; }" in tailnet
+    assert "if ($http_tailscale_funnel_request) { return 404; }" in tailnet
+    assert "proxy_set_header Host $pdc_host;" in tailnet
+    # pocket-server: Tailnet über den Unix-Socket, öffentlich weiter über TCP 8001
+    assert f"upstream {fd.SERVER_UPSTREAM} {{ server unix:{SSOCK}; keepalive 8; }}" in conf
+    assert f"proxy_pass http://{fd.SERVER_UPSTREAM}/auth/check;" in tailnet
+    assert f"proxy_pass http://{fd.SERVER_UPSTREAM};" in tailnet and "127.0.0.1:8000" not in conf
+    assert "proxy_pass http://127.0.0.1:8001;" in public and fd.SERVER_UPSTREAM not in public
+    # öffentlich: alle Tailscale-Kopfzeilen leer, auch App-Capabilities
+    for h in fd.TS_HEADERS:
+        assert f'proxy_set_header {h} "";' in public
+    assert "x_forwarded_host" not in public
+
+
+def test_tailnet_socket_shared(tmp_path, home):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--entrance", "shared", "--tailnet-socket", TSOCK,
+                               "--server-socket", SSOCK)) == 0
+    conf = conf_of(tmp_path)
+    lines = conf.splitlines()
+    assert fd.SOCKET_MARK in lines[:2] and fd.SHARED_MARK in lines[:2]
+    entry = conf[conf.index("# Gemeinsamer Eingang"):conf.index("# Zone tailnet")]
+    tailnet, public = blocks(conf)
+    assert f"listen unix:{TSOCK};" in entry and "listen 127.0.0.1" not in conf
+    assert "if ($http_x_forwarded_host) { set $pdc_host $http_x_forwarded_host; }" in entry
+    assert "proxy_set_header Host $pdc_host;" in entry
+    assert '"~^\\|.+" tailnet;' in entry and "default public;" in entry   # Funnel-Kennung → öffentlich, wie bisher
+    assert f"proxy_pass http://{fd.SERVER_UPSTREAM};" in tailnet and "proxy_pass http://127.0.0.1:8001;" in public
+
+
+@pytest.mark.parametrize("bad", ["relativ.sock", "/run/x y.sock", "/run/x;y"])
+def test_tailnet_socket_path_checked(tmp_path, home, bad):
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    assert fd.main(render_args(tmp_path, home, d, "--tailnet-socket", bad)) == 1
+    assert fd.main(render_args(tmp_path, home, d, "--server-socket", bad)) == 1
+
+
+@pytest.mark.parametrize("entrance", ["separate", "shared"])
+def test_tailnet_socket_nginx_accepts_config(tmp_path, home, entrance):
+    import tempfile
+    nginx = os.environ.get("FRONTDOOR_NGINX") or shutil.which("nginx")
+    if not nginx:
+        pytest.skip("nginx fehlt")
+    mime = os.environ.get("MIME_TYPES", "/etc/nginx/mime.types")
+    d = site(tmp_path, "app", static("app", home / "rolle/app/dist"))
+    rt = tempfile.mkdtemp(prefix="fd-")
+    args = render_args(tmp_path, home, d, "--mime-types", mime, "--entrance", entrance, "--files-max-mb", "200",
+                       "--tailnet-socket", f"{rt}/tailscale.sock", "--server-socket", f"{rt}/server.sock",
+                       "--broker-socket", "/run/pocket-broker/web.sock", "--karten-socket", "/run/k/web.sock",
+                       "--eingang-socket", "/run/e/web.sock")
+    args[args.index("--runtime-dir") + 1] = rt
+    assert fd.main(args) == 0
+    env = {k: v for k, v in os.environ.items() if k != "NGINX"}
+    r = subprocess.run([nginx, "-e", "stderr", "-t", "-c", str(tmp_path / "out" / "nginx.conf")],
+                       capture_output=True, text=True, env=env)
+    shutil.rmtree(rt, ignore_errors=True)
+    assert r.returncode == 0, r.stderr
