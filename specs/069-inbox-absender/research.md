@@ -41,7 +41,7 @@ Der Entwurf sah vor, ein abweichendes `--from` abzulehnen. Das schützt nicht (d
 
 ## 7. Wohin mit dem Ergebnis?
 
-Die Datei bleibt unverändert (sonst bräche die Unterschrift). Der Watcher prüft beim Wecken alle liegenden Aufträge und hängt bei unbezeugten einen Satz an die Weck-Nachricht. Die Schleifenbremse (Spec 068, noch nicht auf `main`) soll nur bezeugte Rollen als Absender zählen; das folgt als eigener Schritt nach deren Merge, damit sich die Änderungen am Watcher nicht überlagern.
+Die Datei bleibt unverändert (sonst bräche die Unterschrift). Der Watcher prüft beim Wecken alle liegenden Aufträge und hängt bei unbezeugten einen Satz an die Weck-Nachricht. Die Schleifenbremse (Spec 068) zählt mit öffentlichem Schlüssel nur bezeugte Rollen als Absender; bezeugte Dienste bleiben frei, alles Unbezeugte bildet ein eigenes Paar `unbezeugt→<rolle>`, damit ein selbst eingetragenes `web` die Bremse nicht umgeht. Der Nutzer am Terminal fällt damit auch unter dieses Paar; zehn Weckvorgänge in 30 Minuten reichen dafür. Ohne Schlüssel bleibt die Bremse wie in Spec 068.
 
 ## 8. Schlüssel
 

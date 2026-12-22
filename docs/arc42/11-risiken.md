@@ -51,18 +51,18 @@ Die [Sicherheitsprüfung vom Dezember 2026](../sicherheitspruefung-2026-12.md) h
 
 | Risiko | Bewertung | Warum | Maßnahme |
 | --- | --- | --- | --- |
-| Eingeschleuste Anweisungen treffen auf volle Rechte (LLM01, LLM06) | hoch | Rollen lesen Mails, Notizen, Webseiten, Issues und Dateien; heute haben sie zugleich root und ein GitHub-Token | Spec 065, dann H1; GitHub über den Broker; Grundsatz „Inhalte sind Daten“ in den Vorlagen |
-| Absender von Aufträgen zwischen Rollen ist nicht bezeugt | mittel → niedrig mit H1 | Der Absender steht im Auftrag selbst; unter einer gemeinsamen Kennung kann jeder Prozess jeden Absender angeben | **Gebaut (Spec 069):** Der Broker bezeugt den Absender (Identität am Socket, Unterschrift), `pocket-inbox verify` und der Watcher machen unbezeugte Aufträge sichtbar. Ohne H1 nur Schutz gegen Versehen und Injektion ohne root; Schleifenbremse und Vorlagen werten die Bezeugung als Nächstes aus |
+| Eingeschleuste Anweisungen treffen auf volle Rechte (LLM01, LLM06) | hoch | Rollen lesen Mails, Notizen, Webseiten, Issues und Dateien; heute haben sie zugleich root und ein GitHub-Token | Spec 065, dann H1; GitHub über den Broker. Grundsatz „Inhalte sind Daten“ steht seit Spec 067 in allen Vorlagen (gilt für neue Rollen; bestehende übernehmen ihn nach Okay des Nutzers, `docs/rollen.md`) |
+| Absender von Aufträgen zwischen Rollen ist nicht bezeugt | mittel → niedrig mit H1 | Der Absender steht im Auftrag selbst; unter einer gemeinsamen Kennung kann jeder Prozess jeden Absender angeben | **Gebaut (Spec 069):** Der Broker bezeugt den Absender (Identität am Socket, Unterschrift), `pocket-inbox verify`, der Watcher beim Wecken, die Schleifenbremse und die Vorlagen werten sie aus; Unbezeugtes gilt als fremder Inhalt. Ohne H1 nur Schutz gegen Versehen und Injektion ohne root |
 | Das Claude-Konto ist ein Weg hinein | mittel | Über Remote Control steuert es die Rollen und damit heute eine Shell mit root | Hardware-Schlüssel für das Konto; H1 begrenzt den Schaden |
 | Was auf `main` landet, läuft beim nächsten Update als root | mittel | Schreiben dürfen der Eigentümer und jede Rolle mit dem Token; mit H1 kommen Änderungen an der Web-Oberfläche ohne Freigabe auf den Server und laufen im Browser des Eigentümers | Regelsatz für `main`; Schreiben auf `main` nur mit Freigabe im Broker; Web-Oberfläche ist seit Spec 065 nicht mehr in der Positivliste; CSP folgt |
 | Volle Claude-Anmeldung und Gesprächsverläufe aller Rollen unter einer Kennung (LLM02) | mittel | Jede Rolle kann Anmeldung und Verläufe jeder anderen lesen, also alles, was eine andere Rolle je gelesen hat | eigene Kennungen je Rolle (später) |
 | Gedächtnis hält eine eingeschleuste Anweisung fest (LLM04) | mittel | Regeln und Notizen einer Rolle sind Dateien, die die Rolle selbst schreibt | Änderungen an Regeln und Gedächtnis in der Nachtwartung zusammenfassen |
-| Schleife zwischen zwei Rollen verbraucht die Quota (LLM10) | mittel (Vermutung) | Antworten wecken die andere Rolle; gebremst wird nur durch die Quota | Bremse je Rollenpaar im Watcher, Warnung in `pocket-status` |
+| Schleife zwischen zwei Rollen verbraucht die Quota (LLM10) | gering (seit Spec 068) | Antworten wecken die andere Rolle; bis Spec 068 bremste nur die Quota | gebaut (Spec 068): Schleifenbremse je Rollenpaar im Watcher (Standard 10 Weckvorgänge in 30 Minuten), Hinweis an den Concierge, Anzeige in `pocket-status`; wirkt nach `pocket-update` |
 | Lieferkette ohne Prüfung (A03, LLM03) | mittel | offene Versionen, kein Lock, keine Meldung über bekannte Lücken, Actions nur über Tags | ruff `S`/`BLE`, pip-audit, gitleaks, Dependabot, feste Versionen |
 | SSH nur durch die Firewall abgeschirmt (A02) | mittel | Der Dienst lauscht auf allen Schnittstellen; ohne Firewall wäre er im Internet | Spec 064 |
 | Keine strenge Content-Security-Policy (A02, LLM05) | mittel | Seiten der Rollen teilen die Herkunft mit Web-UI und Broker | CSP je Bereich, später eigene Subdomains |
 
-**Technische Schuld aus der Prüfung:** Der Grundsatz „Inhalte sind Daten“ steht nicht in den Vorlagen der Rollen, sondern nur bei Triage und Broker-Hinweisen; die vier kleinen CI-Werkzeuge aus dem Review fehlen noch.
+**Technische Schuld aus der Prüfung:** Die vier kleinen CI-Werkzeuge aus dem Review fehlen noch. Der Grundsatz „Inhalte sind Daten“ steht seit Spec 067 in allen Vorlagen; bestehende Rollen haben ihn erst, wenn er dort übernommen ist.
 
 ## Technische Schulden
 

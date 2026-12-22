@@ -13,7 +13,7 @@ Der Rechte-Broker bekommt in der Rollen-API `POST /v1/inbox/attest`. `pocket-inb
 - IV. Host idempotent: Schlüssel einmal, danach nur Abgleich des öffentlichen Teils; shellcheck sauber. ✔
 - V. Testbar ohne echte Abhängigkeiten: Broker-Modul und `openssl` echt, Identität im Test vorgegeben, Attrappen für tmux; Tests nie gegen den echten Broker (`POCKET_INBOX_ATTEST_SOCKET`). ✔
 - VI. Sicher: Identität bezeugt der Kernel, privater Schlüssel nur unter der Broker-Kennung; keine neue Python-Abhängigkeit. ✔
-- VII. arc42 im selben PR: Kapitel 8 und 11. ✔
+- VII. arc42 im selben PR: Kapitel 5, 8, 11 und 14. ✔
 
 ## Entscheidungen
 
@@ -21,15 +21,15 @@ Der Rechte-Broker bekommt in der Rollen-API `POST /v1/inbox/attest`. `pocket-inb
 2. **Ed25519 über `openssl`** statt `cryptography`/PyNaCl (research.md, 3).
 3. **Markieren statt ablehnen** bei abweichendem `--from` (research.md, 6).
 4. **Dienste dürfen den Absender wählen**, Terminal und root gelten nicht als Rollen-Absender (research.md, 5).
-5. **Schleifenbremse und Vorlagen später**, weil Spec 067/068 noch nicht auf `main` sind (tasks.md).
+5. **Schleifenbremse und Vorlagen im selben PR**, nachdem Spec 067/068 während der Arbeit auf `main` kamen: Die Bremse glaubt nur bezeugten Absendern, Unbezeugtes ist ein eigenes Paar; ohne öffentlichen Schlüssel bleibt sie wie in Spec 068.
 
 ## Betroffene Dateien
 
-`broker/pocket_broker/attest.py` (neu), `config.py`, `core.py`, `roleapi.py`; `host/bin/pocket-inbox`, `host/bin/pocket-watch`, `host/lib/broker.sh`, `host/setup-host.sh`; Tests `broker/tests/test_attest.py`, `host/tests/test-inbox-attest.sh` (neu), `test-broker.sh`, `test-quota.sh`; CI `.github/workflows/host.yml`; Doku `docs/rollen.md`, `docs/anleitung-broker.md`, `specs/005-rechte-broker/contracts/role-api.md`, arc42 8 und 11, `specs/README.md`, `CLAUDE.md`, Devlog.
+`broker/pocket_broker/attest.py` (neu), `config.py`, `core.py`, `roleapi.py`; `host/bin/pocket-inbox`, `host/bin/pocket-watch`, `host/lib/broker.sh`, `host/setup-host.sh`; `host/templates/*/CLAUDE.md`; Tests `broker/tests/test_attest.py`, `host/tests/test-inbox-attest.sh` (neu), `test-broker.sh`, `test-quota.sh`, `test-schleifenbremse.sh`, `test_vorlagen.py`; CI `.github/workflows/host.yml`; Doku `docs/rollen.md`, `docs/anleitung-broker.md`, `specs/005-rechte-broker/contracts/role-api.md`, arc42 5, 8, 11 und 14, Spec 068 (Nachtrag), `specs/README.md`, `CLAUDE.md`, Devlog.
 
 ## Beim Einspielen (`sudo pocket-update`)
 
 - `setup_broker` erzeugt einmal `/var/lib/pocket-broker/inbox-attest.key` und schreibt `/etc/pocket-concierge/inbox-attest.pub`; danach startet es den Broker wie immer neu (neuer Endpunkt).
-- `pocket-inbox` und `pocket-watch` werden wie immer nach `/usr/local/bin` kopiert; der Watcher-Dienst startet neu.
+- `pocket-inbox` und `pocket-watch` sind wie immer per Symlink in `/usr/local/bin` sofort aktiv; der Watcher-Dienst startet neu.
 - Ab dann tragen neue Aufträge `attest:`. Liegende Aufträge sind unbezeugt; der Watcher nennt sie beim nächsten Wecken einmal.
 - Mit H1 braucht das Update eine Freigabe (`host/`, `broker/`).

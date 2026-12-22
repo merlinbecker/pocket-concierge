@@ -1,6 +1,6 @@
 # 5. Bausteinsicht
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-14.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 Pocket Concierge besteht aus einer Handvoll kleiner Dienste auf einem Server. Jeder hält genau einen Zustand und hat eine Verantwortung. Sie sprechen über lokale Sockets miteinander, an denen der Empfänger nachprüft, welcher Prozess anfragt. Der Kontext mit Nutzer, Geräten und fremden Diensten steht in [Kapitel 3](03-kontextabgrenzung.md).
 
@@ -208,7 +208,7 @@ Mit der Härtung H1 verlieren die Rollen das allgemeine root-Recht. Was dann noc
 
 ### Zeitgeber und Watcher
 
-systemd-Timer erledigen, was keine Intelligenz braucht: Erinnerungen zustellen, die Quota beobachten, nachts warten und aktualisieren. Der Watcher ist die einzige Stelle, die in die Sitzungen der Rollen tippt. Einen Timer, der den Concierge weckt, gibt es bewusst nicht.
+systemd-Timer erledigen, was keine Intelligenz braucht: Erinnerungen zustellen, die Quota beobachten, nachts warten und aktualisieren. Der Watcher ist die einzige Stelle, die in die Sitzungen der Rollen tippt; seine Schleifenbremse begrenzt, wie oft eine Rolle eine andere wecken kann (Spec 068), und glaubt dabei nur Absendern, die der Broker bezeugt hat (Spec 069). Einen Timer, der den Concierge weckt, gibt es bewusst nicht.
 
 ### Architektur-Seite
 

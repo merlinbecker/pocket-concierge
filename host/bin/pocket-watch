@@ -10,10 +10,15 @@
 #   Aufträge vom Gerät mit einer Karte. Ist die Pause vorbei, weckt er nacheinander: dringende Aufträge
 #   zuerst, dann unterbrochene und normale Rollen nach Alter; unterbrochene bekommen einen Anstoß zum
 #   Weitermachen. Ein neues Limit bricht die Reihe ab. Im Sparbetrieb nur dringende Aufträge.
+# - Schleifenbremse (Spec 068): Je Paar Absender→Empfänger zwischen zwei Rollen höchstens LOOP_MAX Weckvorgänge in
+#   LOOP_WINDOW Sekunden. Darüber bleiben Nachrichten in der Inbox liegen (nie verloren), die Zielrolle wird aber
+#   erst nach Ablauf des Fensters wieder geweckt. Einmal ein Hinweis ins Journal und an den Concierge. Aufträge,
+#   deren Absender keine andere Rolle ist (Nutzer, Geräte, Eingang, Kartenverteiler, Broker, System), bremst sie nie.
+#   Mit Schlüssel (Spec 069) zählen nur bezeugte Absender; Unbezeugtes bildet ein eigenes Paar "unbezeugt→<rolle>".
 # - Bezeugte Absender (Spec 069): Liegen Aufträge ohne bezeugten Absender in der Inbox (pocket-inbox verify), nennt
 #   die Weck-Nachricht ihre Zahl und bittet, sie wie fremde Inhalte zu behandeln.
 #
-# Einstellungen per Umgebung (/etc/pocket-concierge/watch.env und quota.env über die systemd-Unit).
+# Einstellungen per Umgebung (/etc/pocket-concierge/pocket-concierge.env, watch.env und quota.env über die Unit).
 # Für Tests: POCKET_WATCH_LIB=1 bindet nur die Funktionen ein.
 
 set -uo pipefail
@@ -26,6 +31,8 @@ TICK="${WATCH_TICK:-300}"                 # Takt für die Prüfung liegengeblieb
 CHECK_DELAY="${LIMIT_CHECK_DELAY:-45}"    # so lange nach dem Wecken auf eine Limit-Meldung warten
 WAKE_GAP="${POCKET_QUOTA_WAKE_GAP:-15}"   # nach der Prüfung zusätzlich warten, bevor die nächste Rolle anläuft
 QUOTA="${POCKET_QUOTA_CMD:-pocket-quota}"
+LOOP_MAX="${POCKET_LOOP_BRAKE_MAX:-10}"         # Weckvorgänge je Rollenpaar im Fenster (0 = Bremse aus)
+LOOP_WINDOW="${POCKET_LOOP_BRAKE_WINDOW:-1800}" # Fenster der Schleifenbremse in Sekunden
 INBOX_CMD="${POCKET_INBOX_CMD:-pocket-inbox}"
 MESSAGE="${NUDGE_MESSAGE:-Neue oder offene Aufträge in deiner Inbox (inbox/). Bitte nach Priorität abarbeiten und Rückmeldungen per pocket-inbox schicken.}"
 CONTINUE_MESSAGE="${CONTINUE_MESSAGE:-Das Limit ist zurückgesetzt. Bitte mach mit der unterbrochenen Aufgabe weiter und arbeite danach offene Aufträge in deiner Inbox (inbox/) nach Priorität ab.}"
@@ -34,7 +41,11 @@ CONTINUE_MESSAGE="${CONTINUE_MESSAGE:-Das Limit ist zurückgesetzt. Bitte mach m
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/pocket-concierge"
 PAUSE_FILE="$STATE/paused-until"
+BRAKE_LOG="$STATE/loop-brake"            # Zeilen "<epoch> <von> <an>": Weckvorgänge je Rollenpaar im Fenster
+BRAKE_ACTIVE="$STATE/loop-brake-active"  # Zeilen "<von> <an> <bis-epoch>": gebremste Paare (liest pocket-status)
 mkdir -p "$STATE"
+[[ $LOOP_MAX =~ ^[0-9]+$ ]] || LOOP_MAX=10
+[[ $LOOP_WINDOW =~ ^[1-9][0-9]*$ ]] || LOOP_WINDOW=1800
 
 log() { printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"; }
 now() { date +%s; }
@@ -108,6 +119,119 @@ send_wake() {
   return 0
 }
 
+# --- Schleifenbremse (Spec 068) ---------------------------------------------------------------------------
+
+# Absender aus dem Kopf eines Auftrags (nur der Block zwischen den ersten beiden ---).
+sender_of() {
+  awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^from:/ { sub(/^from:[ \t]*/, ""); print; exit }' "$1" 2>/dev/null
+}
+
+# Datei atomar ersetzen: Inhalt von stdin erst in eine temporäre Datei im selben Ordner, dann umbenennen.
+write_atomic() {
+  local tmp="$1.tmp.$$"
+  cat > "$tmp" && mv -f "$tmp" "$1"
+}
+
+# Prüft vor dem Wecken, ob die neuen Aufträge (seit dem letzten Wecken) nur von Rollenpaaren kommen, die ihr
+# Limit im Fenster erreicht haben. Rückgabe 0 = wecken (Paare zum Zählen in BRAKE_PAIRS), 1 = gebremst.
+brake_allows() {
+  local role="$1" since="${last_nudge[$1]:-0}" t f from free=0 p n over=0 under=0 until
+  local -A seen=()
+  BRAKE_PAIRS=()
+  ((LOOP_MAX > 0)) || return 0
+  local files=() verdict detail out rc
+  for f in "$(inbox_of "$role")"/*.md; do
+    [[ -f $f ]] || continue
+    (( $(stat -c %Y "$f" 2>/dev/null || echo 0) >= since )) || continue
+    files+=("$f")
+  done
+  rc=3
+  # Spec 069: Mit öffentlichem Schlüssel zählen nur bezeugte Absender. Bezeugte Rolle → ihr Paar, bezeugter Dienst
+  # → frei, alles Unbezeugte → eigenes Paar "unbezeugt" (ein gefälschtes "web" entgeht der Bremse nicht mehr).
+  if ((${#files[@]})); then
+    out="$("$INBOX_CMD" verify "${files[@]}" 2>/dev/null)"; rc=$?
+  fi
+  if ((rc == 0 || rc == 1)); then
+    while read -r verdict detail _; do
+      case $verdict in
+        bezeugt)
+          from="${detail#rolle:}"
+          if [[ $detail == rolle:* && $from != "$role" ]] && is_role "$from"; then seen[$from]=1; else free=1; fi ;;
+        unbezeugt) seen[unbezeugt]=1 ;;
+      esac
+    done <<< "$out"
+  else
+    for f in "${files[@]}"; do
+      from="$(sender_of "$f")"
+      if [[ -n $from && $from != "$role" ]] && is_role "$from"; then
+        seen[$from]=1
+      else
+        free=1
+      fi
+    done
+  fi
+  t="$(now)"
+  # alte Weckvorgänge aus dem Fenster entfernen
+  if [[ -f $BRAKE_LOG ]]; then
+    awk -v min=$(( t - LOOP_WINDOW )) '$1 ~ /^[0-9]+$/ && $1 > min' "$BRAKE_LOG" | write_atomic "$BRAKE_LOG"
+  fi
+  for p in "${!seen[@]}"; do
+    n="$(awk -v a="$p" -v b="$role" '$2 == a && $3 == b' "$BRAKE_LOG" 2>/dev/null | wc -l)"
+    if ((n >= LOOP_MAX)); then over=1; else under=1; BRAKE_PAIRS+=("$p"); fi
+  done
+  if ((free || under || !over)); then
+    return 0
+  fi
+  # Alle neuen Aufträge kommen von gebremsten Paaren: nicht wecken, je Paar einmal melden.
+  for p in "${!seen[@]}"; do
+    grep -q "^$p $role " "$BRAKE_ACTIVE" 2>/dev/null && continue
+    until="$(awk -v a="$p" -v b="$role" '$2 == a && $3 == b { if (m == "" || $1 < m) m = $1 } END { print m }' "$BRAKE_LOG")"
+    until=$(( ${until:-$t} + LOOP_WINDOW ))
+    { cat "$BRAKE_ACTIVE" 2>/dev/null; printf '%s %s %s\n' "$p" "$role" "$until"; } | write_atomic "$BRAKE_ACTIVE"
+    log "Schleifenbremse aktiv: $p→$role ($LOOP_MAX Weckvorgänge in $LOOP_WINDOW s); Aufträge bleiben in der Inbox, Wecken wieder ab $(date -d "@$until" '+%F %T')"
+    pocket-inbox --to concierge --from watch --kind inbox \
+      "Schleifenbremse aktiv: $p→$role hat in $LOOP_WINDOW s $LOOP_MAX Weckvorgänge ausgelöst. Aufträge von $p an $role bleiben in der Inbox, $role wird dafür erst ab $(date -d "@$until" '+%H:%M') wieder geweckt. Bitte prüfen, ob sich die beiden Rollen gegenseitig antworten." \
+      >/dev/null 2>&1 || log "Hinweis an den Concierge nicht zugestellt"
+  done
+  return 1
+}
+
+# Nach erfolgreichem Wecken: je gezähltem Paar einen Weckvorgang festhalten.
+brake_record() {
+  local role="$1" t p
+  ((${#BRAKE_PAIRS[@]})) || return 0
+  t="$(now)"
+  { cat "$BRAKE_LOG" 2>/dev/null; for p in "${BRAKE_PAIRS[@]}"; do printf '%s %s %s\n' "$t" "$p" "$role"; done; } \
+    | write_atomic "$BRAKE_LOG"
+}
+
+# Abgelaufene Bremsen lösen und die Zielrolle wecken, wenn noch Aufträge liegen.
+brake_release() {
+  local t from to until keep=() wake=() line r
+  [[ -s $BRAKE_ACTIVE ]] || return 0
+  t="$(now)"
+  while read -r from to until; do
+    [[ $until =~ ^[0-9]+$ ]] || continue
+    if ((until > t)); then
+      keep+=("$from $to $until")
+    else
+      log "Schleifenbremse gelöst: $from→$to"
+      wake+=("$to")
+    fi
+  done < "$BRAKE_ACTIVE"
+  ((${#wake[@]})) || return 0
+  for line in "${keep[@]}"; do printf '%s\n' "$line"; done | write_atomic "$BRAKE_ACTIVE"
+  for r in $(printf '%s\n' "${wake[@]}" | sort -u); do
+    is_role "$r" && pending "$r" && nudge "$r"
+  done
+  return 0
+}
+
+# Früheste Lösezeit einer aktiven Bremse (leer, wenn keine).
+brake_next() {
+  awk '$3 ~ /^[0-9]+$/ { if (m == "" || $3 < m) m = $3 } END { if (m != "") print m }' "$BRAKE_ACTIVE" 2>/dev/null
+}
+
 # Wecken im normalen Betrieb (neue Datei, Takt).
 nudge() {
   local role="$1" t msg="$MESSAGE" cont=() note=""; t="$(now)"
@@ -122,11 +246,16 @@ nudge() {
     log "$role: Sparbetrieb, nur dringende Aufträge werden geweckt"
     return
   fi
+  if ! brake_allows "$role"; then
+    log "$role: Schleifenbremse, nicht geweckt"
+    return
+  fi
   if "$QUOTA" is-interrupted "$role" 2>/dev/null; then
     msg="$CONTINUE_MESSAGE" cont=(--continued) note=" (Anstoß zum Weitermachen)"
   fi
   msg+="$(attest_note "$role")"
   send_wake "$role" "$msg" || return
+  brake_record "$role"
   "$QUOTA" woke "$role" "${cont[@]}" >/dev/null 2>&1
   log "$role: geweckt$note"
   check_limit "$role" "$WAKE_BEFORE" &
@@ -187,11 +316,11 @@ ack_paused() {
 # Wie lange inotifywait höchstens warten soll: bis zum Takt oder bis kurz nach dem Ende der Pause.
 wait_time() {
   local t="$TICK" until left
-  until="$(cat "$PAUSE_FILE" 2>/dev/null || echo 0)"
-  if [[ $until =~ ^[0-9]+$ ]]; then
+  for until in "$(cat "$PAUSE_FILE" 2>/dev/null || echo 0)" "$(brake_next)"; do
+    [[ $until =~ ^[0-9]+$ ]] || continue
     left=$(( until - $(now) + 1 ))
     (( left > 0 && left < t )) && t="$left"
-  fi
+  done
   printf '%s\n' "$t"
 }
 
@@ -207,6 +336,7 @@ step() {
     ack_paused
     return
   fi
+  brake_release
   if (( rc == 0 )) && [[ -n $role ]]; then
     pending "$role" && nudge "$role"
   else

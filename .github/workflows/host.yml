@@ -1,6 +1,6 @@
-# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, pocket-card,
+# Prüft die Host-Skripte: shellcheck und die Tests (Wartungsfenster, Erinnerungen, Quota, Schleifenbremse, pocket-card,
 # pocket-web-password, pocket-web-login, Funnel, pocket-site, Rechte-Broker, Ablage für Dateien, Härtung H1, Netzgrenze, Architektur-Seite) mit Attrappen; dazu mit pytest den Generator der Frontdoor
-# (Spec 011) und das Quota-Management (Spec 003), die erzeugte Konfiguration mit dem echten nginx -t und ein
+# (Spec 011), das Quota-Management (Spec 003) und die Vorlagen der Rollen (Spec 067), die erzeugte Konfiguration mit dem echten nginx -t und ein
 # Integrationstest mit nginx und pocket-server.
 # Läuft bei jeder Änderung unter host/ und lässt sich von Hand starten.
 
@@ -32,6 +32,8 @@ jobs:
         run: bash host/tests/test-remind.sh
       - name: Test Quota (Watcher, pocket-quota)
         run: bash host/tests/test-quota.sh
+      - name: Test Schleifenbremse (Spec 068, Watcher, pocket-status)
+        run: bash host/tests/test-schleifenbremse.sh
       - name: Test pocket-run (Spec 061, Claude-Anmeldung)
         run: bash host/tests/test-pocket-run.sh
       - name: Test pocket-card
