@@ -163,7 +163,7 @@ pm restart-idle fremd; check "restart-idle: unbekannte Rolle abgelehnt" "! grep 
 
 echo "## Claude-Anmeldung aus dem Broker (Spec 061)"
 export POCKET_CLAUDE_TOKEN_FILE="$WORK/claude-anmeldung.env"
-soon=$(( $(date +%s) + 2 * 86400 )); later=$(( $(date +%s) + 30 * 86400 ))
+soon=$(( $(date +%s) + 2 * 86400 )); later=$(( $(date +%s) + 30 * 86400 - 3600 ))  # 29 Tage 23 Std.: immer „noch 29 Tage“, auch wenn Status in derselben Sekunde läuft
 reset
 printf 'token\n' > "$state/auth-bauen"; printf 'login %s\n' "$later" > "$state/auth-concierge"
 pm restart-idle --anmeldung bauen concierge

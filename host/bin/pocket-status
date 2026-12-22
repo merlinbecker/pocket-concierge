@@ -92,6 +92,13 @@ if [[ $creds_end =~ ^[0-9]{10,14}$ ]]; then
   fi
 fi
 printf '\nWatcher: %s\n' "$(systemctl is-active pocket-watch.service 2>/dev/null)"
+# Spec 068: Schleifenbremse des Watchers (Zeilen "<von> <an> <bis>", nur Rollennamen und Zeiten)
+while read -r b_from b_to b_until; do
+  [[ $b_from =~ ^[a-z][a-z0-9-]{0,30}$ && $b_to =~ ^[a-z][a-z0-9-]{0,30}$ && $b_until =~ ^[0-9]+$ ]] || continue
+  (( b_until > $(date +%s) )) || continue
+  printf 'Schleifenbremse aktiv: %s→%s (Aufträge bleiben liegen, %s wird ab %s wieder geweckt)\n' \
+    "$b_from" "$b_to" "$b_to" "$(date -d "@$b_until" '+%F %T')"
+done < <(as_agent cat "$state_dir/loop-brake-active" 2>/dev/null)
 
 # POC-Server: Dienst und Zugang (/health liefert "access": "closed" bei leerer Allowlist)
 server_state="$(systemctl is-active pocket-server.service 2>/dev/null)"
