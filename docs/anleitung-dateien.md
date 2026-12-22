@@ -29,7 +29,7 @@ Die Reserve stellt `PDC_FILES_MIN_FREE_MB` in `server.env` ein (Standard 1024).
 
 1. Startseite → „Dateien“ (oder in der Web-UI Menü ☰ → „Dateien“).
 2. Ordner wählen (oben die Brotkrumen, Ordner antippen) oder mit „Neuer Ordner“ anlegen.
-3. „Dateien wählen“ antippen (am Handy öffnet sich die Dateiauswahl, mehrere gehen) oder Dateien auf die Fläche ziehen.
+3. „Hochladen“ oben rechts antippen (am Handy öffnet sich die Dateiauswahl, mehrere gehen) oder am PC Dateien auf die Liste ziehen.
 4. Jede Datei bekommt einen Balken. Am Ende steht „n von m Dateien abgelegt“.
 
 - Gibt es den Namen schon, heißt die neue Datei `name (2).pdf`. Überschrieben wird nie.
@@ -41,7 +41,7 @@ Die Reserve stellt `PDC_FILES_MIN_FREE_MB` in `server.env` ein (Standard 1024).
 ## 3. Herunterladen und löschen
 
 - Dateiname antippen: Der Browser lädt die Datei herunter. Abgebrochene Downloads großer Dateien kann der Browser fortsetzen (Teilabruf mit `Range`).
-- „Löschen“ fragt nach. Ordner lassen sich nur löschen, wenn sie leer sind.
+- Der Papierkorb rechts löscht und fragt vorher nach. Ordner lassen sich nur löschen, wenn sie leer sind.
 - Neueste zuerst; Ordner stehen oben.
 
 ## 4. Für Rollen
