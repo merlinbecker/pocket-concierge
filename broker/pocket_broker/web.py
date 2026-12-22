@@ -39,6 +39,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
 from .core import Broker, BrokerError
+from .store import AUDIT_AREAS
 
 log = logging.getLogger("pkb.web")
 
@@ -190,6 +191,7 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
                  "github.js": "text/javascript; charset=utf-8",
                  "mcp.js": "text/javascript; charset=utf-8",
                  "claude.js": "text/javascript; charset=utf-8",
+                 "nav.js": "text/javascript; charset=utf-8",
                  "style.css": "text/css; charset=utf-8"}
         if name not in files:
             return error("not_found", "unbekannt", 404)
@@ -218,9 +220,17 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
                     "flow": broker.claude.view()})
 
     @app.get(PREFIX + "/api/audit")
-    def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200):
+    def audit(actor: str = "", secret: str = "", event: str = "", limit: int = 200, before: int | None = None,
+              area: str = "", identity: str = ""):
+        """Protokoll, neueste zuerst. Spec 071 (nur lesen): ``before`` (ID) blättert, ``area`` und ``identity``
+        filtern, ``next_before`` ist der Cursor der nächsten Seite. Ohne die neuen Parameter wie bisher."""
+        if area and area != "betrieb" and area not in AUDIT_AREAS:
+            raise BrokerError("bad_request", "Bereich unbekannt")
+        limit = max(1, min(int(limit), 1000))
         ok_, msg = broker.store.verify_audit()
-        return ok(entries=broker.store.audit_entries(limit, actor, secret, event), chain_ok=ok_, chain=msg)
+        entries = broker.store.audit_entries(limit, actor, secret, event, before=before, area=area, identity=identity)
+        return ok(entries=entries, chain_ok=ok_, chain=msg,
+                  next_before=entries[-1]["id"] if len(entries) == limit else None)
 
     # ---------- GitHub-Konten der Webseite (Spec 017) ----------
 
@@ -444,6 +454,13 @@ def create_app(broker: Broker, now=time.time) -> FastAPI:
             gh.remove_repo(who(request), rid)
             return ok()
         return error("not_found", "unbekannt", 404)
+
+    @app.get(PREFIX + "/api/github/requests")
+    def github_requests(identity: str = "", before: int | None = None, limit: int = 50):
+        """Erledigte GitHub-Anfragen, neueste zuerst, seitenweise (Spec 071, nur lesen)."""
+        limit = max(1, min(int(limit), 200))
+        rows = broker.github.requests(identity=identity or None, limit=limit, before=before, closed_only=True)
+        return ok(requests=rows, next_before=rows[-1]["id"] if len(rows) == limit else None)
 
     @app.post(PREFIX + "/api/github/requests/{rid}/approve")
     def github_approve(rid: int, request: Request):

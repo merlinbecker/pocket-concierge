@@ -65,6 +65,16 @@ def clip(value, n: int) -> str:
     return text[:n]
 
 
+# Bereiche des Protokolls auf der Seite (Spec 071): Präfixe der Ereignisse; ``betrieb`` ist alles andere
+AUDIT_AREAS: dict[str, tuple[str, ...]] = {
+    "github": ("github*",),
+    "mcp": ("mcp-*",),
+    "claude": ("claude-*",),
+    "priv": ("priv-*",),
+    "geheimnisse": ("geheimnis-*", "anfrage*", "freigabe*", "nutzung", "ausgeliefert"),
+    "konten": ("webkonto-*",),
+}
+
 class Store:
     def __init__(self, path: Path, now=time.time):
         self.path = Path(path)
@@ -156,12 +166,31 @@ class Store:
                 raise
         return len(rows)
 
-    def audit_entries(self, limit: int = 200, actor: str = "", secret: str = "", event: str = "") -> list[dict]:
+    def audit_entries(self, limit: int = 200, actor: str = "", secret: str = "", event: str = "",
+                      before: int | None = None, area: str = "", identity: str = "") -> list[dict]:
+        """Neueste zuerst. ``before``: nur Einträge mit kleinerer ID (Seiten, Spec 071); ``area``: Bereich nach
+        dem Präfix des Ereignisses (``AUDIT_AREAS``, ``betrieb`` = alles andere); ``identity``: Akteur oder Ziel."""
         sql, args = "SELECT id, ts, actor, event, secret, target, result, size, detail FROM audit WHERE 1=1", []
         for col, val in (("actor", actor), ("secret", secret), ("event", event)):
             if val:
                 sql += f" AND {col} = ?"
                 args.append(val)
+        if identity:
+            sql += " AND (actor = ? OR target = ?)"
+            args += [identity, identity]
+        if area:
+            if area == "betrieb":
+                pats = [p for ps in AUDIT_AREAS.values() for p in ps]
+                sql += " AND NOT (" + " OR ".join("event GLOB ?" for _ in pats) + ")"
+            elif area in AUDIT_AREAS:
+                pats = list(AUDIT_AREAS[area])
+                sql += " AND (" + " OR ".join("event GLOB ?" for _ in pats) + ")"
+            else:
+                raise ValueError("Bereich unbekannt")
+            args += pats
+        if before is not None:
+            sql += " AND id < ?"
+            args.append(int(before))
         sql += " ORDER BY id DESC LIMIT ?"
         args.append(max(1, min(int(limit), 1000)))
         return self.q(sql, args)
