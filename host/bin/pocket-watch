@@ -53,6 +53,7 @@ log() { printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"; }
 now() { date +%s; }
 
 declare -A last_nudge=()
+declare -A seen_order=()   # neuester Auftrag beim letzten Wecken (ctime in ns, Spec 072)
 
 inbox_of() { printf '%s/roles/%s/inbox' "$HOME" "$1"; }
 is_role() { [[ " $ROLES " == *" $1 "* ]]; }
@@ -69,11 +70,12 @@ urgent() {
   return 1
 }
 
-# Zeit (Epoch), zu der der neueste Auftrag in die Inbox kam (ctime: zählt auch bei mv); leer ohne Aufträge.
+# Zeit in Nanosekunden, zu der der neueste Auftrag in die Inbox kam (ctime: zählt auch bei mv); leer ohne Aufträge.
 newest_order() {
   local f c max=""
   for f in "$(inbox_of "$1")"/*.md; do
-    c="$(stat -c %Z "$f" 2>/dev/null)" || continue
+    c="$(LC_ALL=C stat -c %.9Z "$f" 2>/dev/null)" || continue
+    c="${c/./}"
     if [[ -z $max ]] || ((c > max)); then max="$c"; fi
   done
   printf '%s\n' "$max"
@@ -82,7 +84,7 @@ newest_order() {
 # Liegt etwas in der Inbox, das seit dem letzten Wecken der Rolle dazugekommen ist?
 fresh() {
   local c; c="$(newest_order "$1")"
-  [[ -n $c ]] && ((c >= ${last_nudge[$1]:-0}))
+  [[ -n $c ]] && ((c > ${seen_order[$1]:-0}))
 }
 
 # Pause gilt? Liest dieselbe Datei wie pocket-remind; pocket-quota schreibt sie.
@@ -130,6 +132,8 @@ send_wake() {
     log "$role: keine laufende Sitzung"
     return 1
   fi
+  # vor dem Tippen merken: Was danach kommt, gilt als neu
+  seen_order[$role]="$(newest_order "$role")"
   WAKE_BEFORE="$(limit_lines "$role")"
   tmux -L "pocket-$role" send-keys -t "$role" -l "$msg"
   tmux -L "pocket-$role" send-keys -t "$role" Enter

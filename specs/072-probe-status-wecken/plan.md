@@ -17,7 +17,7 @@
 ## Entscheidungen
 
 1. **Dauerhaftes `inotifywait -m`** statt eines Aufrufs je Ereignis: Der Puffer hält, was während der Arbeit ankommt.
-2. **Inboxen ansehen statt Ereignisse zählen:** Neu ist, was laut `ctime` seit dem letzten Wecken kam (gilt auch bei `mv`). So schadet auch ein verlorenes Ereignis nur bis zum nächsten Takt.
+2. **Inboxen ansehen statt Ereignisse zählen:** Neu ist, was laut `ctime` (in Nanosekunden, gilt auch bei `mv`) jünger ist als der neueste Auftrag beim letzten Wecken. Sekunden reichten nicht: Ein Auftrag aus derselben Sekunde hätte doppelt geweckt. So schadet auch ein verlorenes Ereignis nur bis zum nächsten Takt.
 
 ## Betroffene Dateien
 
