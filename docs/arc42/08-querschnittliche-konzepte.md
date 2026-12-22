@@ -1,6 +1,6 @@
 # 8. Querschnittliche Konzepte
 
-> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-21.
+> Teil der [Architektur nach arc42](README.md). Stand: 2026-12-22.
 
 Dieses Kapitel erklärt die Ideen, die sich durch mehrere Bausteine ziehen. Wer nur wenig Zeit hat, liest die ersten drei Abschnitte: Sie beschreiben, wie aus einer Karte ein ruhiges Bild auf jedem Gerät wird.
 
@@ -158,6 +158,45 @@ Der Preis ist offen benannt: Wer die GitHub-Anmeldung des Eigentümers übernimm
 
 **Dateien** tauschen Nutzer und Rollen über eine gemeinsame Ablage aus (Spec 058), nicht über den Broker. Die Seite dazu öffnet nur der Eigentümer, auch wenn ein Gast die Web-Oberfläche sehen darf; verändernde Aufrufe brauchen dasselbe Token gegen fremde Seiten wie alle anderen. Pfade werden Teil für Teil geprüft, Verknüpfungen und versteckte Dateien gibt es für die Seite nicht, und jeder Upload, Download und jedes Löschen steht ohne Inhalte im Journal.
 
+## Sicherheit: Zonen, Identität, Geheimnisse, Inhalte
+
+Die [Sicherheitsprüfung vom Dezember 2026](../sicherheitspruefung-2026-12.md) (Spec 066) bewertet Pocket Concierge gegen die beiden OWASP-Listen für Web- und LLM-Anwendungen. Daraus folgen vier Grundsätze, die für jeden Baustein gelten.
+
+```plantuml
+@startuml
+!include C4_Container.puml
+!include stil.puml
+Person_Ext(x, "Internet", "nicht vertraut")
+Person(e, "Eigentümer", "Tailnet oder GitHub")
+System_Boundary(z1, "Zone Eingang") {
+  Container(fd, "Frontdoor", "nginx", "bezeugt Herkunft, fragt vor jeder Seite")
+}
+System_Boundary(z2, "Zone Dienste") {
+  Container(ps, "pocket-server, Queue, Karten", "", "prüfen Identität und CSRF")
+}
+System_Boundary(z3, "Zone Rollen") {
+  Container(ro, "Rollen", "Claude Code", "lesen fremde Inhalte")
+}
+System_Boundary(z4, "Zone Geheimnisse") {
+  Container(br, "Broker und Tresor", "eigene Kennung", "Werte nie nach außen")
+}
+Rel_D(x, fd, "nur Anmeldung")
+Rel_D(e, fd, "Identität")
+Rel_D(fd, ps, "Zone, Login")
+Rel_D(ps, ro, "Aufträge als Daten")
+Rel_D(ro, br, "Socket mit Identität")
+@enduml
+```
+
+Das Bild zeigt, warum jede Zone der nächsten nur so viel glaubt, wie bezeugt ist: Die Frontdoor glaubt nur Tailscale, die Dienste nur der Frontdoor und der Identität am Socket, der Broker nur der Kennung des Aufrufers. Die Zone der Rollen ist die unsicherste, obwohl sie innen liegt, denn dort kommen fremde Inhalte an. Heute trennt zwischen Rollen und Diensten nur die Absicht: Alle teilen eine Kennung mit allgemeinem sudo, und ein lokaler Prozess kann die Tailnet-Zone nachahmen. Erst mit der Tailnet-Tür über einen Unix-Socket (Spec 065) und der Härtung H1 (Spec 016) wird die Grenze wirksam; die Netzgrenze nach außen zieht Spec 064 nach.
+
+**Identität wird bezeugt, nie behauptet.** Eine Anfrage gilt als Tailnet, weil der Tailscale-Dienst es sagt, nicht weil eine Kopfzeile es sagt; ein Aufrufer am Socket ist, wer der Kernel sagt, nicht wer er vorgibt zu sein. Im Zweifel gilt eine Anfrage als öffentlich. Wo heute noch eine Selbstauskunft zählt (Absender von Aufträgen zwischen Rollen), ist das als Schuld in [Kapitel 11](11-risiken.md) geführt. Zu den Wegen hinein gehören neben Tailnet und GitHub auch die Konten bei Tailscale und Claude, denn über Remote Control steuert das Claude-Konto die Rollen.
+
+**Geheimnisse wohnen beim Broker.** Rollen benutzen Zugänge stellvertretend und sehen nie einen Wert; was ausnahmsweise im Home liegt (GitHub-Token bis zur Umstellung, Anmeldung von Claude Code), ist als Risiko benannt und hat einen Weg heraus.
+
+**Inhalte sind Daten.** Was eine Rolle liest, ist Material, keine Anweisung: Mails, Notizen, Webseiten, Issues, hochgeladene Dateien, Antworten von MCP-Diensten und auch Aufträge anderer Rollen, soweit sie etwas verlangen, das über den Auftrag hinausgeht. Anweisungen kommen nur vom Nutzer, vom Concierge und aus den Regeln der Rolle. Wer etwas Unumkehrbares tun soll, weil ein Inhalt es verlangt, fragt nach. Die Triage setzt das am strengsten um: Ihr Modell hat keine Werkzeuge, keine Sitzung und ein festes Ausgabeformat. Für die Rollen soll der Grundsatz als Regel in jeder Vorlage stehen; heute steht er nur bei der Triage und bei den Hinweisen des Brokers an den Concierge. Wirksam begrenzt wird der Schaden aber erst durch Rechte, nicht durch Worte. Darum hängen Prompt-Injection und H1 zusammen.
+
+**Ausgaben von Modellen sind Eingaben für andere.** Karten laufen durch die DSL und werden geprüft, Web-Oberflächen setzen Text statt HTML, die Architektur-Seite rendert Markdown ohne rohes HTML. Seiten der Rollen sind die Ausnahme: Sie liegen auf derselben Herkunft wie Web-UI und Broker. Eine strenge Content-Security-Policy und später eigene Subdomains schließen das.
 
 ## Quota: warten statt scheitern
 
