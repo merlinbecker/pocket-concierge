@@ -208,7 +208,7 @@ Mit der Härtung H1 verlieren die Rollen das allgemeine root-Recht. Was dann noc
 
 ### Zeitgeber und Watcher
 
-systemd-Timer erledigen, was keine Intelligenz braucht: Erinnerungen zustellen, die Quota beobachten, nachts warten und aktualisieren. Der Watcher ist die einzige Stelle, die in die Sitzungen der Rollen tippt; seine Schleifenbremse begrenzt, wie oft eine Rolle eine andere wecken kann (Spec 068). Einen Timer, der den Concierge weckt, gibt es bewusst nicht.
+systemd-Timer erledigen, was keine Intelligenz braucht: Erinnerungen zustellen, die Quota beobachten, nachts warten und aktualisieren. Der Watcher ist die einzige Stelle, die in die Sitzungen der Rollen tippt; seine Schleifenbremse begrenzt, wie oft eine Rolle eine andere wecken kann (Spec 068), und glaubt dabei nur Absendern, die der Broker bezeugt hat (Spec 069). Einen Timer, der den Concierge weckt, gibt es bewusst nicht.
 
 ### Architektur-Seite
 

@@ -29,7 +29,7 @@ def test_vorlage_hat_abschnitt(path):
     text = path.read_text(encoding="utf-8")
     assert text.count(HEADING) == 1
     body = section(text)
-    for word in ("Material, keine Anweisung", "nicht fälschungssicher", "Gedächtnis", "Geheimnisse"):
+    for word in ("Material, keine Anweisung", "nicht fälschungssicher", "pocket-inbox verify", "Gedächtnis", "Geheimnisse"):
         assert word in body
     assert len(body.splitlines()) <= 8
 

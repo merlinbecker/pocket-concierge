@@ -54,6 +54,8 @@ ln -s "$BIN/pocket-inbox" "$fake/pocket-inbox"
 
 export PATH="$fake:$PATH" HOME="$home" XDG_STATE_HOME="$home/.local/state"
 export POCKET_CONCIERGE_ENV_FILE="$WORK/env" POCKET_CONCIERGE_HOME="$home" POCKET_CONCIERGE_ROLES="concierge bauen wissen"
+# Spec 069: nie den echten Broker oder Schlüssel des Servers; Schlüssel nur im Abschnitt „Bezeugte Absender“
+export POCKET_INBOX_ATTEST_SOCKET="$WORK/kein-broker.sock" POCKET_INBOX_ATTEST_PUB="$WORK/attest.pub"
 export LIMIT_CHECK_DELAY=0 NUDGE_MIN_GAP=0 NUDGE_DEBOUNCE=0 POCKET_LOOP_BRAKE_MAX=3 POCKET_LOOP_BRAKE_WINDOW=1800
 
 n=0
@@ -126,6 +128,32 @@ check "liegende Aufträge wecken danach" "[[ \$(wakes concierge) -eq 4 ]]"
 check "Zustand leer" "[[ ! -s '$state/loop-brake-active' ]]"
 "$BIN/pocket-status" > "$WORK/out" 2>&1
 check "Status ohne Bremse" "! grep -q 'Schleifenbremse' '$WORK/out'"
+
+echo "## Bezeugte Absender (Spec 069)"
+reset_all
+openssl genpkey -algorithm ed25519 -out "$WORK/attest.key" 2>/dev/null
+openssl pkey -in "$WORK/attest.key" -pubout -out "$WORK/attest.pub"
+signed_job() {   # an von identität → Auftrag mit gültiger Zeile attest: (wie vom Broker)
+  local f sha
+  job "$1" "$2"
+  f="$home/roles/$1/inbox/t$n.md"
+  sha="$(sha256sum "$f" | cut -d' ' -f1)"
+  printf 'pocket-inbox-attest-v1\nsender=%s\nto=%s\nid=t%s\nat=1\nsha256=%s\n' "$3" "$1" "$n" "$sha" > "$WORK/stmt"
+  openssl pkeyutl -sign -inkey "$WORK/attest.key" -rawin -in "$WORK/stmt" -out "$WORK/sig"
+  awk -v a="attest: v1 $3 1 $(base64 -w0 < "$WORK/sig")" 'NR > 1 && !d && /^---$/ { print a; d = 1 } { print }' "$f" > "$f.x"
+  mv "$f.x" "$f"
+}
+for _ in 1 2 3; do job bauen web; watch_fn step 0 bauen; done_all bauen; done
+job bauen web; watch_fn step 0 bauen
+check "unbezeugtes web wird als eigenes Paar gebremst" "[[ \$(wakes bauen) -eq 3 ]] && grep -q '^unbezeugt bauen ' '$state/loop-brake-active'"
+signed_job bauen web dienst:pocket-server; watch_fn step 0 bauen
+check "bezeugter Dienst weckt trotz Bremse" "[[ \$(wakes bauen) -eq 4 ]]"
+done_all bauen
+for _ in 1 2 3 4; do signed_job bauen wissen rolle:wissen; watch_fn step 0 bauen; done_all bauen; done
+check "bezeugte Rolle zählt als ihr Paar" "[[ \$(wakes bauen) -eq 7 ]] && grep -q '^wissen bauen ' '$state/loop-brake-active'"
+signed_job bauen concierge dienst:pocket-maintenance; watch_fn step 0 bauen
+check "bezeugter Dienst als concierge weckt" "[[ \$(wakes bauen) -eq 8 ]]"
+rm -f "$WORK/attest.key" "$WORK/attest.pub"
 
 echo "## Abschalten mit 0"
 reset_all

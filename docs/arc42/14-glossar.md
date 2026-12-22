@@ -50,6 +50,7 @@
 | Rolle | Claude-Code-Sitzung mit eigenem Arbeitsverzeichnis, eigenen Regeln und eigener Inbox. |
 | Schalter | Einstellung, mit der der Nutzer etwas Gebautes einschaltet ([Anhang A](15-anhang.md#a-schalter-und-standardwerte)). |
 | Schattenbetrieb | Ein neuer Weg rechnet mit, ohne nach außen zu wirken. |
+| Bezeugter Absender | Vom Rechte-Broker unterschriebene Angabe, wer einen Inbox-Auftrag abgelegt hat (Zeile `attest:`, Spec 069); prüfen mit `pocket-inbox verify`. |
 | Schleifenbremse | Grenze des Watchers für Weckvorgänge je Rollenpaar im Zeitfenster (Spec 068); darüber bleiben Aufträge liegen, bis das Fenster abläuft. |
 | Seitenzone | Bewusst gesetzte Sichtbarkeit einer Seite: für alle angemeldeten Konten, nur für den Eigentümer oder nur im Tailnet. |
 | Spool | Ordner, in den der Broker Hinweise und auszuliefernde Dateien schreibt; ein root-Helfer stellt sie zu. |

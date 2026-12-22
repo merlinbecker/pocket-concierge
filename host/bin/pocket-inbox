@@ -6,8 +6,78 @@
 #
 # --kind: inbox (Standard), web (Standard bei --from web), nightly, remind, quota; für die Statistik (Spec 003).
 # Gibt den Pfad der neuen Auftragsdatei aus.
+#
+#   pocket-inbox verify <datei>…   prüft den bezeugten Absender (Spec 069), je Datei eine Zeile:
+#                                  "bezeugt <identität> <datei>" oder "unbezeugt <grund> <datei>"
+#                                  Exit 0: alle bezeugt, 1: mindestens eine nicht, 3: kein öffentlicher Schlüssel
+#
+# Spec 069: Den Absender bezeugt der Rechte-Broker. pocket-inbox schickt Empfänger, Kennung und SHA-256 der Datei an
+# den Rollen-Socket; der Broker erkennt den Aufrufer selbst (rolle:<name>, dienst:<unit>) und unterschreibt. Die
+# Zeile "attest:" steht zuletzt im Kopf. Ist der Broker nicht erreichbar, wird trotzdem zugestellt, nur unbezeugt.
+# POCKET_INBOX_ATTEST=0 schaltet das Bezeugen ab.
 
 set -euo pipefail
+
+ATTEST_SOCKET="${POCKET_INBOX_ATTEST_SOCKET:-/run/pocket-broker/role.sock}"
+ATTEST_PUB="${POCKET_INBOX_ATTEST_PUB:-/etc/pocket-concierge/inbox-attest.pub}"
+
+# Kopf ohne die Zeile "attest:" (nur im Block zwischen den ersten beiden ---); so wurde die Datei unterschrieben.
+strip_attest() {
+  awk 'NR == 1 { head = ($0 == "---") } NR > 1 && head && /^---$/ { head = 0 } head && /^attest: / { next } { print }' "$1"
+}
+
+# Erster Wert eines Feldes im Kopf.
+head_field() {
+  awk -v k="$2" 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit }
+    index($0, k ": ") == 1 { print substr($0, length(k) + 3); exit }' "$1"
+}
+
+# Prüft eine Datei. Gibt "bezeugt <identität>" bzw. "unbezeugt <grund>" aus.
+verify_one() {
+  local f="$1" line n ver sender at sig id to from sha dir owner rc
+  if [[ ! -f $f ]]; then echo "unbezeugt fehlt"; return 1; fi
+  n="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^attest: / { c++ } END { print c + 0 }' "$f")"
+  ((n > 0)) || { echo "unbezeugt ohne-attest"; return 1; }
+  ((n == 1)) || { echo "unbezeugt ungueltig"; return 1; }
+  line="$(head_field "$f" attest)"
+  read -r ver sender at sig _ <<< "$line"
+  if [[ $ver != v1 || ! $sender =~ ^[a-z]+(:[A-Za-z0-9_.@-]+)?$ || ! $at =~ ^[0-9]+$ || ! $sig =~ ^[A-Za-z0-9+/=]+$ ]]; then
+    echo "unbezeugt ungueltig"; return 1
+  fi
+  id="$(head_field "$f" id)" to="$(head_field "$f" to)" from="$(head_field "$f" from)"
+  sha="$(strip_attest "$f" | sha256sum | cut -d' ' -f1)"
+  dir="$(mktemp -d)"
+  printf 'pocket-inbox-attest-v1\nsender=%s\nto=%s\nid=%s\nat=%s\nsha256=%s\n' "$sender" "$to" "$id" "$at" "$sha" > "$dir/msg"
+  rc=1
+  if printf '%s' "$sig" | base64 -d > "$dir/sig" 2>/dev/null; then
+    openssl pkeyutl -verify -pubin -inkey "$ATTEST_PUB" -rawin -in "$dir/msg" -sigfile "$dir/sig" >/dev/null 2>&1 && rc=0
+  fi
+  rm -rf "$dir"
+  ((rc == 0)) || { echo "unbezeugt ungueltig"; return 1; }
+  # Liegt die Datei in einer Inbox (auch done/, parked/), muss sie an diese Rolle gerichtet sein.
+  owner="$(realpath -m "$f" | sed -n 's#^.*/roles/\([a-z][a-z0-9-]*\)/inbox/\(done/\|parked/\)\{0,1\}[^/]*$#\1#p')"
+  if [[ -n $owner && $owner != "$to" ]]; then echo "unbezeugt fremde-inbox"; return 1; fi
+  case $sender in
+    rolle:*)
+      if [[ ${sender#rolle:} != "$from" ]]; then echo "unbezeugt abweichend:$sender"; return 1; fi ;;
+    dienst:*) ;;
+    *) echo "unbezeugt sitzung:$sender"; return 1 ;;   # Terminal oder root: kein Rollen-Absender
+  esac
+  echo "bezeugt $sender"
+}
+
+verify_main() {
+  local f out all=0
+  (($#)) || { echo "pocket-inbox verify <datei>…" >&2; exit 2; }
+  [[ -r $ATTEST_PUB ]] || { echo "pocket-inbox verify: kein öffentlicher Schlüssel ($ATTEST_PUB)" >&2; exit 3; }
+  for f in "$@"; do
+    out="$(verify_one "$f")" || all=1
+    printf '%s %s\n' "$out" "$f"
+  done
+  exit "$all"
+}
+
+[[ ${1:-} == verify ]] && { shift; verify_main "$@"; }
 
 # Sperre gegen Live-Daten (Nachtrag Spec 039, 02.12.): ein Testlauf hatte über dieses Werkzeug eine Karte in den
 # echten Kartenverteiler gelegt. Unter pytest gibt es nur Attrappen, nie das echte Werkzeug.
@@ -67,5 +137,32 @@ tmp="$inbox/.$id.tmp"
   printf 'kind: %s\n' "$kind"
   printf -- '---\n\n%s\n' "$body"
 } > "$tmp"
+# Spec 069: Absender vom Broker bezeugen lassen; scheitert das, wird unbezeugt zugestellt (nie verlieren).
+attest_line() {
+  local sha req res line sender
+  [[ ${POCKET_INBOX_ATTEST:-1} != 0 && -S $ATTEST_SOCKET ]] || return 1
+  command -v jq >/dev/null && command -v curl >/dev/null || return 2
+  sha="$(sha256sum "$tmp" | cut -d' ' -f1)"
+  req="$(jq -cn --arg to "$to" --arg id "$id" --arg sha "$sha" '{to: $to, id: $id, sha256: $sha}')"
+  res="$(curl -fsS --max-time 5 --unix-socket "$ATTEST_SOCKET" -H 'Content-Type: application/json' \
+    --data "$req" http://broker/v1/inbox/attest 2>/dev/null)" || return 2
+  line="$(jq -r '.attest // empty' <<< "$res" 2>/dev/null)"
+  [[ $line =~ ^v1\ [a-z]+(:[A-Za-z0-9_.@-]+)?\ [0-9]+\ [A-Za-z0-9+/=]+$ ]] || return 2
+  sender="$(cut -d' ' -f2 <<< "$line")"
+  if [[ $sender == rolle:* && ${sender#rolle:} != "$from" ]]; then
+    echo "pocket-inbox: Warnung: --from $from, der Broker bezeugt $sender; der Auftrag gilt als nicht bezeugt" >&2
+  fi
+  printf '%s\n' "$line"
+}
+
+# Ohne Socket (Broker aus oder abgeschaltet) still unbezeugt; scheitert der Broker, mit Hinweis.
+arc=0
+line="$(attest_line)" || arc=$?
+if ((arc == 0)); then
+  # Zeile "attest:" zuletzt in den Kopf (vor das zweite ---)
+  awk -v a="attest: $line" 'NR > 1 && !done && /^---$/ { print a; done = 1 } { print }' "$tmp" > "$tmp.a" && mv "$tmp.a" "$tmp"
+elif ((arc == 2)); then
+  echo "pocket-inbox: Absender nicht bezeugt (Broker antwortet nicht), trotzdem zugestellt" >&2
+fi
 mv "$tmp" "$inbox/$id.md"
 echo "$inbox/$id.md"

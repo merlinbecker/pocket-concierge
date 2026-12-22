@@ -82,6 +82,11 @@ class Config:
         return self.data_dir / "git"
 
     @property
+    def attest_key(self) -> Path:
+        """Spec 069: privater Ed25519-Schlüssel zum Bezeugen von Inbox-Absendern (legt setup-host.sh an)."""
+        return self.data_dir / "inbox-attest.key"
+
+    @property
     def status_file(self) -> Path:
         return self.run_dir / "status.json"
 

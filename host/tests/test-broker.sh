@@ -342,6 +342,22 @@ check "Status: volle Anmeldung läuft bald ab" '[[ $st == *"Anmeldung (voll) lä
 check "Rollen-Unit: pocket-mcp einrichten vor dem Start, Fehler erlaubt" \
   'grep -qx "ExecStartPre=-/usr/local/bin/pocket-mcp einrichten --warte 5" "$REPO/host/systemd/pocket-role@.service"'
 
+# ---------- Spec 069: Schlüssel zum Bezeugen von Inbox-Absendern ----------
+BROKER_DATA="$W/attest-data" BROKER_ATTEST_PUB="$W/etc/inbox-attest.pub"
+broker_attest_key
+check "Bezeugen: privater Schlüssel 0600" '[[ $(stat -c %a "$BROKER_DATA/inbox-attest.key") == 600 ]]'
+check "Bezeugen: Datenordner 0700" '[[ $(stat -c %a "$BROKER_DATA") == 700 ]]'
+check "Bezeugen: öffentlicher Schlüssel 0644, passt zum privaten" \
+  '[[ $(stat -c %a "$BROKER_ATTEST_PUB") == 644 ]] && cmp -s <(openssl pkey -in "$BROKER_DATA/inbox-attest.key" -pubout) "$BROKER_ATTEST_PUB"'
+check "Bezeugen: kein privater Teil im öffentlichen" '! grep -q PRIVATE "$BROKER_ATTEST_PUB"'
+before="$(sha256sum "$BROKER_DATA/inbox-attest.key")"
+rm -f "$BROKER_ATTEST_PUB"
+broker_attest_key
+check "Bezeugen: zweiter Lauf behält den Schlüssel, stellt den öffentlichen wieder her" \
+  '[[ $(sha256sum "$BROKER_DATA/inbox-attest.key") == "$before" && -s $BROKER_ATTEST_PUB ]]'
+check "Bezeugen: setup_broker erzeugt den Schlüssel vor dem Start" \
+  'awk "/^setup_broker\\(\\)/,/^}/" "$REPO/host/lib/broker.sh" | grep -q "^  broker_attest_key"'
+
 # ---------- Ergebnis ----------
 if ((fails)); then
   [[ -r $W/warn.log ]] && { echo "--- Warnungen"; cat "$W/warn.log"; }

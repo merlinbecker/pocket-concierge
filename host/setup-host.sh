@@ -106,7 +106,8 @@ log "Pakete"
 export DEBIAN_FRONTEND=noninteractive
 missing=()
 # libopus0: pocket-server dekodiert Opus-Aufnahmen des Playdate per ctypes (Spec 049)
-for pkg in git tmux inotify-tools curl jq gh python3-venv libopus0; do
+# openssl: bezeugte Inbox-Absender (Spec 069, Ed25519 im Broker und in pocket-inbox verify)
+for pkg in git tmux inotify-tools curl jq gh python3-venv libopus0 openssl; do
   dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
 done
 if ((${#missing[@]})); then

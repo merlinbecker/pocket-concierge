@@ -116,6 +116,8 @@ class Broker:
         self.mcp = Gateway(self)            # Spec 059: MCP-Dienste Dritter
         from .claudelogin import ClaudeLogin
         self.claude = ClaudeLogin(self)     # Spec 061: Claude-Anmeldung der Rollen
+        from .attest import Attester
+        self.attest = Attester(cfg.attest_key, now=now)   # Spec 069: Absender von Inbox-Aufträgen bezeugen
         self.drop_passkeys()
 
     # ================= Hinweise und Auslieferung (Spool für root) =================

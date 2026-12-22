@@ -10,6 +10,7 @@ Unix-Socket `/run/pocket-broker/role.sock` (0666), HTTP/1.1, eine Anfrage je Ver
 | `GET /v1/list` | – | `{"identity", "secrets": [{name, kind, methods, paths, attributes: [Namen]}], "grants": [eigene aktive], "requests": [eigene, letzte 20]}`; Dienst-Zugänge erscheinen nicht |
 | `POST /v1/request` | JSON `{"secret", "purpose", "duration"}` | `{"id", "state": "offen", "updated"?}` |
 | `POST /v1/http` | Kopfzeilen `X-PKB-Secret`, `X-PKB-Method`, `X-PKB-Target` (`/pfad` relativ zur Basis-URL oder volle URL), `X-PKB-Headers` (JSON-Objekt); Body = Request-Body (≤ 20 MB) | Body = bereinigte Antwort (≤ 5 MB), Kopfzeilen `X-PKB-Status` (Status des Ziels), `X-PKB-Upstream-Headers` (JSON, bereinigt, ohne `Set-Cookie`), `X-PKB-Truncated` |
+| `POST /v1/inbox/attest` | JSON `{"to", "id", "sha256"}` (Spec 069); Absender bestimmt der Broker am Socket | `{"sender", "at", "attest": "v1 <identität> <at> <Signatur base64>"}`; ohne Schlüssel `unavailable` (503), über 120/min `rate_limited` |
 | `POST /v1/admin/lock` | nur uid 0 | `{"ok": true}` |
 | `POST /v1/admin/passkey-reset` | nur uid 0 | `{"ok": true, "removed": n}` |
 

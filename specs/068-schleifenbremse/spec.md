@@ -50,7 +50,7 @@ Läuft das Fenster ab, löst der Watcher die Bremse, schreibt das ins Journal un
 
 1. **Gezählt werden Weckvorgänge, nicht Nachrichten**, wie im Auftrag beschrieben; der Mindestabstand von 120 s bleibt davor. Mit beiden gilt: höchstens 10 Weckvorgänge je Paar in 30 Minuten.
 2. **„Vom Nutzer“ heißt: Absender ist keine andere Rolle.** Der Nutzer spricht direkt in einer Sitzung (kein Wecken nötig) oder über Web-UI und Geräte (`web`, Gerätename, `eingang`, `karten`). Ein Absender, der zugleich Name einer Rolle ist, gilt als Rolle.
-3. **Absender sind nicht bezeugt.** Wer einen falschen Absender einträgt, umgeht die Bremse; sie schützt gegen Versehen, nicht gegen Absicht (Risiko „Absender nicht bezeugt“ bleibt offen).
+3. **Absender sind nicht bezeugt.** Wer einen falschen Absender einträgt, umgeht die Bremse; sie schützt gegen Versehen, nicht gegen Absicht (Risiko „Absender nicht bezeugt“ bleibt offen). *Nachtrag Spec 069:* Mit dem öffentlichen Schlüssel zählt nur der vom Broker bezeugte Absender; Unbezeugtes bildet ein eigenes Paar `unbezeugt→<rolle>`.
 4. **Gemischte Weckvorgänge** (gebremstes Paar plus freier Auftrag) wecken; die Rolle sieht dann die ganze Inbox. Das gebremste Paar wird dabei nicht gezählt.
 5. Kein neues Werkzeug, keine neue Unit.
 
