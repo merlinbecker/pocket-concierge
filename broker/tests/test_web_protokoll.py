@@ -133,3 +133,16 @@ def test_role_socket_has_no_log(broker, target):
         path.unlink(missing_ok=True)
         os.rmdir(d)
 
+
+
+def test_page_has_views_and_no_inline_code(ui):
+    """Spec 071: eine Seite mit Ansichten, Router als eigene Datei, CSP unverändert (keine Inline-Skripte/-Stile)."""
+    import re
+    page = ui.get("/broker/")
+    assert page.status_code == 200 and "default-src 'self'" in page.headers["content-security-policy"]
+    html = page.text
+    assert 'data-routes="uebersicht"' in html and 'href="#/anfragen"' in html
+    assert not re.search(r"<script(?![^>]*\bsrc=)", html) and " style=" not in html and "<style" not in html
+    assert "http://" not in html.replace("http://localhost", "") and "https://" not in html.replace("https://dienst.example", "")
+    nav = ui.get("/broker/static/nav.js")
+    assert nav.status_code == 200 and nav.headers["content-type"].startswith("text/javascript")

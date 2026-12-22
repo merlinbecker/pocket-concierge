@@ -8,292 +8,486 @@
   <link rel="stylesheet" href="/broker/static/style.css">
 </head>
 <body>
-  <header>
-    <h1>Rechte-Broker</h1>
-    <a href="/" class="home">Startseite</a>
+  <!-- Spec 071: Ansichten über Hash-Adressen (#/…), Router in nav.js. Ids der Formulare und Tabellen wie bisher. -->
+  <header class="topbar">
+    <button id="nav-toggle" type="button" class="icon-btn" aria-controls="sider" aria-expanded="false" aria-label="Menü öffnen">
+      <span class="burger" aria-hidden="true"></span>
+    </button>
+    <a class="brand" href="#/uebersicht">Rechte-Broker</a>
+    <span class="top-tags">
+      <a id="top-vault" class="tag" href="#/tresor">Tresor …</a>
+      <a id="top-lock" class="tag tag-red" href="#/tresor" hidden>GESPERRT</a>
+      <span id="top-ro" class="tag tag-orange" hidden>nur ansehen</span>
+    </span>
+    <a id="top-open" class="open-btn" href="#/anfragen" aria-label="Offene Anfragen">
+      <span class="open-label">Offen</span> <span id="top-open-n" class="count zero">0</span>
+    </a>
   </header>
+  <div id="top" class="msgbar"><p id="msg" role="status" aria-live="polite"></p></div>
 
-  <div id="top">
-  <section id="statusbar" class="bar">
-    <span id="vault">Tresor: …</span>
-    <span id="lockstate"></span>
-    <span id="who"></span>
-    <button id="btn-lock" type="button" class="danger">Alles sperren</button>
-    <button id="btn-unlock" type="button" hidden>Sperre aufheben</button>
-  </section>
-  <p id="msg" role="status" aria-live="polite"></p>
+  <div class="layout">
+    <nav id="sider" class="sider" aria-label="Bereiche">
+      <ul class="menu">
+        <li><a href="#/uebersicht" data-nav="uebersicht">Übersicht</a></li>
+        <li><a href="#/anfragen" data-nav="anfragen">Anfragen <span id="nav-open-n" class="count zero">0</span></a></li>
+        <li class="menu-group">GitHub</li>
+        <li><a class="sub" href="#/github/repos" data-nav="github/repos">Repos je Rolle</a></li>
+        <li><a class="sub" href="#/github/regeln" data-nav="github/regeln">Regeln</a></li>
+        <li><a class="sub" href="#/github/token" data-nav="github/token">Token</a></li>
+        <li><a href="#/mcp" data-nav="mcp">MCP-Dienste</a></li>
+        <li><a href="#/claude" data-nav="claude">Claude-Anmeldung</a></li>
+        <li><a href="#/freigaben" data-nav="freigaben">Geheimnisse und Freigaben</a></li>
+        <li><a href="#/protokoll" data-nav="protokoll">Protokoll</a></li>
+        <li><a href="#/tresor" data-nav="tresor">Tresor und Zugang</a></li>
+        <li class="menu-sep"><a href="/" class="home">Startseite</a></li>
+      </ul>
+    </nav>
+    <div id="backdrop" class="backdrop" hidden></div>
+
+    <main id="main">
+      <!-- Einrichten und Entsperren stehen über jeder Ansicht, solange nötig -->
+      <section id="setup" class="card card-alert" hidden>
+        <h2 class="card-title">Einrichtung</h2>
+        <div id="setup-init" hidden>
+          <p>OpenBao ist noch nicht eingerichtet. Beim Einrichten entsteht <strong>ein</strong> Unseal-Schlüssel
+            (Shamir 1 von 1). Er wird genau einmal angezeigt und nirgends gespeichert.</p>
+          <button id="btn-init" type="button">OpenBao initialisieren</button>
+        </div>
+        <div id="init-key" hidden>
+          <p class="warn">Unseal-Schlüssel – jetzt im Passwortmanager speichern <em>und</em> auf Papier notieren.
+            Ohne ihn sind die Geheimnisse nach einem Neustart verloren. Er wird nie wieder angezeigt.</p>
+          <code id="init-key-value" class="key"></code>
+          <label>Zur Kontrolle noch einmal einfügen <input id="init-key-check" type="password" autocomplete="off"></label>
+          <button id="btn-init-done" type="button">Gesichert</button>
+        </div>
+      </section>
+
+      <section id="unseal" class="card card-alert" hidden>
+        <h2 class="card-title">Tresor entsperren</h2>
+        <p>Nach einem Neustart ist der Tresor versiegelt. Unseal-Schlüssel aus dem Passwortmanager einfügen.
+          Er geht unverändert an OpenBao und wird weder gespeichert noch protokolliert.</p>
+        <form id="form-unseal" class="form-inline" autocomplete="off">
+          <input id="unseal-key" type="password" autocomplete="off" spellcheck="false" aria-label="Unseal-Schlüssel">
+          <button type="submit">Entsperren</button>
+        </form>
+      </section>
+
+      <!-- ===================== Übersicht ===================== -->
+      <section class="view" data-routes="uebersicht" data-title="Übersicht">
+        <h1 class="page-title" tabindex="-1">Übersicht</h1>
+        <div id="ov-stats" class="stats"></div>
+        <div class="grid">
+          <div class="card">
+            <h2 class="card-title">Offene Anfragen</h2>
+            <div id="ov-open"></div>
+          </div>
+          <div class="card">
+            <h2 class="card-title">Tresor</h2>
+            <div id="ov-vault"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Warnungen und Abläufe</h2>
+          <ul id="ov-warn" class="list"></ul>
+        </div>
+      </section>
+
+      <!-- ===================== Anfragen ===================== -->
+      <section class="view" data-routes="anfragen" data-title="Anfragen">
+        <h1 class="page-title" tabindex="-1">Offene Anfragen</h1>
+        <p class="hint">Alles, was auf deine Entscheidung wartet. Der Zweck ist immer eine Angabe der Rolle.</p>
+        <p id="req-none" class="empty" hidden>Keine offenen Anfragen.</p>
+
+        <div id="req-mcp" class="card" hidden>
+          <h2 class="card-title">MCP-Dienste verbinden</h2>
+          <div id="mcp-proposals"></div>
+        </div>
+
+        <div id="priv" class="card" hidden>
+          <h2 class="card-title">Privilegierte Aktionen</h2>
+          <p class="hint">Rollen haben kein allgemeines sudo (Härtung H1). Freigeben geht nur im Tailnet.
+            Freigegeben wird genau der angezeigte Befehl (Hash); der Zweck ist eine Angabe der Rolle.</p>
+          <div id="priv-open"></div>
+        </div>
+
+        <div id="req-gh" class="card" hidden>
+          <h2 class="card-title">GitHub-Freigaben</h2>
+          <p class="hint">Einmalig, gebunden an genau diese Aktion, 60 Minuten gültig.</p>
+          <div id="gh-open"></div>
+        </div>
+
+        <div id="req-repos" class="card" hidden>
+          <h2 class="card-title">Repo-Anfragen von Rollen</h2>
+          <p class="hint">Eine Rolle möchte ein Repo nutzen. Regeln danach unter <a href="#/github/repos">GitHub → Repos je Rolle</a>.</p>
+          <div id="gh-repo-requests"></div>
+        </div>
+
+        <div id="req-secrets" class="card" hidden>
+          <h2 class="card-title">Geheimnisse</h2>
+          <table id="requests" class="table"><thead><tr><th>#</th><th>Von</th><th>Geheimnis</th><th>Zweck</th><th>Dauer</th><th></th></tr></thead><tbody></tbody></table>
+        </div>
+      </section>
+
+      <!-- ===================== GitHub: Repos je Rolle ===================== -->
+      <section class="view" data-routes="github/repos" data-title="GitHub: Repos je Rolle">
+        <h1 class="page-title" tabindex="-1">GitHub: Repos je Rolle</h1>
+        <p class="hint">Das PAT liegt nur hier im Broker. Rollen arbeiten mit <code>gh</code> und <code>git</code> wie gewohnt;
+          der Broker prüft Rolle, Repo und Aktion, setzt das Token ein und protokolliert. Kritisches braucht eine
+          einmalige Freigabe.</p>
+        <div id="gh-bulk-box" class="card">
+          <h2 class="card-title">Mehrere Repos auf einmal eintragen</h2>
+          <form id="form-gh-bulk" class="form" autocomplete="off">
+            <p class="hint">Trägt die angehakten Repos einzeln ein (keine Regel „alle Repos“: später angelegte Repos kommen
+              nicht von selbst dazu). Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt.</p>
+            <label>Für <input id="gh-bulk-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+            <div class="bulk-actions">
+              <button id="gh-bulk-load" type="button" class="secondary">Repos aus dem PAT laden</button>
+              <button id="gh-bulk-all" type="button" class="secondary" disabled>alle</button>
+              <button id="gh-bulk-none" type="button" class="secondary" disabled>keine</button>
+            </div>
+            <p id="gh-bulk-count" class="hint"></p>
+            <ul id="gh-bulk-list" class="bulk-list" hidden></ul>
+            <div class="form-row">
+              <label>Profil <select id="gh-bulk-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
+              <label>Default-Branch <select id="gh-bulk-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
+              <label>Workflow-Dateien <select id="gh-bulk-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
+            </div>
+            <button id="gh-bulk-submit" type="submit" disabled>Alle eintragen</button>
+            <ul id="gh-bulk-result" class="bulk-result"></ul>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Ein Repo eintragen</h2>
+          <form id="form-gh-repo" class="form" autocomplete="off">
+            <div class="form-row">
+              <label>Für <input id="gh-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+              <label>Repo <input id="gh-repo" list="gh-suggest" placeholder="owner/repo" required></label>
+            </div>
+            <datalist id="gh-suggest"></datalist>
+            <div class="form-row">
+              <label>Profil <select id="gh-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
+              <label>Default-Branch <select id="gh-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
+              <label>Workflow-Dateien <select id="gh-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
+            </div>
+            <div class="actions">
+              <button type="submit">Eintragen</button>
+              <button id="gh-suggest-load" type="button" class="secondary">Vorschläge aus dem PAT</button>
+            </div>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">Eingetragene Repos</h2>
+            <label class="inline-select">Rolle <select id="gh-repos-filter"><option value="">alle</option></select></label>
+          </div>
+          <table id="gh-repos" class="table"><thead><tr><th>Für</th><th>Repo</th><th>Zustand</th><th>Profil</th><th>Default-Branch</th><th>Workflow-Dateien</th><th></th></tr></thead><tbody></tbody></table>
+        </div>
+
+      </section>
+
+      <!-- ===================== GitHub: Regeln ===================== -->
+      <section class="view" data-routes="github/regeln" data-title="GitHub: Regeln">
+        <h1 class="page-title" tabindex="-1">GitHub: Regeln je Operation</h1>
+        <div class="alert alert-info">
+          <strong>Gilt für alle Rollen in allen ihren Repos.</strong> Ausgeschaltet fragt der Broker jedes Mal nach
+          deiner Freigabe. Eingeschaltet ist die Operation dauerhaft erlaubt, bis du den Schalter zurückstellst.
+          Push auf den Default-Branch und Workflow-Dateien regelst du je Repo unter
+          <a href="#/github/repos">Repos je Rolle</a>.
+        </div>
+        <div class="card">
+          <h2 class="card-title">Merge, Releases und Tags</h2>
+          <ul id="gh-rules-top" class="rule-list"></ul>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Weitere Operationen</h2>
+          <ul id="gh-rules" class="rule-list"></ul>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Immer fragen</h2>
+          <p class="hint">Diese Operationen brauchen immer eine Freigabe; das lässt sich nicht umstellen.</p>
+          <ul id="gh-rules-fixed" class="rule-list"></ul>
+        </div>
+      </section>
+
+      <!-- ===================== GitHub: Token ===================== -->
+      <section class="view" data-routes="github/token" data-title="GitHub: Token">
+        <h1 class="page-title" tabindex="-1">GitHub: Token</h1>
+        <div class="card">
+          <h2 class="card-title">Zustand</h2>
+          <p id="gh-status"></p>
+          <div id="gh-rotation" class="alert alert-warn" hidden></div>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Token eintragen oder ersetzen</h2>
+          <form id="form-gh-token" class="form" autocomplete="off">
+            <label>GitHub-PAT <input id="gh-token" type="password" autocomplete="new-password" spellcheck="false"></label>
+            <div class="actions">
+              <button type="submit">Speichern und prüfen</button>
+              <button id="gh-token-check" type="button" class="secondary">Prüfen</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===================== MCP-Dienste ===================== -->
+      <section id="mcp" class="view" data-routes="mcp" data-title="MCP-Dienste">
+        <h1 class="page-title" tabindex="-1">MCP-Dienste</h1>
+        <p class="hint">MCP-Dienste Dritter (z. B. Plaud) verbindet der Broker selbst. Die Anmeldung beim Dienst und die Tokens
+          bleiben im Broker; Rollen sehen nur die freigegebenen Werkzeuge über <code>pocket-mcp</code>. <code>login</code> und
+          <code>logout</code> sind für Rollen immer gesperrt, Ressourcen und Prompts ebenso. Neue Freigaben wirken nach dem
+          nächsten Start der Rolle.</p>
+        <p id="mcp-proposal-hint" class="alert alert-info" hidden>Es liegt eine offene Anfrage zum Verbinden vor: <a href="#/anfragen">zu den Anfragen</a>.</p>
+        <div class="card">
+          <h2 class="card-title">Dienste</h2>
+          <table id="mcp-services" class="table"><thead><tr><th>Name</th><th>Server</th><th>Zustand</th><th></th></tr></thead><tbody></tbody></table>
+          <details id="mcp-new" class="collapse">
+            <summary>MCP-Dienst verbinden</summary>
+            <form id="form-mcp" class="form" autocomplete="off">
+              <label>Vorlage <select id="mcp-template"><option value="">frei</option></select></label>
+              <label>Name <input id="mcp-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="dienst" required></label>
+              <label>Server-URL <input id="mcp-url" placeholder="https://dienst.example/mcp" required></label>
+              <button type="submit">Anlegen und beim Dienst anmelden</button>
+            </form>
+          </details>
+          <details id="mcp-manual" class="collapse">
+            <summary>Rückleitung klappt nicht?</summary>
+            <p class="hint">Der Broker registriert sich dann mit einer Rückruf-Adresse auf localhost. Nach der Anmeldung zeigt der
+              Browser eine Fehlerseite; die Adresse aus der Adresszeile hier einfügen.</p>
+            <form id="form-mcp-manual" class="form" autocomplete="off">
+              <label>Dienst <select id="mcp-manual-name"></select></label>
+              <button id="mcp-manual-start" type="button" class="secondary">Anmelde-Link erzeugen</button>
+              <p><a id="mcp-manual-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Beim Dienst anmelden (neues Fenster)</a></p>
+              <label>Rückruf-URL aus der Adresszeile <input id="mcp-manual-url" placeholder="http://localhost:…/callback?code=…&amp;state=…" spellcheck="false"></label>
+              <button type="submit">Code übernehmen</button>
+            </form>
+          </details>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Freigaben für Werkzeuge</h2>
+          <form id="form-mcp-grant" class="form" autocomplete="off">
+            <div class="form-row">
+              <label>Für <input id="mcp-grant-identity" list="identities" placeholder="rolle:name" required></label>
+              <label>Dienst <select id="mcp-grant-service"></select></label>
+            </div>
+            <div id="mcp-grant-tools" class="checks"></div>
+            <button id="mcp-grant-read" type="button" class="small">Vorbelegung „nur lesen“</button>
+            <label>Dauer <select id="mcp-grant-duration" class="duration"></select></label>
+            <button type="submit">Freigeben</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===================== Claude-Anmeldung ===================== -->
+      <section id="claude" class="view" data-routes="claude" data-title="Claude-Anmeldung">
+        <h1 class="page-title" tabindex="-1">Claude-Anmeldung</h1>
+        <div class="card">
+          <h2 class="card-title">Zustand</h2>
+          <p id="claude-full-status" class="hint">…</p>
+          <p id="claude-status" class="hint">…</p>
+          <p class="hint">Die Rollen starten mit diesem Token, wenn ihre eigene Anmeldung bei Claude abläuft; das Token gilt ein Jahr.
+            Es liegt im Tresor und als geschützte Kopie bei root, damit die Rollen auch nach einem Neustart des Servers starten.
+            Nach dem Eintragen starten die Rollen von selbst neu, sobald sie frei sind. Mit diesem Token gibt es kein Remote Control
+            (Grenze von Claude Code); das bleibt, solange die eigene Anmeldung der Rollen gilt.</p>
+        </div>
+        <div class="card">
+          <h2 class="card-title">Neu anmelden</h2>
+          <div id="claude-flow">
+            <div class="actions stack">
+              <button id="claude-start-voll" type="button">Claude neu anmelden (volle Anmeldung, mit Remote Control)</button>
+              <button id="claude-start" type="button" class="secondary">Claude neu anmelden (nur Token, ohne Remote Control)</button>
+            </div>
+            <p id="claude-full-hint" class="hint">Volle Anmeldung: wie <code>/login</code> im Terminal. Sie gilt etwa 30 Tage; danach
+              erinnert der Broker. root ersetzt damit die Anmeldung der Rollen-Kennung, die Rollen starten im Leerlauf neu und
+              behalten Remote Control. Der Broker selbst behält nur das Ablaufdatum.</p>
+            <div id="claude-step" hidden>
+              <p>1. <a id="claude-link" href="#" target="_blank" rel="noopener noreferrer">Bei claude.ai anmelden (neues Fenster)</a>
+                und den Zugriff erlauben.</p>
+              <form id="form-claude-code" class="form" autocomplete="off">
+                <label>2. Code von claude.ai hier einfügen <input id="claude-code" autocomplete="off" spellcheck="false" required></label>
+                <div class="actions">
+                  <button type="submit">Anmeldung abschließen</button>
+                  <button id="claude-cancel" type="button" class="secondary">Abbrechen</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <details id="claude-manual" class="collapse">
+            <summary>Token von Hand eintragen oder Datum ändern</summary>
+            <p class="hint">Token aus <code>claude setup-token</code> auf einem eigenen Rechner. Ohne Datum gilt heute plus 365 Tage.</p>
+            <form id="form-claude-token" class="form" autocomplete="off">
+              <label>Token <input id="claude-token" type="password" autocomplete="new-password" spellcheck="false"></label>
+              <label>Gültig bis <input id="claude-expires" type="date"></label>
+              <div class="actions">
+                <button type="submit">Speichern</button>
+                <button id="claude-expires-only" type="button" class="secondary">Nur Datum ändern</button>
+                <button id="claude-delete" type="button" class="danger">Löschen</button>
+              </div>
+            </form>
+          </details>
+        </div>
+      </section>
+
+      <!-- ===================== Geheimnisse und Freigaben ===================== -->
+      <section class="view" data-routes="freigaben" data-title="Geheimnisse und Freigaben">
+        <h1 class="page-title" tabindex="-1">Geheimnisse und Freigaben</h1>
+        <div class="card">
+          <h2 class="card-title">Aktive Freigaben</h2>
+          <table id="grants" class="table"><thead><tr><th>#</th><th>Für</th><th>Geheimnis</th><th>Art</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
+          <details class="collapse">
+            <summary>Freigabe direkt anlegen</summary>
+            <form id="form-grant" class="form">
+              <label>Für <input id="grant-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
+              <label>Geheimnis <select id="grant-secret"></select></label>
+              <label>Dauer <select id="grant-duration" class="duration"></select></label>
+              <button type="submit">Freigeben</button>
+            </form>
+          </details>
+        </div>
+
+        <div id="priv-grants-card" class="card" hidden>
+          <h2 class="card-title">Privilegierte Aktionen: Freigaben für eine Zeitspanne</h2>
+          <table id="priv-grants" class="table"><thead><tr><th>#</th><th>Für</th><th>Aktion</th><th>Hash</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title">Geheimnisse</h2>
+          <p class="hint">Werte lassen sich nur eintragen, nie anzeigen. „Bearbeiten“ ändert Pfade, Methoden und Attribute
+            eines HTTP-Zugangs, ohne den Wert neu einzutragen; Freigaben bleiben.</p>
+          <table id="secrets" class="table"><thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th>Stand</th><th></th></tr></thead><tbody></tbody></table>
+          <details id="details-http" class="collapse">
+            <summary id="http-summary">HTTP-Zugang anlegen oder ersetzen</summary>
+            <form id="form-http" class="form" autocomplete="off">
+              <label>Vorlage <select id="http-preset"><option value="">frei</option><option value="mistral">Mistral (Voxtral-Transkription für pocket-server)</option></select></label>
+              <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
+              <label>Basis-URL <input id="http-base" placeholder="https://dienst.example" required></label>
+              <label>Methoden <input id="http-methods" value="PUT" placeholder="GET, PUT"></label>
+              <label>Pfadmuster (eins je Zeile) <textarea id="http-paths" rows="2" placeholder="/api/push/v1/frames/{frame_id}/image"></textarea></label>
+              <label>Kopfzeile <input id="http-header" value="Authorization: Bearer {secret}"></label>
+              <label>Attribute (name=wert je Zeile, nicht geheim) <textarea id="http-attrs" rows="2" placeholder="frame_id=…"></textarea></label>
+              <label>Token-Präfix für die Bereinigung (optional) <input id="http-prefix" maxlength="12"></label>
+              <label>Wert (Token) <input id="http-value" type="password" autocomplete="new-password" spellcheck="false"></label>
+              <label id="http-replace-row" class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
+              <label id="http-grant-row" class="inline" hidden><input id="http-grant" type="checkbox"> gleich freigeben für <code id="http-grant-who"></code> (bis Widerruf)</label>
+              <div class="actions">
+                <button type="submit">Speichern</button>
+                <button id="http-cancel" type="button" class="secondary" hidden>Abbrechen</button>
+              </div>
+            </form>
+          </details>
+          <details id="details-service" class="collapse">
+            <summary>Dienst-Zugang anlegen (z. B. GitHub-Anmeldung für pocket-server)</summary>
+            <form id="form-service" class="form" autocomplete="off">
+              <label>Vorlage <select id="svc-preset"><option value="github">GitHub-Anmeldung (pocket-server, github-oauth)</option><option value="">frei</option></select></label>
+              <label>Name <input id="svc-name" value="github-oauth" required></label>
+              <label>Dienst <select id="svc-service"></select></label>
+              <label>Credential <input id="svc-credential" value="github-oauth" required></label>
+              <div id="svc-fields"></div>
+              <button id="svc-add" type="button" class="small">Feld hinzufügen</button>
+              <label class="inline"><input id="svc-replace" type="checkbox"> vorhandenes ersetzen</label>
+              <button type="submit">Speichern und ausliefern</button>
+            </form>
+          </details>
+        </div>
+      </section>
+
+      <!-- ===================== Protokoll ===================== -->
+      <section class="view" data-routes="protokoll protokoll/github protokoll/priv" data-title="Protokoll">
+        <h1 class="page-title" tabindex="-1">Protokoll</h1>
+        <nav class="tabs" aria-label="Protokolle">
+          <a href="#/protokoll" data-nav="protokoll">Ereignisse</a>
+          <a href="#/protokoll/github" data-nav="protokoll/github">GitHub-Anfragen</a>
+          <a id="priv-tab" href="#/protokoll/priv" data-nav="protokoll/priv" hidden>Privilegierte Aktionen</a>
+        </nav>
+
+        <div class="tab-panel card" data-tab="protokoll">
+          <p id="chain"></p>
+          <form id="form-audit" class="form" autocomplete="off">
+            <div class="form-row">
+              <label>Bereich <select id="audit-area">
+                <option value="">alle</option><option value="github">GitHub</option><option value="mcp">MCP-Dienste</option>
+                <option value="claude">Claude-Anmeldung</option><option value="priv">Privilegierte Aktionen</option>
+                <option value="geheimnisse">Geheimnisse und Freigaben</option><option value="konten">Webseite: Konten</option>
+                <option value="betrieb">Tresor und Betrieb</option></select></label>
+              <label>Rolle oder Identität <input id="audit-identity" list="identities" placeholder="rolle:name"></label>
+            </div>
+            <details class="collapse">
+              <summary>Weitere Filter (genau)</summary>
+              <div class="form-row">
+                <label>Wer <input id="audit-actor" placeholder="z. B. rolle:name"></label>
+                <label>Geheimnis <input id="audit-secret" placeholder="Geheimnis"></label>
+                <label>Ereignis <input id="audit-event" placeholder="Ereignis"></label>
+              </div>
+            </details>
+            <div class="actions">
+              <button type="submit">Filtern</button>
+              <button id="audit-reset" type="button" class="secondary">Zurücksetzen</button>
+            </div>
+          </form>
+          <table id="audit" class="table compact"><thead><tr><th>Zeit</th><th>Wer</th><th>Ereignis</th><th>Geheimnis</th><th>Ziel</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
+          <div class="more"><button id="audit-more" type="button" class="secondary" hidden>Weitere laden</button></div>
+        </div>
+
+        <div class="tab-panel card" data-tab="protokoll/github">
+          <form id="form-ghlog" class="form" autocomplete="off">
+            <div class="form-row">
+              <label>Rolle oder Identität <input id="ghlog-identity" list="identities" placeholder="rolle:name"></label>
+            </div>
+            <div class="actions"><button type="submit">Filtern</button></div>
+          </form>
+          <table id="gh-done" class="table compact"><thead><tr><th>#</th><th>Von</th><th>Repo</th><th>Aktion</th><th>Zustand</th></tr></thead><tbody></tbody></table>
+          <div class="more"><button id="ghlog-more" type="button" class="secondary" hidden>Weitere laden</button></div>
+        </div>
+
+        <div class="tab-panel card" data-tab="protokoll/priv">
+          <table id="priv-done" class="table compact"><thead><tr><th>#</th><th>Von</th><th>Befehl</th><th>Zustand</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
+        </div>
+      </section>
+
+      <!-- ===================== Tresor und Zugang ===================== -->
+      <section class="view" data-routes="tresor" data-title="Tresor und Zugang">
+        <h1 class="page-title" tabindex="-1">Tresor und Zugang</h1>
+        <div id="statusbar" class="card">
+          <h2 class="card-title">Tresor</h2>
+          <p><span id="vault">Tresor: …</span> <span id="lockstate"></span></p>
+          <p id="who" class="hint"></p>
+          <p class="hint">„Alles sperren“ hält sofort jede Herausgabe an Rollen und Dienste an, bis du die Sperre aufhebst.</p>
+          <div class="actions">
+            <button id="btn-lock" type="button" class="danger">Alles sperren</button>
+            <button id="btn-unlock" type="button" hidden>Sperre aufheben</button>
+          </div>
+        </div>
+
+        <div id="webaccounts" class="card">
+          <h2 class="card-title">Webseite: GitHub-Konten</h2>
+          <p class="hint">Wer sich aus dem Internet über GitHub an der Webseite anmelden darf. Entscheidend ist die
+            Konto-ID, der Login dient nur der Anzeige. Der Eigentümer hat immer alle Seiten und als Einziger
+            <code>/broker/</code>; das letzte Konto bleibt. Zwei-Faktor-Anmeldung bei GitHub ist für alle Pflicht.
+            Im Tailnet braucht es keine Anmeldung.</p>
+          <p id="wa-legacy" class="hint" hidden>Die Liste ersetzt <code>PDC_GITHUB_ALLOWED_ID</code> im Dienst-Zugang
+            <code>github-oauth</code>; das Feld wird nicht mehr ausgewertet, sobald hier Konten stehen.</p>
+          <table id="wa-table" class="table"><thead><tr><th>Konto</th><th>ID</th><th>Seiten</th><th></th></tr></thead><tbody></tbody></table>
+          <form id="form-wa" class="form" autocomplete="off">
+            <label>GitHub-Login oder ID <input id="wa-query" placeholder="login" spellcheck="false"></label>
+            <div class="actions">
+              <button id="wa-resolve" type="button" class="secondary">Auflösen</button>
+              <span id="wa-found" class="hint"></span>
+            </div>
+            <label class="inline"><input id="wa-all" type="checkbox" checked> alle Seiten</label>
+            <div id="wa-sites" class="checks"></div>
+            <button type="submit">Hinzufügen</button>
+          </form>
+        </div>
+      </section>
+    </main>
   </div>
 
-  <section id="setup" hidden>
-    <h2>Einrichtung</h2>
-    <div id="setup-init" hidden>
-      <p>OpenBao ist noch nicht eingerichtet. Beim Einrichten entsteht <strong>ein</strong> Unseal-Schlüssel
-        (Shamir 1 von 1). Er wird genau einmal angezeigt und nirgends gespeichert.</p>
-      <button id="btn-init" type="button">OpenBao initialisieren</button>
-    </div>
-    <div id="init-key" hidden>
-      <p class="warn">Unseal-Schlüssel – jetzt im Passwortmanager speichern <em>und</em> auf Papier notieren.
-        Ohne ihn sind die Geheimnisse nach einem Neustart verloren. Er wird nie wieder angezeigt.</p>
-      <code id="init-key-value" class="key"></code>
-      <label>Zur Kontrolle noch einmal einfügen <input id="init-key-check" type="password" autocomplete="off"></label>
-      <button id="btn-init-done" type="button">Gesichert</button>
-    </div>
-  </section>
-
-  <section id="unseal" hidden>
-    <h2>Tresor entsperren</h2>
-    <p>Nach einem Neustart ist der Tresor versiegelt. Unseal-Schlüssel aus dem Passwortmanager einfügen.
-      Er geht unverändert an OpenBao und wird weder gespeichert noch protokolliert.</p>
-    <form id="form-unseal" autocomplete="off">
-      <input id="unseal-key" type="password" autocomplete="off" spellcheck="false" aria-label="Unseal-Schlüssel">
-      <button type="submit">Entsperren</button>
-    </form>
-  </section>
-
-  <section id="priv" hidden>
-    <h2>Privilegierte Aktionen</h2>
-    <p class="hint">Rollen haben kein allgemeines sudo (Härtung H1). Freigeben geht nur hier im Tailnet.
-      Freigegeben wird genau der angezeigte Befehl (Hash); der Zweck ist eine Angabe der Rolle.</p>
-    <div id="priv-open"></div>
-    <h3>Freigaben für eine Zeitspanne</h3>
-    <table id="priv-grants"><thead><tr><th>#</th><th>Für</th><th>Aktion</th><th>Hash</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
-    <details>
-      <summary>Letzte Aktionen</summary>
-      <table id="priv-done"><thead><tr><th>#</th><th>Von</th><th>Befehl</th><th>Zustand</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
-    </details>
-  </section>
-
-  <section id="claude">
-    <h2>Claude-Anmeldung</h2>
-    <p id="claude-full-status" class="hint">…</p>
-    <p id="claude-status" class="hint">…</p>
-    <p class="hint">Die Rollen starten mit diesem Token, wenn ihre eigene Anmeldung bei Claude abläuft; das Token gilt ein Jahr.
-      Es liegt im Tresor und als geschützte Kopie bei root, damit die Rollen auch nach einem Neustart des Servers starten.
-      Nach dem Eintragen starten die Rollen von selbst neu, sobald sie frei sind. Mit diesem Token gibt es kein Remote Control
-      (Grenze von Claude Code); das bleibt, solange die eigene Anmeldung der Rollen gilt.</p>
-    <div id="claude-flow">
-      <button id="claude-start-voll" type="button">Claude neu anmelden (volle Anmeldung, mit Remote Control)</button>
-      <button id="claude-start" type="button" class="secondary">Claude neu anmelden (nur Token, ohne Remote Control)</button>
-      <p id="claude-full-hint" class="hint">Volle Anmeldung: wie <code>/login</code> im Terminal. Sie gilt etwa 30 Tage; danach
-        erinnert der Broker. root ersetzt damit die Anmeldung der Rollen-Kennung, die Rollen starten im Leerlauf neu und
-        behalten Remote Control. Der Broker selbst behält nur das Ablaufdatum.</p>
-      <div id="claude-step" hidden>
-        <p>1. <a id="claude-link" href="#" target="_blank" rel="noopener noreferrer">Bei claude.ai anmelden (neues Fenster)</a>
-          und den Zugriff erlauben.</p>
-        <form id="form-claude-code" autocomplete="off">
-          <label>2. Code von claude.ai hier einfügen <input id="claude-code" autocomplete="off" spellcheck="false" required></label>
-          <button type="submit">Anmeldung abschließen</button>
-          <button id="claude-cancel" type="button" class="secondary">Abbrechen</button>
-        </form>
-      </div>
-    </div>
-    <details id="claude-manual">
-      <summary>Token von Hand eintragen oder Datum ändern</summary>
-      <p class="hint">Token aus <code>claude setup-token</code> auf einem eigenen Rechner. Ohne Datum gilt heute plus 365 Tage.</p>
-      <form id="form-claude-token" autocomplete="off">
-        <label>Token <input id="claude-token" type="password" autocomplete="new-password" spellcheck="false"></label>
-        <label>Gültig bis <input id="claude-expires" type="date"></label>
-        <button type="submit">Speichern</button>
-        <button id="claude-expires-only" type="button" class="secondary">Nur Datum ändern</button>
-        <button id="claude-delete" type="button" class="danger">Löschen</button>
-      </form>
-    </details>
-  </section>
-
-  <section id="github">
-    <h2>GitHub</h2>
-    <p class="hint">Das PAT liegt nur hier im Broker. Rollen arbeiten mit <code>gh</code> und <code>git</code> wie gewohnt;
-      der Broker prüft Rolle, Repo und Aktion, setzt das Token ein und protokolliert. Kritisches braucht eine
-      einmalige Freigabe. Der Zweck ist eine Angabe der Rolle.</p>
-    <p id="gh-status"></p>
-    <p id="gh-rotation" class="warn" hidden></p>
-    <div id="gh-open"></div>
-    <h3>Repos je Rolle</h3>
-    <table id="gh-repos"><thead><tr><th>Für</th><th>Repo</th><th>Zustand</th><th>Profil</th><th>Default-Branch</th><th>Workflow-Dateien</th><th></th></tr></thead><tbody></tbody></table>
-    <form id="form-gh-repo" autocomplete="off">
-      <label>Für <input id="gh-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
-      <label>Repo <input id="gh-repo" list="gh-suggest" placeholder="owner/repo" required></label>
-      <datalist id="gh-suggest"></datalist>
-      <label>Profil <select id="gh-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
-      <label>Default-Branch <select id="gh-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
-      <label>Workflow-Dateien <select id="gh-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
-      <button type="submit">Eintragen</button>
-      <button id="gh-suggest-load" type="button" class="secondary">Vorschläge aus dem PAT</button>
-    </form>
-    <details id="gh-bulk-box">
-      <summary>Mehrere Repos auf einmal eintragen</summary>
-      <form id="form-gh-bulk" autocomplete="off">
-        <p class="hint">Trägt die angehakten Repos einzeln ein (keine Regel „alle Repos“: später angelegte Repos kommen
-          nicht von selbst dazu). Schon bestätigte Repos bleiben unverändert, offene Anfragen werden bestätigt.</p>
-        <label>Für <input id="gh-bulk-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
-        <div class="bulk-actions">
-          <button id="gh-bulk-load" type="button" class="secondary">Repos aus dem PAT laden</button>
-          <button id="gh-bulk-all" type="button" class="secondary" disabled>alle</button>
-          <button id="gh-bulk-none" type="button" class="secondary" disabled>keine</button>
-        </div>
-        <p id="gh-bulk-count" class="hint"></p>
-        <ul id="gh-bulk-list" class="bulk-list" hidden></ul>
-        <div class="bulk-rules">
-          <label>Profil <select id="gh-bulk-profile"><option value="arbeiten">arbeiten</option><option value="nur-lesen">nur lesen</option></select></label>
-          <label>Default-Branch <select id="gh-bulk-default"><option value="freigabe">Freigabe</option><option value="frei">frei (nur Fast-Forward)</option><option value="frei-nach-ci">frei nach grüner CI</option></select></label>
-          <label>Workflow-Dateien <select id="gh-bulk-workflow"><option value="freigabe">Freigabe</option><option value="frei">frei</option></select></label>
-        </div>
-        <button id="gh-bulk-submit" type="submit" disabled>Alle eintragen</button>
-        <ul id="gh-bulk-result" class="bulk-result"></ul>
-      </form>
-    </details>
-    <details>
-      <summary>Token eintragen oder ersetzen</summary>
-      <form id="form-gh-token" autocomplete="off">
-        <label>GitHub-PAT <input id="gh-token" type="password" autocomplete="new-password" spellcheck="false"></label>
-        <button type="submit">Speichern und prüfen</button>
-        <button id="gh-token-check" type="button" class="secondary">Prüfen</button>
-      </form>
-    </details>
-    <details>
-      <summary>Regeln je Operation</summary>
-      <p class="hint">Gilt für alle Repos. Force-Push und Löschen brauchen immer eine Freigabe; Default-Branch und
-        Workflow-Dateien stehen je Repo oben.</p>
-      <table id="gh-rules"><thead><tr><th>Operation</th><th>Bedeutung</th><th>Klasse</th></tr></thead><tbody></tbody></table>
-    </details>
-    <details>
-      <summary>Letzte GitHub-Anfragen</summary>
-      <table id="gh-done"><thead><tr><th>#</th><th>Von</th><th>Repo</th><th>Aktion</th><th>Zustand</th></tr></thead><tbody></tbody></table>
-    </details>
-  </section>
-
-  <section id="mcp">
-    <h2>MCP-Dienste</h2>
-    <p class="hint">MCP-Dienste Dritter (z. B. Plaud) verbindet der Broker selbst. Die Anmeldung beim Dienst und die Tokens
-      bleiben im Broker; Rollen sehen nur die freigegebenen Werkzeuge über <code>pocket-mcp</code>. <code>login</code> und
-      <code>logout</code> sind für Rollen immer gesperrt, Ressourcen und Prompts ebenso. Neue Freigaben wirken nach dem
-      nächsten Start der Rolle.</p>
-    <div id="mcp-proposals"></div>
-    <table id="mcp-services"><thead><tr><th>Name</th><th>Server</th><th>Zustand</th><th></th></tr></thead><tbody></tbody></table>
-    <details id="mcp-new">
-      <summary>MCP-Dienst verbinden</summary>
-      <form id="form-mcp" autocomplete="off">
-        <label>Vorlage <select id="mcp-template"><option value="">frei</option></select></label>
-        <label>Name <input id="mcp-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="dienst" required></label>
-        <label>Server-URL <input id="mcp-url" placeholder="https://dienst.example/mcp" required></label>
-        <button type="submit">Anlegen und beim Dienst anmelden</button>
-      </form>
-    </details>
-    <details id="mcp-manual">
-      <summary>Rückleitung klappt nicht?</summary>
-      <p class="hint">Der Broker registriert sich dann mit einer Rückruf-Adresse auf localhost. Nach der Anmeldung zeigt der
-        Browser eine Fehlerseite; die Adresse aus der Adresszeile hier einfügen.</p>
-      <form id="form-mcp-manual" autocomplete="off">
-        <label>Dienst <select id="mcp-manual-name"></select></label>
-        <button id="mcp-manual-start" type="button" class="secondary">Anmelde-Link erzeugen</button>
-        <p><a id="mcp-manual-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Beim Dienst anmelden (neues Fenster)</a></p>
-        <label>Rückruf-URL aus der Adresszeile <input id="mcp-manual-url" placeholder="http://localhost:…/callback?code=…&amp;state=…" spellcheck="false"></label>
-        <button type="submit">Code übernehmen</button>
-      </form>
-    </details>
-    <h3>Freigaben</h3>
-    <form id="form-mcp-grant" autocomplete="off">
-      <label>Für <input id="mcp-grant-identity" list="identities" placeholder="rolle:name" required></label>
-      <label>Dienst <select id="mcp-grant-service"></select></label>
-      <div id="mcp-grant-tools" class="row wrap"></div>
-      <button id="mcp-grant-read" type="button" class="small">Vorbelegung „nur lesen“</button>
-      <label>Dauer <select id="mcp-grant-duration" class="duration"></select></label>
-      <button type="submit">Freigeben</button>
-    </form>
-  </section>
-
-  <section>
-    <h2>Offene Anfragen</h2>
-    <table id="requests"><thead><tr><th>#</th><th>Von</th><th>Geheimnis</th><th>Zweck</th><th>Dauer</th><th></th></tr></thead><tbody></tbody></table>
-  </section>
-
-  <section>
-    <h2>Aktive Freigaben</h2>
-    <table id="grants"><thead><tr><th>#</th><th>Für</th><th>Geheimnis</th><th>Art</th><th>Bis</th><th></th></tr></thead><tbody></tbody></table>
-    <details>
-      <summary>Freigabe direkt anlegen</summary>
-      <form id="form-grant">
-        <label>Für <input id="grant-identity" list="identities" placeholder="rolle:name oder dienst:unit" required></label>
-        <datalist id="identities"></datalist>
-        <label>Geheimnis <select id="grant-secret"></select></label>
-        <label>Dauer <select id="grant-duration" class="duration"></select></label>
-        <button type="submit">Freigeben</button>
-      </form>
-    </details>
-  </section>
-
-  <section>
-    <h2>Geheimnisse</h2>
-    <p class="hint">Werte lassen sich nur eintragen, nie anzeigen. „Bearbeiten“ ändert Pfade, Methoden und Attribute
-      eines HTTP-Zugangs, ohne den Wert neu einzutragen; Freigaben bleiben.</p>
-    <table id="secrets"><thead><tr><th>Name</th><th>Typ</th><th>Ziel</th><th>Stand</th><th></th></tr></thead><tbody></tbody></table>
-    <details id="details-http">
-      <summary id="http-summary">HTTP-Zugang anlegen oder ersetzen</summary>
-      <form id="form-http" autocomplete="off">
-        <label>Vorlage <select id="http-preset"><option value="">frei</option><option value="mistral">Mistral (Voxtral-Transkription für pocket-server)</option></select></label>
-        <label>Name <input id="http-name" pattern="[a-z0-9][a-z0-9-]{0,62}" placeholder="bilderrahmen-wohnzimmer" required></label>
-        <label>Basis-URL <input id="http-base" placeholder="https://dienst.example" required></label>
-        <label>Methoden <input id="http-methods" value="PUT" placeholder="GET, PUT"></label>
-        <label>Pfadmuster (eins je Zeile) <textarea id="http-paths" rows="2" placeholder="/api/push/v1/frames/{frame_id}/image"></textarea></label>
-        <label>Kopfzeile <input id="http-header" value="Authorization: Bearer {secret}"></label>
-        <label>Attribute (name=wert je Zeile, nicht geheim) <textarea id="http-attrs" rows="2" placeholder="frame_id=…"></textarea></label>
-        <label>Token-Präfix für die Bereinigung (optional) <input id="http-prefix" maxlength="12"></label>
-        <label>Wert (Token) <input id="http-value" type="password" autocomplete="new-password" spellcheck="false"></label>
-        <label id="http-replace-row" class="inline"><input id="http-replace" type="checkbox"> vorhandenes ersetzen (leerer Wert = alter Wert bleibt)</label>
-        <label id="http-grant-row" class="inline" hidden><input id="http-grant" type="checkbox"> gleich freigeben für <code id="http-grant-who"></code> (bis Widerruf)</label>
-        <button type="submit">Speichern</button>
-        <button id="http-cancel" type="button" class="secondary" hidden>Abbrechen</button>
-      </form>
-    </details>
-    <details id="details-service">
-      <summary>Dienst-Zugang anlegen (z. B. GitHub-Anmeldung für pocket-server)</summary>
-      <form id="form-service" autocomplete="off">
-        <label>Vorlage <select id="svc-preset"><option value="github">GitHub-Anmeldung (pocket-server, github-oauth)</option><option value="">frei</option></select></label>
-        <label>Name <input id="svc-name" value="github-oauth" required></label>
-        <label>Dienst <select id="svc-service"></select></label>
-        <label>Credential <input id="svc-credential" value="github-oauth" required></label>
-        <div id="svc-fields"></div>
-        <button id="svc-add" type="button" class="small">Feld hinzufügen</button>
-        <label class="inline"><input id="svc-replace" type="checkbox"> vorhandenes ersetzen</label>
-        <button type="submit">Speichern und ausliefern</button>
-      </form>
-    </details>
-  </section>
-
-  <section id="webaccounts">
-    <h2>Webseite: GitHub-Konten</h2>
-    <p class="hint">Wer sich aus dem Internet über GitHub an der Webseite anmelden darf. Entscheidend ist die
-      Konto-ID, der Login dient nur der Anzeige. Der Eigentümer hat immer alle Seiten und als Einziger
-      <code>/broker/</code>; das letzte Konto bleibt. Zwei-Faktor-Anmeldung bei GitHub ist für alle Pflicht.
-      Im Tailnet braucht es keine Anmeldung.</p>
-    <p id="wa-legacy" class="hint" hidden>Die Liste ersetzt <code>PDC_GITHUB_ALLOWED_ID</code> im Dienst-Zugang
-      <code>github-oauth</code>; das Feld wird nicht mehr ausgewertet, sobald hier Konten stehen.</p>
-    <table id="wa-table"><thead><tr><th>Konto</th><th>ID</th><th>Seiten</th><th></th></tr></thead><tbody></tbody></table>
-    <form id="form-wa" autocomplete="off">
-      <label>GitHub-Login oder ID <input id="wa-query" placeholder="login" spellcheck="false"></label>
-      <button id="wa-resolve" type="button" class="secondary">Auflösen</button>
-      <span id="wa-found" class="hint"></span>
-      <label class="inline"><input id="wa-all" type="checkbox" checked> alle Seiten</label>
-      <div id="wa-sites" class="row"></div>
-      <button type="submit">Hinzufügen</button>
-    </form>
-  </section>
-
-  <section>
-    <h2>Protokoll</h2>
-    <p id="chain"></p>
-    <form id="form-audit" class="row">
-      <input id="audit-actor" placeholder="wer (z. B. rolle:name)">
-      <input id="audit-secret" placeholder="Geheimnis">
-      <input id="audit-event" placeholder="Ereignis">
-      <button type="submit">Filtern</button>
-    </form>
-    <table id="audit"><thead><tr><th>Zeit</th><th>Wer</th><th>Ereignis</th><th>Geheimnis</th><th>Ziel</th><th>Ergebnis</th></tr></thead><tbody></tbody></table>
-  </section>
+  <datalist id="identities"></datalist>
 
   <script src="/broker/static/app.js"></script>
   <script src="/broker/static/github.js"></script>
   <script src="/broker/static/mcp.js"></script>
   <script src="/broker/static/claude.js"></script>
+  <script src="/broker/static/nav.js"></script>
 </body>
 </html>
