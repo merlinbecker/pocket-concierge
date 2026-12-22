@@ -17,6 +17,19 @@ def _list(value: str) -> list[str]:
     return [v.strip() for v in re.split(r"[,\s]+", value or "") if v.strip()]
 
 
+REPO_ENTRY = re.compile(r"[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}")   # wie github.rules.REPO_NAME, klein
+
+
+def _repo_list(value: str) -> list[str]:
+    """Spec 070: Komma-Liste ``owner/repo`` (klein geschrieben, ohne Dubletten); Ungültiges fällt weg."""
+    out: list[str] = []
+    for v in _list(value):
+        v = v.lower().removesuffix(".git").strip("/")
+        if REPO_ENTRY.fullmatch(v) and ".." not in v and v not in out:
+            out.append(v)
+    return out
+
+
 @dataclass
 class Config:
     data_dir: Path
@@ -51,6 +64,7 @@ class Config:
     git_timeout: float = 30 * 60       # Spec 022: Zeitgrenze je Git-Verbindung
     quarantine_max: int = 2 * 1024 ** 3   # Spec 022: Platz der Quarantäne je Push
     claude_bin: str = ""               # Spec 061: claude für „Claude neu anmelden“ (Datei oder Ordner versions/)
+    github_bulk_exclude: list[str] = field(default_factory=list)   # Spec 070: im Sammel-Eintrag nicht vorausgewählt
     github_upstream: dict = field(default_factory=dict)   # nur Tests (mit allow_http_local): Host → http://127.0.0.1:…
 
     @property
@@ -124,6 +138,7 @@ class Config:
             github=flag("PKB_GITHUB", "1"),
             git_port=git_port if 1024 <= git_port <= 65535 else 7380,
             github_upstream=upstream,
+            github_bulk_exclude=_repo_list(env.get("PKB_GITHUB_BULK_EXCLUDE", "")),
             hardening=hardening,
             priv_socket=env.get("PKB_PRIV_SOCKET", "/run/pocket-privd/privd.sock"),
             # H1: immer nur die Frontdoor; ohne H1 nur, wenn gesetzt (Spec 065, tailnet-tuer.env)
